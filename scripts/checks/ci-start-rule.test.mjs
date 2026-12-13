@@ -44,7 +44,7 @@ const workflowsDir = new URL('.github/workflows/', root);
 // normally under about 5 minutes. They start on a dispatch of the gate after Review 1, on a release pull request and on
 // pushes of develop, staging and main.
 export const LIGHT = {
-  'pr.yml': ['lint', 'test', 'build-app', 'build-widget', 'build'],
+  'pr.yml': ['lint', 'test', 'build-app', 'build-widget', 'release-gate', 'build'],
 };
 
 // Control: no build and no test.
@@ -156,6 +156,7 @@ export const REQUIRED_CHECK_NAMES = [
   'Unit tests',
   'Build app',
   'Build widget',
+  'Release gate tests',
   'Build and test',
   'Release source branch',
   'dfx pr guard',
@@ -462,7 +463,7 @@ export const SUMMARY_JOBS = {
   'pr.yml': ['build'],
 };
 // The needs of each summary job, exactly; the part jobs need nothing.
-export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': { build: ['test', 'build-app', 'build-widget'] } };
+export const LIGHT_SUMMARY_NEEDS = { 'pr.yml': { build: ['test', 'build-app', 'build-widget', 'release-gate'] } };
 
 // A job condition passes the light gate when it is exactly the gate (an ordinary light job), or exactly
 // `!cancelled() && (gate)` (a summary job of SUMMARY_JOBS).
@@ -3993,15 +3994,22 @@ export const MUTATIONS = [
   [
     'K02 summary job without Build widget in needs',
     'pr.yml',
-    '    needs: [test, build-app, build-widget]',
-    '    needs: [test, build-app]',
+    '    needs: [test, build-app, build-widget, release-gate]',
+    '    needs: [test, build-app, release-gate]',
     ['c'],
   ],
   [
     'K03 summary job needs lint too',
     'pr.yml',
+    '    needs: [test, build-app, build-widget, release-gate]',
+    '    needs: [lint, test, build-app, build-widget, release-gate]',
+    ['c'],
+  ],
+  [
+    'K04 summary job without the release gate tests in needs',
+    'pr.yml',
+    '    needs: [test, build-app, build-widget, release-gate]',
     '    needs: [test, build-app, build-widget]',
-    '    needs: [lint, test, build-app, build-widget]',
     ['c'],
   ],
   // The gate starts workflows only through its one pinned dispatch.
@@ -4883,7 +4891,7 @@ test('(c) a later light step with a plain if: success() passes; one that can run
 
 test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
   const withSummary = (condition) =>
-    `${lightGood}  build:\n    needs: [test, build-app, build-widget]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
+    `${lightGood}  build:\n    needs: [test, build-app, build-widget, release-gate]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
   assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
   assert.match(
     light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'),

@@ -26,7 +26,8 @@
 # Heavy suites (full-stack E2E, visual regression, CodeQL, review bot, handbook image) never start
 # here; they start only by hand (workflow_dispatch).
 #
-# Build and test is three jobs that run side by side, each on its own runner:
+# Build and test is four jobs that run side by side, each on its own runner (the fourth, Release gate
+# tests, runs scripts/checks/release-gate.test.mjs):
 # Unit tests (Jest), Build app (build:dev) and Build widget (widget:dev). The
 # required check `Build and test` is the summary job after them: it passes
 # only when all three succeeded.
@@ -207,11 +208,6 @@ jobs:
       # scope step of the job test runs on real git histories.
       - name: Check the Jest test scope
         run: node --test scripts/checks/jest-scope.test.mjs
-
-      # The release gate into main (release-gate-main.yml, stage 3): its script runs against a
-      # stub of the GitHub API, with a mutation proof of every condition.
-      - name: Check the release gate
-        run: node --test scripts/checks/release-gate.test.mjs
 
   # The three parts of Build and test run side by side. Their limit is a guard, not a target.
   # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
@@ -561,6 +557,63 @@ jobs:
       - name: Build widget
         run: npm run widget:dev
 
+  # The tests of the release gate into main (release-gate-main.yml, stage 3): its scripts run in bash
+  # against a stub of the GitHub API, with a mutation proof of every condition (each mutant runs the
+  # cases again, several mutants at a time). A job of its own, so the lint job keeps its time: in the
+  # lint job the file ran out of that job's limit (run 49047194752). No service, browser or Docker.
+  release-gate:
+    name: Release gate tests
+    # CI start rule (CONTRIBUTING.md): the gate of the job lint.
+    if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    # Guard, not a target: its mutation proof took 2m9s, mutant after mutant, in a 4-CPU work VM (run of
+    # 1c084d7c); the mutants now run side by side. The limit is over three times that measurement, and with the summary
+    # job (1 minute) after it the run stays within 9 minutes.
+    timeout-minutes: 8
+    steps:
+      # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
+      # branch, and a pull_request run that is no release pull request when compared case-sensitively (GitHub's
+      # expressions compare case-insensitively, so a branch `Develop` into staging passes the job condition). Failing,
+      # not skipping: a skipped required check counts as passed. It costs a runner for seconds, only in those cases.
+      - name: Stop unless this run may start
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_INPUT: ${{ inputs.head }}
+          HEAD_REF: ${{ github.head_ref }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            if [ "$HEAD_INPUT" != "$GITHUB_SHA" ]; then
+              echo "::error::The branch moved after the gate's check (dispatched for ${HEAD_INPUT}, the branch is at ${GITHUB_SHA}); post Review 1 for the new head."
+              exit 1
+            fi
+            exit 0
+          fi
+          if [ "$HEAD_REPO" = "$REPO" ] && { { [ "$BASE_REF" = staging ] && [ "$HEAD_REF" = develop ]; } || { [ "$BASE_REF" = main ] && [ "$HEAD_REF" = staging ]; }; }; then
+            exit 0
+          fi
+          echo "::error::Not a release pull request (head ${HEAD_REPO}:${HEAD_REF} into ${BASE_REF}, compared case-sensitively); light checks start only after Review 1."
+          exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      # The test needs only the yaml package; no install scripts, as in Build app.
+      - name: Install packages
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check the release gate
+        run: node --test scripts/checks/release-gate.test.mjs
+
   # The required check. A skipped job counts as passed on GitHub, so this job also runs after a
   # failed part (or a part that ran out of time) and passes only when every part ended with
   # `success`. Its condition is `!cancelled()` together with the gate of the CI start rule:
@@ -571,7 +624,7 @@ jobs:
   # `build` and its name `Build and test`: .github/pr-guard.json requires the check by that name.
   build:
     name: Build and test
-    needs: [test, build-app, build-widget]
+    needs: [test, build-app, build-widget, release-gate]
     # In `${{ }}`: a YAML value may not start with `!` (a tag).
     if: ${{ !cancelled() && ((github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')) }}
     runs-on: ubuntu-latest
@@ -609,6 +662,7 @@ jobs:
           UNIT_TESTS: ${{ needs.test.result }}
           BUILD_APP: ${{ needs.build-app.result }}
           BUILD_WIDGET: ${{ needs.build-widget.result }}
+          RELEASE_GATE: ${{ needs.release-gate.result }}
         run: |
           failed=0
           check() {
@@ -626,4 +680,5 @@ jobs:
           check 'Unit tests' "$UNIT_TESTS"
           check 'Build app' "$BUILD_APP"
           check 'Build widget' "$BUILD_WIDGET"
+          check 'Release gate tests' "$RELEASE_GATE"
           exit "$failed"

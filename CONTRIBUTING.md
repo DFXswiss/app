@@ -677,7 +677,8 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                                                         |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (2m9s for the mutation proof alone, run one after another in a 4-CPU work VM)                   |
+| `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
 request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
@@ -804,7 +805,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
   job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
-  but exactly `test`, `build-app` and `build-widget`, or when the light
+  but exactly `test`, `build-app`, `build-widget` and `release-gate`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -1944,10 +1945,10 @@ job runs. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes. Build
-and test is three jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each). The required check
+and test is four jobs that run side by side, each on its own runner: Unit
+tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
 `Build and test` is the summary job after them (1); it passes only when all
-three succeeded, so a failed, cancelled or skipped part fails it. Its condition is
+four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
 `!cancelled()` together with the light gate of the CI start rule: it runs after a
 failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did

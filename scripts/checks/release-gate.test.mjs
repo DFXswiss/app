@@ -4,7 +4,7 @@
 // scripts in turn and checks that a case fails, so no condition can go without a test noticing. Its job conditions,
 // permissions, triggers, concurrency and its place in the CI start rule are checked in ci-start-rule.test.mjs.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -119,8 +119,8 @@ export function passingWorld() {
   };
 }
 
-// Runs a script of the gate in a world; returns the exit status, the statuses it set, its requests and its outputs.
-export function runScript(script, world, env = {}) {
+// Prepares a run of a script of the gate in a world: the stub, the fixtures and the environment.
+function prepareRun(world, env) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-'));
   const bin = path.join(dir, 'bin');
   const fixtures = path.join(dir, 'fixtures');
@@ -170,7 +170,11 @@ export function runScript(script, world, env = {}) {
     ...env,
   };
   for (const [key, value] of Object.entries(vars)) if (value === undefined) delete vars[key];
-  const result = spawnSync('bash', ['-c', script], { encoding: 'utf8', env: vars });
+  return { dir, log, output, vars };
+}
+
+// The exit status, the statuses the run set, its requests and its outputs; removes the run's directory.
+function collectRun({ dir, log, output }, result) {
   const requests = fs
     .readFileSync(log, 'utf8')
     .split('\n')
@@ -192,14 +196,38 @@ export function runScript(script, world, env = {}) {
   return { status: result.status, statuses, requests, outputs, out: result.stdout + result.stderr };
 }
 
-// PR_HEAD is the event's head on a pull_request event (by default the pull request's head) and empty otherwise.
-export const runGate = (world, { number = String(PR), event = 'issue_comment', prHead, script = gateScript() } = {}) =>
-  runScript(script, world, {
-    NUMBER: number,
-    EVENT: event,
-    PR_HEAD: prHead ?? (event === 'pull_request' ? world.pull.head.sha : ''),
-    RECORDERS: world.recorders,
+// Runs a script of the gate in a world; returns the exit status, the statuses it set, its requests and its outputs.
+export function runScript(script, world, env = {}) {
+  const run = prepareRun(world, env);
+  return collectRun(run, spawnSync('bash', ['-c', script], { encoding: 'utf8', env: run.vars }));
+}
+
+// The same without blocking, so the mutation proof can run several mutants side by side.
+export async function runScriptAsync(script, world, env = {}) {
+  const run = prepareRun(world, env);
+  const result = await new Promise((resolve, reject) => {
+    const child = spawn('bash', ['-c', script], { env: run.vars });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (data) => (stdout += data));
+    child.stderr.on('data', (data) => (stderr += data));
+    child.on('error', reject);
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
   });
+  return collectRun(run, result);
+}
+
+// PR_HEAD is the event's head on a pull_request event (by default the pull request's head) and empty otherwise.
+const gateEnv = (world, number, event, prHead) => ({
+  NUMBER: number,
+  EVENT: event,
+  PR_HEAD: prHead ?? (event === 'pull_request' ? world.pull.head.sha : ''),
+  RECORDERS: world.recorders,
+});
+export const runGate = (world, { number = String(PR), event = 'issue_comment', prHead, script = gateScript() } = {}) =>
+  runScript(script, world, gateEnv(world, number, event, prHead));
+const runGateAsync = (world, { number = String(PR), event = 'issue_comment', prHead, script = gateScript() } = {}) =>
+  runScriptAsync(script, world, gateEnv(world, number, event, prHead));
 
 const change = (edit) => {
   const world = passingWorld();
@@ -1056,13 +1084,15 @@ export const CASES = [
 ];
 
 // Whether a case holds for a script, with the reason when it does not.
-export function check(c, script) {
-  const got = runGate(c.world, {
-    number: c.number ?? String(PR),
-    event: c.event ?? 'issue_comment',
-    prHead: c.prHead,
-    script,
-  });
+const caseOptions = (c, script) => ({
+  number: c.number ?? String(PR),
+  event: c.event ?? 'issue_comment',
+  prHead: c.prHead,
+  script,
+});
+export const check = (c, script) => judge(c, runGate(c.world, caseOptions(c, script)));
+const checkAsync = async (c, script) => judge(c, await runGateAsync(c.world, caseOptions(c, script)));
+function judge(c, got) {
   const expectedExit = c.exit ?? 0;
   const problems = [];
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
@@ -1396,9 +1426,28 @@ const survivors = (script, mutations, holds) =>
     })
     .map(([name]) => name);
 
-test('mutation proof: removing or widening any condition of the job evaluate makes a case fail', () => {
-  const survived = survivors(gateScript(), MUTATIONS, (mutated) => CASES.every((c) => check(c, mutated).ok));
-  assert.deepEqual(survived, [], 'every mutation is caught by a case');
+// The mutants of the job evaluate run side by side (each still runs its cases one after another and stops at the
+// first that fails), so the proof stays well within the time limit of its light job.
+const PARALLEL_MUTANTS = Math.max(2, os.cpus().length * 2);
+test('mutation proof: removing or widening any condition of the job evaluate makes a case fail', async () => {
+  const script = gateScript();
+  for (const [name, from] of MUTATIONS) {
+    assert.equal(script.split(from).length, 2, `the mutation "${name}" finds its text exactly once`);
+  }
+  const caught = async (mutated) => {
+    for (const c of CASES) if (!(await checkAsync(c, mutated)).ok) return true;
+    return false;
+  };
+  const survived = [];
+  const queue = [...MUTATIONS];
+  const worker = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const [name, from, to] = next;
+      if (!(await caught(script.replace(from, to)))) survived.push(name);
+    }
+  };
+  await Promise.all(Array.from({ length: PARALLEL_MUTANTS }, worker));
+  assert.deepEqual(survived.sort(), [], 'every mutation is caught by a case');
 });
 
 test('mutation proof: removing any condition of the job resolve makes a case fail', () => {
