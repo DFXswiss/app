@@ -1573,7 +1573,7 @@ test('release gate: the descriptions fit a commit status (140 characters)', () =
   assert.ok(waiting.statuses.at(-1).description.startsWith('waiting for: '));
   const failing = runGate(
     change((w) => {
-      for (const file of HEAVY) w.runs[file] = [run(500, { conclusion: 'failure' })];
+      for (const file of HEAVY) w.runs[file] = [run(500, { conclusion: 'failure', display_title: TITLES[file] })];
       w.comments = [comment('alice', record('release-review', 'fail')), comment('bob', 'x', edited)];
     }),
   );
