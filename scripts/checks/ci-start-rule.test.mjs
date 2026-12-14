@@ -70,6 +70,8 @@ export const RELEASE_GATE = {
   resolve: 'resolve',
   job: 'evaluate',
   context: 'Release gate (main)',
+  // The status of the heavy suites of RELEASE_GATE_NOT_BLOCKING; no required check of main reads it.
+  notBlockingContext: 'Full-stack E2E (release, not blocking)',
 };
 export const RELEASE_GATE_BASES = ['main'];
 export const RELEASE_GATE_SWEEP = '4,19,34,49 * * * *';
@@ -89,6 +91,16 @@ export const RELEASE_GATE_JOB_PERMISSIONS = {
 export const RELEASE_GATE_NOT_REQUIRED = {
   'visual-update.yml': 'it renders and commits visual baselines; it tests nothing (Visual regression compares them)',
 };
+// The heavy suites the release gate judges and reports in a status of their own but that do not block its status
+// `Release gate (main)` (`not_blocking='...'` in its script), each with its reason. They stay in its list of heavy
+// suites and its workflow_run trigger, so their status follows every run.
+export const RELEASE_GATE_NOT_BLOCKING = {
+  'full-stack-e2e.yml':
+    'owner decision 2026-12-14: the app may go to production without a green full-stack E2E; its state stays visible',
+};
+// The heavy suites a release gate script judges without blocking (`not_blocking='a.yml'`).
+export const scriptNotBlocking = (run) =>
+  (/^not_blocking='([^']*)'$/m.exec(String(run))?.[1] ?? '').split(/\s+/).filter(Boolean);
 
 // Control workflows on pull_request that run only for the release pull requests.
 export const RELEASE_ONLY_CONTROL = ['a38-pr-event.yml', 'release-source-branch.yml'];
@@ -425,7 +437,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': 'aeec9d0193ac4fcaad919081c6986236ecf08fbf92342acbf6b7f82cf554a3e2',
+  'release-gate-main.yml': '7efcd4b5115519448b4f8d3d86e907aebfe2d745e5d381bae3801f5c787d8ad3',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -2345,6 +2357,13 @@ function releaseGateProblems(workflow, fail) {
   const required = releaseGateHeavy();
   if (sortedJson(scriptHeavy(run)) !== sortedJson(required)) {
     fail('l', `the release gate must require exactly the heavy suites ${required.join(', ')}`);
+  }
+  const notBlocking = Object.keys(RELEASE_GATE_NOT_BLOCKING);
+  if (sortedJson(scriptNotBlocking(run)) !== sortedJson(notBlocking)) {
+    fail('l', `the release gate may let exactly the heavy suites ${notBlocking.join(', ')} not block`);
+  }
+  if (!run.includes(`stack_context='${RELEASE_GATE.notBlockingContext}'`)) {
+    fail('l', `the release gate reports the suites that do not block in the status ${RELEASE_GATE.notBlockingContext}`);
   }
   // A heavy suite without its file (a name only in HEAVY) has no name, so the list cannot match.
   const names = required.map((file) =>
@@ -4669,6 +4688,27 @@ export const MUTATIONS = [
     ['g', 'z'],
   ],
   [
+    'G19 release gate lets another heavy suite not block',
+    'release-gate-main.yml',
+    "not_blocking='full-stack-e2e.yml'",
+    "not_blocking='full-stack-e2e.yml visual.yml'",
+    ['l', 'z'],
+  ],
+  [
+    'G20 release gate blocks on every heavy suite again without a reviewed change of the list',
+    'release-gate-main.yml',
+    "not_blocking='full-stack-e2e.yml'",
+    "not_blocking=''",
+    ['l', 'z'],
+  ],
+  [
+    'G21 release gate reports the suites that do not block in another status',
+    'release-gate-main.yml',
+    "stack_context='Full-stack E2E (release, not blocking)'",
+    "stack_context='Release gate (main) full-stack'",
+    ['l', 'z'],
+  ],
+  [
     'G13 a heavy suite writes commit statuses',
     'visual.yml',
     'permissions:\n  contents: read\n',
@@ -5220,10 +5260,23 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
   assert.deepEqual(unset, []);
   const named = files.flatMap((file) =>
     Object.values(parse(readWorkflow(file))?.jobs ?? {})
-      .filter((job) => String(job.name ?? '').trim() === RELEASE_GATE.context)
+      .filter((job) => [RELEASE_GATE.context, RELEASE_GATE.notBlockingContext].includes(String(job.name ?? '').trim()))
       .map(() => file),
   );
   assert.deepEqual(named, []);
+  // The suites that do not block are heavy suites the gate still judges (they stay in its list and its trigger).
+  for (const file of Object.keys(RELEASE_GATE_NOT_BLOCKING)) {
+    assert.ok(file in HEAVY, `${file} is a heavy suite`);
+    assert.ok(required.includes(file), `the gate still judges ${file}`);
+  }
+  assert.deepEqual(scriptNotBlocking(gate.jobs.evaluate.steps[0].run), Object.keys(RELEASE_GATE_NOT_BLOCKING));
+  // No required check of the guard's lifecycle is the status of the suites that do not block.
+  const prGuard = JSON.parse(fs.readFileSync(new URL('.github/pr-guard.json', root), 'utf8'));
+  assert.ok(
+    !Object.values(prGuard.lifecycle?.required_checks ?? {})
+      .flat()
+      .includes(RELEASE_GATE.notBlockingContext),
+  );
 });
 
 test('release gate: a new heavy suite fails until the gate requires it', () => {

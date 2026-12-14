@@ -24,6 +24,12 @@ const CONTEXT = 'Release gate (main)';
 const CREATED = '2026-12-12T10:00:00Z';
 const EDITED = '2026-12-12T10:05:00Z';
 export const HEAVY = ['full-stack-e2e.yml', 'visual.yml', 'codeql.yml', 'pr-review-bot.yml', 'handbook-check.yaml'];
+// The full-stack E2E is judged but does not block the gate (owner decision 2026-12-14); its verdict is a status of its
+// own. Every other heavy suite blocks.
+const STACK = 'full-stack-e2e.yml';
+const STACK_CONTEXT = 'Full-stack E2E (release, not blocking)';
+const NOT_BLOCKING_TEXT = 'does not block the release into main';
+export const BLOCKING = HEAVY.filter((file) => file !== STACK);
 const LIST = `repos/${REPO}/pulls?state=open&base=main&per_page=100`;
 
 // The stub: `gh api [-X POST] [-f k=v ...] [--paginate] <path>`. Every request goes to $GH_LOG; a GET answers the file
@@ -242,21 +248,148 @@ const passRecords = [comment('alice', record('release-review')), comment('bob', 
 const EDITED_TEXT = 'edited record - post a new record comment';
 const MALFORMED_TEXT = 'malformed record - post a new record comment';
 const REVIEW_TEXT = 'record in a review comment - post a new record comment';
-const SUCCESS_TEXT = 'Every heavy suite, the release review and the Cloudflare security review passed on this head';
+const SUCCESS_TEXT =
+  'Every blocking heavy suite, the release review and the Cloudflare security review passed on this head';
 const ERROR_TEXT = 'The release gate could not judge this head; see the run';
-const status = (state, description) => ({ context: CONTEXT, state, description });
+const status = (state, description, context = CONTEXT) => ({ context, state, description });
+const RUN_URL = 'https://github.com/DFXswiss/app/actions/runs/1';
+const runUrl = (id) => `https://github.com/DFXswiss/app/actions/runs/${id}`;
+const STACK_GREEN_TEXT = `Run 100 by hand on this head succeeded; ${NOT_BLOCKING_TEXT}`;
+const STACK_MISSING_TEXT = 'No run by hand on this head with the run name stage 3 needs';
+// A full-stack run at the head in a given state; the rest of the world passes.
+const stackRun = (extra) => [run(100, { display_title: stackTitle(), ...extra })];
+const redStack = (w) => (w.runs[STACK] = stackRun({ conclusion: 'failure' }));
 
 // Each case of the job evaluate: its world, the number and event, and what must happen: `final` the last status state
-// on HEAD (or `none` when no status may be set), `exit` the exit status, `missing` a text the failure names.
+// of the gate on HEAD (or `none` when no status may be set, `unchanged` when the gate posts none), `exit` the exit
+// status, `missing` a text the failure names, `absent` a text the gate's description must not hold. `stack` is the
+// state of the full-stack status on HEAD (`unchanged`: none posted), by default `success` when the gate judged and
+// `error` when it stopped on an error; `stackText` a text it holds, `stackUrl` its link.
 export const CASES = [
-  { name: 'everything recorded on the head passes', world: passingWorld(), final: 'success' },
+  {
+    name: 'everything recorded on the head passes, and the full-stack status shows the green run',
+    world: passingWorld(),
+    final: 'success',
+    stack: 'success',
+    stackText: STACK_GREEN_TEXT,
+    stackUrl: runUrl(100),
+  },
   { name: 'it passes on a pull_request event too', world: passingWorld(), event: 'pull_request', final: 'success' },
-  ...HEAVY.map((file) => ({
+  ...BLOCKING.map((file) => ({
     name: `no run of ${file} fails`,
     world: withRun(file, []),
     final: 'failure',
     missing: file,
   })),
+  // The full-stack E2E does not block (owner decision 2026-12-14), and its own status shows its real state.
+  {
+    name: 'no full-stack run passes the gate; its status is failure and says no run exists',
+    world: withRun(STACK, []),
+    final: 'success',
+    stack: 'failure',
+    stackText: `${STACK_MISSING_TEXT}; ${NOT_BLOCKING_TEXT}`,
+    stackUrl: RUN_URL,
+  },
+  {
+    name: 'a red full-stack run passes the gate; its status is failure and names the run',
+    world: change(redStack),
+    final: 'success',
+    absent: 'full-stack',
+    stack: 'failure',
+    stackText: `Newest run 100 on this head ended failure; ${NOT_BLOCKING_TEXT}`,
+    stackUrl: runUrl(100),
+  },
+  {
+    name: 'a red full-stack run passes the gate on a pull_request event too',
+    world: change(redStack),
+    event: 'pull_request',
+    final: 'success',
+    stack: 'failure',
+  },
+  {
+    name: 'a cancelled full-stack run passes the gate; its status is failure',
+    world: withRun(STACK, stackRun({ conclusion: 'cancelled' })),
+    final: 'success',
+    stack: 'failure',
+    stackText: 'Newest run 100 on this head ended cancelled',
+  },
+  {
+    name: 'a running full-stack run passes the gate; its status is pending',
+    world: withRun(STACK, stackRun({ status: 'in_progress', conclusion: null })),
+    final: 'success',
+    stack: 'pending',
+    stackText: `Run 100 on this head has not completed; ${NOT_BLOCKING_TEXT}`,
+    stackUrl: runUrl(100),
+  },
+  {
+    name: 'a full-stack run with a failed job passes the gate; its status is failure',
+    world: withJobs(100, [job('Resolve heads'), job('Shard 1', 'failure'), job(stackJob())]),
+    final: 'success',
+    stack: 'failure',
+    stackText: 'Run 100 has a job that did not succeed',
+  },
+  ...BLOCKING.map((file) => ({
+    name: `with a red full-stack run, no run of ${file} still fails`,
+    world: change((w) => {
+      redStack(w);
+      w.runs[file] = [];
+    }),
+    final: 'failure',
+    missing: file,
+    absent: 'full-stack',
+    stack: 'failure',
+  })),
+  {
+    name: 'with a red full-stack run, a missing release review still fails',
+    world: change((w) => {
+      redStack(w);
+      w.comments = [passRecords[1]];
+    }),
+    final: 'failure',
+    missing: 'release-review',
+    stack: 'failure',
+  },
+  {
+    name: 'with a red full-stack run, a missing Cloudflare security review still fails',
+    world: change((w) => {
+      redStack(w);
+      w.comments = [passRecords[0]];
+    }),
+    final: 'failure',
+    missing: 'cloudflare-security-review',
+    stack: 'failure',
+  },
+  {
+    name: 'with a missing full-stack run, a failing gate still fails its pull_request run',
+    world: change((w) => {
+      w.runs[STACK] = [];
+      w.comments = [];
+    }),
+    event: 'pull_request',
+    final: 'failure',
+    exit: 1,
+    stack: 'failure',
+  },
+  {
+    name: 'an unchanged full-stack status is not posted again',
+    world: change((w) => (w.statuses = [status('success', STACK_GREEN_TEXT, STACK_CONTEXT)])),
+    final: 'success',
+    stack: 'unchanged',
+  },
+  {
+    name: 'a full-stack status does not count as the gate status',
+    world: change((w) => (w.statuses = [status('success', SUCCESS_TEXT, STACK_CONTEXT)])),
+    final: 'success',
+  },
+  {
+    name: 'a changed full-stack state is posted',
+    world: change((w) => {
+      redStack(w);
+      w.statuses = [status('success', STACK_GREEN_TEXT, STACK_CONTEXT)];
+    }),
+    final: 'success',
+    stack: 'failure',
+  },
   {
     name: 'a heavy run on another head fails',
     world: withRun('visual.yml', [run(101, { head_sha: OLD })]),
@@ -297,28 +430,33 @@ export const CASES = [
     final: 'failure',
     missing: 'handbook-check.yaml',
   },
+  // The full-stack conditions stay as they were; they decide its own status, not the gate.
   {
-    name: 'a full-stack run of another app commit fails',
+    name: 'a full-stack run of another app commit is no green full-stack run',
     world: withJobs(100, [job('Resolve heads'), job(stackJob({ app: OLD }))]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
+    final: 'success',
+    stack: 'failure',
+    stackText: 'Run 100 did not test branch staging with the app at this head',
   },
   {
-    name: 'a full-stack run whose summary job names another branch fails',
+    name: 'a full-stack run whose summary job names another branch is no green full-stack run',
     world: withJobs(100, [job('Resolve heads'), job(stackJob({ branch: 'develop' }))]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
+    final: 'success',
+    stack: 'failure',
+    stackText: 'Run 100 did not test branch staging with the app at this head',
   },
   {
-    name: 'a full-stack run with the old summary job name fails',
+    name: 'a full-stack run with the old summary job name is no green full-stack run',
     world: withJobs(100, [job('Resolve heads'), job(`Full-stack E2E (app ${HEAD})`)]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
+    final: 'success',
+    stack: 'failure',
   },
   {
-    name: 'a full-stack run whose summary job failed fails',
+    name: 'a full-stack run whose summary job failed is no green full-stack run',
     world: withJobs(100, [job('Resolve heads'), job(stackJob(), 'failure')]),
-    final: 'failure',
+    final: 'success',
+    stack: 'failure',
+    stackText: 'Run 100 has a job that did not succeed',
   },
   ...[
     ['on branch develop', { branch: 'develop' }],
@@ -330,21 +468,24 @@ export const CASES = [
     ['with an app override of a pull request', { app: '1953' }],
     ['with an app override of a branch', { app: 'staging' }],
   ].map(([what, title]) => ({
-    name: `a full-stack run ${what} fails, whatever its summary job says`,
+    name: `a full-stack run ${what} does not count, whatever its summary job says`,
     world: withRun('full-stack-e2e.yml', [run(100, { display_title: stackTitle(title) })]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
+    final: 'success',
+    stack: 'failure',
+    stackText: STACK_MISSING_TEXT,
   })),
   {
-    name: 'a full-stack run without a run name fails',
+    name: 'a full-stack run without a run name does not count',
     world: withRun('full-stack-e2e.yml', [run(100)]),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
+    final: 'success',
+    stack: 'failure',
+    stackText: STACK_MISSING_TEXT,
   },
   {
-    name: 'a full-stack run with the app override = this head passes',
+    name: 'a full-stack run with the app override = this head counts as green',
     world: withRun('full-stack-e2e.yml', [run(100, { display_title: stackTitle({ app: HEAD }) })]),
     final: 'success',
+    stack: 'success',
   },
   {
     name: 'a second successful full-stack run of the head passes',
@@ -630,8 +771,9 @@ export const CASES = [
       w.runs['full-stack-e2e.yml'] = [run(301, { event: 'pull_request', display_title: stackTitle() })];
       w.jobs[301] = [job('Resolve heads'), job(stackJob())];
     }),
-    final: 'failure',
-    missing: 'full-stack-e2e.yml',
+    final: 'success',
+    stack: 'failure',
+    stackText: STACK_MISSING_TEXT,
   },
   {
     name: 'a green pull_request run of the review bot with the right name does not count',
@@ -1082,11 +1224,14 @@ export const CASES = [
     name: 'a description cut to 140 characters that is unchanged is not posted again',
     world: change((w) => {
       w.runs = {};
-      w.comments = [];
+      w.comments = [comment('alice', 'x', edited)];
       w.statuses = [
         status(
           'failure',
-          `Missing on this head: ${HEAVY.join(' ')} release-review cloudflare-security-review`.slice(0, 140),
+          `Missing on this head: ${BLOCKING.join(' ')} release-review: ${EDITED_TEXT} cloudflare-security-review: ${EDITED_TEXT}`.slice(
+            0,
+            140,
+          ),
         ),
       ];
     }),
@@ -1169,18 +1314,48 @@ function judge(c, got) {
   const expectedExit = c.exit ?? 0;
   const problems = [];
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
-  const onHead = got.statuses.filter((s) => s.sha === HEAD);
-  if (got.statuses.some((s) => s.context !== CONTEXT)) problems.push('a status with another context');
-  if (c.final === 'none' || c.final === 'unchanged') {
+  const gate = got.statuses.filter((s) => s.context === CONTEXT);
+  const stack = got.statuses.filter((s) => s.context === STACK_CONTEXT);
+  const onHead = gate.filter((s) => s.sha === HEAD);
+  if (got.statuses.some((s) => s.context !== CONTEXT && s.context !== STACK_CONTEXT)) {
+    problems.push('a status with another context');
+  }
+  if (got.statuses.some((s) => s.sha !== HEAD)) problems.push('a status on another commit');
+  if (c.final === 'none') {
     if (got.statuses.length > 0) problems.push(`statuses were set: ${JSON.stringify(got.statuses)}`);
+  } else if (c.final === 'unchanged') {
+    if (gate.length > 0) problems.push(`gate statuses were set: ${JSON.stringify(gate)}`);
   } else {
-    if (onHead.length !== 1) problems.push(`${onHead.length} statuses on the head, expected exactly one`);
+    if (onHead.length !== 1) problems.push(`${onHead.length} gate statuses on the head, expected exactly one`);
     const last = onHead[onHead.length - 1];
     if (last?.state !== c.final) problems.push(`the last status is ${last?.state}, expected ${c.final}`);
     if (c.missing && !String(last?.description).includes(c.missing)) {
       problems.push(`the description "${last?.description}" does not name ${c.missing}`);
     }
-    if (got.statuses.some((s) => s.sha !== HEAD)) problems.push('a status on another commit');
+    if (c.absent && String(last?.description).includes(c.absent)) {
+      problems.push(`the description "${last?.description}" names ${c.absent}`);
+    }
+  }
+  // The full-stack status: by default green where the gate judged, error where it stopped on an error.
+  const stackExpected = c.stack ?? ({ success: 'success', failure: 'success', error: 'error' }[c.final] || undefined);
+  if (stackExpected === 'unchanged') {
+    if (stack.length > 0) problems.push(`full-stack statuses were set: ${JSON.stringify(stack)}`);
+  } else if (stackExpected !== undefined) {
+    if (stack.length !== 1) problems.push(`${stack.length} full-stack statuses, expected exactly one`);
+    const posted = stack[0];
+    if (posted?.state !== stackExpected) {
+      problems.push(`the full-stack status is ${posted?.state}, expected ${stackExpected}`);
+    }
+    const text = String(posted?.description);
+    if (stackExpected !== 'error' && !text.endsWith(`; ${NOT_BLOCKING_TEXT}`)) {
+      problems.push(`the full-stack description "${text}" does not say that it does not block`);
+    }
+    if (c.stackText && !text.includes(c.stackText)) {
+      problems.push(`the full-stack description "${text}" does not hold ${c.stackText}`);
+    }
+    if (c.stackUrl && posted?.target_url !== c.stackUrl) {
+      problems.push(`the full-stack status links ${posted?.target_url}, expected ${c.stackUrl}`);
+    }
   }
   if (c.requests !== undefined && got.requests.length !== c.requests) {
     problems.push(`${got.requests.length} requests, expected ${c.requests}`);
@@ -1245,19 +1420,32 @@ test('release gate: the descriptions fit a commit status (140 characters)', () =
   const failing = runGate(change((w) => (w.runs = {})));
   for (const status of failing.statuses) assert.ok(status.description.length <= 140, status.description);
   assert.ok(failing.statuses.at(-1).description.startsWith('Missing on this head: '));
+  // Every text of the full-stack status fits as well.
+  const open = (id) => run(id, { display_title: stackTitle(), status: 'queued', conclusion: null });
+  const worlds = [
+    change((w) => (w.runs[STACK] = [open(100), open(1000000001), open(1000000002)])),
+    change((w) => (w.runs[STACK] = stackRun({ id: 1000000001, conclusion: 'startup_failure' }))),
+    change((w) => (w.runs[STACK] = [])),
+  ];
+  for (const world of worlds) {
+    for (const status of runGate(world).statuses) assert.ok(status.description.length <= 140, status.description);
+  }
 });
 
 test('release gate: a description over 140 characters is cut, and the cut text counts as unchanged', () => {
   const world = change((w) => {
     w.runs = {};
-    w.comments = [];
+    w.comments = [comment('alice', 'x', edited)];
   });
   const first = runGate(world);
-  const posted = first.statuses.at(-1);
+  const posted = first.statuses.filter((s) => s.context === CONTEXT).at(-1);
   assert.equal(posted.state, 'failure');
   assert.equal(posted.description.length, 140);
   const again = runGate({ ...world, statuses: [status(posted.state, posted.description)] });
-  assert.deepEqual(again.statuses, []);
+  assert.deepEqual(
+    again.statuses.filter((s) => s.context === CONTEXT),
+    [],
+  );
 });
 
 test('release gate: it starts no workflow, checks out nothing and reads the recorders only from the variable', () => {
@@ -1460,7 +1648,41 @@ export const MUTATIONS = [
     'true',
   ],
   ['the comparison with the newest status', 'if [ "$current" = "$wanted" ]; then', 'if false; then'],
-  ['the cut of the compared text', 'description="${3:0:140}" current wanted', 'description="$3" current wanted'],
+  ['the cut of the compared text', 'description="${3:0:140}" ctx=', 'description="$3" ctx='],
+  // The full-stack E2E: judged, reported in a status of its own, and never part of the gate's verdict.
+  ['the full-stack E2E does not block', "not_blocking='full-stack-e2e.yml'", "not_blocking=''"],
+  [
+    'the full-stack status is posted',
+    'post "$head" "$stack_state" "$stack_text" "$stack_context" "$stack_url"',
+    'true',
+  ],
+  [
+    'the context of the full-stack status',
+    "stack_context='Full-stack E2E (release, not blocking)'",
+    "stack_context=''",
+  ],
+  ['the context argument of a status', 'ctx="${4:-$context}"', 'ctx="$context"'],
+  ['the link argument of a status', 'url="${5:-$RUN_URL}"', 'url="$RUN_URL"'],
+  [
+    'the link to the full-stack run',
+    'stack_url="${RUN_URL%/actions/runs/*}/actions/runs/${id}"',
+    'stack_url="$RUN_URL"',
+  ],
+  [
+    'the link only to an existing full-stack run',
+    'if [ -n "$newest" ]; then\n      stack_url=',
+    'if true; then\n      stack_url=',
+  ],
+  [
+    'the error of the full-stack status',
+    `post "$judging" error 'The release gate could not judge this head; see the run' "$stack_context" || true`,
+    'true',
+  ],
+  ['a running full-stack run is pending', "result='pending'", "result='failure'"],
+  ['a green full-stack run is success', "result='success'", "result='failure'"],
+  ['a full-stack run is never success by default', "result='failure'\n", "result='success'\n"],
+  ['the not-blocking note', 'stack_text="${text}; does not block the release into main"', 'stack_text="$text"'],
+  ['the state in the full-stack text', 'text="Newest run ${id} on this head ended ${conclusion}"', "text=''"],
   [
     'only the newest status of the context',
     "'[.[] | select(.context == $context)][0] // {} | {state, description}'",

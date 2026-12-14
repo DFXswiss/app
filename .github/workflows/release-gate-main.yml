@@ -1,11 +1,19 @@
 # Release gate (main): stage 3 of the A38 test and review protocol (CONTRIBUTING.md, "Test and review protocol").
 #
-# Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
-# repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
-# This workflow judges that and sets the commit status `Release gate (main)` on the head of the release pull request:
-# `success` only when everything holds, `failure` with what is missing otherwise, and `error` when a run stops on an
-# error while it judges. A status is posted only when its state or its (140-character) text differs from the newest one.
-# It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
+# Before every merge of the release pull request staging -> main, on exactly its head, every blocking heavy suite of
+# this repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as
+# passed. This workflow judges that and sets the commit status `Release gate (main)` on the head of the release pull
+# request: `success` only when everything holds, `failure` with what is missing otherwise, and `error` when a run stops
+# on an error while it judges. A status is posted only when its state or its (140-character) text differs from the
+# newest one of its context. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
+#
+# The full-stack E2E does not block (owner decision of 2026-12-14: "die app darf nach production auch ohne dass die e2e
+# tests grün sind"). It is still started by hand on the head of staging for every release, and this workflow judges it
+# exactly as below, but posts its verdict as a status of its own, `Full-stack E2E (release, not blocking)`: `success`
+# only for a passing run, `pending` while a run at the head is open, `failure` for a failed, cancelled or missing run,
+# `error` when the gate stops on an error. No required check of main reads that status. What the owner ordered earlier
+# the same day stays: before the passkey wallet's entry points are switched on for all customers, the full end-to-end
+# coverage must be green.
 #
 # Fail closed:
 # - The required check of main is the commit status `Release gate (main)`, not a job of this workflow: a job that is
@@ -38,8 +46,8 @@
 # On a pull_request event the job also fails when the pull request's head is no longer the event's head.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
-# - every heavy suite of the A38 row of this repository has a successful run started by hand (workflow_dispatch) on
-#   that SHA in which every job succeeded (a skipped job is no evidence; no heavy suite of this repository has a skip it
+# - every heavy suite of the A38 row of this repository but the full-stack E2E (judged the same way, reported in its own
+#   status, not blocking) has a successful run started by hand (workflow_dispatch) on that SHA in which every job succeeded (a skipped job is no evidence; no heavy suite of this repository has a skip it
 #   proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have run
 #   on branch staging without an override but app = that SHA: its run name is
 #   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
@@ -182,32 +190,37 @@ jobs:
           context='Release gate (main)'
           # The heavy suites of this repository's row of the A38 test and review protocol, by workflow file.
           heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml'
+          # The heavy suites the gate judges and reports but that do not block it (owner decision 2026-12-14): each gets
+          # a status of its own, stack_context, which no required check of main reads.
+          not_blocking='full-stack-e2e.yml'
+          stack_context='Full-stack E2E (release, not blocking)'
           kinds='release-review cloudflare-security-review'
           login_re='^[A-Za-z0-9-]{1,39}$'
 
-          # Sets the status, cut to the 140 characters GitHub keeps, unless the newest status of this context on the
-          # commit already has that state and that exact (cut) text: a sweep every 15 minutes must not re-post the same
-          # verdict until the commit reaches GitHub's cap of 1000 statuses.
+          # Sets the status of a context (default: the gate's), cut to the 140 characters GitHub keeps, unless the
+          # newest status of that context on the commit already has that state and that exact (cut) text: a sweep every
+          # 15 minutes must not re-post the same verdict until the commit reaches GitHub's cap of 1000 statuses.
           post() {
-            local sha=$1 state=$2 description="${3:0:140}" current wanted
+            local sha=$1 state=$2 description="${3:0:140}" ctx="${4:-$context}" url="${5:-$RUN_URL}" current wanted
             current="$(gh api "repos/${REPO}/commits/${sha}/statuses?per_page=100" |
-              jq -c --arg context "$context" '[.[] | select(.context == $context)][0] // {} | {state, description}')"
+              jq -c --arg context "$ctx" '[.[] | select(.context == $context)][0] // {} | {state, description}')"
             wanted="$(jq -cn --arg state "$state" --arg description "$description" '{state: $state, description: $description}')"
             if [ "$current" = "$wanted" ]; then
-              echo "${sha}: the status is already ${state} with this text; not posted again."
+              echo "${sha}: the status ${ctx} is already ${state} with this text; not posted again."
               return 0
             fi
-            gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$context" \
-              -f description="$description" -f target_url="$RUN_URL" > /dev/null
+            gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$ctx" \
+              -f description="$description" -f target_url="$url" > /dev/null
           }
 
-          # A run that stops on an error while it judges a head sets the status error (once; compared like every
-          # status), so no earlier verdict of that head stays as it was.
+          # A run that stops on an error while it judges a head sets the status error on both contexts (once; compared
+          # like every status), so no earlier verdict of that head stays as it was.
           judging=''
           on_exit() {
             local code=$?
             if [ "$code" != 0 ] && [ -n "$judging" ]; then
               post "$judging" error 'The release gate could not judge this head; see the run' || true
+              post "$judging" error 'The release gate could not judge this head; see the run' "$stack_context" || true
             fi
           }
           trap on_exit EXIT
@@ -259,12 +272,16 @@ jobs:
           fi
           judging="$head"
           missing=()
+          stack_state=''
+          stack_text=''
+          stack_url="$RUN_URL"
 
           # 1. Every heavy suite: the newest counted run started by hand on exactly this head succeeded, every job of
           #    it succeeded, and no counted run at the head is still queued or running.
           #    Where a suite takes inputs, its run name (display_title) must show the inputs stage 3 needs: the
           #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
-          #    request into main.
+          #    request into main. A suite of not_blocking is judged the same way, but its verdict goes into its own
+          #    status (success, pending while a run is open, failure otherwise), never into the gate's.
           for file in $heavy; do
             case "$file" in
               full-stack-e2e.yml)
@@ -286,26 +303,43 @@ jobs:
             id="${newest%%$'\t'*}"
             conclusion="${newest#*$'\t'}"
             ok=''
+            result='failure'
+            text='No run by hand on this head with the run name stage 3 needs'
             if [ -n "$open" ]; then
+              result='pending'
+              text="Run ${open} on this head has not completed"
               echo "::notice::${file}: run ${open} at ${head} has not completed; the suite passes only once every run at the head has ended."
             elif [ -z "$newest" ]; then
               :
             elif [ "$conclusion" != 'success' ]; then
+              text="Newest run ${id} on this head ended ${conclusion}"
               echo "::notice::${file}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
             else
               jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
               # A skipped job counts as passed on GitHub; here it is no evidence.
               if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
+                text="Run ${id} has a job that did not succeed"
                 echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
               # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
               # job names the branch and every resolved commit.
               elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
+                text="Run ${id} did not test branch staging with the app at this head"
                 echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
               else
                 ok=1
+                result='success'
+                text="Run ${id} by hand on this head succeeded"
               fi
             fi
-            if [ -n "$ok" ]; then
+            if [[ " ${not_blocking} " == *" ${file} "* ]]; then
+              # Judged and reported, never part of the gate's verdict.
+              stack_state="$result"
+              stack_text="${text}; does not block the release into main"
+              if [ -n "$newest" ]; then
+                stack_url="${RUN_URL%/actions/runs/*}/actions/runs/${id}"
+              fi
+              echo "${file} (does not block): ${result}: ${text}"
+            elif [ -n "$ok" ]; then
               echo "${file}: a successful run by hand on ${head}"
             else
               echo "::warning::${file}: no successful run by hand on ${head} with the run name and jobs stage 3 needs."
@@ -386,8 +420,14 @@ jobs:
             esac
           done
 
+          # The full-stack E2E's own status, before the verdict: its real state on this head, never shown as success
+          # unless its run passed; no required check of main reads it.
+          if [ -n "$stack_state" ]; then
+            post "$head" "$stack_state" "$stack_text" "$stack_context" "$stack_url"
+          fi
+
           if [ "${#missing[@]}" -eq 0 ]; then
-            post "$head" success 'Every heavy suite, the release review and the Cloudflare security review passed on this head'
+            post "$head" success 'Every blocking heavy suite, the release review and the Cloudflare security review passed on this head'
             judging=''
             echo "#${NUMBER} ${head}: the release gate passes."
           else

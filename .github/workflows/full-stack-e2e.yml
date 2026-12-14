@@ -462,9 +462,11 @@ jobs:
         if: always()
         run: bash e2e-stack/scripts/down.sh
 
-  # Its name carries the branch and every commit that ran: the release gate into main (release-gate-main.yml) counts a
-  # run for the head of the release pull request only when this job,
-  # `Full-stack E2E (branch staging, app <that head>, api <sha>, wallet-api <sha>, front-api <sha>)`, succeeded.
+  # Its name carries the branch and every commit that ran: the release gate into main (release-gate-main.yml) shows a
+  # run for the head of the release pull request as green only when this job,
+  # `Full-stack E2E (branch staging, app <that head>, api <sha>, wallet-api <sha>, front-api <sha>)`, succeeded. It
+  # reports that in its status `Full-stack E2E (release, not blocking)`, which does not block the merge into main
+  # (owner decision 2026-12-14, CONTRIBUTING.md "Test and review protocol").
   result:
     name: Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})
     needs: [heads, api-image, images, shard]
