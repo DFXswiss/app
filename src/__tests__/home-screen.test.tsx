@@ -57,6 +57,7 @@ const mockState: {
   service?: string;
   isEmbedded: boolean;
   redirectPath?: string;
+  entryMode?: string;
   isInitialized: boolean;
   activeWallet?: string;
   suspend: boolean;
@@ -77,6 +78,7 @@ const mockState: {
   service: undefined,
   isEmbedded: false,
   redirectPath: undefined,
+  entryMode: undefined,
   isInitialized: true,
   activeWallet: undefined,
   suspend: false,
@@ -170,6 +172,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     service: mockState.service,
     isEmbedded: mockState.isEmbedded,
     redirectPath: mockState.redirectPath,
+    entryMode: mockState.entryMode,
     setRedirectPath: mockSetRedirectPath,
     closeServices: mockCloseServices,
   }),
@@ -328,6 +331,7 @@ function reset(): void {
   mockState.service = undefined;
   mockState.isEmbedded = false;
   mockState.redirectPath = undefined;
+  mockState.entryMode = undefined;
   mockState.isInitialized = true;
   mockState.activeWallet = undefined;
   mockState.suspend = false;
@@ -1221,6 +1225,8 @@ describe('HomeScreen page service', () => {
     reset();
     mockState.pages.onramper = realPage('onramper');
     mockState.pages.thorwallet = realPage('thorwallet');
+    // The customer came through the Onramper link: this page load brought the mode itself.
+    mockState.entryMode = 'onramper';
   });
 
   it('rejects a page the real feature tree does not have', () => {
@@ -1296,6 +1302,28 @@ describe('HomeScreen page service', () => {
     setup('/');
 
     expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+  });
+
+  it('shows the Onramper page for a mode an earlier visit stored, and still continues a sign-in there to /buy', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    // A visit without parameters, or the reload of the cleaned address: the mode comes from the store.
+    mockState.entryMode = undefined;
+    const stored = setup('/');
+
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    signIn(stored.container, 'metamaskrabby');
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+    stored.unmount();
+
+    // This page load brought another mode in its address; the page shown is not the one it asked for.
+    mockNavigate.mockReset();
+    mockState.entryMode = 'thorwallet';
+    setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it('skips the Onramper page to its service, not to an older return path', () => {

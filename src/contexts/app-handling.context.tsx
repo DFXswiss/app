@@ -231,6 +231,11 @@ interface AppHandlingContextInterface {
    * sign-in that starts before the DFX API answered carries the key too; after a failed one, the key kept before.
    */
   inviteKeyForSignIn: () => Promise<string | undefined>;
+  /**
+   * The `mode` this page load brought itself: in its address, or as an attribute of the widget. A `mode` an earlier
+   * visit stored is in `params.mode`, but not here. Kept in memory only, so a reload without the parameter has none.
+   */
+  entryMode?: string;
 }
 
 interface AppHandlingContextProps extends PropsWithChildren {
@@ -349,6 +354,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       ),
     ),
   );
+
+  // read before init removes the parameters from the address bar
+  const [entryMode] = useState(() => extractUrlParams(props.params).mode);
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -818,6 +826,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       invitePending: pendingInvite.pending,
       inviteRedeemed,
       inviteKeyForSignIn,
+      entryMode,
     }),
     [
       props.isWidget,
