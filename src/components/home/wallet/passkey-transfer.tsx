@@ -64,6 +64,21 @@ export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
   return typeof rate === 'object';
 }
 
+// The text of the Custom field: digits and a decimal separator as typed, every other character dropped, and the
+// leading zeros of a whole number ("012" is the rate 12). A separator is kept, so a fraction stays a fraction
+// ("2.5" never turns into the rate 25); Apply then asks for it, and @dfx.swiss/wallet refuses a rate that is no whole
+// number with the words of wallet-api's refusal (FeeRateOutOfRange).
+export function customFeeEntry(typed: string): string {
+  const kept = typed.replace(/[^\d.,]/g, '');
+  return /^\d+$/.test(kept) ? kept.replace(/^0+(?=\d)/, '') : kept;
+}
+
+// The rate Apply sends for the text of the Custom field: the whole number it names, or NaN for any other text (a
+// fraction, a lone separator), which @dfx.swiss/wallet refuses before wallet-api is asked.
+export function customFeeRate(entry: string): number {
+  return /^\d+$/.test(entry) ? Number(entry) : Number.NaN;
+}
+
 export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
   return isCustomFeeRate(a) ? isCustomFeeRate(b) && a.custom === b.custom : a === b;
 }
@@ -1200,7 +1215,7 @@ export function PasskeySendPanel({
   // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
   function applyCustom(): void {
     if (customEntry === '') return;
-    changeFee({ custom: Number(customEntry) });
+    changeFee({ custom: customFeeRate(customEntry) });
   }
 
   function selectDestination(value: string): void {
@@ -1656,8 +1671,7 @@ export function PasskeySendPanel({
                     autoComplete="off"
                     value={customEntry}
                     aria-describedby={fees?.custom ? customHintId : undefined}
-                    // Digits only, without leading zeros: "012" is the rate 12, as Apply sends it.
-                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+                    onChange={(event) => setCustomEntry(customFeeEntry(event.target.value))}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return;
                       event.preventDefault();

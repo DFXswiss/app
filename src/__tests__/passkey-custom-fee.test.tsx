@@ -23,6 +23,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { FeatureFlags } from '../config/feature-flags';
 import {
   CUSTOM_APPLY_HINT,
+  customFeeEntry,
+  customFeeRate,
   PasskeySendPanel,
   isCustomFeeRate,
   sameFeeRate,
@@ -114,6 +116,50 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(sameFeeRate('fast', { custom: 3 })).toBe(false);
   });
 
+  it('keeps a decimal separator in the field text and names a whole number only as a rate', () => {
+    expect(customFeeEntry('012')).toBe('12');
+    expect(customFeeEntry('000')).toBe('0');
+    expect(customFeeEntry('1a2')).toBe('12');
+    expect(customFeeEntry(' 7 ')).toBe('7');
+    // A fraction stays a fraction: never the rate 25.
+    expect(customFeeEntry('2.5')).toBe('2.5');
+    expect(customFeeEntry('2,5')).toBe('2,5');
+    expect(customFeeEntry('0.5')).toBe('0.5');
+    expect(customFeeRate('12')).toBe(12);
+    expect(customFeeRate('0')).toBe(0);
+    expect(customFeeRate('2.5')).toBeNaN();
+    expect(customFeeRate('2,5')).toBeNaN();
+    expect(customFeeRate('12.')).toBeNaN();
+    expect(customFeeRate('.')).toBeNaN();
+  });
+
+  it('applies a fraction as no rate, so it is refused, never as the digits run together', async () => {
+    FeatureFlags.walletCustomFee = true;
+    // @dfx.swiss/wallet refuses a rate that is no whole number (invalid-fee-rate); the mock answers each Apply so.
+    const refusal = () => Object.assign(new Error('Invalid fee rate: NaN'), { code: 'invalid-fee-rate' });
+    const { send } = reviewingSend([REVIEW, refusal(), refusal()]);
+    await renderSend(send);
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    const field = screen.getByLabelText('Fee rate (sat/vB)');
+    for (const typed of ['2.5', '2,5']) {
+      fireEvent.change(field, { target: { value: typed } });
+      expect(field).toHaveValue(typed);
+      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+      await waitFor(() =>
+        expect(send).toHaveBeenLastCalledWith(
+          { destination: ADDR, amount: '15000', feeRate: { custom: Number.NaN } },
+          expect.any(Function),
+        ),
+      );
+    }
+    expect(send.mock.calls.map(([input]) => input.feeRate)).not.toContainEqual({ custom: 25 });
+    // Refused in wallet-api's words; the fraction stays in the field and nothing can be confirmed.
+    expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+    expect(field).toHaveValue('2,5');
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+  });
+
   it('shows exactly the three choices of today with the switch off', async () => {
     FeatureFlags.walletCustomFee = false;
     const { send } = reviewingSend([REVIEW]);
@@ -170,7 +216,7 @@ describe('the custom fee rate on "Check the payment"', () => {
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(send).toHaveBeenCalledTimes(1);
     // Digits only; the bounds are wallet-api's, so a number above them is kept as typed.
-    fireEvent.change(field, { target: { value: '1a2.' } });
+    fireEvent.change(field, { target: { value: '1a2' } });
     expect(field).toHaveValue('12');
     expect(apply).toHaveClass('bg-dfxBlue-800', 'text-white');
     // Only Enter applies from the field; another key prepares nothing.
