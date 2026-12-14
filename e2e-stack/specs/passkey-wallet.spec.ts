@@ -28,7 +28,8 @@
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account, and the wallet's own pages /wallet/buy and /wallet/sell (the tiles
  * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, a failed sign-in
- * of the page is tried again, the IBAN is chosen in the sell page's dialog, a sell is paid by the wallet itself to the
+ * of the page is tried again, the IBAN is chosen in the sell page's dialog, the sell page shows its form with the
+ * wallet account's IBAN when a DFX session of another account was open before, a sell is paid by the wallet itself to the
  * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
  * again once with Try again), and an address of another network. The texts are those of
  * M-14: the entry wording of the choice, and for wallet-api's answers without a sentence of its own the
@@ -1627,6 +1628,82 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
     await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  test("/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+
+    // The wallet's first visit to the sell page signs it in to DFX; its account then gets an IBAN of its own.
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell over another session');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address]);
+    const walletUser = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [address],
+      30000,
+    );
+    trackRow('user_data', walletUser.userDataId);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [
+      walletUser.userDataId,
+    ]);
+    await ensurePersonalDataComplete(walletUser.userDataId, {});
+    const walletJwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    expect(walletJwt).toBeTruthy();
+    await createBankAccount(walletJwt as string, { iban: TEST_IBAN, label: 'Wallet own BA' });
+
+    // Another DFX account, with an IBAN of its own, signs in by mail in this browser before the wallet opens again.
+    const email = testEmail('passkey-sell-other-session');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [mailAccount.id]);
+    await ensurePersonalDataComplete(mailAccount.id, {});
+    await createBankAccount(mailSession, { iban: TEST_COUNTERPARTY_IBAN, label: 'Other account BA' });
+
+    // The page starts with the mail account's session, which loads that account's IBANs; then the wallet opens.
+    const accountLists: string[] = [];
+    page.on('response', async (response) => {
+      if (new URL(response.url()).pathname !== '/v1/bankAccount' || response.request().method() !== 'GET') return;
+      accountLists.push(await response.text().catch(() => ''));
+    });
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect
+      .poll(() => accountLists.some((list) => list.includes('Other account BA')), { timeout: 30_000 })
+      .toBe(true);
+    await loginWallet(page);
+
+    // The sell tile signs the wallet in over that session; the page shows the form with the wallet account's IBAN.
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address, address]);
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+    await expect(sell.getByTestId('sell-form-load-failed')).toHaveCount(0);
+    const ibanButton = sell.getByRole('button').filter({ hasText: 'Wallet own BA' });
+    await expect(ibanButton).toBeVisible({ timeout: 30_000 });
+    await expect(sell.getByText('Other account BA')).toHaveCount(0);
+    await ibanButton.click();
+    const ibanDialog = page.getByRole('dialog', { name: 'Select payment account' });
+    await expect(ibanDialog.getByText('Wallet own BA')).toBeVisible();
+    await expect(ibanDialog.getByText('Other account BA')).toHaveCount(0);
     expect(await shownAddresses(page)).toEqual([]);
   });
 

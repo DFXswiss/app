@@ -2153,26 +2153,90 @@ describe('SellScreen', () => {
         expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
       });
 
-      it('drops an answer of a load that ended after the page closed', async () => {
-        const accounts = deferred<any[]>();
-        const failing = deferred<any[]>();
-        const currencies = deferred<any[]>();
-        const failingCurrencies = deferred<any[]>();
+      // Races of two loads on the open page: the answer of the load that was replaced never counts.
+      const account7 = { id: 7, iban: 'CH4431999123000889012', active: true };
+      const account8 = { id: 8, iban: 'DE02120300000000202051', active: true };
+
+      function switchToAccount8(view: ReturnType<typeof renderWallet>): void {
+        mockSession = { address: WALLET_LOGIN, account: 8 };
+        view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      }
+
+      it('ignores the failure of the bank account load of the account signed in before', async () => {
+        mockHasBankAccount = false;
+        const load7 = deferred<any[]>();
+        const load8 = deferred<any[]>();
+        mockGetAccounts.mockReturnValueOnce(load7.promise).mockReturnValueOnce(load8.promise);
+        const view = renderWallet();
+        await settle();
+        switchToAccount8(view);
+        await settle();
+        expect(mockGetAccounts).toHaveBeenCalledTimes(2);
+        await act(async () => load7.reject(new Error('late')));
+        await settle();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
+        expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        await act(async () => load8.resolve([account8]));
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+        expect(lastSelectorAccounts()).toEqual([account8]);
+      });
+
+      it('ignores the accounts of the account signed in before when they arrive last', async () => {
+        mockHasBankAccount = false;
+        const load7 = deferred<any[]>();
+        const load8 = deferred<any[]>();
+        mockGetAccounts.mockReturnValueOnce(load7.promise).mockReturnValueOnce(load8.promise);
+        const view = renderWallet();
+        await settle();
+        switchToAccount8(view);
+        await settle();
+        await act(async () => load8.resolve([account8]));
+        await flushQuote();
+        await act(async () => load7.resolve([account7]));
+        await flushQuote();
+        expect(screen.queryByTestId('sell-form-loading')).not.toBeInTheDocument();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+        expect(lastSelectorAccounts()).toEqual([account8]);
+      });
+
+      // The currencies load again on Try again (shown here for a failed bank account load) while the first one runs.
+      async function startSecondCurrencyLoad(first: Promise<any[]>, second: Promise<any[]>): Promise<void> {
         mockContextCurrencies = undefined;
-        mockGetCurrencies.mockReturnValueOnce(currencies.promise).mockReturnValueOnce(failingCurrencies.promise);
-        mockGetAccounts.mockReturnValueOnce(accounts.promise).mockReturnValueOnce(failing.promise);
-        const first = renderWallet();
-        first.unmount();
-        const second = renderWallet();
-        second.unmount();
+        mockGetCurrencies.mockReturnValueOnce(first).mockReturnValueOnce(second);
+        mockGetAccounts.mockRejectedValueOnce(new Error('boom'));
+        renderWallet();
+        await settle();
+        expect(screen.getByTestId('sell-form-load-failed')).toBeInTheDocument();
         await act(async () => {
-          accounts.resolve([{ ...bankAccount, active: true }]);
-          failing.reject(new Error('late'));
-          currencies.resolve(mockCurrencies);
-          failingCurrencies.reject(new Error('late'));
+          screen.getByRole('button', { name: 'Try again' }).click();
         });
         await settle();
+        expect(mockGetCurrencies).toHaveBeenCalledTimes(2);
+      }
+
+      it('ignores the failure of a currency load that Try again replaced', async () => {
+        const first = deferred<any[]>();
+        const second = deferred<any[]>();
+        await startSecondCurrencyLoad(first.promise, second.promise);
+        await act(async () => first.reject(new Error('late')));
+        await settle();
+        expect(screen.getByTestId('sell-form-loading')).toBeInTheDocument();
         expect(screen.queryByTestId('sell-form-load-failed')).not.toBeInTheDocument();
+        await act(async () => second.resolve(mockCurrencies));
+        await flushQuote();
+        expect(screen.getByTestId('input-amount')).toBeInTheDocument();
+      });
+
+      it('ignores the currencies of a load that Try again replaced when they arrive last', async () => {
+        const first = deferred<any[]>();
+        const second = deferred<any[]>();
+        await startSecondCurrencyLoad(first.promise, second.promise);
+        await act(async () => second.resolve(mockCurrencies));
+        await flushQuote();
+        await act(async () => first.resolve([eur]));
+        await flushQuote();
+        expect(screen.getByTestId('dropdown-currency')).toHaveTextContent('CHF');
       });
 
       it('loads the currencies itself when the app has none, and offers only the sellable ones', async () => {
