@@ -1,54 +1,67 @@
-# Release gate (main): stage 3 of the A38 test and review protocol (CONTRIBUTING.md, "Test and review protocol").
+# release gate: stage 3 of the test and review protocol (CONTRIBUTING.md, "Test and review protocol").
 #
 # Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
-# This workflow judges that and sets the commit status `Release gate (main)` on the head of the release pull request:
-# `success` only when everything holds, `failure` with what is missing otherwise, and `error` when a run stops on an
-# error while it judges. A status is posted only when its state or its (140-character) text differs from the newest one.
-# It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
+# This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
+# overall (owner decision 2026-12-14: what a person sees on the release pull request is each suite's own state, and no
+# name there carries the protocol's code name):
+# - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
+#   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
+#   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
+#   counted run is queued, waiting or in progress, `success` when the newest counted run and every job of it succeeded
+#   (and the full-stack run tested staging with the app at the head), `failure` "failed: <conclusion>; start a new run by
+#   hand" otherwise;
+# - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
+#   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
+# - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
+#   `pending` otherwise, and `error` when a run stops on an error while it judges.
+# A status is posted only when its state, its (140-character) text or its link differs from the newest one of its
+# context. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
 #
 # Fail closed:
-# - The required check of main is the commit status `Release gate (main)`, not a job of this workflow: a job that is
-#   skipped counts as passed on GitHub, a status that was never set does not. A pull request into main that is no
-#   release pull request is never judged and so never gets this status, and stays unmergeable.
+# - The required check of main is the commit status `release gate`, not a job of this workflow: a job that is skipped
+#   counts as passed on GitHub, a status that was never set does not. A pull request into main that is no release pull
+#   request is never judged and so never gets this status, and stays unmergeable. No job of any workflow is named like
+#   one of the statuses above, so no job is named `release gate` (scripts/checks/ci-start-rule.test.mjs).
 # - A new head of the release pull request has no status until a run judges it, and a run that stops on an error
 #   sets `error`: neither lets the merge through. On a pull_request event the judging job never ends green without a
 #   passing judgement: it fails when the gate fails, when the pull request is closed, not into main or no release pull
-#   request (compared case-sensitively), and when its head moved since the event, so the run that a ruleset "Require
-#   workflows to pass" requires is red until the gate passes.
-# - No job of any workflow in this repository is named `Release gate (main)`, and no other workflow file on develop but
-#   the pinned A38 guard (its own A38 status) may write commit statuses (scripts/checks/ci-start-rule.test.mjs).
+#   request (compared case-sensitively), and when its head moved since the event; while the gate is pending it cancels
+#   its own run (the run ends `cancelled`, which a ruleset "Require workflows to pass" does not accept), and fails if the
+#   cancellation does not take effect. A person re-runs that run once every item is in.
+# - No other workflow file on develop but the pinned guard (its own status) may write commit statuses
+#   (scripts/checks/ci-start-rule.test.mjs).
 #
 # Forged statuses, stated plainly: any account that can push a branch to this repository can add a workflow on that
-# branch (for example with a pull_request or push trigger) that posts the status `Release gate (main)` = success with
-# the token of GitHub Actions, so with the same source as this gate. The test above sees only the files of the branch it
+# branch (for example with a pull_request or push trigger) that posts the status `release gate` = success with the
+# token of GitHub Actions, so with the same source as this gate. The test above sees only the files of the branch it
 # runs on. Against that the admin settings of CONTRIBUTING.md ("Test and review protocol") require, besides the status
 # with source GitHub Actions, a ruleset "Require workflows to pass" pinned to this file on the default branch: its run on
-# the release pull request's own pull_request event into main judges from the reviewed file and its job fails while
-# stage 3 does not hold, so that run, not the status, carries the verdict. Where that ruleset is not available, the gate
-# does not hold against a forged status. Gap: on a pull request into main that is no release pull request every job here
-# is skipped (no runner before Review 1), which a required workflow counts as passed; only the rule that a person merges
-# into main holds such a pull request with a forged status, until the owner allows a fail-closed run for every pull
-# request into main. The one exception is a same-repository branch named like staging in another case (`Staging`): the
-# job conditions compare case-insensitively, so its jobs run, and the job evaluate, which compares case-sensitively,
-# fails that run instead of ending green. Second gap: the required run judges at its pull_request event. A change after that run passed (a
-# fail record, an edited record of a recorder, a deleted record) turns the head red only through the status, which is
-# forgeable as above; this gate does not re-run that required run (it starts no workflow). Before merging, the person
-# who merges re-runs the required run of the head, or judges the head's records and status themselves.
-# On a pull_request event the job also fails when the pull request's head is no longer the event's head.
+# the release pull request's own pull_request event into main judges from the reviewed file and its job fails, or
+# cancels itself, while stage 3 does not hold, so that run, not the status, carries the verdict. Where that ruleset is
+# not available, the gate does not hold against a forged status. Gap: on a pull request into main that is no release
+# pull request every job here is skipped (no runner before Review 1), which a required workflow counts as passed; only
+# the rule that a person merges into main holds such a pull request with a forged status, until the owner allows a
+# fail-closed run for every pull request into main. The one exception is a same-repository branch named like staging in
+# another case (`Staging`): the job conditions compare case-insensitively, so its jobs run, and the job evaluate, which
+# compares case-sensitively, fails that run instead of ending green. Second gap: the required run judges at its
+# pull_request event. A change after that run passed (a fail record, an edited record of a recorder, a deleted record)
+# turns the head red only through the status, which is forgeable as above; this gate does not re-run that required run
+# (it starts no workflow). Before merging, the person who merges re-runs the required run of the head, or judges the
+# head's records and statuses themselves.
 #
 # What passes, for the head SHA of the release pull request (head branch staging of this repository, base main):
-# - every heavy suite of the A38 row of this repository has a successful run started by hand (workflow_dispatch) on
-#   that SHA in which every job succeeded (a skipped job is no evidence; no heavy suite of this repository has a skip it
-#   proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have run
-#   on branch staging without an override but app = that SHA: its run name is
+# - every heavy suite of this repository's row of the protocol has a successful run started by hand (workflow_dispatch)
+#   on that SHA in which every job succeeded (a skipped job is no evidence; no heavy suite of this repository has a skip
+#   it proves legitimate): `gh workflow run <file> --ref staging` while staging is at that SHA. Full-stack E2E must have
+#   run on branch staging without an override but app = that SHA: its run name is
 #   `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or `app <sha>`), and its summary job
 #   `Full-stack E2E (branch staging, app <sha>, api ...` (`-f branch=staging`, or also `-f app=<sha>`). The review bot
 #   must have reviewed this pull request into main: its run name is `PR Review Bot #<number> into main`
 #   (`-f pr_number=<number> -f base_ref=main`). Of the counted runs at that SHA (by hand, this repository, that run
 #   name) only the newest decides, by the start of its latest attempt, then by id: a failed or cancelled newest run
 #   fails the suite, an older success does not count, and while any counted run (also a re-run) is queued or running
-#   the suite fails until it ends; a new successful run, or a successful re-run, at the head replaces a failed one;
+#   the suite is pending until it ends; a new successful run, or a successful re-run, at the head replaces a failed one;
 # - a comment on the release pull request records the release review, and one the Cloudflare security review, as passed
 #   for that SHA, each with exactly one line
 #   `<!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-char sha>","result":"pass"} -->`
@@ -58,7 +71,7 @@
 #   block a release. A recorder's comment is a blocked entry for both kinds when it was edited or posted through an App
 #   (the API shows no earlier body, so an edit may have removed or broken a fail record: "edited record - post a new
 #   record comment"), when not every mention of the marker is an exact, well-formed record ("malformed record - post a
-#   new record comment"), or when it holds a record together with the A38 review marker ("record in a review comment -
+#   new record comment"), or when it holds a record together with the review marker ("record in a review comment -
 #   post a new record comment"). Otherwise each of its well-formed records for that SHA is a pass or fail entry of its
 #   kind; a pass or fail counts only from a user (type User) with write, maintain or admin permission on this
 #   repository. Per kind only each recorder's newest entry counts, so a recorder corrects their own record, or lifts
@@ -78,13 +91,14 @@
 #   run whose jobs are skipped (no runner);
 # - a heavy suite started by hand on staging completes (the pull request of the run, or else the open release pull
 #   request, found through the API);
-# - every 15 minutes, a sweep of the open release pull request (it also catches every other change of the records);
+# - every 15 minutes, a sweep of the open release pull request (it also catches every other change of the records and
+#   a heavy run that started since);
 # - by hand from the default branch: `gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop
 #   [-f pr=<number>]`; a dispatch on any other ref judges nothing.
 # On a comment, a completed heavy suite and the sweep the workflow runs from the default branch, so a change to it acts
 # there only after its merge.
 
-name: Release gate (main)
+name: release gate
 
 on:
   pull_request:
@@ -150,25 +164,27 @@ jobs:
     needs: resolve
     if: needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
         number: ${{ fromJSON(needs.resolve.outputs.numbers || '[]') }}
     # One judgement at a time per pull request number, for every trigger: no workflow-level group (a skipped run of
-    # another comment would enter it), and no cancel-in-progress (a running judgement ends and sets its status; a newer
-    # one replaces only a waiting one and reads the state again). A run without a number gets a group of its own.
+    # another comment would enter it), and no cancel-in-progress (a running judgement ends and sets its statuses; a
+    # newer one replaces only a waiting one and reads the state again). A run without a number gets a group of its own.
     concurrency:
       group: ${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}
       cancel-in-progress: false
+    # actions: write only so that the release pull request's own pull_request run can cancel itself while the gate is
+    # pending (the script starts, re-runs and cancels no other run).
     permissions:
-      actions: read
+      actions: write
       contents: read
       issues: read
       pull-requests: read
       statuses: write
     steps:
-      - name: Set the status on the head of the release pull request
+      - name: Set the statuses on the head of the release pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
@@ -176,38 +192,72 @@ jobs:
           EVENT: ${{ github.event_name }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           RECORDERS: ${{ vars.A38_RELEASE_RECORDERS }}
+          RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          context='Release gate (main)'
-          # The heavy suites of this repository's row of the A38 test and review protocol, by workflow file.
+          context='release gate'
+          # The heavy suites of this repository's row of the test and review protocol, by workflow file.
           heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml'
           kinds='release-review cloudflare-security-review'
           login_re='^[A-Za-z0-9-]{1,39}$'
+          # The name of an item in its status context `release gate / <name>`: a heavy suite by its workflow name.
+          item_name() {
+            case "$1" in
+              full-stack-e2e.yml) echo 'Full-stack E2E' ;;
+              visual.yml) echo 'Visual regression' ;;
+              codeql.yml) echo 'CodeQL Advanced' ;;
+              pr-review-bot.yml) echo 'PR Review Bot' ;;
+              handbook-check.yaml) echo 'Handbook Build Check' ;;
+              release-review) echo 'release review' ;;
+              cloudflare-security-review) echo 'Cloudflare security review' ;;
+              *) return 1 ;;
+            esac
+          }
+          if ! [[ "${RUN_ID:-}" =~ ^[1-9][0-9]*$ ]] || [ "${RUN_URL:-}" != "https://github.com/${REPO}/actions/runs/${RUN_ID}" ]; then
+            echo '::error::RUN_ID and RUN_URL do not name this run.'
+            exit 1
+          fi
+          runs_url="${RUN_URL%/*}"
 
-          # Sets the status, cut to the 140 characters GitHub keeps, unless the newest status of this context on the
-          # commit already has that state and that exact (cut) text: a sweep every 15 minutes must not re-post the same
-          # verdict until the commit reaches GitHub's cap of 1000 statuses.
+          # Sets the status of a context, its text cut to the 140 characters GitHub keeps, unless the newest status of
+          # that context on the commit already has that state, that exact (cut) text and that link: a sweep every 15
+          # minutes must not re-post the same verdict until the commit reaches GitHub's cap of 1000 statuses. Every text
+          # is fixed here or built from checked numbers, file names and GitHub's own conclusion words.
           post() {
-            local sha=$1 state=$2 description="${3:0:140}" current wanted
-            current="$(gh api "repos/${REPO}/commits/${sha}/statuses?per_page=100" |
-              jq -c --arg context "$context" '[.[] | select(.context == $context)][0] // {} | {state, description}')"
-            wanted="$(jq -cn --arg state "$state" --arg description "$description" '{state: $state, description: $description}')"
-            if [ "$current" = "$wanted" ]; then
-              echo "${sha}: the status is already ${state} with this text; not posted again."
+            local sha=$1 name=$2 state=$3 description="${4:0:140}" target=$5 same
+            # The combined status lists the newest status of each context.
+            same="$(gh api "repos/${REPO}/commits/${sha}/status?per_page=100" |
+              jq -r --arg context "$name" --arg state "$state" --arg description "$description" --arg target "$target" \
+                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description and .target_url == $target')"
+            if [ "$same" = 'true' ]; then
+              echo "${sha} ${name}: already ${state} with this text and link; not posted again."
               return 0
             fi
-            gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$context" \
-              -f description="$description" -f target_url="$RUN_URL" > /dev/null
+            gh api -X POST "repos/${REPO}/statuses/${sha}" -f state="$state" -f context="$name" \
+              -f description="$description" -f target_url="$target" > /dev/null
           }
 
-          # A run that stops on an error while it judges a head sets the status error (once; compared like every
-          # status), so no earlier verdict of that head stays as it was.
+          # The items of the overall status: each posts its own status and counts as failed or waiting.
+          failed=''
+          waiting=''
+          item() {
+            local sha=$1 name=$2 state=$3 description=$4 target=$5
+            post "$sha" "${context} / ${name}" "$state" "$description" "$target"
+            case "$state" in
+              success) ;;
+              failure) failed="${failed:+${failed}, }${name}" ;;
+              *) waiting="${waiting:+${waiting}, }${name}" ;;
+            esac
+          }
+
+          # A run that stops on an error while it judges a head sets the overall status error (once; compared like
+          # every status), so no earlier verdict of that head stays as it was.
           judging=''
           on_exit() {
             local code=$?
             if [ "$code" != 0 ] && [ -n "$judging" ]; then
-              post "$judging" error 'The release gate could not judge this head; see the run' || true
+              post "$judging" "$context" error 'The release gate could not judge this head; see the run' "$RUN_URL" || true
             fi
           }
           trap on_exit EXIT
@@ -258,7 +308,6 @@ jobs:
             exit 1
           fi
           judging="$head"
-          missing=()
 
           # 1. Every heavy suite: the newest counted run started by hand on exactly this head succeeded, every job of
           #    it succeeded, and no counted run at the head is still queued or running.
@@ -266,11 +315,17 @@ jobs:
           #    full-stack E2E on branch staging without an override but app = this head, the review bot for this pull
           #    request into main.
           for file in $heavy; do
+            name="$(item_name "$file")"
+            start="gh workflow run ${file} --ref staging"
             case "$file" in
               full-stack-e2e.yml)
                 titles="$(jq -cn --arg head "$head" '["Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)", "Full-stack E2E (branch staging, app \($head), wallet-api -, front-api -, backend -)"]')"
+                start="${start} -f branch=staging"
                 ;;
-              pr-review-bot.yml) titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')" ;;
+              pr-review-bot.yml)
+                titles="$(jq -cn --arg number "$NUMBER" '["PR Review Bot #\($number) into main"]')"
+                start="${start} -f pr_number=${NUMBER} -f base_ref=main"
+                ;;
               *) titles='null' ;;
             esac
             # Every run by hand at this head, whatever its state: a failed, cancelled, queued or running run (also a
@@ -278,38 +333,51 @@ jobs:
             runs="$(gh api --paginate "repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100" | jq -s '[.[].workflow_runs[]]')"
             # The counted runs: started by hand in this repository on exactly this head, with the run name stage 3 needs.
             counted="$(jq -c --arg head "$head" --arg repo "$REPO" --argjson titles "$titles" '[.[] | select(.head_sha == $head and .event == "workflow_dispatch" and .head_repository.full_name == $repo and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t))))]' <<< "$runs")"
-            # A counted run that has not completed (queued, waiting, in progress, also a re-run) fails the suite until it
-            # ends. Otherwise only the newest counted run decides, by the start of its latest attempt (a re-run starts
-            # anew), then by id: it must have succeeded; a failed or cancelled newest run is never passed over.
-            open="$(jq -r '[.[] | select(.status != "completed") | .id] | join(" ")' <<< "$counted")"
+            # A counted run that has not completed (queued, waiting, in progress, also a re-run) keeps the suite pending
+            # until it ends. Otherwise only the newest counted run decides, by the start of its latest attempt (a re-run
+            # starts anew), then by id: it must have succeeded; a failed or cancelled newest run is never passed over.
+            open="$(jq -r '[.[] | select(.status != "completed")] | max_by(.id) // empty | [.id, (.run_attempt // 1)] | @tsv' <<< "$counted")"
             newest="$(jq -r 'sort_by([(.run_started_at // ""), .id]) | last // empty | [.id, (.conclusion // "none")] | @tsv' <<< "$counted")"
-            id="${newest%%$'\t'*}"
-            conclusion="${newest#*$'\t'}"
-            ok=''
             if [ -n "$open" ]; then
-              echo "::notice::${file}: run ${open} at ${head} has not completed; the suite passes only once every run at the head has ended."
-            elif [ -z "$newest" ]; then
-              :
-            elif [ "$conclusion" != 'success' ]; then
-              echo "::notice::${file}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
-            else
-              jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
-              # A skipped job counts as passed on GitHub; here it is no evidence.
-              if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
-                echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
-              # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
-              # job names the branch and every resolved commit.
-              elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
-                echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
-              else
-                ok=1
+              IFS=$'\t' read -r id attempt <<< "$open"
+              if ! [[ "$id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]; then
+                echo "::error::${file}: a run at ${head} has no numeric id or attempt."
+                exit 1
               fi
+              echo "::notice::${file}: run ${id} at ${head} has not completed; the suite is pending until every run at the head has ended."
+              item "$head" "$name" pending "running (attempt ${attempt})" "${runs_url}/${id}"
+              continue
             fi
-            if [ -n "$ok" ]; then
-              echo "${file}: a successful run by hand on ${head}"
+            if [ -z "$newest" ]; then
+              echo "::notice::${file}: no run by hand on ${head} with the run name stage 3 needs."
+              item "$head" "$name" pending "not started - start by hand: ${start}" "$RUN_URL"
+              continue
+            fi
+            IFS=$'\t' read -r id conclusion <<< "$newest"
+            if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+              echo "::error::${file}: a run at ${head} has no numeric id."
+              exit 1
+            fi
+            # GitHub's conclusion words only (failure, cancelled, timed_out, skipped, ...); anything else is named unknown.
+            [[ "$conclusion" =~ ^[a-z_]{1,30}$ ]] || conclusion='unknown'
+            if [ "$conclusion" != 'success' ]; then
+              echo "::notice::${file}: the newest run ${id} at ${head} ended ${conclusion}; an older run does not count."
+              item "$head" "$name" failure "failed: ${conclusion}; start a new run by hand" "${runs_url}/${id}"
+              continue
+            fi
+            jobs="$(gh api "repos/${REPO}/actions/runs/${id}/jobs?filter=latest&per_page=100")"
+            # A skipped job counts as passed on GitHub; here it is no evidence.
+            if ! jq -e '(.jobs | length) > 0 and all(.jobs[]; .conclusion == "success")' <<< "$jobs" > /dev/null; then
+              echo "::notice::${file}: run ${id} has a job that did not succeed (a skipped job is no evidence)."
+              item "$head" "$name" failure 'failed: a job did not succeed; start a new run by hand' "${runs_url}/${id}"
+            # The full-stack run tested branch staging with the app at this head, not only its harness: its summary
+            # job names the branch and every resolved commit.
+            elif [ "$file" = 'full-stack-e2e.yml' ] && ! jq -e --arg prefix "Full-stack E2E (branch staging, app ${head}, api " 'any(.jobs[]; .name | startswith($prefix))' <<< "$jobs" > /dev/null; then
+              echo "::notice::${file}: run ${id} did not test branch staging with the app at ${head}."
+              item "$head" "$name" failure 'failed: did not test branch staging with the app at this head; start a new run by hand' "${runs_url}/${id}"
             else
-              echo "::warning::${file}: no successful run by hand on ${head} with the run name and jobs stage 3 needs."
-              missing+=("$file")
+              echo "${file}: a successful run by hand on ${head}"
+              item "$head" "$name" success 'passed on this head' "${runs_url}/${id}"
             fi
           done
 
@@ -319,9 +387,9 @@ jobs:
           # `blocked` entry for both kinds (kind "*") when it was edited or posted through an App (the API shows no
           # earlier body, so an edit may have removed or broken a fail record), when not every mention of the marker
           # A38-RELEASE-RECORD:v1 is an exact, well-formed record (a JSON object with a known kind, a 40-character head
-          # and the result pass or fail), or when it holds a record together with the A38 review marker (a release
-          # record belongs in a comment of its own). Otherwise each of its well-formed records for this head is a
-          # pass or fail entry of its kind; a well-formed record of another head is ignored.
+          # and the result pass or fail), or when it holds a record together with the review marker (a release record
+          # belongs in a comment of its own). Otherwise each of its well-formed records for this head is a pass or
+          # fail entry of its kind; a well-formed record of another head is ignored.
           entries="$(jq -c --argjson recorders "$recorders" --arg head "$head" 'def wellformed: type == "object" and (.kind == "release-review" or .kind == "cloudflare-security-review") and (.result == "pass" or .result == "fail") and (.head | if type == "string" then test("^[0-9a-f]{40}$") else false end);
             [.[] | ((.user.login // "") | ascii_downcase) as $l | select($recorders | any(.[]; . == $l))
             | .id as $id | (.user.type // "") as $type | (.body // "") as $b
@@ -358,11 +426,12 @@ jobs:
             esac
           done < <(jq -r '[.[] | select(.result != "blocked")] | unique_by([.login, .type]) | .[] | [.login, .type] | @tsv' <<< "$entries")
           for kind in $kinds; do
+            name="$(item_name "$kind")"
             # Per listed recorder only the newest entry for the kind counts (a blocked entry counts for both kinds;
             # within one comment blocked beats fail beats pass): a pass or fail of a trusted recorder, or a block of any
             # listed recorder. A recorder lifts their own block, or corrects their own record, with a newer clean
             # record; another recorder's record never does. The kind fails when any recorder's newest entry is fail or
-            # blocked, and passes only when none is and at least one is pass.
+            # blocked, passes only when none is and at least one is pass, and is pending otherwise.
             verdict="$(jq -r --arg kind "$kind" --argjson trusted "$trusted" '[.[] | select((.kind == $kind or .kind == "*") and (.result == "blocked" or (.login as $l | $trusted | any(.[]; . == $l))))]
               | group_by(.login) | map(max_by([.id, (.result as $r | {"pass": 0, "fail": 1, "blocked": 2}[$r])])) as $n
               | if any($n[]; .result == "fail") then "fail"
@@ -372,29 +441,51 @@ jobs:
             case "${verdict%%$'\t'*}" in
               fail)
                 echo "::warning::${kind}: a listed recorder's newest record for ${head} is fail."
-                missing+=("${kind} failed")
+                item "$head" "$name" failure 'recorded as failed' "$RUN_URL"
                 ;;
               blocked)
                 echo "::warning::${kind}: a listed recorder's newest entry is a blocked comment (${verdict#*$'\t'}); that recorder lifts it with a newer clean record."
-                missing+=("${kind}: ${verdict#*$'\t'}")
+                item "$head" "$name" failure "${verdict#*$'\t'}" "$RUN_URL"
                 ;;
-              pass) echo "${kind}: recorded as passed for ${head}" ;;
+              pass)
+                echo "${kind}: recorded as passed for ${head}"
+                item "$head" "$name" success 'recorded as passed' "$RUN_URL"
+                ;;
               *)
-                echo "::warning::${kind}: no record of a pass by a listed recorder for ${head}."
-                missing+=("$kind")
+                echo "::notice::${kind}: no record of a pass by a listed recorder for ${head} yet."
+                item "$head" "$name" pending 'not recorded yet' "$RUN_URL"
                 ;;
             esac
           done
 
-          if [ "${#missing[@]}" -eq 0 ]; then
-            post "$head" success 'Every heavy suite, the release review and the Cloudflare security review passed on this head'
-            judging=''
-            echo "#${NUMBER} ${head}: the release gate passes."
+          # 3. The overall status: success only when every item is success, failure when any item failed, else pending.
+          if [ -n "$failed" ]; then
+            overall=failure
+            post "$head" "$context" failure "failed: ${failed}" "$RUN_URL"
+          elif [ -n "$waiting" ]; then
+            overall=pending
+            post "$head" "$context" pending "waiting for: ${waiting}" "$RUN_URL"
           else
-            post "$head" failure "Missing on this head: ${missing[*]}"
-            judging=''
-            echo "#${NUMBER} ${head}: the release gate fails: ${missing[*]}."
-            if [ "$EVENT" = 'pull_request' ]; then
-              exit 1
-            fi
+            overall=success
+            post "$head" "$context" success 'Every heavy suite, the release review and the Cloudflare security review passed on this head' "$RUN_URL"
+          fi
+          judging=''
+          echo "#${NUMBER} ${head}: the release gate is ${overall}${failed:+ (failed: ${failed})}${waiting:+ (waiting for: ${waiting})}."
+
+          # The release pull request's own pull_request run (the one a ruleset may require) ends success only on overall
+          # success and failure only on a real failure. While the gate is pending it cancels itself, so its check shows
+          # cancelled, never success; a person re-runs it once every item is in. If the cancellation does not take
+          # effect, the run fails instead.
+          if [ "$EVENT" = 'pull_request' ]; then
+            case "$overall" in
+              success) ;;
+              failure) exit 1 ;;
+              *)
+                echo "::notice::#${NUMBER}: the release gate is pending; this run cancels itself (re-run it once every item is in)."
+                gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null
+                sleep 300
+                echo "::error::#${NUMBER}: the run was not cancelled in time; it fails instead of ending green."
+                exit 1
+                ;;
+            esac
           fi

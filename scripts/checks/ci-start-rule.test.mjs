@@ -57,9 +57,11 @@ export const CONTROL = {
 };
 
 // The release gate into main (stage 3 of the A38 test and review protocol, CONTRIBUTING.md "Test and review
-// protocol"): a control workflow that sets the commit status `Release gate (main)` on the head of the release pull
-// request staging -> main. The required check of main is that status, never a job: a skipped job counts as passed, a
-// status that was never set does not. Its pull_request trigger is filtered to main; its job resolve runs only for the
+// protocol"): a control workflow `release gate` that sets the commit status `release gate` on the head of the release
+// pull request staging -> main, and one status `release gate / <item>` per heavy suite (its workflow name) and review
+// (owner decision 2026-12-14: no name on a release pull request carries the protocol's code name). The required check
+// of main is the status `release gate`, never a job: a skipped job counts as passed, a status that was never set does
+// not, so no job of any workflow is named like one of its statuses. Its pull_request trigger is filtered to main; its job resolve runs only for the
 // release pull request staging -> main, a release record comment on a pull request titled `Release: staging -> main`
 // (also one whose marker an edit removed), a heavy suite started by hand on staging, the sweep, or by hand from the
 // default branch; its job evaluate judges each pull request resolve found. It has no workflow-level concurrency group
@@ -69,16 +71,22 @@ export const RELEASE_GATE = {
   file: 'release-gate-main.yml',
   resolve: 'resolve',
   job: 'evaluate',
-  context: 'Release gate (main)',
+  name: 'release gate',
+  context: 'release gate',
 };
+// The text a pending heavy suite's status shows: the command a person runs (an assignment, it starts nothing).
+export const RELEASE_GATE_START_HINT = 'start="gh workflow run ${file} --ref staging"';
+// The item statuses of the release gate besides its heavy suites (each named by its workflow name).
+export const RELEASE_GATE_REVIEW_ITEMS = ['release review', 'Cloudflare security review'];
 export const RELEASE_GATE_BASES = ['main'];
 export const RELEASE_GATE_SWEEP = '4,19,34,49 * * * *';
 export const RELEASE_GATE_EVALUATE_IF = "needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'";
 export const RELEASE_GATE_GROUP =
   "${{ matrix.number && format('release-gate-main-pr-{0}', matrix.number) || format('release-gate-main-none-{0}', github.run_id) }}";
 export const RELEASE_GATE_RESOLVE_PERMISSIONS = { 'pull-requests': 'read' };
+// actions: write only so that the release pull request's own pull_request run cancels itself while the gate is pending.
 export const RELEASE_GATE_JOB_PERMISSIONS = {
-  actions: 'read',
+  actions: 'write',
   contents: 'read',
   issues: 'read',
   'pull-requests': 'read',
@@ -160,7 +168,7 @@ export const REQUIRED_CHECK_NAMES = [
   'Build and test',
   'Release source branch',
   'dfx pr guard',
-  'Release gate (main)',
+  'release gate',
 ];
 
 // A release pull request: develop -> staging or staging -> main, head in this repository.
@@ -1700,7 +1708,7 @@ export const RULE_ITEM_SENTENCES = [
   'A newer commit cancels everything of the older one at once.',
   'The limits of this (skip instructions in a commit message, the trailer `skip-checks: true` included; the close of a conflicted pull request; a release pull request that a newer commit leaves conflicted; a branch from before this rule until `develop` is merged into it) are all listed under [The gate](#the-gate) and [What runs where](#what-runs-where).',
   'The deploy workflows keep their serialization.',
-  'By the rule of this repository they get no review comments, so they keep the light checks automatically (and `Release source branch`, `a38 pr event` and, for the release pull request into `main`, the release gate `Release gate (main)`), and nothing else.',
+  'By the rule of this repository they get no review comments, so they keep the light checks automatically (and `Release source branch`, `a38 pr event` and, for the release pull request into `main`, the statuses of the release gate `release gate`), and nothing else.',
   'The association branch therefore counts only for a poster that is no bot, and no bot but `dfx-agent[bot]` starts the gate or the guard.',
 ];
 export const DOC_SENTENCES = [
@@ -2084,8 +2092,16 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       for (const step of job.steps ?? []) {
         if (typeof step.run !== 'string') continue;
         const label = step.name ?? step.run.split('\n')[0];
-        if (WORKFLOW_START.test(step.run) && !gate.includes(id))
-          fail('i', `job ${id} starts a workflow in step "${label}"`);
+        // The release gate names the command a person runs in the text of a pending status; that exact assignment
+        // starts nothing and is the only text left out here.
+        const run =
+          name === RELEASE_GATE.file
+            ? step.run
+                .split('\n')
+                .filter((line) => line.trim() !== RELEASE_GATE_START_HINT)
+                .join('\n')
+            : step.run;
+        if (WORKFLOW_START.test(run) && !gate.includes(id)) fail('i', `job ${id} starts a workflow in step "${label}"`);
         if (HEAVY_COMMAND.test(step.run) || runsBrowser(step.run)) {
           fail('i', `job ${id} runs a heavy suite command in step "${label}"`);
         }
@@ -2249,12 +2265,13 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
       fail('l', `job ${id} is always skipped and carries the required check name ${checkName}`);
     }
   }
-  // (l) The release gate's status: no job of any workflow carries its name (a skipped job reports success under its
-  // name), and only the release gate writes commit statuses.
+  // (l) The release gate's statuses: no job of any workflow carries the name of one of them, in any case (a skipped job
+  // reports success under its name), and only the release gate writes commit statuses.
+  const gateContexts = releaseGateContexts();
   for (const [id, job] of jobs) {
-    if (String(job.name ?? id).trim() === RELEASE_GATE.context) {
-      fail('l', `job ${id} carries the name ${RELEASE_GATE.context} of the release gate's status`);
-    }
+    const jobName = String(job.name ?? id).trim();
+    const taken = gateContexts.find((context) => context.toLowerCase() === jobName.toLowerCase());
+    if (taken) fail('l', `job ${id} carries the name ${taken} of a release gate status`);
   }
   if (name === RELEASE_GATE.file) {
     releaseGateProblems(workflow, fail);
@@ -2280,16 +2297,34 @@ const grantsStatuses = (permissions) =>
 
 // The heavy suites the release gate requires: every heavy suite but RELEASE_GATE_NOT_REQUIRED.
 export const releaseGateHeavy = () => Object.keys(HEAVY).filter((file) => !(file in RELEASE_GATE_NOT_REQUIRED));
+// Every status context of the release gate: `release gate`, and `release gate / <item>` for each heavy suite it requires
+// (by its workflow name) and each review.
+export const releaseGateContexts = () => [
+  RELEASE_GATE.context,
+  ...releaseGateHeavy().map((file) => {
+    const name = fs.existsSync(new URL(file, workflowsDir)) ? parse(readWorkflow(file))?.name : `missing ${file}`;
+    return `${RELEASE_GATE.context} / ${name}`;
+  }),
+  ...RELEASE_GATE_REVIEW_ITEMS.map((item) => `${RELEASE_GATE.context} / ${item}`),
+];
 // The heavy suites a release gate script names (`heavy='a.yml b.yml'`).
 export const scriptHeavy = (run) => (/^heavy='([^']*)'$/m.exec(String(run))?.[1] ?? '').split(/\s+/).filter(Boolean);
 
 // (l) The release gate: no permissions at workflow level and exactly their own on its two jobs; each job one run step
 // with the pinned environment (the recorders come only from the repository variable A38_RELEASE_RECORDERS); evaluate
-// needs resolve and judges its matrix of numbers; it sets exactly the status `Release gate (main)`; it requires every
+// needs resolve and judges its matrix of numbers; it sets exactly the status `release gate`; it requires every
 // heavy suite but the listed ones and is started again by the completion of exactly those.
 function releaseGateProblems(workflow, fail) {
   if (sortedJson(workflow?.permissions) !== '{}')
     fail('l', 'the release gate workflow must have exactly permissions: {}');
+  // No name on the release pull request carries the protocol's code name (owner decision 2026-12-14).
+  if (workflow?.name !== RELEASE_GATE.name) fail('l', `the release gate workflow is named exactly ${RELEASE_GATE.name}`);
+  for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
+    if (/a38/i.test(String(job?.name ?? id))) fail('l', `the release gate job ${id} has a name without the protocol's code name`);
+  }
+  for (const context of releaseGateContexts()) {
+    if (/a38/i.test(context)) fail('l', `the release gate status ${context} has a name without the protocol's code name`);
+  }
   const jobs = Object.keys(workflow?.jobs ?? {});
   if (sortedJson(jobs) !== sortedJson([RELEASE_GATE.resolve, RELEASE_GATE.job])) {
     fail('l', `the release gate has exactly the jobs ${RELEASE_GATE.resolve} and ${RELEASE_GATE.job}`);
@@ -2334,6 +2369,7 @@ function releaseGateProblems(workflow, fail) {
     EVENT: 'github.event_name',
     PR_HEAD: 'github.event.pull_request.head.sha',
     RECORDERS: 'vars.A38_RELEASE_RECORDERS',
+    RUN_ID: 'github.run_id',
   };
   for (const [key, value] of Object.entries(expectedEnv)) {
     if (normalize(env[key]) !== value) fail('l', `the release gate step reads ${key} from ${value}`);
@@ -4601,7 +4637,7 @@ export const MUTATIONS = [
   [
     'G08 release gate sets another status',
     'release-gate-main.yml',
-    "context='Release gate (main)'",
+    "context='release gate'",
     "context='Release gate'",
     ['l', 'z'],
   ],
@@ -4630,7 +4666,49 @@ export const MUTATIONS = [
     'G12 release gate job named like its status',
     'release-gate-main.yml',
     '    name: Judge the release pull request',
-    '    name: Release gate (main)',
+    '    name: release gate',
+    ['l', 'z'],
+  ],
+  [
+    'G19 release gate job named like an item status in another case',
+    'release-gate-main.yml',
+    '    name: Judge the release pull request',
+    '    name: Release Gate / Visual regression',
+    ['l', 'z'],
+  ],
+  [
+    'G20 release gate workflow named with the protocol code',
+    'release-gate-main.yml',
+    'name: release gate\n\non:',
+    'name: A38 release gate\n\non:',
+    ['l', 'z'],
+  ],
+  [
+    'G21 release gate job named with the protocol code',
+    'release-gate-main.yml',
+    '    name: Find the release pull request',
+    '    name: A38 find the release pull request',
+    ['l', 'z'],
+  ],
+  [
+    'G22 release gate without the right to cancel its own pending run',
+    'release-gate-main.yml',
+    '      actions: write\n      contents: read',
+    '      actions: read\n      contents: read',
+    ['l', 'z'],
+  ],
+  [
+    'G24 release gate starts the heavy suite it names in its hint',
+    'release-gate-main.yml',
+    'start="gh workflow run ${file} --ref staging"\n',
+    'start="gh workflow run ${file} --ref staging"\n            gh workflow run "$file" --ref staging\n',
+    ['i', 'z'],
+  ],
+  [
+    'G23 release gate without its run number',
+    'release-gate-main.yml',
+    '          RUN_ID: ${{ github.run_id }}\n',
+    '',
     ['l', 'z'],
   ],
   [
@@ -5218,9 +5296,12 @@ test('release gate: it requires every heavy suite but the listed ones, and is th
   // which can write commit statuses: every workflow sets its top-level permissions.
   const unset = files.filter((file) => !('permissions' in (parse(readWorkflow(file)) ?? {})));
   assert.deepEqual(unset, []);
+  const contexts = releaseGateContexts().map((context) => context.toLowerCase());
+  assert.equal(contexts.length, required.length + 3);
+  assert.ok(contexts.includes('release gate / visual regression'));
   const named = files.flatMap((file) =>
     Object.values(parse(readWorkflow(file))?.jobs ?? {})
-      .filter((job) => String(job.name ?? '').trim() === RELEASE_GATE.context)
+      .filter((job) => contexts.includes(String(job.name ?? '').trim().toLowerCase()))
       .map(() => file),
   );
   assert.deepEqual(named, []);
@@ -5253,7 +5334,16 @@ test('release gate: another workflow with statuses: write or a job named like it
     /\(l\) only the release gate may write commit statuses/,
   );
   assert.match(
-    problems('tool.yml', body('    name: Release gate (main)\n')).join('\n'),
-    /\(l\) job x carries the name Release gate \(main\)/,
+    problems('tool.yml', body('    name: release gate\n')).join('\n'),
+    /\(l\) job x carries the name release gate of a release gate status/,
   );
+  assert.match(
+    problems('tool.yml', body('    name: Release gate / CodeQL Advanced\n')).join('\n'),
+    /\(l\) job x carries the name release gate \/ CodeQL Advanced of a release gate status/,
+  );
+  assert.match(
+    problems('tool.yml', body('    name: release gate / Cloudflare security review\n')).join('\n'),
+    /\(l\) job x carries the name release gate \/ Cloudflare security review of a release gate status/,
+  );
+  assert.doesNotMatch(problems('tool.yml', body('    name: Release gate tests\n')).join('\n'), /\(l\)/);
 });
