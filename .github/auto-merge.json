@@ -19,7 +19,18 @@
         "**/package.json",
         "**/Dockerfile*",
         "e2e/screenshots/**",
-        "e2e/**/*.json"
+        "e2e/**/*.json",
+        "**/passkey-wallet-api-only.test.ts",
+        "**/wallet-no-main-app-links.test.ts",
+        "**/overlay-contract.test.ts",
+        "e2e/visual/**",
+        "**/*.setup.ts",
+        "**/setup*.ts",
+        "scripts/checks/**",
+        "scripts/visual/**",
+        "**/feature-tree.test.tsx",
+        "**/security-headers.test.ts",
+        "**/security-txt.test.ts"
       ]
     }
   }
