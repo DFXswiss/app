@@ -38,7 +38,7 @@ interface OptionalMailsSettingProps {
 
 // Settings switch for optional e-mails. A newsletter's "Unsubscribe from all emails" button turns it off; the
 // customer turns it back on here.
-export function OptionalMailsSetting({ onLoaded }: OptionalMailsSettingProps = {}): JSX.Element {
+export function OptionalMailsSetting({ onLoaded }: OptionalMailsSettingProps): JSX.Element {
   const { translate } = useSettingsContext();
   const { isLoggedIn } = useSessionContext();
   const { getMailPreference, setMailPreference } = useMailPreference();
