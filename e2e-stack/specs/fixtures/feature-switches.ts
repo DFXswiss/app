@@ -1,10 +1,15 @@
 /**
- * The feature switches of every app build of the harness: the tests' own set src/config/features/test.json (every
- * switch on), which images/frontend/Dockerfile and images/frontend-widget/Dockerfile select for `frontend`,
- * `frontend-widget`, `frontend-stg` and `frontend-dev` alike. No build of the harness reads the file of an
- * environment (dev.json, stg.json, prd.json, loc.json), so switching a feature there changes no case
- * (CONTRIBUTING.md, "Switching a feature on or off is a one-line change"). A case that depends on a switch reads it
- * here and follows the state it finds.
+ * The feature switches of every app build of the harness, and the record of the position each case ran in.
+ *
+ * The harness builds with one switch set, chosen by `E2E_SWITCH_SET` (scripts/up.sh; the input `switch_set` of
+ * .github/workflows/full-stack-e2e.yml):
+ * - `test` (the default): the tests' own set src/config/features/test.json, every switch on;
+ * - `prd`: the file of Production, src/config/features/prd.json, of the same commit (stg.json equals it by
+ *   src/__tests__/feature-flags.test.ts), so a run tests exactly the switch set that commit would ship.
+ * images/frontend/Dockerfile and images/frontend-widget/Dockerfile build `frontend`, `frontend-widget`, `frontend-stg`
+ * and `frontend-dev` alike with it; each image serves the name of its set as /e2e-switch-set.txt, and the setup project
+ * refuses a run whose images and tests disagree (global.setup.ts). No case copies the value of a switch: it reads the
+ * set the build used here and follows it (CONTRIBUTING.md, "Feature configuration").
  *
  * The tests image copies the files to /work/app-source/features (images/playwright/Dockerfile), from the same checkout
  * the frontend images build; from a repository checkout the helper reads src/config/features.
@@ -12,21 +17,35 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { test } from '@playwright/test';
 
-function testSetFile(): string {
+/** The switch sets the harness builds with: the tests' own set, or the file of Production. */
+export const SWITCH_SETS = ['test', 'prd'] as const;
+export type SwitchSet = (typeof SWITCH_SETS)[number];
+
+/** The switch set of this run (E2E_SWITCH_SET, default `test`); any other value is an error, never a default. */
+export function switchSet(): SwitchSet {
+  const value = process.env.E2E_SWITCH_SET ?? '';
+  if (value === '') return 'test';
+  if ((SWITCH_SETS as readonly string[]).includes(value)) return value as SwitchSet;
+  throw new Error(`E2E_SWITCH_SET must be one of ${SWITCH_SETS.join(', ')} (got '${value}')`);
+}
+
+function setFile(set: SwitchSet): string {
+  const name = `${set}.json`;
   const candidates = [
-    path.join('/work/app-source/features', 'test.json'),
-    path.join(__dirname, '../../../src/config/features', 'test.json'),
-    path.join(process.cwd(), 'src/config/features', 'test.json'),
+    path.join('/work/app-source/features', name),
+    path.join(__dirname, '../../../src/config/features', name),
+    path.join(process.cwd(), 'src/config/features', name),
   ];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!found) throw new Error(`No test switch set (looked in ${candidates.join(', ')})`);
+  if (!found) throw new Error(`No switch set ${set} (looked in ${candidates.join(', ')})`);
   return found;
 }
 
-/** Every switch of the harness builds, as the test switch set holds it. */
-export function testSwitches(): Readonly<Record<string, boolean>> {
-  const file = testSetFile();
+/** Every switch of the harness builds, as the switch set of this run holds it. */
+export function appSwitches(): Readonly<Record<string, boolean>> {
+  const file = setFile(switchSet());
   const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`${file} is no object of switches`);
@@ -39,9 +58,35 @@ export function testSwitches(): Readonly<Record<string, boolean>> {
   return Object.freeze(switches);
 }
 
-/** One switch of the harness builds; a switch the test set does not hold is an error, never a default. */
-export function testSwitch(name: string): boolean {
-  const value = testSwitches()[name];
-  if (value === undefined) throw new Error(`The test switch set holds no switch ${name}`);
+/** One switch of the harness builds; a switch the set does not hold is an error, never a default. */
+export function appSwitch(name: string): boolean {
+  const value = appSwitches()[name];
+  if (value === undefined) throw new Error(`The switch set ${switchSet()} holds no switch ${name}`);
+  return value;
+}
+
+/** The annotation type of a recorded position (scripts/switch-report.mjs reads it from the report). */
+export const SWITCH_ANNOTATION = 'switch';
+
+/**
+ * The position of an app switch for the running case, recorded on the case (annotation `switch`, `<name>=on|off`), so
+ * the run lists per switch which cases ran in which position (scripts/switch-report.mjs). A case that depends on a
+ * switch asks here, not appSwitch, and runs its function while it is on and proves the feature unreachable while it is
+ * off; it never skips.
+ */
+export function followSwitch(name: string): boolean {
+  const on = appSwitch(name);
+  test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `${name}=${on ? 'on' : 'off'}` });
+  return on;
+}
+
+/**
+ * The position of a wallet-api feature for the running case, recorded like an app switch as `wallet-api:<name>=on|off`.
+ * `features` is the `features` object of that wallet-api's GET /v1/wallet/config, the set it really runs with.
+ */
+export function followWalletApiFeature(features: Readonly<Record<string, boolean>>, name: string): boolean {
+  const value = features[name];
+  if (typeof value !== 'boolean') throw new Error(`wallet-api names no feature ${name} in GET /v1/wallet/config`);
+  test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
   return value;
 }

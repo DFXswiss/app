@@ -72,6 +72,8 @@ import {
   backToDesk,
   countPasskeySignIns,
   expectDesk,
+  expectNoSettingsEntry,
+  fillSendAmount,
   installPrfAuthenticator,
   loginWallet,
   openReceiveAddress,
@@ -101,6 +103,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
   resetPriceSeries,
   setPriceMockMode,
@@ -112,7 +115,16 @@ import {
   waitForSyncJobError,
   waitForSyncJobSuccess,
 } from './fixtures/wallet-api';
-import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
+import {
+  createInvitationWallet,
+  expectInvitationIgnored,
+  expectNoWalletInvitation,
+  expectWalletInvitation,
+  recordInvitationTraffic,
+  storedInviteKey,
+} from './fixtures/invitation';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { expectUnknownPage, expectWalletApiSideOff } from './fixtures/switch-off';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.describe('Passkey wallet with wallet-api', () => {
@@ -178,11 +190,32 @@ test.describe('Passkey wallet with wallet-api', () => {
         refusals.push(response.status());
     });
     await installPrfAuthenticator(page);
+    // The switch walletReload: while it is on the app asks wallet-api for the reload secret, which a wallet-api with
+    // its feature sessionReloadSecret off refuses (403); while it is off the app asks for none and keeps nothing.
+    const reloadOn = followSwitch('walletReload');
+    const secretOn = followWalletApiFeature(await walletApiFeatures(), 'sessionReloadSecret');
     await openWallet(page);
     await registerWallet(page, 'E2E reload without secret wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await expect.poll(() => refusals, { timeout: 30_000 }).toEqual([403]);
+    if (reloadOn && secretOn) {
+      // Both on, wallet-api hands out the secret and a reload keeps the wallet (passkey-reload.spec.ts in detail).
+      await expect.poll(() => refusals, { timeout: 30_000 }).toEqual([200]);
+      await page.reload();
+      await expectDesk(page);
+      expect(await openReceiveAddress(page)).toBe(address);
+      return;
+    }
+    if (reloadOn) {
+      await expect.poll(() => refusals, { timeout: 30_000 }).toEqual([403]);
+    } else {
+      // An idle moment of the desk (Reload data) after which a request for the secret would have been sent.
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await page.getByRole('button', { name: 'Reload data' }).click();
+      await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press('Escape');
+      expect(refusals).toEqual([]);
+    }
 
     const kept = await page.evaluate(
       () =>
@@ -384,27 +417,33 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // The visitor types the amount in BTC, the default unit of walletBtcAmount (on in test.json): the app sends
-    // wallet-api the exact whole sats, and the review and the result show the BTC the visitor typed.
+    // While the switch walletBtcAmount is on the visitor types the amount in BTC, its default unit: the app sends
+    // wallet-api the exact whole sats, and the review and the result show the BTC the visitor typed. While it is off
+    // the visitor types sats, with no unit button, and the review and the result show sats.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
-    // The unit button converts the typed text exactly, to sats and back.
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
-    await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
-    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
+    const btcUnit = followSwitch('walletBtcAmount');
+    await expect(
+      amount.getByText(btcUnit ? 'Available 0.002 BTC' : 'Available 200000 sats', { exact: true }),
+    ).toBeVisible();
+    const shownAmount = await fillSendAmount(amount, 15_000);
+    if (btcUnit) {
+      // The unit button converts the typed text exactly, to sats and back.
+      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+      await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+      await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
+    }
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
-    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await expect(review.getByText(shownAmount, { exact: true })).toBeVisible();
     await review.getByRole('button', { name: 'Confirm and send' }).click();
 
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
-    await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
 
     // wallet-api's outbox holds the transaction with exactly the sats of the typed BTC, the sync service broadcast it,
     // and the node has it, paying exactly those sats to the destination.
@@ -484,8 +523,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     // «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
     // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (BTC)').fill('0.009');
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await fillSendAmount(amount, 900_000);
+    if (followSwitch('walletBtcAmount')) {
+      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    }
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const refused = page.getByTestId('passkey-send-review-error');
@@ -530,7 +571,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -578,7 +619,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await waitForAccountSynced(account!.wallet_account_id);
 
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -718,7 +759,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // A mainnet address (BIP-173 test vector) on the regtest wallet.
     const amount = await openSendAmount(page, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
-    await amount.getByLabel('Amount (BTC)').fill('0.0001');
+    await fillSendAmount(amount, 10_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByText('This address belongs to another Bitcoin network.', { exact: true })).toBeVisible({
       timeout: 30_000,
@@ -752,14 +793,18 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       // No way to the recovery words on /wallet (owner decision 2026-12-11), also without an answer from wallet-api.
       await expect(page.getByText(/Emergency|recovery words|not reachable/i)).toHaveCount(0);
-      // The error card offers a new wallet (switch walletCreateOnError, on in test.json): the welcome step of the
-      // entry screen, and Back returns to the error card with its sentence.
-      await page.getByRole('button', { name: 'Create a new wallet' }).click();
-      await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
-      await page.getByRole('button', { name: 'Back' }).click();
-      await expect(page.getByRole('alert')).toHaveText(
-        'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
-      );
+      // The error card offers a new wallet while the switch walletCreateOnError is on: the welcome step of the entry
+      // screen, and Back returns to the error card with its sentence. While it is off, the card offers only Try again.
+      if (followSwitch('walletCreateOnError')) {
+        await page.getByRole('button', { name: 'Create a new wallet' }).click();
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+        await page.getByRole('button', { name: 'Back' }).click();
+        await expect(page.getByRole('alert')).toHaveText(
+          'The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.',
+        );
+      } else {
+        await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
+      }
       await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
     });
 
@@ -785,6 +830,13 @@ test.describe('Passkey wallet with wallet-api', () => {
       );
     });
 
+    // Switch walletCreateOnError: while it is off the card offers only Try again, and no passkey is made.
+    if (!followSwitch('walletCreateOnError')) {
+      await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(0);
+      expect(await device.passkeys()).toHaveLength(0);
+      return;
+    }
     // The welcome step of the entry screen: the name the visitor gives becomes a new passkey and a new account of the
     // harness's wallet-api, and the desk opens.
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
@@ -1042,6 +1094,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: PASSKEY_PAGE_ORIGIN });
     await openWallet(page);
     await registerWallet(page, 'E2E exit wallet');
+    // Switch walletExit: while it is off, Settings has no such row and the sheet cannot open; it has no route and no
+    // backend request of its own.
+    if (!followSwitch('walletExit')) {
+      await expectNoSettingsEntry(page, [/Open your wallet outside DFX/]);
+      await expect(page.getByRole('dialog', { name: 'Open your wallet outside DFX' })).toHaveCount(0);
+      return;
+    }
     const receiveAddress = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
@@ -1134,6 +1193,14 @@ test.describe('Passkey wallet with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E ultra wallet');
+    // Switch ultra: while it is off, Settings has no DFX Ultra entry, /wallet/ultra shows what the app shows for a path
+    // it does not know (featureRoute), and wallet-api refuses DFX Ultra where its own switch is off.
+    if (!followSwitch('ultra')) {
+      await expectNoSettingsEntry(page, ['DFX Ultra']);
+      await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/ultra');
+      await expectWalletApiSideOff('ultra', 'loc');
+      return;
+    }
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
@@ -1253,8 +1320,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('This passkey does not belong to a DFX wallet')).toBeVisible({ timeout: 30_000 });
-    // The card offers the new wallet in the M-14 wording.
-    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible();
+    // The card offers the new wallet in the M-14 wording while the switch walletCreateOnError is on, else only Try again.
+    await expect(page.getByRole('button', { name: 'Create a new wallet' })).toHaveCount(
+      followSwitch('walletCreateOnError') ? 1 : 0,
+    );
   });
 });
 
@@ -1263,6 +1332,40 @@ test.describe('Passkey wallet with wallet-api', () => {
 // wallet is open, it signs in to DFX with that key while the API reports the invite pending, and the API records the
 // new account as the referrer's confirmed wallet invitation.
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * The switches of the invitation (fixtures/feature-switches.ts): walletInvitation, and walletPendingInvite, which acts
+ * only together with it. `invitation` false: the case proves that the link's invite does nothing (expectNoOwnSignIn).
+ * `pending` false: the sign-in names the invitation wallet without an invite key, as before walletPendingInvite.
+ */
+function invitationSwitches(): { invitation: boolean; pending: boolean } {
+  const invitation = followSwitch('walletInvitation');
+  return { invitation, pending: invitation && followSwitch('walletPendingInvite') };
+}
+
+/** The invite key of a sign-in body while walletPendingInvite is on, none while it is off. */
+function expectInviteKeyOf(body: { inviteKey?: unknown }, pending: boolean): void {
+  if (pending) expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
+  else expect(body.inviteKey).toBeUndefined();
+}
+
+/**
+ * walletInvitation off: the new wallet does not sign in to DFX on its own, and nothing of the link's invite reaches the
+ * DFX API or the device. The desk signs in for a pending invitation at its first idle moment, before a visitor can use
+ * Settings, so once a reload of the data has finished such a sign-in would have been sent.
+ */
+async function expectNoOwnSignIn(
+  page: Page,
+  traffic: ReturnType<typeof recordInvitationTraffic>,
+  walletName: string,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Reload data' }).click();
+  await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  expect(traffic.signIns, 'sign-ins of the open wallet').toEqual([]);
+  await expectInvitationIgnored(page, traffic, walletName);
+}
 
 test.describe('Passkey wallet through an invitation link', () => {
   test.afterAll(async () => {
@@ -1274,6 +1377,8 @@ test.describe('Passkey wallet through an invitation link', () => {
     await setWalletApiReachable(true);
     const { referrer, walletName } = await createInvitationWallet('passkey-invite-referrer');
     await installPrfAuthenticator(page);
+    const { invitation, pending } = invitationSwitches();
+    const traffic = recordInvitationTraffic(page);
 
     const signIn = page.waitForResponse(
       (response) => {
@@ -1284,18 +1389,25 @@ test.describe('Passkey wallet through an invitation link', () => {
     );
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     await registerWallet(page, 'E2E invitation wallet');
+    if (!invitation) {
+      signIn.catch(() => undefined);
+      await expectNoOwnSignIn(page, traffic, walletName);
+      return;
+    }
 
     // no buy or sell: the open wallet signs in on its own
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
     const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
     expect(body.wallet).toBe(walletName);
-    expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
-    // the sign-in has redeemed the invite: the device deletes the key and never kept the invite
+    expectInviteKeyOf(body, pending);
+    // the sign-in has redeemed the invite: the device deletes the key and, with walletPendingInvite, never kept the invite
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
-    expect((await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'))) ?? '').not.toContain(
-      walletName,
-    );
+    if (pending) {
+      expect((await page.evaluate(() => window.localStorage.getItem('dfx.srv.queryParams'))) ?? '').not.toContain(
+        walletName,
+      );
+    }
 
     const user = await waitForRow<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
@@ -1312,6 +1424,8 @@ test.describe('Passkey wallet through an invitation link', () => {
     const { walletName } = await createInvitationWallet('passkey-invite-delivered-referrer');
     const { walletName: nextWalletName } = await createInvitationWallet('passkey-invite-next-referrer');
     await installPrfAuthenticator(page);
+    const { invitation, pending } = invitationSwitches();
+    const traffic = recordInvitationTraffic(page);
     const signIns: { address: string; wallet?: unknown; inviteKey?: unknown }[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
@@ -1320,9 +1434,17 @@ test.describe('Passkey wallet through an invitation link', () => {
 
     await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
     await registerWallet(page, 'E2E delivered invitation wallet');
+    if (!invitation) {
+      await expectNoOwnSignIn(page, traffic, walletName);
+      // A second link with another invitation is ignored as well.
+      await openWallet(page, `/wallet?invite=${encodeURIComponent(nextWalletName)}`);
+      await loginWallet(page);
+      await expectNoOwnSignIn(page, traffic, nextWalletName);
+      return;
+    }
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
     expect(signIns[0].wallet).toBe(walletName);
-    expect(signIns[0].inviteKey).toMatch(INVITE_KEY_FORMAT);
+    expectInviteKeyOf(signIns[0], pending);
     const user = await waitForRow<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
       [signIns[0].address],
@@ -1333,7 +1455,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     // Whether the invite was redeemed is the answer of the DFX API: after the sign-in the device deletes the key and
     // keeps no record of delivered invitations.
     await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
-    expect(await page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite'))).toBeNull();
+    if (pending) expect(await page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite'))).toBeNull();
 
     // Without a DFX session, the wallet opens again with the passkey, without the link: no pending invite is left, so
     // the open wallet no longer signs in on its own (a sign-in for Buy or Sell still would).
@@ -1354,8 +1476,8 @@ test.describe('Passkey wallet through an invitation link', () => {
     await loginWallet(page);
     await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
     expect(signIns[1].wallet).toBe(nextWalletName);
-    expect(signIns[1].inviteKey).toMatch(INVITE_KEY_FORMAT);
-    expect(signIns[1].inviteKey).not.toBe(signIns[0].inviteKey);
+    expectInviteKeyOf(signIns[1], pending);
+    if (pending) expect(signIns[1].inviteKey).not.toBe(signIns[0].inviteKey);
   });
 
   test("an open DFX session of another account does not hold back the passkey wallet's invitation", async ({
@@ -1365,6 +1487,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     await setWalletApiReachable(true);
     const { referrer, walletName } = await createInvitationWallet('passkey-invite-over-session-referrer');
     await installPrfAuthenticator(page);
+    const { invitation, pending } = invitationSwitches();
 
     // a mail sign-in has opened a DFX session of the mail account in this browser
     const email = testEmail('passkey-invite-over-session');
@@ -1373,6 +1496,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
     trackRow('user_data', mailAccount.id);
     await ensurePasskeyPage();
+    const traffic = recordInvitationTraffic(page);
 
     const signIn = page.waitForResponse(
       (response) => {
@@ -1388,13 +1512,20 @@ test.describe('Passkey wallet through an invitation link', () => {
     );
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E invitation over a session');
+    if (!invitation) {
+      signIn.catch(() => undefined);
+      await expectNoOwnSignIn(page, traffic, walletName);
+      // the mail account stays what it was: no invitation of the referrer
+      await expectNoWalletInvitation(mailAccount.id);
+      return;
+    }
 
     // the passkey wallet signs in for the invitation on its own, over the mail account's session
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
     const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
     expect(body.wallet).toBe(walletName);
-    expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
+    expectInviteKeyOf(body, pending);
     const user = await waitForRow<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
       [body.address],
@@ -1409,6 +1540,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     await setWalletApiReachable(true);
     const { referrer, walletName } = await createInvitationWallet('passkey-invite-in-app-referrer');
     await ensurePasskeyPage();
+    const { invitation, pending } = invitationSwitches();
 
     // the invitation link opens in a messenger's in-app browser, which has no passkeys and its own storage
     const inApp = await browser.newContext();
@@ -1426,13 +1558,21 @@ test.describe('Passkey wallet through an invitation link', () => {
           },
         });
       });
+      const inAppTraffic = recordInvitationTraffic(inAppPage);
       await inAppPage.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?invite=${encodeURIComponent(walletName)}&lang=en`);
       await expect(inAppPage.getByText('Open this page in your browser')).toBeVisible({ timeout: 30_000 });
-      // the address bar no longer shows the invitation: the DFX API keeps it, the in-app browser only its key
-      expect(new URL(inAppPage.url()).searchParams.get('invite')).toBeNull();
-      await expect
-        .poll(async () => (await storedInviteKey(inAppPage)) ?? '', { timeout: 20_000 })
-        .toMatch(INVITE_KEY_FORMAT);
+      if (!invitation) {
+        // the in-app browser reads no invite: nothing reaches the DFX API's invite routes or its storage
+        await expectInvitationIgnored(inAppPage, inAppTraffic, walletName);
+        return;
+      }
+      if (pending) {
+        // the address bar no longer shows the invitation: the DFX API keeps it, the in-app browser only its key
+        expect(new URL(inAppPage.url()).searchParams.get('invite')).toBeNull();
+        await expect
+          .poll(async () => (await storedInviteKey(inAppPage)) ?? '', { timeout: 20_000 })
+          .toMatch(INVITE_KEY_FORMAT);
+      }
       await inAppPage.getByRole('button', { name: 'Copy link' }).click();
       await expect(inAppPage.getByRole('button', { name: 'Copied' })).toBeVisible();
       const copied = await inAppPage.evaluate(() => (window as unknown as { __copiedLink?: string }).__copiedLink);
@@ -1457,8 +1597,8 @@ test.describe('Passkey wallet through an invitation link', () => {
       expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
       const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
       expect(body.wallet).toBe(walletName);
-      // the system browser handed the invite of the copied link to the DFX API itself
-      expect(body.inviteKey).toMatch(INVITE_KEY_FORMAT);
+      // the system browser handed the invite of the copied link to the DFX API itself (walletPendingInvite)
+      expectInviteKeyOf(body, pending);
       const user = await waitForRow<{ userDataId: number }>(
         `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
         [body.address],

@@ -28,19 +28,32 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator } from './fixtures/passkey-wallet';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import {
+  allowHostedNames,
+  ensureLocalBuildPage,
+  featurePair,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+} from './fixtures/hosted-wallet';
+import { expectDesk, expectNoSettingsEntry, installPrfAuthenticator } from './fixtures/passkey-wallet';
+import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import {
   setPriceMockMode,
   setWalletApiReachable,
   waitFor,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
 
-/** The wallet-api of the DEV build: the one environment of the harness with `passwordWallet` on. */
-const ENV = 'dev';
+/**
+ * The build and wallet-api pair of this case (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
+ * DEV pair, whose wallet-api has `passwordWallet` on; with the switch set `prd` the STG pair, whose wallet-api runs the
+ * switches of Production.
+ */
+const ENV = featurePair();
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
@@ -141,12 +154,13 @@ test.describe('Imported wallets of a password account', () => {
     }
   });
 
-  test('wallet-api in DEV has the password wallet on', async () => {
+  test('wallet-api of the pair answers the password wallet in the position it runs', async () => {
     // The seed route checks its switch first (403 WalletFeatureDisabled when off); without a session it answers 401
     // only while the switch is on.
+    const on = followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet');
     const answer = await walletApiGet('/v1/wallet/seed', ENV);
-    expect((answer.body as { code?: string }).code).not.toBe('WalletFeatureDisabled');
-    expect(answer.status).toBe(401);
+    expect((answer.body as { code?: string }).code).toBe(on ? 'SessionRequired' : 'WalletFeatureDisabled');
+    expect(answer.status).toBe(on ? 401 : 403);
   });
 
   test('a password account opens its import with the password key, also after a device unlock and a password change', async ({
@@ -155,6 +169,7 @@ test.describe('Imported wallets of a password account', () => {
     test.setTimeout(600_000);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
+    const seedRequests = recordRequests(page, ['/v1/wallet/seed']);
     const origin = await ensureLocalBuildPage(ENV);
     await openWalletAt(page, origin);
 
@@ -164,6 +179,18 @@ test.describe('Imported wallets of a password account', () => {
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password imports');
     await page.getByRole('button', { name: 'Create wallet' }).click();
+    // Switch passwordWallet off: a passkey without PRF opens no wallet. The app gives the old answer, shows no password
+    // step, asks wallet-api for no password account, and wallet-api refuses the seed where its own switch is off.
+    if (!followSwitch('passwordWallet')) {
+      await expect(
+        page.getByText('This passkey did not unlock the wallet. Please try again with the passkey of this wallet.'),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      expect(seedRequests, 'requests to the seed route').toEqual([]);
+      await expectWalletApiSideOff('passwordWallet', ENV);
+      return;
+    }
     await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByLabel(/^Keep the wallet unlocked on this device/)).toBeChecked();
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
@@ -186,6 +213,12 @@ test.describe('Imported wallets of a password account', () => {
       ENV,
     );
     expect(seed.seed_protection).toBe('password');
+    // Switch walletSeedImport off: the password account opens, and its imports are unreachable.
+    if (!followSwitch('walletSeedImport')) {
+      await expectNoSettingsEntry(page, [/^Imported wallets/]);
+      await expect(page.getByRole('dialog', { name: 'Imported wallets' })).toHaveCount(0);
+      return;
+    }
 
     // The import is added with the password key in memory, as after a PRF sign-in with the passkey's slot key.
     const words = randomMnemonic();

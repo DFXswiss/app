@@ -38,6 +38,8 @@
 import { readFile } from 'fs/promises';
 import type { Download, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
+import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import {
   backToDesk,
   installPrfAuthenticator,
@@ -84,6 +86,41 @@ async function walletWithPayment(page: Page, name: string): Promise<{ txid: stri
   return { txid, received };
 }
 
+/**
+ * The switch walletBusinessHistory in the set of the run (fixtures/feature-switches.ts). While it is off the merged
+ * history is unreachable: a paid wallet shows its Bitcoin history («Received Bitcoin», its row opens the Bitcoin page),
+ * no link notice and no export button, the page asks wallet-api for no merged history, entry, receipt, export or DFX link,
+ * and wallet-api refuses those routes where its own switches are off. Returns whether the case goes on with the
+ * function (which waits for its pending parts, test.fixme).
+ */
+async function businessHistoryOn(page: Page): Promise<boolean> {
+  if (followSwitch('walletBusinessHistory')) return true;
+  const requests = recordRequests(page, ['/v1/wallet/history', '/v1/wallet/dfx-link']);
+  await installPrfAuthenticator(page);
+  await openWallet(page);
+  await registerWallet(page, 'E2E Bitcoin history wallet');
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  const txid = await payTo(address, 100_000);
+  await mineBlocks(1);
+  await waitForChainTip(await blockCount());
+  const history = page.getByRole('region', { name: 'History' });
+  const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).filter({ hasText: '+0.001' });
+  await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
+  await expect(page.getByText(NOT_LINKED, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(LINKED, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)', exact: true })).toHaveCount(0);
+  await received.click();
+  await expect(page).toHaveURL(/\/wallet\/tx\//);
+  await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(txid, { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download receipt (PDF)', exact: true })).toHaveCount(0);
+  expect(requests, 'requests for the merged history').toEqual([]);
+  await expectWalletApiSideOff('walletBusinessHistory', 'loc');
+  return false;
+}
+
 /** Opens the history entry of the payment and waits for its page. */
 async function openEntry(page: Page, received: Locator, txid: string): Promise<void> {
   await received.click();
@@ -110,8 +147,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
   test('a payment shows in the merged history without a linked DFX account and opens its entry page', async ({
     page,
   }) => {
-    test.fixme(true, WAITS_FOR_HISTORY);
     test.setTimeout(360_000);
+    if (!(await businessHistoryOn(page))) return;
+    test.fixme(true, WAITS_FOR_HISTORY);
     const { txid, received } = await walletWithPayment(page, 'E2E business history wallet');
 
     await openEntry(page, received, txid);
@@ -124,8 +162,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
   });
 
   test('the DFX login of a buy links the DFX account once and the history says so', async ({ page }) => {
-    test.fixme(true, WAITS_FOR_LINK);
     test.setTimeout(360_000);
+    if (!(await businessHistoryOn(page))) return;
+    test.fixme(true, WAITS_FOR_LINK);
     const { received } = await walletWithPayment(page, 'E2E business link wallet');
 
     // The history says when the link comes and offers no button of its own: the grant belongs to the DFX login.
@@ -151,8 +190,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
   });
 
   test('the entry page downloads the PDF receipt wallet-api renders for the payment', async ({ page }) => {
-    test.fixme(true, WAITS_FOR_RECEIPTS);
     test.setTimeout(360_000);
+    if (!(await businessHistoryOn(page))) return;
+    test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid, received } = await walletWithPayment(page, 'E2E business receipt wallet');
     // The receipt values the payment at a price wallet-api stored; the sync service stores one per run of this job.
     await waitForSyncJobSuccess('price-quotes');
@@ -165,8 +205,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
   });
 
   test('both CoinTracking exports of the history hold the payment', async ({ page }) => {
-    test.fixme(true, WAITS_FOR_RECEIPTS);
     test.setTimeout(360_000);
+    if (!(await businessHistoryOn(page))) return;
+    test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid } = await walletWithPayment(page, 'E2E business export wallet');
 
     // The payment is a deposit of the wallet, which the export of the DFX account never holds, so both carry it.

@@ -23,6 +23,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
 import { expectDesk, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -88,6 +89,20 @@ test.describe('Passkey wallet offline view with wallet-api', () => {
     await registerWallet(page, 'E2E offline wallet');
     // The desk loaded from wallet-api: the history section and the total are there.
     await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+
+    // Switch walletOfflineView off: the desk keeps no display copy and shows no offline view when the connection
+    // drops; it has no route and no backend request of its own.
+    if (!followSwitch('walletOfflineView')) {
+      expect(await keptDisplayCopies(page)).toBe(0);
+      await context.setOffline(true);
+      // The desk notices the drop (the browser's offline event) and still shows no offline view.
+      await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+      await page.waitForTimeout(2_000);
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+      expect(await keptDisplayCopies(page)).toBe(0);
+      return;
+    }
 
     // The connection drops.
     const requests = countWalletRequests(page);

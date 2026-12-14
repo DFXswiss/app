@@ -73,6 +73,8 @@ import {
   webAuthnApiUrl,
 } from './fixtures/hardware-key-webauthn';
 import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
+import { appSwitch, followSwitch } from './fixtures/feature-switches';
+import { expectUnknownPage } from './fixtures/switch-off';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -226,7 +228,88 @@ async function staffWithWebAuthn(page: Page, walletIndex: HardwareKeyStaffWallet
 
 test.describe.configure({ mode: 'serial' });
 
-test.describe('Staff hardware-key login', () => {
+/**
+ * The app switch staffHardwareKey in the set of the run (fixtures/feature-switches.ts). Every case of this file is a
+ * function of that switch: while it is on the cases below run it (each records the position); while it is off the
+ * cases of 'Staff hardware-key login while the switch staffHardwareKey is off' prove it unreachable instead, against
+ * api-switch-off, the position of the API's own switch that DEV, STG and PRD run. The two lists are the two positions
+ * of one switch, never a skip.
+ */
+const STAFF_HARDWARE_KEY = appSwitch('staffHardwareKey');
+
+if (!STAFF_HARDWARE_KEY) {
+  test.describe('Staff hardware-key login while the switch staffHardwareKey is off', () => {
+    const FRONTEND = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
+
+    test.beforeEach(() => {
+      followSwitch('staffHardwareKey');
+    });
+
+    /** Records every request of the page to the API's hardware-key routes. */
+    function hardwareKeyRequests(page: Page): string[] {
+      const sent: string[] = [];
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (/\/(auth\/)?hardwareKey(\/|$)/.test(path)) sent.push(`${request.method()} ${path}`);
+      });
+      return sent;
+    }
+
+    test('/hardware-key shows what the app shows for a path it does not know, also for staff', async ({ page }) => {
+      const { jwt } = await loginStaffSwitchOff(47);
+      await useSwitchOffApi(page);
+      const sent = hardwareKeyRequests(page);
+      await gotoWithSession(page, '/', jwt);
+      await expectUnknownPage(page, FRONTEND, '/hardware-key', '/e2e-no-such-page');
+      await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
+      expect(sent).toEqual([]);
+    });
+
+    test('/admin/hardware-keys shows what the app shows for a path it does not know, also for an Admin', async ({
+      page,
+    }) => {
+      const { jwt } = await loginStaffSwitchOff(48);
+      await useSwitchOffApi(page);
+      const sent = hardwareKeyRequests(page);
+      await gotoWithSession(page, '/', jwt);
+      await expectUnknownPage(page, FRONTEND, '/admin/hardware-keys', '/e2e-no-such-page');
+      await expect(page.getByRole('heading', { name: 'Active keys' })).toHaveCount(0);
+      expect(sent).toEqual([]);
+    });
+
+    test('a staff area opens at once, without the gate and without a hardware-key request', async ({ page }) => {
+      const { jwt } = await loginStaffSwitchOff(88);
+      await useSwitchOffApi(page);
+      const sent = hardwareKeyRequests(page);
+      await openScreen(page, '/support/dashboard', jwt);
+      await expect(page.getByRole('heading', { name: 'Your support overview' })).toBeVisible();
+      await expect(page.locator(GATE_SCREEN)).toHaveCount(0);
+      expect(sent).toEqual([]);
+    });
+
+    test('neither the sitemap nor the menu names "Hardware keys" or "Staff sign-in"', async ({ page }) => {
+      const { jwt } = await loginStaffSwitchOff(38);
+      await useSwitchOffApi(page);
+      await openScreen(page, '/sitemap', jwt);
+      // the sitemap shows its other staff links, and none of the two
+      await expect(page.getByRole('link').first()).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('link', { name: /^Hardware keys/ })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /^Staff sign-in/ })).toHaveCount(0);
+      await page.getByRole('button', { name: 'Open menu' }).click();
+      const menu = page.locator('#dfx-navigation-menu');
+      await expect(menu).toBeVisible();
+      await expect(menu.getByText('Hardware keys', { exact: true })).toHaveCount(0);
+      await expect(menu.getByText('Staff sign-in', { exact: true })).toHaveCount(0);
+    });
+  });
+}
+
+// Defined only while the switch is on (above for the off position): a case that is not defined is not skipped either.
+if (STAFF_HARDWARE_KEY) test.describe('Staff hardware-key login', () => {
+  test.beforeEach(() => {
+    followSwitch('staffHardwareKey');
+  });
+
   test.afterAll(async () => {
     await cleanupCreatedData();
   });

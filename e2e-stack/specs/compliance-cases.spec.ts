@@ -40,6 +40,8 @@ import {
   TEST_IBAN,
   trackRow,
 } from './fixtures/factories';
+import { followSwitch } from './fixtures/feature-switches';
+import { recordRequests } from './fixtures/switch-off';
 
 /** Exact TEST_IBAN text while accepting the UI's optional grouping spaces and letter case. */
 function ibanTextPattern(iban: string): RegExp {
@@ -263,7 +265,23 @@ test.describe('Compliance area (cases)', () => {
       await expect(page.getByText('UserDataId', { exact: true }).first()).toBeVisible({ timeout: 20000 });
       const bankTab = page.getByRole('button', { name: /BankData Review/ });
       await expect(bankTab).toBeVisible({ timeout: 15000 });
+      const bankDataWrites = recordRequests(page, ['/v1/bankData/']);
       await bankTab.click();
+
+      // Switch complianceCustomerBankData off: the tab lists only bank data in ManualReview, as before, so the
+      // customer-entered row without status offers no decision and no request to PUT /v1/bankData/:id is made.
+      if (!followSwitch('complianceCustomerBankData')) {
+        await expect(page.getByText('Keine Bank-Daten zur Prüfung vorhanden.')).toBeVisible({ timeout: 15000 });
+        await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toHaveCount(0);
+        await expect(page.getByText('Die Bank-Daten werden:', { exact: true })).toHaveCount(0);
+        expect(bankDataWrites.filter((request) => request.startsWith('PUT '))).toEqual([]);
+        const untouched = await queryOne<{ status: string | null; approved: boolean | null }>(
+          `SELECT status, approved FROM bank_data WHERE id = $1`,
+          [ba.bankAccountId],
+        );
+        expect(untouched).toEqual({ status: null, approved: null });
+        return;
+      }
 
       await expect(page.getByText(/Vom Kunden erfasste IBAN ohne automatische Prüfung/)).toBeVisible({
         timeout: 15000,

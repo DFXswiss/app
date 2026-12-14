@@ -11,6 +11,7 @@ import type { ClientConfig } from 'pg';
 import { loginAs, signatureLogin, testWallet } from './fixtures/auth';
 import { HARDWARE_KEY_STAFF_WALLETS } from './fixtures/test-data';
 import { queryOne, withDb } from './fixtures/db';
+import { switchSet } from './fixtures/feature-switches';
 
 const EVM_BLOCKCHAINS = 'Ethereum;Sepolia;BinanceSmartChain;Arbitrum;Optimism;Polygon;Base;Gnosis;Haqq';
 
@@ -311,6 +312,35 @@ async function seedFreshPrices(): Promise<void> {
     }
   });
 }
+
+/**
+ * Every app image of the run built with the switch set the cases follow (fixtures/feature-switches.ts): each serves
+ * the name of the set it used as /e2e-switch-set.txt (images/frontend/Dockerfile, images/frontend-widget/Dockerfile).
+ * A prebuilt image of another set (E2E_FRONTEND_IMAGE, E2E_WIDGET_IMAGE) would let every case follow the wrong
+ * positions, so the run stops here instead.
+ */
+async function checkSwitchSetOfTheBuilds(): Promise<void> {
+  const expected = switchSet();
+  const builds: Record<string, string> = {
+    frontend: process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test',
+    'frontend-widget': process.env.E2E_WIDGET_URL ?? 'http://frontend-widget',
+    'frontend-stg': 'http://frontend-stg',
+    'frontend-dev': 'http://frontend-dev',
+  };
+  for (const [service, base] of Object.entries(builds)) {
+    const response = await fetch(`${base}/e2e-switch-set.txt`);
+    const built = response.ok ? (await response.text()).trim() : `HTTP ${response.status}`;
+    if (built !== expected) {
+      throw new Error(
+        `${service} was built with the switch set '${built}', the run follows '${expected}' (E2E_SWITCH_SET)`,
+      );
+    }
+  }
+}
+
+setup('every app image built with the switch set of the run', async () => {
+  await checkSwitchSetOfTheBuilds();
+});
 
 setup('seed deposit addresses for e2e stack', async () => {
   await seedDepositAddresses();

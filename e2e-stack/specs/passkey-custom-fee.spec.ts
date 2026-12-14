@@ -21,9 +21,17 @@
  */
 
 import { expect, test } from './fixtures';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import {
+  allowHostedNames,
+  ensureLocalBuildPage,
+  featurePair,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+} from './fixtures/hosted-wallet';
 import {
   backToDesk,
+  fillSendAmount,
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
@@ -46,13 +54,18 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeatures,
 } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
-const ENV = 'dev';
+/**
+ * The build and wallet-api pair of this case (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
+ * DEV pair, whose wallet-api has `customFeeRate` on; with the switch set `prd` the STG pair, whose wallet-api runs the
+ * switches of Production.
+ */
+const ENV = featurePair();
 
 test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
@@ -86,8 +99,8 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    // In the unit of the switch walletBtcAmount; the review shows the amount as typed.
+    const shownAmount = await fillSendAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -104,8 +117,17 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
       await waitForAccountSynced(accountId, 90_000, ENV);
       await page.getByRole('button', { name: 'Try again' }).click();
     }
-    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await expect(review.getByText(shownAmount, { exact: true })).toBeVisible();
     const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
+    // Switch walletCustomFee off: the fee choice is Fast, Normal and Slow, with no Custom option and no field; the
+    // switch has no route of its own (wallet-api's customFeeRate only adds the bounds to its fee answer).
+    if (!followSwitch('walletCustomFee')) {
+      await expect(options).toHaveCount(3);
+      await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveCount(0);
+      await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
+      followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate');
+      return;
+    }
     // Fast, Normal and Slow with wallet-api's rates, then Custom.
     const rates = (await options.allTextContents()).slice(0, 3).map((text) => Number(/(\d+) sat\/vB/.exec(text)?.[1]));
     expect(

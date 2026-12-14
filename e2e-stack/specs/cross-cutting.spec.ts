@@ -23,6 +23,7 @@ import {
   testWallet,
   UNKNOWN_RETURN_URI,
 } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
 import { cleanupCreatedData, createUser } from './fixtures/factories';
 
 test.describe.configure({ mode: 'serial' });
@@ -257,7 +258,12 @@ test.describe('Cross-cutting', () => {
       await page.waitForLoadState('networkidle');
       await expect(page.getByText('Einstellungen', { exact: true }).first()).toBeVisible({ timeout: 20000 });
       await expect(page.getByText('Sprache', { exact: true }).first()).toBeVisible({ timeout: 15000 });
-      expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
+      if (followSwitch('languageFromAccount')) {
+        expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
+      } else {
+        // Switch languageFromAccount off: the device keeps the chosen language, as before the switch.
+        expect((await storedLanguage(page)).language, 'the device keeps the language').not.toBeNull();
+      }
 
       // Switch back to English (second selectable language) and confirm UI + DB again.
       await selectSettingsDropdown(page, /^(Language|Sprache|Langue|Lingua)$/, enName);
@@ -293,6 +299,13 @@ test.describe('Cross-cutting', () => {
           window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
         });
         await page.reload({ waitUntil: 'domcontentloaded' });
+        // Switch languageFromAccount off: the language the device kept applies and stays, as before the switch; the
+        // account's language and the clean-up of the device are the switch's, which is then unreachable.
+        if (!followSwitch('languageFromAccount')) {
+          await expect(homeTile('de')).toBeVisible({ timeout: 20000 });
+          expect((await storedLanguage(page)).language).toBe('DE');
+          return;
+        }
         await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
         await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
 

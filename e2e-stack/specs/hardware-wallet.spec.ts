@@ -38,7 +38,16 @@
 import type { Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestAccountTpub } from './fixtures/bip84';
-import { expectDesk, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { followSwitch } from './fixtures/feature-switches';
+import {
+  expectDesk,
+  expectNoSettingsEntry,
+  installPrfAuthenticator,
+  openWallet,
+  registerWallet,
+} from './fixtures/passkey-wallet';
+import { expectUnknownPage, expectWalletApiSideOff } from './fixtures/switch-off';
+import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
@@ -74,6 +83,22 @@ async function openHardwareWallets(page: Page): Promise<void> {
 const isXpubPost = (request: Request) =>
   request.method() === 'POST' && new URL(request.url()).pathname === '/v1/wallet/wallets/xpub';
 
+/**
+ * The switch hardwareWallets in the set of the run (fixtures/feature-switches.ts). Off, the hardware wallets are
+ * unreachable from the open wallet: Settings has no entry, /wallet/hardware shows what the app shows for a path it does
+ * not know, the page asks wallet-api for no wallet, and wallet-api refuses the wallet list where its own switch is off.
+ * Returns whether the case goes on with the function.
+ */
+async function hardwareWalletsOn(page: Page): Promise<boolean> {
+  if (followSwitch('hardwareWallets')) return true;
+  const { sent } = recordWalletRequests(page);
+  await expectNoSettingsEntry(page, [/^Hardware wallets/]);
+  await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/hardware');
+  expect(sent).toEqual([]);
+  await expectWalletApiSideOff('hardwareWallets', 'loc');
+  return false;
+}
+
 test.describe('Hardware wallets with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true);
@@ -86,6 +111,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E hardware wallet');
+    if (!(await hardwareWalletsOn(page))) return;
 
     // Every wallet management request the page makes from here on: opening the page reads the wallet list and
     // registers nothing.
@@ -119,6 +145,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E Trezor wallet');
+    if (!(await hardwareWalletsOn(page))) return;
 
     await openHardwareWallets(page);
     const { sent, requests } = recordWalletRequests(page);
@@ -160,6 +187,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E Trezor Suite Web wallet');
+    if (!(await hardwareWalletsOn(page))) return;
 
     await openHardwareWallets(page);
     const { sent } = recordWalletRequests(page);

@@ -1,0 +1,7 @@
+[
+  {
+    "file": "sell-swap.spec.ts",
+    "title": "Sell + Swap e2e › /swap full UI flow: successful payment info exposes the real quote fees",
+    "reason": "The API's loc environment keeps swap off (README, \"Sell on, swap off\"; docs/test-architecture.md): the case asserts the unavailable answer and skips the fee proof. It is no switch of the app and skips in every switch set."
+  }
+]

@@ -11,9 +11,12 @@ ARG REACT_APP_BUILD_ID=e2e-stack-widget
 ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 ENV REACT_APP_PUBLIC_URL=${REACT_APP_PUBLIC_URL}
 ENV REACT_APP_BUILD_ID=${REACT_APP_BUILD_ID}
-# Feature switches: the tests' own set (src/config/features/test.json, every switch on), never the file of an
-# environment; without it this production build would use prd.json.
-ENV REACT_APP_FEATURE_ENV=test
+# Feature switches: the switch set of the run (E2E_SWITCH_SET, as images/frontend/Dockerfile): `test` (the default),
+# the tests' own set src/config/features/test.json, or `prd`, the file of Production of this checkout. Any other value
+# stops the build; without a value this production build would use prd.json silently.
+ARG E2E_SWITCH_SET=test
+RUN case "$E2E_SWITCH_SET" in test|prd) ;; *) echo "E2E_SWITCH_SET must be test or prd (got '$E2E_SWITCH_SET')" >&2; exit 1 ;; esac
+ENV REACT_APP_FEATURE_ENV=${E2E_SWITCH_SET}
 ENV BUILD_PATH=./widget
 ENV GENERATE_SOURCEMAP=false
 ENV CUSTOM_CHUNK_PATH=/widget/
@@ -45,9 +48,12 @@ RUN set -eu; \
       e2e-stack/images/frontend-widget/host.html > /app/host.html.rendered; \
     grep -qF "$js_file" /app/host.html.rendered; \
     grep -qF "$css_file" /app/host.html.rendered
+# The name of the set this build used, for the setup project's check that images and tests agree (global.setup.ts).
+RUN printf '%s\n' "$REACT_APP_FEATURE_ENV" > /app/e2e-switch-set.txt
 
 FROM nginx:alpine
 COPY --from=builder /app/widget /usr/share/nginx/html/widget
 COPY e2e-stack/images/frontend-widget/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/host.html.rendered /usr/share/nginx/html/host.html
+COPY --from=builder /app/e2e-switch-set.txt /usr/share/nginx/html/e2e-switch-set.txt
 EXPOSE 80

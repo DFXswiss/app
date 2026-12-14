@@ -31,14 +31,23 @@ import type { Page, Request } from '@playwright/test';
 import { ethers } from 'ethers';
 import { expect, test } from './fixtures';
 import { randomRegtestWif, regtestAccountVprv, regtestAccountVpub, regtestReceiveAddress } from './fixtures/bip84';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import {
+  allowHostedNames,
+  ensureLocalBuildPage,
+  featurePair,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+} from './fixtures/hosted-wallet';
 import {
   countPasskeySignIns,
   expectDesk,
+  expectNoSettingsEntry,
   installPrfAuthenticator,
   registerWallet,
   signOutWallet,
 } from './fixtures/passkey-wallet';
+import { expectWalletApiSideOff } from './fixtures/switch-off';
 import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -47,12 +56,17 @@ import {
   waitFor,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
 
-/** The wallet-api of the DEV build: the one environment of the harness with `walletManagement` on. */
-const ENV = 'dev';
+/**
+ * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
+ * DEV pair, whose wallet-api has `walletManagement` on; with the switch set `prd` the STG pair, whose wallet-api runs
+ * the switches of Production.
+ */
+const ENV = featurePair();
 
 // Another wallet's recovery words, made here; the camera of this file's browser shows the QR code of its account key.
 // Chromium reads the video when it starts, so the file is written before the browser of this file launches. The DEV
@@ -143,10 +157,16 @@ async function reopenUntilRowShows(page: Page, name: string, text: string, timeo
   }
 }
 
+/**
+ * Opens a new wallet on the build of ENV. `on` is the position of the switch walletManagement in the set of the run
+ * (fixtures/feature-switches.ts); while it is off the further wallets are unreachable, which this proves before it
+ * returns: Settings has no Wallets entry, the page asks wallet-api for no wallet, and wallet-api refuses the wallet
+ * list where its own switch is off. A case goes on with the function only while `on` is true.
+ */
 async function newWallet(
   page: Page,
   name: string,
-): Promise<{ walletAccountId: string; sent: string[]; origin: string }> {
+): Promise<{ walletAccountId: string; sent: string[]; origin: string; on: boolean }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
   const sent = recordRequests(page);
@@ -155,11 +175,18 @@ async function newWallet(
   await registerWallet(page, name);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
+    `wallet-api ${ENV} to store the passkey`,
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
-  return { walletAccountId: account!.wallet_account_id, sent, origin };
+  const on = followSwitch('walletManagement');
+  if (!on) {
+    await expectNoSettingsEntry(page, [/^Manage wallets/]);
+    await expect(page.getByRole('dialog', { name: 'Wallets' })).toHaveCount(0);
+    expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/wallets/.test(request))).toEqual([]);
+    await expectWalletApiSideOff('walletManagement', ENV);
+  }
+  return { walletAccountId: account!.wallet_account_id, sent, origin, on };
 }
 
 test.describe('Passkey wallet: further wallets with wallet-api', () => {
@@ -170,17 +197,18 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await setPriceMockMode('ok');
   });
 
-  test('wallet-api in the stack has the further wallets on', async () => {
+  test('wallet-api of the pair answers the further wallets in the position it runs', async () => {
     // A wallets route checks its switch before the session (403 WalletFeatureDisabled when off), so without a session
     // it answers 401 only while the switch is on.
+    const on = followWalletApiFeature(await walletApiFeatures(ENV), 'walletManagement');
     const answer = await walletApiGet('/v1/wallet/wallets', ENV);
-    expect(answer.status).toBe(401);
-    expect((answer.body as { code?: string }).code).toBe('SessionRequired');
+    expect(answer.status).toBe(on ? 401 : 403);
+    expect((answer.body as { code?: string }).code).toBe(on ? 'SessionRequired' : 'WalletFeatureDisabled');
   });
 
   test('the list shows the passkey wallet, which cannot be removed', async ({ page }) => {
     test.setTimeout(180_000);
-    await newWallet(page, 'E2E wallets list');
+    if (!(await newWallet(page, 'E2E wallets list')).on) return;
     await openWallets(page);
 
     const passkey = walletRow(page, 'Passkey wallet');
@@ -194,7 +222,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId } = await newWallet(page, 'E2E wallets addresses');
+    const { walletAccountId, on } = await newWallet(page, 'E2E wallets addresses');
+    if (!on) return;
     const first = await receiverAddress();
     const second = await receiverAddress();
     await openWallets(page);
@@ -238,7 +267,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
   test('an extended public key: its addresses are derived by wallet-api and its coins are shown', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets xpub');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E wallets xpub');
+    if (!on) return;
     // Another wallet's recovery words, made here: the visitor brings only its account public key.
     const mnemonic = ethers.Wallet.createRandom().mnemonic.phrase;
     const vpub = regtestAccountVpub(mnemonic);
@@ -277,7 +307,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets secrets');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E wallets secrets');
+    if (!on) return;
     // Secrets made here: a private key with its raw bytes, a private extended key (also with its key origin) and
     // recovery words, one per line as well.
     const key = randomRegtestWif();
@@ -341,7 +372,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
 
   test('an account key read with the camera and an address pasted from the clipboard are added', async ({ page }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, origin } = await newWallet(page, 'E2E wallets scan');
+    const { walletAccountId, origin, on } = await newWallet(page, 'E2E wallets scan');
+    if (!on) return;
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
     await openWallets(page);
     const sheet = page.getByRole('dialog', { name: 'Add wallet' });
@@ -389,7 +421,8 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    const { walletAccountId, sent } = await newWallet(page, 'E2E wallets key');
+    const { walletAccountId, sent, on } = await newWallet(page, 'E2E wallets key');
+    if (!on) return;
     const key = randomRegtestWif();
     const name = `Paper key ${Date.now()}`;
     await openWallets(page);

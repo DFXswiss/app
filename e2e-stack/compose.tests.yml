@@ -47,6 +47,8 @@ services:
         condition: service_healthy
       wallet-sync-stg:
         condition: service_healthy
+      wallet-link-stg:
+        condition: service_healthy
       wallet-sync-dev:
         condition: service_healthy
     environment:
@@ -68,6 +70,15 @@ services:
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
+      # The same for wallet-api in STG (the STG build; with the switch set `prd` also the cases above,
+      # fixtures/hosted-wallet.ts featurePair; fixtures/wallet-api.ts, env `stg`).
+      E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
+      E2E_WALLET_LINK_STG_CONTROL_URL: ${E2E_WALLET_LINK_STG_CONTROL_URL:-http://wallet-link-stg:3999}
+      E2E_WALLET_SYNC_STG_URL: ${E2E_WALLET_SYNC_STG_URL:-http://wallet-sync-stg:3001}
+      E2E_WALLET_PG_STG_URL: ${E2E_WALLET_PG_STG_URL:-postgres://wallet:wallet@wallet-db-stg:5432/wallet}
+      # The switch set every app build of this run used (scripts/up.sh): `test` or `prd`. The cases read the set
+      # through fixtures/feature-switches.ts; global.setup.ts checks that every app image built with it.
+      E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
       E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
@@ -129,6 +140,9 @@ services:
       # convention as the `tests` service build above.
       context: ..
       dockerfile: e2e-stack/images/frontend-widget/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh), as for the frontend in compose.yml.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     # No published ports: only reachable from other containers on the internal `sandbox`

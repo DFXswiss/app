@@ -171,6 +171,9 @@ services:
       # Repo root: Dockerfile needs package.json, lockfile, and full app source.
       context: ..
       dockerfile: e2e-stack/images/frontend/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh): test.json, or prd.json of this checkout.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       sandbox:
         aliases:
@@ -296,24 +299,29 @@ services:
       retries: 20
       start_period: 10s
 
-  # wallet-api in its local environment (ENVIRONMENT=loc): Bitcoin on, Spark and EVM off, LNURL and ENS lookups
-  # off (403 LookupDisabled), BitcoinRegtest answered. The entrypoint runs the migrations as the schema owner,
-  # then serves as the wallet_api login. The relying party is `localhost` on http://localhost:3001, the page the
-  # passkey specs open (passkey-virtual-authenticator.ts); in loc its CORS allows that origin and
-  # http://localhost:3000.
+  # wallet-api of the loc app. With the switch set `test` (the default) in its local environment (ENVIRONMENT=loc):
+  # Bitcoin on, Spark and EVM off, LNURL and ENS lookups off (403 LookupDisabled), BitcoinRegtest answered. The
+  # relying party is `localhost` on http://localhost:3001, the page the passkey specs open
+  # (passkey-virtual-authenticator.ts); in loc its CORS allows that origin and http://localhost:3000. With the switch
+  # set `prd` it runs wallet-api's `stg` environment, whose switches equal Production's (wallet-api's own tests keep
+  # stg.ts equal to prd.ts) and which still answers BitcoinRegtest: its relying party is then stg-app.dfx.swiss, which
+  # no page of this service uses, and the page http://localhost:3001 is its second relying party `localhost`
+  # (PASSKEY_LOCAL_ORIGIN), as for wallet-api-stg below. scripts/up.sh sets the four values per switch set and records
+  # them in .env.generated. The entrypoint runs the migrations as the schema owner, then serves as the wallet_api login.
   wallet-api:
     image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: loc
+      ENVIRONMENT: ${E2E_WALLET_API_ENVIRONMENT:-loc}
       PORT: "3000"
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db:5432/wallet
       # Throwaway secret of this harness (at least 32 characters), never used outside it.
       WALLET_SESSION_SECRET: e2e-wallet-session-secret-not-for-production-use
-      PASSKEY_RP_ID: localhost
-      PASSKEY_ORIGIN: http://localhost:3001
+      PASSKEY_RP_ID: ${E2E_WALLET_API_RP_ID:-localhost}
+      PASSKEY_ORIGIN: ${E2E_WALLET_API_ORIGIN:-http://localhost:3001}
+      PASSKEY_LOCAL_ORIGIN: ${E2E_WALLET_API_LOCAL_ORIGIN:-}
     depends_on:
       wallet-db:
         condition: service_healthy
@@ -334,7 +342,8 @@ services:
     networks:
       - sandbox
     environment:
-      ENVIRONMENT: loc
+      # The environment of wallet-api above: its feature switches decide which sync jobs run.
+      ENVIRONMENT: ${E2E_WALLET_API_ENVIRONMENT:-loc}
       SYNC_DATABASE_URL: postgres://wallet_sync_e2e:wallet_sync_e2e@wallet-db:5432/wallet
       SYNC_HEALTH_PORT: "3001"
       SYNC_BITCOIN_BLOCKCHAINS: BitcoinRegtest
@@ -468,6 +477,26 @@ services:
       retries: 30
       start_period: 20s
     restart: "no"
+
+  # The link between front-api-stg and wallet-api-stg, as wallet-link-dev is for the DEV pair: every request passes
+  # unchanged, and its control port switches the link off for the outage case of passkey-portfolio.spec.ts, which runs
+  # on the STG build with the switch set `prd` (fixtures/hosted-wallet.ts, featurePair).
+  wallet-link-stg:
+    build:
+      context: ./images/wallet-link
+    networks:
+      - sandbox
+    environment:
+      WALLET_LINK_UPSTREAM: http://wallet-api-stg:3000
+    depends_on:
+      wallet-api-stg:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:3999/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
 
   # The sync service of wallet-api-stg: same chain (electrs) and price mock as wallet-sync, its own database.
   wallet-sync-stg:
@@ -630,7 +659,7 @@ services:
       PORT: "3000"
       BIND: 0.0.0.0
       BACKEND_URL: http://api:3000
-      WALLET_API_URL: http://wallet-api-stg:3000
+      WALLET_API_URL: http://wallet-link-stg:3000
       FEATURE_ENV: loc
       SQL_HOST: sql-dfx-api-loc
       SQL_PORT: "5432"
@@ -641,7 +670,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
-      wallet-api-stg:
+      wallet-link-stg:
         condition: service_healthy
     healthcheck: &front-api-hosted-health
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/asset', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
@@ -667,9 +696,10 @@ services:
     restart: "no"
 
   # The app built with the API and public URL scripts/build.sh stg and dev use: API https://stg.api.dfx.swiss or
-  # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the tests' own set
-  # (src/config/features/test.json, images/frontend/Dockerfile), never stg.json or dev.json. Served on the hosted
-  # name through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
+  # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the switch set of the run like
+  # every build here (images/frontend/Dockerfile: test.json, or prd.json with E2E_SWITCH_SET=prd), never stg.json or
+  # dev.json. Served on the hosted name through tls-edge and on http://localhost:3002 or :3003 through a forwarder in
+  # the tests container.
   frontend-stg:
     build:
       context: ..
@@ -677,6 +707,7 @@ services:
       args:
         REACT_APP_API_URL: https://stg.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://stg-app.dfx.swiss
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:
@@ -693,6 +724,7 @@ services:
       args:
         REACT_APP_API_URL: https://dev.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://dev-app.dfx.swiss
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
     networks:
       - sandbox
     healthcheck:

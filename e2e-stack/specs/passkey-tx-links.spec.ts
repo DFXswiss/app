@@ -34,8 +34,14 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import {
+  allowHostedNames,
+  ensureLocalBuildPage,
+  featurePair,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+} from './fixtures/hosted-wallet';
 import {
   backToDesk,
   expectDesk,
@@ -50,8 +56,12 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `opaqueHistoryIds` on. */
-const ENV = 'dev';
+/**
+ * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
+ * DEV pair, whose wallet-api has `opaqueHistoryIds` on; with the switch set `prd` the STG pair, whose wallet-api runs
+ * the switches of Production.
+ */
+const ENV = featurePair();
 
 /** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
 const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
@@ -78,25 +88,29 @@ async function openInApp(page: Page, path: string): Promise<void> {
 }
 
 test.describe('Passkey wallet transaction links with wallet-api', () => {
-  test('wallet-api in DEV has opaque history ids on, the one of the loc app has them off', async () => {
-    const dev = await walletApiGet('/v1/wallet/config', ENV);
-    expect(dev.status).toBe(200);
-    expect(features(dev.body)?.opaqueHistoryIds).toBe(true);
+  test('wallet-api of the pair runs opaqueHistoryIds in a position, the one of the loc app as it runs it', async () => {
+    const pair = await walletApiGet('/v1/wallet/config', ENV);
+    expect(pair.status).toBe(200);
+    followWalletApiFeature({ opaqueHistoryIds: false, ...features(pair.body) }, 'opaqueHistoryIds');
     const loc = await walletApiGet('/v1/wallet/config');
     expect(loc.status).toBe(200);
-    expect(features(loc.body)?.opaqueHistoryIds).not.toBe(true);
+    expect(typeof (features(loc.body)?.opaqueHistoryIds ?? false)).toBe('boolean');
   });
 
   test('a received payment opens by its opaque history id, and its old txid link opens the wallet home', async ({
     page,
   }) => {
-    test.skip(
-      !testSwitch('walletOpaqueTxIds'),
-      'walletOpaqueTxIds is off in test.json: its transactions open under their txid, as in passkey-wallet.spec.ts',
-    );
     // The page the history opens: the merged entry while walletBusinessHistory is on, the Bitcoin page while it is off.
-    const merged = testSwitch('walletBusinessHistory');
+    const merged = followSwitch('walletBusinessHistory');
     const title = merged ? 'Received' : 'Received Bitcoin';
+    // Opaque links while the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds are on; otherwise the payment
+    // opens under its txid, which the case then proves (the off position of walletOpaqueTxIds).
+    const opaque =
+      followSwitch('walletOpaqueTxIds') &&
+      followWalletApiFeature(
+        { opaqueHistoryIds: false, ...features((await walletApiGet('/v1/wallet/config', ENV)).body) },
+        'opaqueHistoryIds',
+      );
     test.setTimeout(600_000);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
@@ -104,7 +118,7 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     await registerWallet(page, 'E2E transaction link wallet');
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );
@@ -120,6 +134,14 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     const received = history.getByRole('button').filter({ hasText: title }).filter({ hasText: '+0.0003' });
     await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
     if (merged) await expect(history.getByText('Received Bitcoin')).toHaveCount(0);
+
+    if (!opaque) {
+      // Without opaque links the row opens the transaction under its txid, as before the switch.
+      await received.click();
+      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(lastSegment(page)).toBe(txid);
+      return;
+    }
 
     // The page names the txid, from wallet-api's answer, for the visitor to copy: the merged entry under «Chain
     // transactions», the Bitcoin page among its facts.

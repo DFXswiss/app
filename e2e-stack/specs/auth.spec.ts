@@ -49,6 +49,8 @@ import {
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
+import { followSwitch } from './fixtures/feature-switches';
+import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
@@ -1204,12 +1206,21 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page
-  // names the devices and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
-  // harness and the released hardware signers; docs/hardware-wallets.md names what this case does not prove yet.
+  // /wallet/hardware (switch hardwareWallets). Before a passkey wallet is open the page names the devices and sends
+  // the visitor to open the wallet first. Connecting a device needs wallet-api in this harness and the released
+  // hardware signers; docs/hardware-wallets.md names what this case does not prove yet. While the switch is off the
+  // route shows what the app shows for a path it does not know, and wallet-api refuses the wallet list the page needs.
   test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {
     await ensurePasskeyPage();
     await installVirtualPasskey(page);
+    if (!followSwitch('hardwareWallets')) {
+      const requests = recordRequests(page, ['/v1/wallet/wallets']);
+      await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/hardware');
+      await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toHaveCount(0);
+      expect(requests).toEqual([]);
+      await expectWalletApiSideOff('hardwareWallets', 'loc');
+      return;
+    }
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/hardware?lang=en`);
 
     await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toBeVisible({ timeout: 20000 });
@@ -1444,6 +1455,14 @@ test.describe('Auth area e2e', () => {
     test(`${subpage} opens the passkey unlock form and keeps the route`, async ({ page }) => {
       await ensurePasskeyPage();
       await installVirtualPasskey(page);
+      // /wallet/ultra is a route of the switch `ultra` (featureRoute in src/App.tsx): while it is off the route shows
+      // what the app shows for a path it does not know, before any unlock, and wallet-api refuses DFX Ultra.
+      if (subpage === '/wallet/ultra' && !followSwitch('ultra')) {
+        await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, subpage);
+        await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+        await expectWalletApiSideOff('ultra', 'loc');
+        return;
+      }
       await page.goto(`${PASSKEY_PAGE_ORIGIN}${subpage}?lang=en&feature=Passkey`);
 
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 20000 });

@@ -11,14 +11,17 @@ import { Client } from 'pg';
  *
  * The helpers that name a wallet-api take an optional environment: `loc` (the default) is the wallet-api of the loc
  * app, `dev` the one in DEV (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev` and `wallet-link-dev` in
- * compose.yml) behind front-api-dev, which the DEV build of the app calls. Both sync services read the same regtest
- * chain and the same price mock.
+ * compose.yml) behind front-api-dev, which the DEV build of the app calls, and `stg` the one in STG (`wallet-api-stg`,
+ * `wallet-sync-stg`, `wallet-db-stg` and `wallet-link-stg`) behind front-api-stg, which the STG build calls. All sync
+ * services read the same regtest chain and the same price mock. With the switch set `prd` the wallet-api of the loc app
+ * runs wallet-api's `stg` environment as well (scripts/up.sh), so every wallet-api the app reaches answers with the
+ * switches of Production; walletApiFeatures reads the set each one really runs with.
  */
 
 const PRICE_MOCK_CONTROL_URL = process.env.E2E_PRICE_MOCK_CONTROL_URL ?? 'http://price-mock:8081';
 
-/** The wallet-api of the loc app, or the one in DEV. */
-export type WalletApiEnv = 'loc' | 'dev';
+/** The wallet-api of the loc app, the one in STG, or the one in DEV. */
+export type WalletApiEnv = 'loc' | 'stg' | 'dev';
 
 type WalletApiServices = {
   /** wallet-api itself, past front-api. */
@@ -37,6 +40,12 @@ const SERVICES: Readonly<Record<WalletApiEnv, WalletApiServices>> = Object.freez
     sync: process.env.E2E_WALLET_SYNC_URL ?? 'http://wallet-sync:3001',
     linkControl: process.env.E2E_WALLET_LINK_CONTROL_URL ?? 'http://wallet-link:3999',
     pg: process.env.E2E_WALLET_PG_URL ?? 'postgres://wallet:wallet@wallet-db:5432/wallet',
+  },
+  stg: {
+    api: process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000',
+    sync: process.env.E2E_WALLET_SYNC_STG_URL ?? 'http://wallet-sync-stg:3001',
+    linkControl: process.env.E2E_WALLET_LINK_STG_CONTROL_URL ?? 'http://wallet-link-stg:3999',
+    pg: process.env.E2E_WALLET_PG_STG_URL ?? 'postgres://wallet:wallet@wallet-db-stg:5432/wallet',
   },
   dev: {
     api: process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000',
@@ -63,6 +72,42 @@ export async function walletApiGet(
     // Plain-text answers (for example the Esplora tip height) stay text.
   }
   return { status: response.status, body };
+}
+
+/** The features a wallet-api really runs with: `features` of its GET /v1/wallet/config. */
+export async function walletApiFeatures(env: WalletApiEnv = 'loc'): Promise<Readonly<Record<string, boolean>>> {
+  const config = await walletApiGet('/v1/wallet/config', env);
+  const features = (config.body as { features?: unknown } | undefined)?.features;
+  if (config.status !== 200 || features === null || typeof features !== 'object') {
+    throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${config.status}, no features`);
+  }
+  return Object.freeze({ ...(features as Record<string, boolean>) });
+}
+
+/**
+ * Asks wallet-api itself, past front-api and without a session, for a route of a feature and returns its answer.
+ * wallet-api's WalletFeatureGuard refuses a route of a feature that is off with 403 `WalletFeatureDisabled` before the
+ * session and the validation, so the answer proves the position of the feature at that route.
+ */
+export async function walletApiAsk(
+  method: 'GET' | 'POST' | 'PUT',
+  path: string,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; code?: string }> {
+  const response = await fetch(`${SERVICES[env].api}${path}`, {
+    method,
+    headers: method === 'GET' ? undefined : { 'content-type': 'application/json' },
+    body: method === 'GET' ? undefined : '{}',
+  });
+  const text = await response.text();
+  let code: string | undefined;
+  try {
+    const parsed = JSON.parse(text) as { code?: unknown };
+    code = typeof parsed.code === 'string' ? parsed.code : undefined;
+  } catch {
+    code = undefined;
+  }
+  return { status: response.status, code };
 }
 
 /** Runs one query against wallet-api's database as its schema owner. */
