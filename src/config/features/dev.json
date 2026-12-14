@@ -24,5 +24,6 @@
   "walletPendingInvite": true,
   "staffHardwareKey": true,
   "optionalMails": true,
-  "complianceOrganizationEdit": true
+  "complianceOrganizationEdit": true,
+  "complianceCustomerBankData": true
 }

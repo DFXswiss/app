@@ -39,6 +39,7 @@ export const FEATURE_FLAG_NAMES = [
   'staffHardwareKey', // staff YubiKey sign-in: /hardware-key, /admin/hardware-keys, their menu and sitemap entries and the gate; off means staff screens open ungated
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
   'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
+  'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
