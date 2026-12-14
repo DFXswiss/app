@@ -140,6 +140,15 @@ const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
 process.stdout.write('E2E_PAYMENT_WEBHOOK_PRIVATE_KEY=' + pem + '\n');
 " >> "$generated_env"
+# A fresh X25519 test key pair for the DFX link of the merged business history, made in memory and never committed:
+# wallet-api in DEV seals the DFX history credentials to the public key, its sync service opens them with the private
+# key (compose.yml, wallet-api-dev and wallet-sync-dev). Both raw 32 bytes in base64url, as wallet-api reads them.
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { publicKey, privateKey } = generateKeyPairSync('x25519');
+process.stdout.write('E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY=' + publicKey.export({ format: 'jwk' }).x + '\n');
+process.stdout.write('E2E_SYNC_DFX_CREDENTIAL_KEY=' + privateKey.export({ format: 'jwk' }).d + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -252,6 +261,14 @@ for service in wallet-api-stg wallet-api-dev; do
     exit 1
   fi
 done
+# The second wallet-api process in DEV, without the DFX link key (compose.yml, wallet-api-dev-unlinked), on the schema
+# wallet-api-dev has just migrated.
+compose up -d --no-deps wallet-api-dev-unlinked
+if ! wait_for_healthy wallet-api-dev-unlinked 340; then
+  log_error "wallet-api-dev-unlinked failed to become healthy. Recent logs:"
+  service_logs --tail=200 wallet-api-dev-unlinked || true
+  exit 1
+fi
 
 log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then
