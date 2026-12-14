@@ -2,7 +2,7 @@
   "serviceNotice": true,
   "passwordWallet": false,
   "walletManagement": false,
-  "walletBusinessHistory": false,
+  "walletBusinessHistory": true,
   "debugQuery": true,
   "walletInvitation": false,
   "pwaAppShell": false,
