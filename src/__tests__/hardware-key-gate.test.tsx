@@ -127,7 +127,7 @@ const helperWith = (fingerprint: string, fields: Record<string, unknown> = {}) =
   ...fields,
 });
 
-// A helper from before that contract, as installed on staff computers on 2026-12-14: its status names no namespaces and
+// A helper from before that contract: its status names no namespaces and
 // no contract version, and it signs in the login namespace only, refusing every other one (400 namespace_refused).
 const OUTDATED_HELPER = { version: '1', keyPresent: true, publicKey: 'ssh-ed25519 AAAA', fingerprint: FINGERPRINT };
 const namespaceRefused = () => new HardwareKeyHelperError('denied', 'status 400', 'namespace_refused');

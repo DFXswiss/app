@@ -59,7 +59,7 @@ const HELPER = 'http://127.0.0.1:48217';
  * helper refuses a request of a foreign origin, a foreign namespace or a message off its allowlist with an error
  * status), failing its status route, and the helper from before the contract of DFXServer/intern#671 ('outdated'): its
  * status names neither namespaces nor a contract version, and it signs in the login namespace only, refusing every other
- * one with 400 namespace_refused, as the helper installed on staff computers on 2026-12-14 does. 'refuse-enrollment'
+ * one with 400 namespace_refused. 'refuse-enrollment'
  * names both namespaces in its status and still refuses every namespace but the login one when asked to sign.
  */
 export interface FakeHelperState {

@@ -640,8 +640,8 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.webAuthn.asserted).toEqual([]);
     });
 
-    // DFXServer/intern#671, the state of 2026-12-14: the helper on the staff computer knows the login namespace only and
-    // names no namespaces in its status. The registration does not end on "The DFX YubiKey app refused the request":
+    // DFXServer/intern#671: a helper from before the contract knows the login namespace only and names no namespaces in
+    // its status. The registration does not end on "The DFX YubiKey app refused the request":
     // it takes the WebAuthn path, reaches the staff area and asks to set the helper up again.
     for (const [mode, walletIndex, why] of [
       ['outdated', 34, 'its status names no namespaces'],

@@ -459,6 +459,25 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-24-helper-outdated.png');
   });
 
+  // the same outdated app in a browser without YubiKey support: the screen names both and waits for "Check again"
+  test('25 the DFX YubiKey app is outdated and the browser cannot use the YubiKey', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'outdated', webAuthn: 'missing' },
+      'Dieser Browser kann deinen YubiKey nicht verwenden',
+    );
+    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toBeVisible();
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+    await shot(page, 'hardware-key-25-helper-outdated-unsupported.png');
+  });
+
+  // an account with a WebAuthn credential only and an outdated app: the touch confirms, with the same hint
+  test('26 the DFX YubiKey app is outdated: the account confirms with a touch', async ({ page }) => {
+    await openGate(page, { helper: 'outdated', paths: ['WebAuthn'] }, CONFIRM);
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+    await shot(page, 'hardware-key-26-helper-outdated-confirm.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
