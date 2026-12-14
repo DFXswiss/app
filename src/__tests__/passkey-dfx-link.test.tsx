@@ -1,18 +1,9 @@
-jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_namespace: string, text: string) => text }),
-}));
-
-import { cleanup, render, screen } from '@testing-library/react';
 import {
-  DFX_LINK_ACTIVE,
-  DFX_LINK_INFO,
-  DFX_LINK_NOTICES,
   dfxLinkState,
   linkDfxAccountAtLogin,
   type BusinessHistoryClient,
   type DfxLink,
 } from '../components/home/wallet/passkey-business';
-import PasskeyDfxLink from '../components/home/wallet/passkey-dfx-link';
 
 const CREDENTIAL = `dfxh_${'A'.repeat(43)}`;
 // Stand-ins for what must never leave the device with the link.
@@ -32,35 +23,6 @@ function client(patch: Partial<BusinessHistoryClient> = {}): BusinessHistoryClie
     ...patch,
   };
 }
-
-describe('PasskeyDfxLink', () => {
-  afterEach(cleanup);
-
-  it('shows nothing while the link state is not known', () => {
-    const { container } = render(<PasskeyDfxLink />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('says that the DFX account is linked', () => {
-    render(<PasskeyDfxLink state="active" />);
-    expect(screen.getByText(DFX_LINK_ACTIVE)).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
-  it('says when and what a wallet that was never linked grants at the DFX login, without a button', () => {
-    render(<PasskeyDfxLink state="none" />);
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES.none);
-    expect(screen.getByText(DFX_LINK_INFO)).toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it.each(['revoking', 'revoked', 'refused'] as const)('names the state %s and offers nothing', (state) => {
-    render(<PasskeyDfxLink state={state} />);
-    expect(screen.getByRole('status')).toHaveTextContent(DFX_LINK_NOTICES[state]);
-    expect(screen.queryByText(DFX_LINK_INFO)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-});
 
 describe('dfxLinkState', () => {
   it.each(['none', 'active', 'revoking', 'refused', 'revoked'])('reads the state %s', (state) => {

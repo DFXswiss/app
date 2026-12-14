@@ -305,7 +305,7 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
 - `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
   wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
   `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
-  credential at the DFX login; no export button and no link notice show. The same holds while the installed
+  credential at the DFX login; no export button shows. The same holds while the installed
   `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
   `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
   its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
