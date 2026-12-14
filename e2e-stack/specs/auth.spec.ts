@@ -42,6 +42,7 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   createInvitationWallet,
   expectInviteKey,
@@ -403,7 +404,14 @@ test.describe('Auth area e2e', () => {
   // /login — HomeScreen special mode Login → page id 'login'
   // ---------------------------------------------------------------------------
 
-  test('/login shows login description and crypto/mail tiles', async ({ page }) => {
+  test('/login shows login description and crypto/mail tiles, the passkey tile only with the switch', async ({
+    page,
+  }) => {
+    // The switch walletEntryPoints (on in test.json) shows the passkey tile without ?feature=Passkey; this case
+    // switches it off itself (src/hooks/feature-flag.hook.ts), wallet-entry-points.spec.ts covers it on.
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
 
@@ -1478,11 +1486,14 @@ test.describe('Auth area e2e', () => {
     // Neither the DFX Bitcoin app nor Alby is offered any more.
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-    // The DFX Wallet tile is gated like on PRD unless the page host is a DEV/STG/local host.
+    // The DFX Wallet tile shows with the switch walletEntryPoints (test.json), and without it only with the flag or on
+    // a DEV/STG/local page host.
     const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
       new URL(page.url()).hostname,
     );
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(testHost ? 1 : 0);
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(
+      testHost || testSwitch('walletEntryPoints') ? 1 : 0,
+    );
   });
 
   test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {

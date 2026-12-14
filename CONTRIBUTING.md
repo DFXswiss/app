@@ -247,9 +247,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-two runtime overrides are read only outside production builds, for the handbook and the visual gate, and can only
-switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) switches `walletPortfolio` off, and
-`window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`) switches `realunitCustomerExport` off.
+three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
+`window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
+outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
+gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -452,6 +455,15 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
+  the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
+  visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
+  that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
+  and the React library they never show, in either position. It has no route and no backend request of its own: the
+  entries open `/wallet` (the login tile the passkey sign-in), which every position opens, and what the wallet offers
+  there follows its own switches. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` uses
+  each entry point and creates a wallet from it, and switches it off itself with `window.__dfxWalletEntryPointsOff`.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
@@ -467,15 +479,15 @@ changing what a person can see needs the owner's order.
   value outside the two scripts completes and then fails on every page load. Recommendation: let the build scripts
   refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the bundler runs, and decide whether an app that
   bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
-- Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
-  (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
-  home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
-  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
-  flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
-  Recommendation: a switch `passkeyWallet` in the files (set as the rule for new features says, with Staging and
-  Production as the owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
-- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
-  URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
+- Points 4, 5 and 6, the URL flag: while the switch `walletEntryPoints` is off, the passkey entry points follow the URL
+  flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`); in either position they never show when the app is
+  embedded or framed. With the switch off, the passkey login tile, the home Wallet tile and the menu entry Wallet show
+  only with the flag, on every host. `useFeatureFlags` of that hook is a second accessor beside `FeatureFlags`, and
+  the URL flag switches a feature on at runtime, outside the files. Neither gates `/wallet`: `/wallet` and its
+  subpages open the passkey wallet on every host without them. Recommendation: once `walletEntryPoints` is on in every
+  file, remove the URL flag, so that the entry points follow the switch alone.
+- Points 4, 5, 6 and 7, the page host: outside a frame and while `walletEntryPoints` is off, the DFX Wallet tile of
+  the wallet selection shows without the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
   checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
