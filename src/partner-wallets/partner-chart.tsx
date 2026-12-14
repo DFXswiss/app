@@ -8,6 +8,13 @@ import type { Bucket, Granularity, Metric, PartnerChartProps } from './types';
 type TradeKey = 'buy' | 'sell' | 'swap' | 'total';
 
 const DESKTOP_LABEL_COUNT = 8;
+const SERIES_COLOURS: Record<TradeKey, string> = {
+  buy: 'var(--partner-chart-buy)',
+  sell: 'var(--partner-chart-sell)',
+  swap: 'var(--partner-chart-swap)',
+  total: 'var(--partner-chart-total)',
+};
+const SERIES_DASHES: Record<TradeKey, number> = { buy: 0, sell: 0, swap: 0, total: 5 };
 const SHORT_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   day: 'numeric',
   month: 'short',
@@ -123,7 +130,7 @@ export function buildPartnerChartOptions(
       type: 'area',
       zoom: { enabled: false },
     },
-    colors: ['var(--partner-bar-1)', 'var(--partner-bar-2)', 'var(--partner-bar-3)', 'var(--partner-bar-4)'],
+    colors: keys.map((key) => SERIES_COLOURS[key]),
     dataLabels: { enabled: false },
     fill: { type: 'gradient', gradient: { opacityFrom: 0.1, opacityTo: 0.01, shadeIntensity: 0, stops: [0, 92, 100] } },
     grid: {
@@ -141,7 +148,7 @@ export function buildPartnerChartOptions(
         options: { xaxis: { overwriteCategories: axisLabels(granularity === 'day' ? 3 : 2) } },
       },
     ],
-    stroke: { curve: 'smooth', lineCap: 'round', width: 2 },
+    stroke: { curve: 'smooth', dashArray: keys.map((key) => SERIES_DASHES[key]), lineCap: 'round', width: 2 },
     tooltip: {
       shared: true,
       x: {
@@ -286,7 +293,7 @@ export function PartnerChart(props: PartnerChartProps): JSX.Element {
         ) : (
           <>
             <div className="partner-chart__plot">
-              <Chart key={fontRevision} height={260} options={options} series={series} type="area" />
+              <Chart key={fontRevision} height="100%" options={options} series={series} type="area" />
             </div>
             <div className="partner-chart__table-control">
               <button

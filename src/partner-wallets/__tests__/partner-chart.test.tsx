@@ -13,7 +13,7 @@ import {
 import type { Bucket, ChartLabels, PartnerChartProps } from '../types';
 
 type ChartProps = {
-  height: number;
+  height: number | string;
   options: ApexOptions;
   series: { name: string; data: number[] }[];
   type: string;
@@ -113,7 +113,7 @@ describe('PartnerChart helpers', () => {
     expect(formatPartnerChartAxis(12.4, 'en-US')).toBe('12');
   });
 
-  it('selects uniform label indices and builds options from existing CSS variables', () => {
+  it('selects uniform label indices and builds metric-specific series styles from CSS variables', () => {
     expect(partnerChartLabelIndices(0)).toEqual([]);
     expect(partnerChartLabelIndices(1)).toEqual([0]);
     expect(partnerChartLabelIndices(30)).toEqual([0, 4, 8, 12, 17, 21, 25, 29]);
@@ -124,11 +124,10 @@ describe('PartnerChart helpers', () => {
       y: { formatter: (value: number, context?: { dataPointIndex?: number; seriesIndex?: number }) => string };
     };
     expect(options.colors).toEqual([
-      'var(--partner-bar-1)',
-      'var(--partner-bar-2)',
-      'var(--partner-bar-3)',
-      'var(--partner-bar-4)',
+      'var(--partner-chart-buy)',
+      'var(--partner-chart-sell)',
     ]);
+    expect(options.stroke?.dashArray).toEqual([0, 0]);
     expect(options.legend?.show).toBe(true);
     expect(xAxis.categories).toEqual(['3. Nov.', '4. Nov.']);
     expect(xAxis.overwriteCategories).toEqual(['3. Nov.', '4. Nov.']);
@@ -139,8 +138,15 @@ describe('PartnerChart helpers', () => {
     expect(tooltip.y.formatter(1000)).toBe('');
     expect(tooltip.y.formatter(1000, { dataPointIndex: 0 })).toBe('');
     expect(tooltip.y.formatter(1000, { seriesIndex: 0 })).toBe('');
-    const emptyOptions = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'transactions');
-    const emptyXAxis = emptyOptions.xaxis as { categories: string[] };
+    const transactionOptions = buildPartnerChartOptions({ ...baseProps, buckets: [] }, 'transactions');
+    const emptyXAxis = transactionOptions.xaxis as { categories: string[] };
+    expect(transactionOptions.colors).toEqual([
+      'var(--partner-chart-buy)',
+      'var(--partner-chart-sell)',
+      'var(--partner-chart-swap)',
+      'var(--partner-chart-total)',
+    ]);
+    expect(transactionOptions.stroke?.dashArray).toEqual([0, 0, 0, 5]);
     const yAxis = options.yaxis as { labels: { formatter: (value: number) => string } };
     expect(emptyXAxis.categories).toEqual([]);
     expect(yAxis.labels.formatter(1250)).toBe('1.25k');

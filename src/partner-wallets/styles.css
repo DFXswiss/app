@@ -1,3 +1,4 @@
+@layer utilities {
 .partner-dashboard-root,
 .partner-dashboard-root *,
 .partner-dashboard-root *::before,
@@ -6,22 +7,23 @@
 }
 
 .partner-dashboard-root {
-  --partner-bg: #f6f8fc;
+  --partner-bg: #f1f4f9;
   --partner-shell: #ffffff;
   --partner-surface: #ffffff;
-  --partner-surface-soft: #f6f8fc;
+  --partner-surface-soft: #fbfcff;
   --partner-text: #0b1426;
   --partner-muted: #566174;
   --partner-border: #dde5f0;
   --partner-shell-border: var(--partner-border);
   --partner-primary: #1e6ef7;
   --partner-primary-hover: #0b57cf;
-  --partner-primary-soft: #eef3fa;
+  --partner-primary-soft: #f1f4f9;
   --partner-on-primary: #ffffff;
-  --partner-bar-1: #1e6ef7;
-  --partner-bar-2: #3b82f6;
-  --partner-bar-3: #4f8cf7;
-  --partner-bar-4: #5e90f7;
+  --partner-chart-buy: #1e6ef7;
+  --partner-chart-sell: #f5516c;
+  --partner-chart-swap: #475776;
+  --partner-chart-total: #0b1426;
+  --partner-data: #475776;
   width: 100%;
   min-width: 0;
   min-height: 100vh;
@@ -32,6 +34,7 @@
   font-family: inherit;
   font-size: 16px;
   line-height: 1.5;
+  text-align: left;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -222,32 +225,7 @@
 
 .partner-period-control,
 .partner-granularity-control {
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.partner-period-control button,
-.partner-granularity-control button {
-  height: 34px;
-  padding: 6px 12px;
-  border: 1px solid var(--partner-border);
-  background: var(--partner-surface);
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: normal;
-}
-
-.partner-period-control button.is-selected,
-.partner-granularity-control button.is-selected {
-  border: 0;
-  background: var(--partner-primary);
-  color: var(--partner-on-primary);
-  box-shadow: none;
-  font-weight: 500;
+  flex-wrap: nowrap;
 }
 
 .partner-currency-status {
@@ -390,7 +368,6 @@
 @media (prefers-reduced-motion: reduce) {
   .partner-spinner {
     animation: none;
-    border-color: var(--partner-primary);
   }
 }
 
@@ -501,19 +478,7 @@
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: var(--partner-bar-1);
-}
-
-.partner-breakdown-row:nth-child(2) .partner-bar > div {
-  background: var(--partner-bar-2);
-}
-
-.partner-breakdown-row:nth-child(3) .partner-bar > div {
-  background: var(--partner-bar-3);
-}
-
-.partner-breakdown-row:nth-child(4) .partner-bar > div {
-  background: var(--partner-bar-4);
+  background: var(--partner-data);
 }
 
 .partner-no-rows {
@@ -564,34 +529,64 @@
 
 @media (max-width: 580px) {
   .partner-dashboard-root {
-    padding: 8px;
+    padding: 0;
+    background: var(--partner-surface);
   }
 
   .partner-dashboard-shell {
-    padding: 16px;
-    border-radius: 18px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .partner-header {
+    display: grid;
+    min-height: 0;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px 12px;
+    margin-bottom: 16px;
   }
 
   .partner-brand-lockup {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
+    display: contents;
+  }
+
+  .partner-logo {
+    grid-column: 1;
+    grid-row: 1;
+    height: 24px;
+    align-self: center;
   }
 
   .partner-title-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
     width: 100%;
   }
 
+  .partner-title-wrap h1 {
+    font-size: 20px;
+    line-height: 1.25;
+  }
+
   .partner-switchers {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
     align-items: center;
-    gap: 6px;
+    justify-content: flex-end;
+    justify-self: end;
+    gap: 8px;
     flex-wrap: wrap;
   }
 
-  .partner-segmented button,
-  .partner-currency-switcher button {
-    padding-inline: 7px;
+  .partner-language-switcher {
+    order: 1;
+  }
+
+  .partner-sign-out {
+    order: 2;
   }
 
   .partner-language-switcher button {
@@ -601,6 +596,7 @@
   .partner-time-controls {
     flex-direction: column;
     align-items: stretch;
+    gap: 8px;
   }
 
   .partner-period-control,
@@ -610,9 +606,11 @@
     width: 100%;
   }
 
+  .partner-currency-switcher button,
   .partner-period-control button,
   .partner-granularity-control button {
-    padding: 6px;
+    height: 32px;
+    padding-inline: 7px;
   }
 
   .partner-currency-group {
@@ -620,14 +618,33 @@
   }
 
   .partner-kpi {
-    padding: 14px;
+    padding: 12px;
+    border-radius: 12px;
   }
 
   .partner-kpi-grid {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .partner-kpi:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .partner-kpi-label {
+    font-size: 11px;
+  }
+
+  .partner-kpi-value {
+    font-size: 20px;
   }
 
   .partner-breakdown-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .partner-breakdown {
+    padding: 14px;
+  }
+}
 }
