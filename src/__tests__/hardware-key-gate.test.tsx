@@ -900,10 +900,11 @@ describe('HardwareKeyGate', () => {
       expect(await heading('This browser cannot use your YubiKey')).toBeInTheDocument();
       expect(
         screen.getByText(
-          'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Use a current version of Chrome, Edge, Firefox or Safari, then press "Check again".',
+          'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person, or use a current version of Chrome, Edge, Firefox or Safari. Then press "Check again".',
         ),
       ).toBeInTheDocument();
-      expect(hint()).toBeInTheDocument();
+      // the hint says that the step uses the browser: not where the browser cannot
+      expect(hint()).not.toBeInTheDocument();
       await act(async () => {
         jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.unsupported as number));
       });

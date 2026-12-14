@@ -169,10 +169,11 @@ function useStepContent(gate: Gate): StepContent | undefined {
     case 'unsupported':
       return {
         title: t('This browser cannot use your YubiKey'),
-        // an outdated helper: the page does not check again by itself (see the hint below the text)
+        // an outdated helper: the text names both ways out (this screen shows no hint below it), and the page does not
+        // check again by itself
         text: gate.helperOutdated
           ? t(
-              'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Use a current version of Chrome, Edge, Firefox or Safari, then press "Check again".',
+              'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person, or use a current version of Chrome, Edge, Firefox or Safari. Then press "Check again".',
             )
           : t(
               'Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
@@ -284,7 +285,8 @@ function GateScreen({ gate }: { gate: Gate }): JSX.Element {
       </h2>
       <p className="text-base text-dfxBlue-800">{content.text}</p>
       {content.details}
-      {gate.helperOutdated && !content.busy && (
+      {/* the hint says that this step uses the browser: not on the screen where the browser cannot */}
+      {gate.helperOutdated && !content.busy && gate.step !== 'unsupported' && (
         <p className="text-sm text-dfxGray-800" data-testid="hardware-key-helper-outdated">
           {translate(
             NS,

@@ -459,15 +459,18 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-24-helper-outdated.png');
   });
 
-  // the same outdated app in a browser without YubiKey support: the screen names both and waits for "Check again"
+  // the same outdated app in a browser without YubiKey support: the text names both ways out and waits for "Check
+  // again"; the hint that the step uses the browser stays away
   test('25 the DFX YubiKey app is outdated and the browser cannot use the YubiKey', async ({ page }) => {
     await openGate(
       page,
       { keyState: 'None', helper: 'outdated', webAuthn: 'missing' },
       'Dieser Browser kann deinen YubiKey nicht verwenden',
     );
-    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toBeVisible();
-    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toContainText(
+      'setup-yubikey-ssh.sh --person',
+    );
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
     await shot(page, 'hardware-key-25-helper-outdated-unsupported.png');
   });
 
