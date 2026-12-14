@@ -26,5 +26,5 @@
   "staffHardwareKey": false,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
-  "complianceCustomerBankData": false
+  "complianceCustomerBankData": true
 }
