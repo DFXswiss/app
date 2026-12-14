@@ -91,6 +91,7 @@ import {
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  wipeImports,
   withDeskRevocation,
   type OpenPasskey,
 } from './passkey-session';
@@ -128,6 +129,13 @@ import {
 } from './passkey-wallet-routes';
 import PasskeyWalletsSheet from './passkey-wallets-sheet';
 import PasskeyWordsSheet from './passkey-words-sheet';
+import PasskeyImportsSheet, {
+  attachImports,
+  importPaymentInFlight,
+  importPaymentsVersion,
+  importsOnlyThisPasskeyOpens,
+  subscribeImportPayments,
+} from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
@@ -387,11 +395,13 @@ export default function PasskeyDesk({
   // read stay on the screen until the visitor reloads.
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
-  // Settings, recovery words, the exit data, the wallet list, the password change and revoke stay sheets over
-  // /wallet; Receive and Send are pages with routes.
-  const [sheet, setSheet] = useState<'settings' | 'words' | 'exit' | 'revoke' | 'wallets' | 'password'>();
+  // Settings, recovery words, the exit data, the wallet list, the imported wallets, the password change and revoke stay
+  // sheets over /wallet; Receive and Send are pages with routes.
+  const [sheet, setSheet] = useState<'settings' | 'words' | 'exit' | 'revoke' | 'wallets' | 'imports' | 'password'>();
   const [toast, setToast] = useState<string>();
   const [revokeAcknowledged, setRevokeAcknowledged] = useState(false);
+  // Names of the imported wallets only this passkey can open; the revoke sheet warns about them (M-03 part B).
+  const [revokeImports, setRevokeImports] = useState<string[] | 'checking' | 'unknown'>([]);
   // Whether the passkey to block is the last active one. It starts as true, so the warning is shown until
   // wallet-api lists another active passkey; wallet-api itself refuses the last one without the confirmation.
   const [revokeLast, setRevokeLast] = useState(true);
@@ -944,6 +954,10 @@ export default function PasskeyDesk({
   }, [online]);
 
   const submissionPending = deskSend?.operation !== undefined;
+  // A payment of an imported wallet that is still being sent after a page change closed its sheet; the desk renders
+  // again when one starts or ends.
+  useSyncExternalStore(subscribeImportPayments, importPaymentsVersion, importPaymentsVersion);
+  const importSending = importPaymentInFlight(open);
   const sendProgress =
     open && deskSend?.kind === 'desk' && sameSession(deskSend.session, open)
       ? (deskSend.progress as SendProgress | undefined)
@@ -983,12 +997,22 @@ export default function PasskeyDesk({
   // failed list keeps the warning: it is the safe side. While the feature lastPasskeyWarning is off, the sheet is the
   // one of develop: no warning, no list request, no confirmLast.
   const openRevoke = () => {
-    // The confirmation itself can revoke the session. Do not open it over an outstanding send.
-    if (busyRef.current || getDeskSend()?.operation) return;
+    // The confirmation itself can revoke the session. Do not open it over an outstanding send, also not over a payment
+    // of an imported wallet.
+    if (busyRef.current || getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
     setRevokeAcknowledged(false);
     const warn = FeatureFlags.lastPasskeyWarning;
     setRevokeLast(warn);
+    // Imported wallets only this passkey opens (M-03 part B); without the switch walletSeedImport no check.
+    setRevokeImports(FeatureFlags.walletSeedImport ? 'checking' : []);
     openSheet('revoke');
+    if (FeatureFlags.walletSeedImport) {
+      // An answer for a sheet that was closed or replaced in the meantime is dropped.
+      const importGeneration = sheetGeneration.current;
+      void importsOnlyThisPasskeyOpens(getOpenPasskey()).then((names) => {
+        if (importGeneration === sheetGeneration.current) setRevokeImports(names ?? 'unknown');
+      });
+    }
     if (!warn) {
       revokeList.current = undefined;
       return;
@@ -1004,7 +1028,9 @@ export default function PasskeyDesk({
       })
       .catch(() => undefined);
   };
-  const revoke = () =>
+  const revoke = () => {
+    // A payment of an imported wallet runs on this session: no revoke until it ended.
+    if (importPaymentInFlight(getOpenPasskey())) return;
     void run(async (client, session, isCurrent) => {
       await withDeskRevocation(async () => {
         try {
@@ -1028,6 +1054,7 @@ export default function PasskeyDesk({
         }
       });
     });
+  };
   const copyText = async (text: string, done: string) => {
     try {
       if (!navigator.clipboard?.writeText) throw new Error('Clipboard is not available.');
@@ -1044,6 +1071,7 @@ export default function PasskeyDesk({
     getOpenPasskey()?.keys?.wipe();
     getOpenPasskey()?.wallets?.wipe();
     getOpenPasskey()?.password?.lock();
+    wipeImports(getOpenPasskey()?.imports);
     resetUnshownErrorCode();
     clearChartCache();
     clearPortfolioCache();
@@ -1057,8 +1085,9 @@ export default function PasskeyDesk({
     dfxAccount.disconnect().catch(() => undefined);
   };
   const startAnother = () => {
-    // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission.
-    if (getDeskSend()?.operation) return;
+    // A confirmed send still holds this passkey. Wiping the ring now would drop it before submission. The same holds for
+    // a payment of an imported wallet.
+    if (getDeskSend()?.operation || importPaymentInFlight(getOpenPasskey())) return;
     wordsGeneration.current += 1;
     wordsKeys.current = undefined;
     setWords(undefined);
@@ -1600,7 +1629,7 @@ export default function PasskeyDesk({
       {toastView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
-          busy={busy || submissionPending}
+          busy={busy || submissionPending || importSending}
           onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => {
@@ -1614,6 +1643,7 @@ export default function PasskeyDesk({
           onWords={() => {
             if (canUseKeys(open)) openSheet('words');
           }}
+          onImports={() => openSheet('imports')}
           // The switch walletExit decides whether the row exists at all; off, the sheet cannot open.
           onExit={
             FeatureFlags.walletExit
@@ -1694,6 +1724,7 @@ export default function PasskeyDesk({
           onDone={closeSheet}
         />
       )}
+      {sheet === 'imports' && <PasskeyImportsSheet session={open} onClose={requestCloseSheet} />}
       {sheet === 'exit' && (
         <PasskeyExitSheet
           details={exit as ExitDetails}
@@ -1715,9 +1746,12 @@ export default function PasskeyDesk({
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
-          onChange={(currentPassword, newPassword) =>
-            createWalletClient().changePassword(open, currentPassword, newPassword)
-          }
+          onChange={async (currentPassword, newPassword) => {
+            const client = createWalletClient();
+            await client.changePassword(open, currentPassword, newPassword);
+            // The imported seeds are re-wrapped under the new password: the session opens them with the new key.
+            attachImports(open, client.renewImports(open));
+          }}
           loadDeviceUntil={() => createWalletClient().deviceUnlockUntil(open)}
           onForgetDevice={() => createWalletClient().forgetOnDevice(open)}
           onClose={closeSheet}
@@ -1725,9 +1759,10 @@ export default function PasskeyDesk({
       )}
       {sheet === 'revoke' && (
         <PasskeyRevokeSheet
+          importNames={revokeImports}
           note={note}
           acknowledged={revokeAcknowledged}
-          busy={busy || submissionPending}
+          busy={busy || submissionPending || importSending}
           last={revokeLast}
           returnFocus={sheetOrigin.current}
           onAcknowledged={setRevokeAcknowledged}

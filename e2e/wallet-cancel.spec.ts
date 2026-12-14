@@ -413,6 +413,8 @@ test.describe('Cancel in the wallet', () => {
 
     await page.waitForTimeout(500);
     expect(reports).toEqual([]);
+    // The pointer still rests on the tile it clicked; its hover border would differ between runs.
+    await page.mouse.move(0, 0);
     await expect(page).toHaveScreenshot('wallet-cancel-01-back-at-selection.png', {
       fullPage: true,
     });
