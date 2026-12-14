@@ -53,7 +53,39 @@ tests:
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.
   "The provider is switched off in the test environment" is not a mock; a
-  disabled provider leaves the function untested.
+  disabled provider leaves the function untested. This covers the test suites
+  and the deployed test environments Develop and Staging alike (owner decision
+  of 2026-12-14, in the owner's words: "Das sollte klar als Regel definiert
+  sein, dass es auf Staging und Develop mit Mocks abgedeckt wird. Alles, was
+  wir mit Tests abdecken können, wird mit Tests abgedeckt. Externe Anbieter wie
+  Banken, die werden mit Mocks abgedeckt."). No function may be off on Develop
+  or Staging because an external provider is absent: there every external
+  provider must be covered by a mock or a simulator, so that every flow can be
+  simulated completely, and whatever can be covered by tests must be covered
+  by tests. A non-production host must never reach a real provider with real
+  effect, and never a mainnet; Production must never reach a mock or a
+  simulator. This rule does not decide whether a public test network or a
+  provider's sandbox counts as a simulator or as a real provider; the owner
+  decides that. For this app:
+  - The app on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` talks to the API of
+    the same environment (`scripts/build.sh dev` and `stg`). That API is an
+    internal service of the environment, not an external provider; the
+    providers behind it are mocked there by the API under the same rule.
+  - The external providers of this repository are the third-party services the
+    browser reaches directly: wallet connectors and their relays (WalletConnect,
+    browser, mobile and hardware wallets), the chain RPC endpoints the app
+    names, the KYC SDK (SumSub), the map and place service of the payment
+    pages, the geolocation lookup, and every other outbound integration of the
+    browser.
+  - The simulated bank payment and payout of the test hosts stay as
+    [The DFX feature configuration model](#the-dfx-feature-configuration-model)
+    describes them, with the owner's decision still open there; this rule does
+    not decide it.
+  - Because the providers are mocked on Develop and Staging, no feature switch
+    needs to differ between `stg.json` and `prd.json` for want of a provider
+    (see
+    [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
+    and its test in `src/__tests__/feature-flags.test.ts`).
 
 ### Mocks cover every known provider response
 
