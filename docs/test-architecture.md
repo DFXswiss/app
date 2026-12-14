@@ -637,11 +637,23 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   does **not** prove that the mail/API path creates, hashes, or delivers the action secret.
 - **The country autofill cases simulate the browser's autofill.** `e2e-stack/specs/fixtures/autofill.ts`, used by
   `e2e-stack/specs/transactions.spec.ts` (`refund form takes a country autofilled in German and stores CH`, `refund
-form with an unknown country …`) and `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data takes a country
-autofilled in German …`, `/kyc personal data with an unknown country …`), sets a field's value without focusing
-  it and dispatches the `input` and `change` events, because Playwright cannot drive a browser's own autofill. A
-  green run does **not** prove that a particular browser's autofill fills these fields or fires exactly these
-  events; it proves that the form, the API and the database take a country filled that way.
+form with an unknown country …`), `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data takes a country
+autofilled in German …`, `/kyc personal data with an unknown country …`, `/kyc nationality …`, `/kyc beneficial
+owner …`, `/kyc manual identification …`, `/account address change …`) and
+  `e2e-stack/specs/compliance-cases.spec.ts` (`/compliance/user/:id chargeback …`), sets a field's value without
+  focusing it and dispatches the `input` and `change` events, because Playwright cannot drive a browser's own
+  autofill. A green run does **not** prove that a particular browser's autofill fills these fields or fires exactly
+  these events; it proves that the form, the API and the database take a country filled that way.
+- **The KYC country cases SQL-seed the open step.** `e2e-stack/specs/kyc.spec.ts` (`/kyc nationality …`, `/kyc
+beneficial owner …`, `/kyc manual identification …`) inserts, through `createKycStep` in
+  `e2e-stack/specs/fixtures/factories.ts`, an InProgress `kyc_step` NationalityData, BeneficialOwner or Ident of
+  type Manual as the starting state and opens it with `/kyc?code=…&step=…`. A green run does **not** prove that the
+  API opens these steps for a customer after the earlier steps of the KYC ladder.
+- **The beneficial owner case SQL-seeds a strict 2FA.** `e2e-stack/specs/kyc.spec.ts` (`seedStrictTfa`) inserts a
+  `kyc_log` TfaLog `Strict (App)` for the addresses the browser's requests reach the API from (front-api, or the
+  tests container), because the API asks for a strict 2FA as soon as a BeneficialOwner step is open. A green run does
+  **not** prove the 2FA step in front of the beneficial owner form; the 2FA screen itself is covered in
+  `e2e-stack/specs/auth.spec.ts`.
 - **Full-stack assign specs SQL-write `bank_data.approved`.** Since DFXswiss/backend#6293 a sender IBAN proves
   ownership of an unassigned bank credit only through approved bank data. `e2e-stack/specs/transactions.spec.ts`
   (`assign route opens list with unassigned row and assigns to single buy target` and
