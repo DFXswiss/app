@@ -120,6 +120,7 @@ describe('exactFeatureFlags', () => {
       hardwareWallets: false,
       walletCreateOnError: true,
       walletReload: true,
+      realunitCustomerExport: false,
       walletTradePages: false,
       walletFiatValues: true,
       walletCustomFee: false,
@@ -133,6 +134,7 @@ describe('exactFeatureFlags', () => {
       staffHardwareKey: false,
       optionalMails: true,
       complianceOrganizationEdit: false,
+      complianceCustomerBankData: true,
       fiatBalances: false,
     };
 
@@ -156,6 +158,7 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      realunitCustomerExport: true,
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
@@ -169,6 +172,7 @@ describe('checkedFeatureFlags', () => {
       staffHardwareKey: true,
       optionalMails: true,
       complianceOrganizationEdit: true,
+      complianceCustomerBankData: false,
       fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -187,6 +191,7 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      realunitCustomerExport: true,
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
@@ -200,6 +205,7 @@ describe('checkedFeatureFlags', () => {
       staffHardwareKey: true,
       optionalMails: true,
       complianceOrganizationEdit: true,
+      complianceCustomerBankData: false,
       fiatBalances: false,
     });
     expect(flags).not.toBe(config);
@@ -376,6 +382,13 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
+      'a configuration without the compliance customer bank data switch',
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'complianceCustomerBankData').map((name) => [name, true]),
+      ),
+      'Feature configuration of test does not set complianceCustomerBankData to true or false',
+    ],
+    [
       'a missing fiat balance switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'fiatBalances').map((name) => [name, true])),
       'Feature configuration of test does not set fiatBalances to true or false',
@@ -536,6 +549,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: false,
         walletCreateOnError: true,
         walletReload: true,
+        realunitCustomerExport: true,
         walletTradePages: true,
         walletFiatValues: true,
         walletCustomFee: true,
@@ -549,6 +563,7 @@ describe('checkedFeatureFlags', () => {
         staffHardwareKey: true,
         optionalMails: true,
         complianceOrganizationEdit: true,
+        complianceCustomerBankData: true,
         fiatBalances: null,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
@@ -595,6 +610,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: false,
         walletCreateOnError: true,
         walletReload: true,
+        realunitCustomerExport: true,
         walletTradePages: true,
         walletFiatValues: true,
         walletCustomFee: true,
@@ -608,6 +624,7 @@ describe('checkedFeatureFlags', () => {
         staffHardwareKey: true,
         optionalMails: true,
         complianceOrganizationEdit: true,
+        complianceCustomerBankData: true,
         fiatBalances: false,
         passkey: true,
       },

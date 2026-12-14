@@ -254,6 +254,23 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   leaves the row and the support log unchanged; `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
+- **The RealUnit customer export has full-stack cases with data.** The download case
+  (`/realunit/compliance downloads the customer export of a period`) writes three customers by SQL as its starting
+  state, each with one completed REALU buy: two RealUnit customers (the `RealUnit` service provider on the account),
+  one inside and one after the period, and a customer without the `RealUnit` service provider inside the period. It
+  downloads the CSV of the period for Compliance from the real API: a green run proves the route, the role, the column
+  names, that the RealUnit customer of the period is in the file with the day of the first purchase, that the one
+  after the period is not, that a customer without the `RealUnit` service provider is not in the file although the
+  purchase falls in the period (RealUnit customers only), and the `requested` and `accepted` support log rows of the
+  export with its period and the clerk's verified name. The export also needs the API's process
+  `RealUnitCustomerExport`, which the harness enables. It does not prove which purchases the API counts beyond a
+  completed buy without a payment to DFX: DFXswiss/backend `realunit-customer-export.projection.spec.ts` proves the
+  scope of the export (RealUnit customers only), payments to DFX, orders that are confirmed but not completed, and
+  promo codes against a real database. A second case shows the API's refusal of a period that ends before it starts. A third pauses the
+  export on purpose: it writes `["RealUnitCustomerExport"]` into the `disabledProcess` setting row, waits until the API
+  answers the export with HTTP 503, and checks that the panel shows the paused message of `TRANSACTIONS_PAUSED` and
+  offers the button again; it restores the row in a `finally` and waits until the export answers 200. A green run
+  does not prove how production writes the setting.
 - **The RealUnit holders list and holder count have no full-stack case with data.**
   `GET /v1/realunit/admin/holders` (RealUnitAdminController) and `GET /v1/realunit/admin/stats/holders`
   (RealUnitStatsController) are mounted but read the RealUnit graph, which the e2e API has no URL for, so they answer
@@ -400,17 +417,27 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   live promo or relations API returns those payloads, that login or token verification works,
   that create/deactivate succeed against the server, or how the status reads at another time of
   day than the fixed clock.
-- **The RealUnit compliance visual spec answers the customer list, Dilisense actions, dossier, and insider mark itself.**
+- **The RealUnit compliance visual spec answers the customer list, Dilisense actions, dossier, insider mark, and
+  customer export refusal itself.**
   `e2e/realunit-compliance.spec.ts` fulfils `GET /v1/realunit/compliance/customers`,
   `GET /v1/realunit/compliance/customers/:id`, `PUT /v1/realunit/compliance/customers/:id/insider`,
   `GET /v1/realunit/compliance/name-check`,
   `POST /v1/realunit/compliance/name-check` and `POST /v1/realunit/compliance/customers/:id/name-check`
-  with synthetic fixtures (including `addresses`, name-check results, and `realUnitInsider`). Auth is a synthetic Admin
+  with synthetic fixtures (including `addresses`, name-check results, and `realUnitInsider`); only the refusal case
+  answers `GET /v1/realunit/compliance/customers/export`, with a synthetic `400`. Auth is a synthetic Admin
   JWT plus staff bootstrap GETs. Unmatched `GET /v1/**` calls return `[]` and other unmatched
   `/v1/**` methods return `{}`, so a green visual run does not prove which other staff endpoints the
   screen calls. A green run proves those fixtures render, including the Screen / Screen-all confirm
-  dialogs, the insider confirm dialog, a marked-insider dossier, and a running-batch state. It does not prove that the API returns that payload, that login
-  works, that the server filters to RealUnit wallets, or that `PUT …/insider` persists `realUnitInsider`.
+  dialogs, the insider confirm dialog, a marked-insider dossier, a running-batch state, the export panel with a
+  period entered, the export panel showing a refusal, and the screen without the panel as with the switch
+  `realunitCustomerExport` off (the handbook flag `__dfxHandbookCustomerExportOff`, which exists only outside
+  production builds and can only switch the panel off). It does not prove that the API returns that payload, that
+  login works, that the server filters to RealUnit wallets, that `PUT …/insider` persists `realUnitInsider`, or what
+  the customer export holds. The export panel while a download runs (the button shows `…`) has no baseline: the
+  state lasts only until the API answers, and the panel test (`src/__tests__/realunit-customer-export-panel.test.tsx`)
+  proves the disabled button during it. The export panel showing the translated fallback `Unknown error` for a
+  refusal without a message has no baseline either: it is the same error hint as the refusal baseline with another
+  text, and the panel test proves the fallback for a refusal without a message and with an empty one.
 - **The Log Validity visual spec answers the app shell itself.**
   `e2e/dashboard-financial-log-validity.spec.ts` uses a synthetic unsigned Admin JWT and fulfils
   `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,
@@ -615,6 +642,14 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   its own fresh IBAN (`syntheticSwissIban()`, because an approved IBAN belongs to one account only) and sets `approved`
   and `status = 'Completed'` with SQL. A green run does **not** prove that compliance approval of bank data, or the name-match fallback of
   `BankTxService.getUserDataForBankTx`, makes the owner of the sender IBAN see and assign the credit.
+- **The full-stack customer bank data decision specs SQL-write the starting row.**
+  `e2e-stack/specs/compliance-cases.spec.ts` (`decides customer-entered bank data without status via UI: Akzeptiert`
+  and `…: Abgelehnt`) adds the bank account with its own fresh IBAN (`syntheticSwissIban()`) through
+  `POST /v1/bankAccount`, then sets `bank_data.type = 'User'`,
+  `status`, `approved` and `manualApproved` to `NULL` and a bank data name that differs from the verified name, and
+  writes `user_data.verifiedName`. The decision itself runs through the screen and `PUT /v1/bankData/:id`. A green run
+  does **not** prove that the API leaves a customer-entered row in exactly that state, nor that an approved row then
+  assigns an incoming bank transfer to the customer (no bank transfer runs in these cases).
 - **Full-stack buy specs SQL-write `user_data.depositLimit`.**
   `e2e-stack/specs/buy.spec.ts` (`openQuoteCapableBuy` and older quote cases) updates the limit
   directly so `LIMIT_EXCEEDED` does not hide payment info. A green run does **not** prove that a
@@ -1949,12 +1984,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate and debug-endpoint processes, the payment-link processes and the fiat balance
-  process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!FiatBalance`, set for the api service in
+  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
+  and the fiat balance process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
-  mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy`, `Sell` and `PaymentLinkPayment` are the request gates the API checks on the buy, sell and payment-link pay routes, not
+  mock form `NoCoverage` in `SCORECHAIN_LOC_MOCK`; every other address gets `NoRisk`. `Buy`, `Sell`, `PaymentLinkPayment` and `RealUnitCustomerExport` are the request gates the API checks on the buy, sell, payment-link pay and RealUnit customer export routes, not
   jobs, so the processing chain still never executes. The mock answers after `SCORECHAIN_LOC_MOCK_DELAY_MS` (5 s),
   and the tests prove the form is usable before that answer arrives.
   `e2e-stack/specs/sell-swap.spec.ts` proves that the sell page shows no banner for `Ok` and the
@@ -2123,7 +2158,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/compliance.spec.ts` covers that.
 - **The wallet rejection unit test answers for the wallets and their SDKs.**
   `src/__tests__/connect-wallet-rejection.test.tsx` renders the real connect components, wallet hooks,
-  `ConnectBase` and `ConnectError` with the real web3 and viem (its mock installs Node's `TextEncoder` and
+  `ConnectBase` and `ConnectError` with the real viem (its mock installs Node's `TextEncoder` and
   `TextDecoder` from `util` on the jsdom global, which has none), but replaces the injected EIP-1193 provider
   with an object that rejects the way an injected wallet does, `@wagmi/core` with functions that throw the real
   viem `UserRejectedRequestError` with a fixed connected account and one WalletConnect connector, the wagmi
@@ -2132,13 +2167,13 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `AssetType` and `Blockchain` values, translation, styled controls, `SignHint` and the client-error reporter
   are replaced as well; the app's web3 hook has a fixed chain mapping, the Solana and
   Tron hooks are empty, `ethers.encodeBase58` returns a placeholder, device detection and the Tron wallet and
-  in-app detection are fixed, `global.fetch` rejects the WalletConnect wallet list, `console.warn` is silenced,
-  and web3's address checksum, which jsdom's `Uint8Array` breaks, returns the address unchanged. A green run
+  in-app detection are fixed, `global.fetch` rejects the WalletConnect wallet list and `console.warn` is
+  silenced. A green run
   proves that a cancel shaped that way shows and reports nothing and goes back to the wallet selection, and that
   other failures on the same paths are still shown and reported. It does not prove that a real wallet,
   extension or app rejects with exactly that shape or code, that the real reporter sends the report, that the
   wallet list loads, that a real WalletConnect connector or session is used, the chain mapping, the signature
-  encoding, the wallet and mobile detection, the SDK's enum values, that the checksum is computed, that viem
+  encoding, the wallet and mobile detection, the SDK's enum values, that viem
   encodes and decodes with the browser's own `TextEncoder` and `TextDecoder` as it does with Node's, or that a
   real login completes.
 - **The wallet cancel full-stack cases replace the wallet extensions with injected wallets.**
@@ -2163,8 +2198,42 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   transaction keeps the user on the sell form without "Transaction failed", and that a failing wallet still
   shows its error and is reported to the API. It does not prove that a real wallet extension or app rejects with
   exactly those shapes and codes, or answers an unknown chain with 4902 before the add-chain request, that a
-  transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, the swap
-  screen, or WalletConnect, whose relay the harness network cannot reach.
+  transaction reaches a chain, a signature or transaction cancel in the Solana and Tron wallets, or the swap
+  screen; WalletConnect has its own suite (`e2e-stack/specs/wallet-connect.spec.ts`, next entry).
+- **The WalletConnect full-stack cases replace the relay, the wallet app and the chain node.**
+  `e2e-stack/specs/fixtures/wallet-connect.ts` answers every WebSocket the page opens to
+  `wss://relay.walletconnect.org` with `page.routeWebSocket`, a relay in the test process that keeps the
+  messages of a topic until a subscriber other than the sender takes them and subscribes the proposer to the pairing
+  topic of `wc_proposeSession`; the wallet app on the other end is a peer in the test process that speaks the
+  WalletConnect v2 sign protocol (X25519, HKDF-SHA256, ChaCha20-Poly1305 envelopes of type 0), pairs with the URI the
+  login shows (copied with the copy button on its QR code, recorded from the page's `copy` event), approves a session
+  with the chains the test chooses (Ethereum and Polygon, or Polygon alone), signs with the dedicated test wallet's
+  key, and answers `eth_sendTransaction` (recorded, with a fixed hash), `wallet_switchEthereumChain` and
+  `wallet_addEthereumChain` as the test decides, rejects with WalletConnect's code 5000, sends the session event
+  `chainChanged` and the session update `wc_sessionUpdate` (new chains) when the test says so, and ends the session with
+  `wc_sessionDelete`. Every JSON-RPC POST to a host outside the stack (the chains' public RPC URLs) gets fixed answers
+  instead of a chain node: fee data, 21000 gas for a coin send, 65000 for a token transfer, `decimals()` 6 and
+  `transfer(...)` true, also inside Multicall3's `aggregate3`. `e2e-stack/specs/wallet-connect.spec.ts` signs in
+  through it on `/login` (a new account, and a signature rejected in the wallet) and sells ETH and a sellable
+  Ethereum token on `/sell` (the token is the first one, stablecoins first, whose sell quote the API accepts for the
+  customer), and a sellable Polygon asset (the coin first, then the tokens, the first whose sell quote the API accepts).
+  A green run proves, through the real frontend with its real WalletConnect SDK and wagmi connector, the
+  real API and Postgres, that the login signs the API's text and creates the user row, that a rejected signature
+  returns to the wallet selection without `POST /v1/auth` or a client-error report, that the coin send estimates its
+  gas before it asks the wallet and pays the deposit address of the API's sell route, that the token send asks for a
+  transfer of the sold amount to that address, that after the wallet changed itself to a chain outside the session
+  (Gnosis) the connection and the account stay and an ETH sell completes on Ethereum, that a Polygon sell while the
+  session is active on Ethereum completes on Polygon with only the send reaching the wallet, that an ETH sell with a
+  session on Polygon only completes on Ethereum when the wallet answers the switch with 4902, adds the chain and reports
+  the new chain only after its answer, that after a reload of `/sell` the session is restored without a new pairing or
+  signature and an ETH sell completes (each of these four shows "Nice! You are all set!" and the wallet gets exactly one
+  `eth_sendTransaction` on the expected chain), that a rejected transaction keeps the form without an error, that a
+  chain switch the wallet cannot make shows "Transaction failed. Click Retry …", and that after the wallet ended the
+  session a token send shows that message and a coin send ends as a cancel, both without asking the wallet. It does not
+  prove that the real relay delivers, stores or orders messages that way, that a real wallet app pairs, approves,
+  signs, rejects, adds a chain, updates the session or reports a chain change with exactly those payloads, codes and
+  timing, that the visitor's wallet app reads the QR code, that a transaction reaches a chain, the real gas, the token's
+  real decimals, or the swap screen.
 - **The Trezor full-stack cases replace Trezor Suite.** `e2e-stack/specs/fixtures/trezor-suite.ts` answers the
   WebSocket that Trezor Connect 10 opens to Suite desktop (`ws://127.0.0.1:21335/connect-ws`) inside the page with
   `page.routeWebSocket`, so no socket leaves the browser: it answers the handshake and pings, leaves a cancel
@@ -2262,22 +2331,30 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   something went wrong" and with no client-error report. It does not prove the API's real answers, a real
   wallet connection, or anything beyond how these three screens render.
 - **The MetaMask rejection hook test replaces the injected provider.**
-  `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` against the real web3 with
-  an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that answers or rejects each method, and
-  replaces web3's address checksum, which jsdom's `Uint8Array` breaks, the app's web3 hook with a fixed chain
-  mapping, device detection, and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that web3 keeps the EIP-1193 code of a rejection that is not
-  an Error, while other failures keep the message web3 builds for them. It does not prove that a real wallet
-  rejects with that shape, the chain mapping, the SDK's enum values, that the checksum is computed, or that a transaction reaches a
-  chain.
-- **The MetaMask calls hook test replaces web3 and the injected provider.**
-  `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` against a hand-written web3
-  object, an in-memory `window.ethereum`, a replaced `timeout`, `window.location`, `navigator.userAgent` and
-  device detection, the app's web3 hook with a placeholder chain mapping, `@dfx.swiss/react` with copies of its
-  `AssetType` and `Blockchain` values, and a `setTimeout` that fires at once
-  so the two-minute status poll ends immediately. A green run proves which web3 and wallet calls the hook makes
-  and how it treats their answers. It does not prove that web3 or a real wallet behaves like those objects, the
-  chain mapping, the SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page reload
-  happens.
+  `src/hooks/wallets/__tests__/metamask-rejection.hook.test.ts` runs `useMetaMask` with the real
+  `injected-rpc.ts` and viem against an in-memory EIP-1193 provider (and a legacy `sendAsync` provider) that
+  answers or rejects each method, and replaces the app's web3 hook with a fixed chain mapping, device detection,
+  and `@dfx.swiss/react` with copies of its `AssetType` and `Blockchain` values. A green run proves that a
+  rejection by the user keeps its EIP-1193 code although it is not an Error, while other failures keep the
+  message web3 built for them. It does not prove that a real wallet rejects with that shape, the chain mapping,
+  the SDK's enum values, or that a transaction reaches a chain.
+- **The MetaMask calls hook test replaces the injected provider.**
+  `src/hooks/wallets/__tests__/metamask-calls.hook.test.ts` runs `useMetaMask` with the real `injected-rpc.ts`
+  and viem against an in-memory `window.ethereum` with fixed answers (accounts, chain, balance, token calls,
+  signatures and a mined receipt), a replaced `timeout`, `window.location`, `navigator.userAgent` and device
+  detection, the app's web3 hook with a placeholder chain mapping, `@dfx.swiss/react` with copies of its
+  `AssetType` and `Blockchain` values, and a `setTimeout` that fires at once so the two-minute status poll ends
+  immediately. A green run proves which requests the wallet receives, with which parameters, and how the hook
+  treats their answers. It does not prove that a real wallet answers like that object, the chain mapping, the
+  SDK's enum values, the real poll timing, the detection of a wallet app by its user agent, or that a page
+  reload happens.
+- **The injected wallet request test replaces the injected provider.**
+  `src/hooks/wallets/__tests__/injected-rpc.test.ts` runs the requests of `injected-rpc.ts` with the real viem
+  against in-memory EIP-1193 and legacy `sendAsync`/`send` providers with fixed answers and failures, and a
+  `setTimeout` that fires at once so the receipt poll ends immediately. A green run proves the requests and
+  parameters the wallet receives (the ones web3 1.x sent), how results are formatted and how failures are passed
+  on. It does not prove that a real wallet answers like those objects, that a transaction reaches a chain, or the
+  real poll timing.
 - **The Solana wallet hook test replaces the wallet adapters and the Solana hook.**
   `src/hooks/wallets/__tests__/solana-wallets.hook.test.ts` runs `usePhantom` and `useTrustSol` against
   hand-written Phantom and Trust adapter objects that answer or reject `connect`, `signMessage` and
@@ -2639,7 +2716,7 @@ All six points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!FiatBalance` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
   there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
   chain never executes;
@@ -2649,7 +2726,8 @@ All six points below concern the full-stack harness.
   Nine processes are enabled: Scorechain answers from the API's loc mock (`SCORECHAIN_LOC_MOCK`,
   `SCORECHAIN_LOC_MOCK_DELAY_MS`), so no provider is called; `UserDataRiskStatus` only opens the
   risk-status endpoint, `Buy` and `Sell` only open the request gates of the buy and sell routes, and
-  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`; `PaymentLinkPayment` opens
+  `SupportDebug` only opens the structured debug endpoint `POST /v1/support/debug`, `RealUnitCustomerExport` only
+  opens the customer export of the RealUnit compliance page; `PaymentLinkPayment` opens
   the request gate of payment-link payments: the pay request (`GET /v1/lnurlp/:id`, `GET /v1/paymentLink/payment`),
   creating and confirming a payment (`POST /v1/paymentLink/payment`, `PUT /v1/paymentLink/payment/confirm`, which
   sets `isConfirmed`) and the lnurlp callback, tx, wait and cancel routes with their activation requests;

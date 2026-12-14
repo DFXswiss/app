@@ -19,17 +19,18 @@ The same entrypoint generates and exports a fresh `TEST_IBAN` and a distinct
 `TEST_COUNTERPARTY_IBAN` for every tests container. Both are valid synthetic Swiss IBANs with the
 non-bank clearing number `00000`; the fixture module rejects missing, malformed or equal values
 before a test can write them, and the entrypoint does not log them. A case that approves its bank data takes its own
-fresh IBAN (`syntheticSwissIban()` in `specs/transactions.spec.ts`), because an approved IBAN belongs to one account only.
+fresh IBAN (`syntheticSwissIban()` in `specs/fixtures/test-data.ts`), because an approved IBAN belongs to one account only.
 
 The `/wallet` unlock-form cases and the payment simulation cases open `http://localhost:3001` and relay that port to the frontend (a local page host is the only one in this stack that shows the simulations). The relying party is `localhost`. The stack hostname `frontend.e2e.test` is not that host, so the form stays hidden there. Other specs stay on `http://frontend.e2e.test`. The hosted-relying-party cases (`passkey-wallet-hosted.spec.ts`) open `https://stg-app.dfx.swiss` and `https://dev-app.dfx.swiss`, which the browser of the tests container resolves to `tls-edge`, and relay `http://localhost:3002` and `:3003` to the STG and DEV builds. `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts` open the DEV build on `http://localhost:3003`, against wallet-api in `dev`.
 
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets
-`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!FiatBalance`
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`
 (it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
 (DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
-`SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
+`SupportDebug`, `PaymentLinkPayment` and `RealUnitCustomerExport` (the customer export of the RealUnit compliance page)
+are request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` runs
 one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
 fiat balance routes under `/v1/fiatBalance` (the API's `loc` feature `fiatBalance` is on) and also runs their minute
@@ -271,6 +272,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |
 | **Checkout / card** txs                                          | External Checkout provider mocked; not covered by these factories                                                                                                                                                                                                       |
 | Customer-created RealUnit **buy quote** via `/buy`               | RealUnit admin quote screens still SQL-insert a `transaction_request` for a REALU token quote. That is not the customer bank-buy path: a `WaitingForPayment` CHF/EUR buy is created through `PUT /buy/paymentInfos` plus confirm (`waiting_for_payment_buy`).           |
+| Completed RealUnit **REALU purchase**                            | The settlement of a REALU buy runs at RealUnit, outside this stack: the customer export case SQL-inserts a `Completed` `transaction_request` with `completedAt` and sets `user_data.serviceProviders` to `RealUnit`                                                     |
 
 ### Transaction states attempted
 
