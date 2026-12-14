@@ -1268,7 +1268,7 @@ test.describe('Passkey business history', () => {
   });
 });
 
-// Cancel payment (switch walletBitcoinCancel, on in loc): wallet-api's `cancellable` and `cancellation` of an
+// Cancel payment (switch walletBitcoinCancel, on in test.json): wallet-api's `cancellable` and `cancellation` of an
 // outgoing payment and its prepared replacement are fixtures; the SDK verifies and signs that replacement.
 test.describe('Passkey cancel payment', () => {
   const TXID = '7'.repeat(64);
@@ -1529,7 +1529,7 @@ test.describe('Hardware wallets', () => {
   });
 });
 
-// Further wallets (switch walletManagement, on in loc): GET /v1/wallet/wallets and the balance of each wallet
+// Further wallets (switch walletManagement, on in test.json): GET /v1/wallet/wallets and the balance of each wallet
 // (POST account with its importId) are fixtures. These shots do not prove what wallet-api stores, encrypts or syncs.
 test.describe('Passkey wallet list', () => {
   // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the

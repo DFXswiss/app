@@ -219,7 +219,7 @@ test.describe('Passkey login', () => {
 
   // One open wallet per browser: a second tab asks for no passkey while the first holds the wallet and offers
   // "Use here"; taking it over opens it there and locks the first tab, which says so. The second tab claims the tab
-  // already for the restore of a reload (walletReload, on in the loc build), so the view shows without a click.
+  // already for the restore of a reload (walletReload, on in test.json), so the view shows without a click.
   test('keeps the wallet open in one tab only', async ({ page, context }) => {
     await registerUnlockedDesk(page);
     const second = await context.newPage();

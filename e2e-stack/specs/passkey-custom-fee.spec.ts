@@ -8,7 +8,7 @@
  * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `customFeeRate` on (DFXswiss/wallet-api#136); its loc environment, which the loc app of this stack uses, keeps it off
- * and has no switch to turn it on. The DEV build has walletBtcAmount on too, so the amount is typed in BTC.
+ * and has no switch to turn it on. test.json has walletBtcAmount on too, so the amount is typed in BTC.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -86,7 +86,7 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    // The DEV build has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
+    // test.json has walletBtcAmount on: the amount step opens in BTC, and the review shows the BTC typed.
     await amount.getByLabel('Amount (BTC)').fill('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');

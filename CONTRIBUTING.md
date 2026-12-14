@@ -398,8 +398,8 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
   stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
-  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the build's file in
-  `src/config/features/` and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the test switch set
+  `src/config/features/test.json` that the DEV build uses and follow them, with the merged history or the Bitcoin history, whichever the build shows.
   The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
 - `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
   is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of

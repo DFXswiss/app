@@ -1224,7 +1224,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   user's BTC or sats text into the whole sats it hands the send callback, which unit it shows on the amount step,
   the review and the result, and how it converts the text on a unit change; it does not prove the language the real
   settings context chooses, the languages a real browser names or the separator a real device keypad offers, that wallet-api receives those sats (the full-stack case
-  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the loc build: it types
+  `e2e-stack/specs/passkey-wallet.spec.ts`, «a payment is prepared by wallet-api…», does on the `frontend` build of the harness: it types
   `0.00015` BTC, switches to sats and back with the unit button, and finds exactly 15000 sats in wallet-api's outbox
   and in the mempool output to the destination), or the switch's value in any environment.
 - **`src/__tests__/passkey-transfer.test.tsx`: clipboard-hook substitute.**
@@ -1411,7 +1411,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   row opens its merged entry («Sent»), under the same id with opaque links (the case is skipped while the switch is
   off). A green run does not prove the history the build does not show under opaque links, a row without a
   `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
-  build's file holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
+  test switch set `test.json` holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
   `passkey-wallet-history` cover those from wallet-api's documented answers; they are limits of the harness.
   While wallet-api's `opaqueHistoryIds` is off, as in its `loc` environment, the loc cases of `passkey-wallet.spec.ts`
   open transactions under their txid, whatever the app's switch.
@@ -1424,8 +1424,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-wallet-hosted.spec.ts` registers a wallet and logs in again on `https://stg-app.dfx.swiss`
   and `https://dev-app.dfx.swiss` (relying party: the page host) and with the STG and DEV builds on
   `http://localhost:3002` and `:3003` (relying party `localhost`). On localhost it also moves a cache that the real SDK wrote, placed under the app-host key, to the build's own key on the next start. wallet-api runs with `ENVIRONMENT=stg` and `dev`,
-  its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app is built as `scripts/build.sh stg` and `dev`
-  build it. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
+  its own database and sync service, and `PASSKEY_LOCAL_ORIGIN`; the app has the API and public URL of `scripts/build.sh stg`
+  and `dev` and the test switch set `test.json`. What is replaced: the four hosted names (`stg-app.dfx.swiss`, `dev-app.dfx.swiss`, `stg.api.dfx.swiss`,
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
   environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), front-api-dev reaches wallet-api in
@@ -1727,7 +1727,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   windows of a real browser profile.
 - **`e2e-stack/specs/passkey-offline.spec.ts`: the network goes away with Playwright's `setOffline`
   (switch `walletOfflineView`).**
-  The case runs the loc build against the real wallet-api of the harness and takes the browser context offline after
+  The case runs the `frontend` build of the harness against the real wallet-api of the harness and takes the browser context offline after
   the desk loaded, which sets `navigator.onLine` and fires the offline and online events. The display copy beside the
   reload entry and the offline view after a reload run in `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build,
   where wallet-api cannot be reached because the harness switches front-api's link to it off. A green run of either
