@@ -324,6 +324,42 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     expect(await mempoolTxids()).toContain(replacements[0].txid);
   });
 
+  test('the open page of an unconfirmed payment shows its confirmation without a reload, and no Cancel payment', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { accountId } = await walletWithUnconfirmedPayment(page, 'E2E confirm while open wallet');
+    const payment = page
+      .getByTestId('passkey-outgoing')
+      .getByRole('button')
+      .filter({ hasText: 'Sent, waiting for confirmation' });
+    await reloadUntilShown(page, payment);
+
+    // The visitor opens the payment's page from Outgoing payments: it waits for a block and can be cancelled.
+    await payment.click();
+    const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
+    const date = page.getByText('Date', { exact: true }).locator('xpath=following-sibling::dd');
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible({ timeout: 30_000 });
+    await expect(status).not.toContainText(/^Confirmed/);
+    await expect(date).toHaveText('Not yet in a block');
+
+    // A block holds the payment. The visitor stays on the page: no reload, no Back. The page reads wallet-api again by
+    // itself (every 30 seconds while the payment waits) and shows the confirmation with its date and block height.
+    const height = (await blockCount()) + 1;
+    await mineBlocks(1);
+    await waitFor(
+      'the payment to be confirmed',
+      () => outbox(accountId),
+      (rows) => rows[0]?.status === 'confirmed',
+    );
+    await expect(status).toContainText(/^Confirmed/, { timeout: 90_000 });
+    await expect(date).not.toHaveText('Not yet in a block');
+    await expect(page.getByText('Block height', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText(
+      String(height),
+    );
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  });
+
   test('Keep payment releases the prepared cancellation, and a confirmed payment is cancelled no more', async ({
     page,
   }) => {

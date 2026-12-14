@@ -13,6 +13,7 @@ import {
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
+import { useOnline } from './passkey-offline';
 import { CANCEL_PAYMENT, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
@@ -23,6 +24,10 @@ export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this
 export const TX_NOT_LOADED_BODY =
   'This transaction is not in the loaded history. Only your most recent transactions are loaded.';
 export const TX_LOAD_ERROR = 'Could not load the transaction.';
+// How often the page reads wallet-api's answer again while the transaction it shows waits for a block.
+export const TX_REFRESH_MS = 30_000;
+// wallet-api's statuses of a payment that will never be in a block: the page stops asking for news of it.
+const FINAL_SENDING: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed', 'replaced'];
 
 type View =
   | { status: 'loading' }
@@ -102,6 +107,11 @@ export default function PasskeyTxDetail({
   walletApiRef.current = walletApi;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
+  // A read of wallet-api's answer in the background (the poll while the transaction waits for a block, or a refusal of
+  // the cancellation that speaks of the payment's state): it keeps the shown page, also when it fails.
+  const [refresh, setRefresh] = useState(0);
+  const background = useRef(false);
+  const online = useOnline();
   // The attempt whose answer is shown.
   const [loaded, setLoaded] = useState(-1);
   const [copied, setCopied] = useState<string>();
@@ -125,6 +135,8 @@ export default function PasskeyTxDetail({
     if (!session) return;
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
+    const quiet = background.current;
+    background.current = false;
     // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer.
     setView((current) =>
       current.status === 'found' && (current.row.txid === id || current.row.historyId === id)
@@ -167,7 +179,8 @@ export default function PasskeyTxDetail({
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
       .catch(() => {
-        if (!cancelled) setView({ status: 'error' });
+        // A failed read in the background keeps the page; the next one tries again.
+        if (!cancelled && !quiet) setView({ status: 'error' });
       })
       .finally(() => {
         if (!cancelled) setLoaded(attempt);
@@ -175,7 +188,24 @@ export default function PasskeyTxDetail({
     return () => {
       cancelled = true;
     };
-  }, [token, keys, id, attempt]);
+  }, [token, keys, id, attempt, refresh]);
+
+  function refreshView(): void {
+    background.current = true;
+    setRefresh((n) => n + 1);
+  }
+
+  // While the shown transaction waits for a block, the page reads wallet-api's answer again, so it shows the
+  // confirmation (status, date, block height) and stops offering Cancel payment without a reload. It stops once the
+  // transaction is in a block or will never be, while the review of Cancel payment is open (the review's own answer
+  // tells), while the browser is offline (nothing is sent then), and when the page is left.
+  const waiting =
+    view.status === 'found' && !view.row.confirmed && !(view.payment && FINAL_SENDING.includes(view.payment.status));
+  useEffect(() => {
+    if (!waiting || reviewing || !online) return;
+    const timer = setInterval(refreshView, TX_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reviewing, online]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
@@ -298,6 +328,9 @@ export default function PasskeyTxDetail({
           txid={payment.txid}
           send={cancelSend}
           t={t}
+          // wallet-api refused it for the payment's state (for example confirmed meanwhile): the page reads wallet-api's
+          // answer at once, so its status matches the refusal while the review still shows it.
+          onRefused={refreshView}
           onClose={() => {
             // wallet-api's answer is read again, so Cancel payment is offered only as it says now (for example not
             // after a submit without an answer that did queue the cancellation). Cancel payment may be pressed again
