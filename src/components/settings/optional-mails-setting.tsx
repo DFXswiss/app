@@ -30,9 +30,15 @@ function toError(kind: ErrorKind, e: unknown): MailPreferenceError {
   return { kind, message: typeof message === 'string' && message.trim() ? message : undefined };
 }
 
+interface OptionalMailsSettingProps {
+  // called once the first read of the preference has ended (stored value or error), so the section has its final
+  // height; the settings screen scrolls to its anchor only after that
+  onLoaded?: () => void;
+}
+
 // Settings switch for optional e-mails. A newsletter's "Unsubscribe from all emails" button turns it off; the
 // customer turns it back on here.
-export function OptionalMailsSetting(): JSX.Element {
+export function OptionalMailsSetting({ onLoaded }: OptionalMailsSettingProps = {}): JSX.Element {
   const { translate } = useSettingsContext();
   const { isLoggedIn } = useSessionContext();
   const { getMailPreference, setMailPreference } = useMailPreference();
@@ -52,7 +58,8 @@ export function OptionalMailsSetting(): JSX.Element {
 
     getMailPreference()
       .then((preference) => setOptionalMails(preference.optionalMails))
-      .catch((e: unknown) => setError(toError('load', e)));
+      .catch((e: unknown) => setError(toError('load', e)))
+      .finally(() => onLoaded?.());
   }, [isLoggedIn]);
 
   function onChange(value: boolean): void {
