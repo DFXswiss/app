@@ -867,6 +867,8 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   `visual-update.yml`; or another workflow than the gate and the pinned `dfx pr guard` (which sets its own status) can
   write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named like a status of
   the gate (`release gate`, or `release gate / <item>`, in any case);
+- in a workflow that a pull request or a comment starts (`pull_request`, `pull_request_target`, `issue_comment`), the
+  `timeout-minutes` of the jobs along a chain of `needs` sum to more than 9 (a job without them counts GitHub's 360);
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
@@ -1913,8 +1915,9 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. On a `pull_request` event the job never ends green without a passing judgement: it fails when
   the gate fails, when the head moved since the event, and when the pull request is closed, not into `main` or no
   release pull request by a case-sensitive comparison; while the gate is pending it cancels its own run, so that run
-  shows `cancelled`, never `success` (and fails if the cancellation does not take effect). A person re-runs it once
-  every item is in. It judges
+  shows `cancelled`, never `success` (and fails if the cancellation does not take effect within 300 s, or if judging
+  took more than 60 s, so that judging and the wait fit into the 7 minutes of `evaluate`, which with the 2 of
+  `resolve` keep the run within 9 minutes). A person re-runs it once every item is in. It judges
   again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
   is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
   open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
@@ -2037,7 +2040,10 @@ characters, test/build infrastructure, and deleting or renaming files under
 job runs. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
-9 or less, and jobs that run one after another share those 9 minutes. Build
+9 or less, and jobs that run one after another share those 9 minutes (the
+release gate: `resolve` 2 and `evaluate` 7; `scripts/checks/ci-start-rule.test.mjs`
+sums `timeout-minutes` along every chain of `needs` of a workflow a pull
+request or a comment starts). Build
 and test is four jobs that run side by side, each on its own runner: Unit
 tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
 `Build and test` is the summary job after them (1); it passes only when all

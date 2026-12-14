@@ -433,7 +433,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': '375cce6b1dae5d31d159ecbb04a8ba9d4577a34dc89e2f3b1af80449ebc9560a',
+  'release-gate-main.yml': 'cb5279abd33b96f9abc7748ed9911442190fc595a0717828a75cec15901099d8',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -2276,6 +2276,17 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     const taken = gateContexts.find((context) => context.toLowerCase() === jobName.toLowerCase());
     if (taken) fail('l', `job ${id} carries the name ${taken} of a release gate status`);
   }
+  // (i) A run of a pull request or a comment ends within 9 minutes: no chain of `needs` takes longer.
+  for (const event of PR_RUN_EVENTS.filter((e) => events.includes(e))) {
+    for (const [id, minutes] of Object.entries(chainMinutes(workflow, event))) {
+      if (minutes > PR_RUN_MINUTES) {
+        fail(
+          'i',
+          `on ${event} the jobs up to ${id} may take ${minutes} minutes (timeout-minutes along needs; at most ${PR_RUN_MINUTES})`,
+        );
+      }
+    }
+  }
   if (name === RELEASE_GATE.file) {
     const dated = DECISION_DATE.exec(text);
     if (dated) fail('l', `the release gate names who decided or when (${dated[0]}); state the rule only`);
@@ -2302,6 +2313,37 @@ const grantsStatuses = (permissions) =>
 
 // The heavy suites the release gate requires: every heavy suite but RELEASE_GATE_NOT_REQUIRED.
 export const releaseGateHeavy = () => Object.keys(HEAVY).filter((file) => !(file in RELEASE_GATE_NOT_REQUIRED));
+// A run that a pull request or a comment on one starts finishes in under 10 minutes (CONTRIBUTING.md, "Unit tests"):
+// for each of these events, the timeout-minutes of the jobs along every chain of `needs` sum to at most 9. A job without
+// timeout-minutes has GitHub's 360; an expression is taken for that event, and one that gives no number counts as
+// endless. A job whose condition is `false` never runs and counts 0.
+export const PR_RUN_EVENTS = ['pull_request', 'pull_request_target', 'issue_comment'];
+export const PR_RUN_MINUTES = 9;
+export function chainMinutes(workflow, event) {
+  const jobs = workflow?.jobs ?? {};
+  const context = { github: { event_name: event, event: {} }, inputs: {} };
+  const own = (job) => {
+    if (job?.if === false) return 0;
+    const timeout = job?.['timeout-minutes'];
+    if (timeout === undefined) return 360;
+    const value = typeof timeout === 'number' ? timeout : Number(interpolate(String(timeout), context));
+    return Number.isFinite(value) ? value : Infinity;
+  };
+  const memo = new Map();
+  const longest = (id, seen = new Set()) => {
+    if (memo.has(id)) return memo.get(id);
+    if (seen.has(id) || !(id in jobs)) return Infinity;
+    seen.add(id);
+    const needs = [jobs[id]?.needs ?? []].flat();
+    const before = Math.max(0, ...needs.map((need) => longest(need, seen)));
+    seen.delete(id);
+    const total = before + own(jobs[id]);
+    memo.set(id, total);
+    return total;
+  };
+  return Object.fromEntries(Object.keys(jobs).map((id) => [id, longest(id)]));
+}
+
 // Every status context of the release gate: `release gate`, and `release gate / <item>` for each heavy suite it requires
 // (by its workflow name) and each review.
 export const releaseGateContexts = () => [
@@ -4727,6 +4769,13 @@ export const MUTATIONS = [
     ['l', 'z'],
   ],
   [
+    'G27 release gate takes longer than 9 minutes on a pull request or a comment',
+    'release-gate-main.yml',
+    '    timeout-minutes: 7\n',
+    '    timeout-minutes: 8\n',
+    ['i', 'z'],
+  ],
+  [
     'G23 release gate without its run number',
     'release-gate-main.yml',
     '          RUN_ID: ${{ github.run_id }}\n',
@@ -5347,6 +5396,35 @@ test('release gate: a new heavy suite fails until the gate requires it', () => {
   } finally {
     if (saved === undefined) delete HEAVY['new-suite.yml'];
   }
+});
+
+test('a run of a pull request or a comment: the timeout-minutes along needs sum to at most 9 (i)', () => {
+  const body = (on, jobs) => `on:\n${on}permissions: {}\njobs:\n${jobs}`;
+  const job = (id, minutes, needs) =>
+    `  ${id}:\n${needs ? `    needs: [${needs}]\n` : ''}    runs-on: ubuntu-latest\n${
+      minutes === undefined ? '' : `    timeout-minutes: ${minutes}\n`
+    }    steps:\n      - run: echo\n`;
+  const chain = (on, jobs) => problems('tool.yml', body(on, jobs)).filter((p) => /may take/.test(p));
+  const comment = '  issue_comment:\n    types: [created]\n';
+  // Side by side jobs do not add up; a chain does.
+  assert.deepEqual(chain(comment, job('a', 9) + job('b', 9)), []);
+  assert.deepEqual(chain(comment, job('a', 2) + job('b', 7, 'a')), []);
+  assert.equal(chain(comment, job('a', 2) + job('b', 8, 'a')).length, 1);
+  assert.equal(chain(comment, job('a', 2) + job('b', 3, 'a') + job('c', 5, 'b')).length, 1);
+  // The longest of several needs counts.
+  assert.equal(chain(comment, job('a', 1) + job('b', 5) + job('c', 4, 'a, b')).length, 0);
+  assert.equal(chain(comment, job('a', 1) + job('b', 6) + job('c', 4, 'a, b')).length, 1);
+  // A job without timeout-minutes has GitHub's 360; an expression is taken for the event.
+  assert.equal(chain(comment, job('a')).length, 1);
+  assert.deepEqual(chain(comment, job('a', "${{ github.event_name == 'schedule' && 45 || 4 }}")), []);
+  assert.equal(chain(comment, job('a', "${{ github.event_name == 'issue_comment' && 45 || 4 }}")).length, 1);
+  // pull_request and pull_request_target count; other events do not.
+  assert.equal(chain('  pull_request:\n', job('a', 10)).length, 1);
+  assert.equal(chain('  pull_request_target:\n', job('a', 10)).length, 1);
+  assert.deepEqual(chain('  workflow_dispatch:\n', job('a', 10)), []);
+  // The release gate: resolve 2 and evaluate 7.
+  const gate = chainMinutes(parse(readWorkflow(RELEASE_GATE.file)), 'pull_request');
+  assert.deepEqual(gate, { resolve: 2, evaluate: 9 });
 });
 
 test('release gate: another workflow with statuses: write or a job named like its status fails (l)', () => {

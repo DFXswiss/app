@@ -152,6 +152,15 @@ function prepareRun(world, env) {
   fs.mkdirSync(fixtures);
   fs.writeFileSync(path.join(bin, 'gh'), STUB_GH, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, 'sleep'), STUB_SLEEP, { mode: 0o755 });
+  // A world with a clock answers `date +%s` with its times in turn (the last one again and again).
+  if (world.clock) {
+    fs.writeFileSync(path.join(dir, 'clock'), world.clock.join('\n') + '\n');
+    fs.writeFileSync(
+      path.join(bin, 'date'),
+      `#!/usr/bin/env bash\nclock="$GH_FIXTURES/../clock"\nhead -n 1 "$clock"\n[ "$(wc -l < "$clock")" -gt 1 ] && sed -i '1d' "$clock"\nexit 0\n`,
+      { mode: 0o755 },
+    );
+  }
   const put = (target, value) => fs.writeFileSync(path.join(fixtures, keyOf(target)), JSON.stringify(value));
   put(LIST, world.list);
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
@@ -1165,6 +1174,28 @@ export const CASES = [
     cancel: true,
   },
   {
+    name: 'a pending gate that judged for more than 60 s fails its pull_request run instead of waiting',
+    world: change((w) => {
+      w.comments = [];
+      w.clock = ['1000', '1061'];
+    }),
+    event: 'pull_request',
+    final: 'pending',
+    exit: 1,
+    cancel: false,
+  },
+  {
+    name: 'a pending gate that judged for 60 s still cancels its pull_request run',
+    world: change((w) => {
+      w.comments = [];
+      w.clock = ['1000', '1060'];
+    }),
+    event: 'pull_request',
+    final: 'pending',
+    exit: 1,
+    cancel: true,
+  },
+  {
     name: 'a heavy suite still running cancels the pull_request run too',
     world: withRun('visual.yml', [run(101, { status: 'in_progress', conclusion: null })]),
     event: 'pull_request',
@@ -1922,6 +1953,8 @@ export const MUTATIONS = [
     'true',
   ],
   ['the wait for the cancellation', 'sleep 300\n', ''],
+  ['the limit of judging before the wait', 'if [ "$(($(date +%s) - started))" -gt 60 ]; then', 'if false; then'],
+  ['the 60 s of judging', '"$(($(date +%s) - started))" -gt 60', '"$(($(date +%s) - started))" -gt 61'],
   [
     'the failure when the cancellation does not take effect',
     'ending green."\n      exit 1',

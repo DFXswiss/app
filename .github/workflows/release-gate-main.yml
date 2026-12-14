@@ -27,7 +27,9 @@
 #   passing judgement: it fails when the gate fails, when the pull request is closed, not into main or no release pull
 #   request (compared case-sensitively), and when its head moved since the event; while the gate is pending it cancels
 #   its own run (the run ends `cancelled`, which a ruleset "Require workflows to pass" does not accept), and fails if the
-#   cancellation does not take effect. A person re-runs that run once every item is in.
+#   cancellation does not take effect within 300 s or judging took more than 60 s. A person re-runs that run once every
+#   item is in. Its jobs take at most 9 minutes one after another (resolve 2, evaluate 7), the limit of every run a pull
+#   request or a comment starts.
 # - No other workflow file on develop but the pinned guard (its own status) may write commit statuses
 #   (scripts/checks/ci-start-rule.test.mjs).
 #
@@ -163,7 +165,8 @@ jobs:
     needs: resolve
     if: needs.resolve.outputs.numbers != '' && needs.resolve.outputs.numbers != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    # With resolve's 2 minutes the 9 that a run started by a pull request or a comment may take (CONTRIBUTING.md).
+    timeout-minutes: 7
     strategy:
       fail-fast: false
       matrix:
@@ -195,6 +198,7 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
+          started="$(date +%s)"
           context='release gate'
           # The heavy suites of this repository's row of the test and review protocol, by workflow file.
           heavy='full-stack-e2e.yml visual.yml codeql.yml pr-review-bot.yml handbook-check.yaml'
@@ -479,12 +483,18 @@ jobs:
           # The release pull request's own pull_request run (the one a ruleset may require) ends success only on overall
           # success and failure only on a real failure. While the gate is pending it cancels itself, so its check shows
           # cancelled, never success; a person re-runs it once every item is in. If the cancellation does not take
-          # effect, the run fails instead.
+          # effect, the run fails instead. The job has 7 minutes (with resolve's 2 the 9 a run of a pull request may take):
+          # judging may take at most 60 s, so it, the runner's start and the 300 s wait fit; a slower judgement fails
+          # the run instead of waiting.
           if [ "$EVENT" = 'pull_request' ]; then
             case "$overall" in
               success) ;;
               failure) exit 1 ;;
               *)
+                if [ "$(($(date +%s) - started))" -gt 60 ]; then
+                  echo "::error::#${NUMBER}: judging took more than 60 s; this run fails instead of waiting for its cancellation."
+                  exit 1
+                fi
                 echo "::notice::#${NUMBER}: the release gate is pending; this run cancels itself (re-run it once every item is in)."
                 gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null
                 sleep 300
