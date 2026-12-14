@@ -311,6 +311,16 @@ test.describe('Cross-cutting', () => {
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
         // Opening the settings shows the account's language and does not send the browser's to the account.
         await page.waitForLoadState('networkidle');
+        // The Language field shows the name (item.name) of the API's language list: the account's French, not English.
+        const frName =
+          (await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = 'FR' LIMIT 1`))?.name ?? 'French';
+        const languageField = page
+          .getByText('Langue', { exact: true })
+          .first()
+          .locator('xpath=../following-sibling::button[1]');
+        await expect(languageField.locator('p').first(), 'the Language field shows the account language').toHaveText(
+          frName,
+        );
         const accountLanguage = await queryOne<{ symbol: string }>(
           `SELECT l.symbol FROM user_data ud JOIN language l ON l.id = ud."languageId" WHERE ud.id = $1`,
           [user.userDataId],
