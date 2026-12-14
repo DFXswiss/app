@@ -728,8 +728,9 @@ test.describe('KYC area e2e', () => {
 
   // An organization account shows a second address with its own country, from the organization countries of the API
   // (`kycOrganizationAllowed`, the column dfxOrganizationEnable). The stack's seed opens no country for organizations
-  // (backend migration/seed/country.csv), so every text names no country of that list here: the form names the reason
-  // and the API stores nothing. A stored organization country is a declared deviation (docs/test-architecture.md).
+  // (backend migration/seed/country.csv), so the organization country field is disabled here and no visitor or browser
+  // autofill can fill it: the case tests only the refusal on Next, and the API stores nothing. A stored organization
+  // country is a declared deviation (docs/test-architecture.md).
   test('/kyc personal data names the reason for an organization country outside the list and stores nothing', async ({
     page,
   }) => {
@@ -757,10 +758,8 @@ test.describe('KYC area e2e', () => {
     await page.locator('input[name="house-number"]').nth(1).fill('2');
     await page.locator('input[name="zip"]').nth(1).fill('10117');
     await page.locator('input[name="city"]').nth(1).fill('Berlin');
-    // Germany in Italian: a name the field takes for a country of its list, which Germany is not for organizations here
-    const organizationCountry = page.locator('input[name="country"]').nth(1);
-    await autofill(organizationCountry, 'Germania');
-    await expect(page.getByText('Please select a country from the list', { exact: true })).toBeVisible();
+    // no country is open for organizations in the stack, so the organization's country field takes no input at all
+    await expect(page.locator('input[name="country"]').nth(1)).toBeDisabled();
 
     // Next stays enabled, names the reason and sends nothing
     const next = page.getByRole('button', { name: 'Next' });

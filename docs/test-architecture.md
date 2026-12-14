@@ -653,9 +653,10 @@ country …`), sets a field's value without
   `dfxOrganizationEnable`). The stack's seed (`migration/seed/country.csv` of DFXswiss/backend) opens none, and a
   test cannot open one: the API keeps country rows in a five-minute cache (`CachedRepository`) and front-api answers
   `GET /v1/country` from its own five-minute cache, so a row a test writes reaches neither the form nor the API's
-  check in `updatePersonalData` within the test. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
-for an organization country outside the list …`) therefore covers the refusal only: an organization country the
-  list does not hold names the reason on Next, and `user_data.organizationCountryId` and `organizationId` stay empty.
+  check in `updatePersonalData` within the test. With an empty list the organization country field is disabled, so
+  no visitor or browser autofill can fill it. `e2e-stack/specs/kyc.spec.ts` (`/kyc personal data names the reason
+for an organization country outside the list …`) therefore covers the refusal only: the field is disabled, Next
+  names the reason, and `user_data.organizationCountryId` and `organizationId` stay empty.
   A green run does **not** prove that a localized organization country is stored in
   `user_data.organizationCountryId` and `organization.countryId`; that needs a stack seed that opens a country for
   organizations before the API and front-api start.
