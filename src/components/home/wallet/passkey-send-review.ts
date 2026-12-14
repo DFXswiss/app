@@ -177,11 +177,31 @@ export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest):
 // sat/vB above it. Fails closed when the fast rate is not a usable number or an output address has no
 // known script type, and (through sendReview) when the outputs do not pay exactly the request. Returns
 // the review it checked (its fee rate uses the same 72-byte vsize, as on the confirm screen).
+// The part of a prepared payment's fee that pays for unconfirmed parents (wallet-api's `packageFee`, child pays for
+// parent), with the vsize of those parents; 0 when the payment spends no unconfirmed output. @dfx.swiss/wallet has
+// already checked it against the PSBT, the requested rate and the mempool limits; its type may not name it yet.
+export function packageFeeOf(prepared: PreparedBitcoinSend): { fee: BigNumber; ancestorVsize: BigNumber } {
+  const reported = (prepared.prepare as { packageFee?: { fee?: unknown; ancestorVsize?: unknown } }).packageFee;
+  const fee = new BigNumber(String(reported?.fee ?? 0));
+  const ancestorVsize = new BigNumber(String(reported?.ancestorVsize ?? 0));
+  if (!fee.isInteger() || fee.isNegative() || !ancestorVsize.isInteger() || ancestorVsize.isNegative()) {
+    throw new Error(PAYMENT_MISMATCH);
+  }
+  return { fee, ancestorVsize };
+}
+
 export function checkPaymentFee(prepared: PreparedBitcoinSend, request: SendRequest, fees: SendFees): SendReview {
   const review = sendReview(prepared, request);
   const fast = new BigNumber(fees.rates.fast);
+  // A payment that spends unconfirmed outputs pays for its unconfirmed parents too: that part is bounded by `fast` over
+  // the parents' vsize, the rest by `fast` over the payment's own vsize. The share cap below covers the whole fee.
+  const parents = packageFeeOf(prepared);
   // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division.
-  if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtVsize(prepared)))) {
+  if (
+    !fast.isFinite() ||
+    parents.fee.gt(fast.times(parents.ancestorVsize)) ||
+    new BigNumber(review.fee).minus(parents.fee).gt(fast.times(psbtVsize(prepared)))
+  ) {
     throw new Error(FEE_RATE_TOO_HIGH);
   }
   if (new BigNumber(review.fee).gt(new BigNumber(review.amount).times(MAX_FEE_SHARE))) throw new Error(FEE_TOO_HIGH);

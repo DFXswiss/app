@@ -880,6 +880,8 @@ function ImportDetail(props: {
             destination: destination.trim(),
             amount: btcToSats(amount) as number,
             feeRate: 'normal',
+            // As the passkey wallet: the shown balance counts unconfirmed outputs, so they are spendable too.
+            includeUnconfirmed: true,
           },
           (prepared) =>
             new Promise<boolean>((resolve) => {

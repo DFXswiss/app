@@ -536,6 +536,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
         destination: 'bc1qdest',
         amount: 1500,
         feeRate: 'normal',
+        // The shown balance of an import counts unconfirmed outputs, so they are spendable too.
+        includeUnconfirmed: true,
       });
       expect(mockHold.held).toBe(0);
       const ok = await confirm(PREPARED);

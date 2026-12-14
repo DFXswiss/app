@@ -760,6 +760,7 @@
     "The amount is too small to send. Enter a larger amount.": "Der Betrag ist zu klein zum Senden. Gib einen grösseren Betrag ein.",
     "The network fee would be higher than the amount. Enter a larger amount.": "Die Netzwerkgebühr wäre höher als der Betrag. Gib einen grösseren Betrag ein.",
     "This payment would combine too many small amounts. Send a smaller amount.": "Diese Zahlung müsste zu viele kleine Beträge zusammenfassen. Sende einen kleineren Betrag.",
+    "This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.": "Diese Zahlung hinge von zu vielen unbestätigten Zahlungen ab. Bitte warte auf eine Bestätigung und versuche es erneut.",
     "This payment has expired. Nothing was sent. Please start it again.": "Diese Zahlung ist abgelaufen. Es wurde nichts gesendet. Bitte starte sie neu.",
     "This request has expired. Please start again.": "Diese Anfrage ist abgelaufen. Bitte beginne von vorn.",
     "The payment was not sent. Please start it again.": "Die Zahlung wurde nicht gesendet. Bitte starte sie neu.",

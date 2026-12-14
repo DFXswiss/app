@@ -28,6 +28,9 @@ export const PASSKEY_ERROR_DUST = 'The amount is too small to send. Enter a larg
 export const PASSKEY_ERROR_FEE_EXCEEDS = 'The network fee would be higher than the amount. Enter a larger amount.';
 export const PASSKEY_ERROR_TOO_MANY_INPUTS =
   'This payment would combine too many small amounts. Send a smaller amount.';
+// More than 25 unconfirmed transactions or 101 kvB with them (mempool policy): only a confirmation helps.
+export const PASSKEY_ERROR_UNCONFIRMED_CHAIN =
+  'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.';
 export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
@@ -193,6 +196,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TooManyAddresses: null,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
   TransactionInvalid: null,
   // Answered at submit, after the device signed: wallet-api queued nothing.
   TransactionMismatch: PASSKEY_ERROR_NOT_SENT,

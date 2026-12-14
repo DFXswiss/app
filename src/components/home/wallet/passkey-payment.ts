@@ -124,6 +124,10 @@ export async function passkeySend(
     ...own,
     destination: input.destination,
     amount: sendAmount(input.amount),
+    // The balance shown counts unconfirmed outputs (an incoming payment, the change or the refund of a cancelled
+    // payment), so they are spendable too: wallet-api spends confirmed ones first and, for unconfirmed ones, adds what
+    // their unconfirmed parents lack for the fee rate (`packageFee`, child pays for parent).
+    includeUnconfirmed: true,
     // A type-only import of passkey-transfer keeps the send panel out of this module (a sell loads it).
     ...(typeof input.feeRate === 'object' ? { feeRateSatPerVb: input.feeRate.custom } : { feeRate: input.feeRate }),
   };
