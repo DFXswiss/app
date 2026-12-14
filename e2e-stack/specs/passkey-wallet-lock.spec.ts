@@ -18,6 +18,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { followSwitch } from './fixtures/feature-switches';
 import {
   expectDesk,
   installPrfAuthenticator,
@@ -224,9 +225,15 @@ test.describe('Passkey wallet lock and sign-out with wallet-api (M-07)', () => {
     await secondDevice.addPasskey(asAddable(passkey));
     await reportSyncedPrf(second);
     const secondToken = watchSessionToken(second);
-    // The second tab claims the tab already for the restore of a reload (walletReload, on in test.json of the
-    // stack): while the first tab holds the wallet it reopens nothing and shows the other-tab view at once.
+    // While the switch walletReload is on the second tab claims the tab already for the restore of a reload: while the
+    // first tab holds the wallet it reopens nothing and shows the other-tab view at once. While it is off there is no
+    // restore: the second tab shows the login, and its Log in meets the wallet open in the first tab before any
+    // ceremony.
     await second.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+    if (!followSwitch('walletReload')) {
+      await expect(second.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await second.getByRole('button', { name: 'Log in' }).click();
+    }
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({
       timeout: 30_000,
     });

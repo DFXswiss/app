@@ -166,16 +166,16 @@ The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wa
 `<api>/v1/wallet/` (`src/components/home/wallet/wallet-client.ts`). The harness runs it the way it runs in
 the deployed environments, with every outside party replaced inside the `sandbox` network:
 
-| Service       | What it is                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------ |
-| `front-api`   | DFXswiss/front-api: `/v1/wallet` and below to `wallet-api` (through `wallet-link`), the rest to `api`        |
-| `wallet-link` | passes front-api's wallet requests to `wallet-api`; its control port switches that link off (outage test)    |
-| `wallet-api`  | wallet-api with `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                      |
-| `wallet-sync` | its sync service (same image, command `sync`), the only process that reaches electrs and the price source    |
-| `wallet-db`   | Postgres of wallet-api with the roles `wallet_api` and `wallet_sync` and one login each (`images/wallet-db`) |
-| `bitcoind`    | Bitcoin Core on regtest, the image and digest of wallet-api's `docker-compose.yml`                           |
-| `electrs`     | romanz/electrs v0.12.1 from wallet-api's `docker/electrs`, the sync service's only chain source              |
-| `price-mock`  | the price source, CoinGecko's `simple/price` and `market_chart` with fixed prices (`images/price-mock`)      |
+| Service       | What it is                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `front-api`   | DFXswiss/front-api: `/v1/wallet` and below to `wallet-api` (through `wallet-link`), the rest to `api`             |
+| `wallet-link` | passes front-api's wallet requests to `wallet-api`; its control port switches that link off (outage test)         |
+| `wallet-api`  | wallet-api with `ENVIRONMENT=loc` (switch set `prd`: `stg`), relying party `localhost` on `http://localhost:3001` |
+| `wallet-sync` | its sync service (same image, command `sync`), the only process that reaches electrs and the price source         |
+| `wallet-db`   | Postgres of wallet-api with the roles `wallet_api` and `wallet_sync` and one login each (`images/wallet-db`)      |
+| `bitcoind`    | Bitcoin Core on regtest, the image and digest of wallet-api's `docker-compose.yml`                                |
+| `electrs`     | romanz/electrs v0.12.1 from wallet-api's `docker/electrs`, the sync service's only chain source                   |
+| `price-mock`  | the price source, CoinGecko's `simple/price` and `market_chart` with fixed prices (`images/price-mock`)           |
 
 wallet-api's entrypoint runs its real migration chain as the schema owner and then serves as the
 `wallet_api` login, as on PRD. The sync service is healthy only when its `/health` says `ok`, so the tests
@@ -211,7 +211,8 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
 | `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
 | `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
-| `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
+| `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the switch set of the run (see "Switch sets")       |
+| `wallet-link-stg`                    | passes front-api-stg's wallet requests to `wallet-api-stg`; its control port switches that link off (outage case on the STG build, switch set `prd`)    |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
@@ -350,6 +351,32 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   is on, or switch the route on first (#1689). Use only input the API accepts; where the API serves
   the allowed values, take them from that endpoint instead of a hard-coded value (#1686).
 
+### Switch sets
+
+`E2E_SWITCH_SET` (the input `switch_set` of the workflow; default `test`) chooses the feature switches of every app
+build of the run (`scripts/up.sh` records it in `.env.generated`; CONTRIBUTING.md, "The switch set of a run"):
+
+| Set    | App builds (`frontend`, `frontend-widget`, `frontend-stg`, `frontend-dev`) | `wallet-api` / `wallet-sync` of the loc app                                                                    | Cases that need wallet-api features |
+| ------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `test` | `src/config/features/test.json`, every switch on                           | `ENVIRONMENT=loc`, relying party `localhost` on `http://localhost:3001`                                        | DEV build, wallet-api in DEV        |
+| `prd`  | `src/config/features/prd.json` of this checkout                            | `ENVIRONMENT=stg` (switches of Production), relying party `stg-app.dfx.swiss`, `localhost:3001` its second one | STG build, wallet-api in STG        |
+
+Each app image serves the name of its set as `/e2e-switch-set.txt`, and the setup project stops a run whose images
+were built with another set than the tests follow (`specs/global.setup.ts`).
+
+```bash
+E2E_SWITCH_SET=prd npm run e2e:stack
+```
+
+A case that depends on a switch asks `followSwitch(name)` (`specs/fixtures/feature-switches.ts`), which reads the set
+of the run and records the position on the case; it runs the function while the switch is on and proves the feature
+unreachable while it is off (`specs/fixtures/switch-off.ts`: `expectUnknownPage`, `expectWalletApiSideOff`,
+`recordRequests`; `specs/fixtures/passkey-wallet.ts`: `expectNoSettingsEntry`). It never skips and copies no value.
+`followWalletApiFeature` records the position of a wallet-api feature as its `GET /v1/wallet/config` answers it.
+`scripts/switch-report.mjs <report.json> <set>` reads Playwright's JSON report of a run and lists per switch the cases
+of each position; it fails on a failed case, a skipped one outside `test.fixme` and `specs/registry/expected-skips.json`,
+and a switch of the set that no case followed. The workflow runs it over the merged report of all shards.
+
 ## Relation to the existing suite under `e2e/`
 
 The suite under `e2e/` is visual-regression testing (screenshot baselines). Its gate specs run on demand in `.github/workflows/visual.yml`, in one pinned Playwright image, and answer the API themselves; see "Visual regression tests (Playwright)" in CONTRIBUTING.md.
@@ -378,7 +405,8 @@ In the web: **Actions** → **Full-stack E2E** → **Run workflow**. The input `
    `/version` that the API at the resolved commit answers, and runs its part of the `chromium` project
    (`--shard=<n>/<total>`).
 4. `Full-stack E2E` merges the shard reports into one HTML report (artifact `full-stack-e2e-report`), runs the
-   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), writes the commit table into the job
+   route gate over the navigations of all shards (`E2E_FULL_RUN=1`), runs the switch report over the merged JSON
+   report (`scripts/switch-report.mjs`, see "Switch sets"), writes the commit table and the switch set into the job
    summary and passes only when every part passed.
 
 No job of it uses an `environment:`, creates a deployment or posts a commit status.

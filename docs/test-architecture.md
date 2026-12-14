@@ -147,6 +147,21 @@ This section lists the fakes introduced by this repository's own suites and stat
 run does not prove for each one; the taxonomy and cross-repository entries live in
 `DFXswiss/backend` under `docs/test-architecture.md`.
 
+- **The switch set `prd` of the full-stack harness stands in for Production with wallet-api's `stg` environment.**
+  With `switch_set=prd` (`E2E_SWITCH_SET=prd`) every app image builds with `src/config/features/prd.json` of the commit
+  under test, and wallet-api of the loc app and its sync service run wallet-api's `stg` environment, whose switches its
+  own tests keep equal to `prd`; `localhost:3001` is its second relying party (`PASSKEY_LOCAL_ORIGIN`), since only
+  `stg` and `dev` accept one. The cases that need wallet-api features the loc app's wallet-api lacks run on the STG
+  build against wallet-api in STG (`featurePair`). A green run proves that every case, in the position its switch has
+  in that file, holds against those services; a switch that is off is proven unreachable through the screen, the
+  page's requests and wallet-api's 403 `WalletFeatureDisabled`. It does not prove wallet-api's `prd` environment
+  itself (its relying party `app.dfx.swiss`, mainnet and its CORS origin), the DFX API's own switches of Production
+  (the API runs its `loc` file; `api-switch-off` gives the position of `hardwareKeyLogin` there), the DEV pair (the
+  hosted DEV relying party keeps running wallet-api's `dev` environment), or a position of two switches together that
+  the file does not hold (for example `walletInvitation` on with `walletPendingInvite` off is proven only by the cases'
+  own branch of it, run when a set holds it). The step that turns the customer entry points on is a switch of its own;
+  until it is in the files, the harness follows it like any other once it is.
+
 - **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
   `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403
   `Endpoint disabled`, so a green run proves that the page renders those answers, not that the API produces them;
@@ -1290,9 +1305,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and waits until the app has stripped the one-shot `lang` parameter after start-up. A green run of these
   cases does not prove an unlocked subpage, a reload that unlocks and lands on that page, or the DFX
   hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
-  from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. No full-stack
-  case proves that `/wallet/ultra` answers 404 and Settings shows no DFX Ultra entry with the switch `ultra`
-  off: the stack builds with the test switch set `test.json`, where every switch is on.
+  from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. That `/wallet/ultra`
+  shows what the app shows for a path it does not know and Settings shows no DFX Ultra entry with the switch `ultra`
+  off is proven only by a run of the switch set in which it is off (for example `prd`; see "The switch set `prd`").
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
@@ -2459,9 +2474,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
   without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
   `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
-  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
-  the test switch set `test.json`, where every switch is on, so a green run of them proves nothing about the other
-  position.
+  `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec builds with the test switch set
+  `test.json`, where every switch is on, so a green run of it proves nothing about the other position. The full-stack
+  cases of `e2e-stack/specs/hardware-key.spec.ts` follow the switch set of the run: in a set where the switch is off
+  (for example `prd`) they prove against api-switch-off that both routes show what the app shows for an unknown path,
+  that a staff area opens without the gate and without a hardware-key request, and that neither the sitemap nor the
+  menu names the two pages; the function itself then does not run.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the

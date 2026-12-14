@@ -81,10 +81,14 @@ import {
 } from './fixtures/quote-fees';
 import {
   createInvitationWallet,
+  expectInvitationIgnored,
   expectInviteKey,
   expectWalletInvitation,
+  recordInvitationTraffic,
+  storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
+import { followSwitch } from './fixtures/feature-switches';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -1945,6 +1949,22 @@ test.describe('Sell + Swap e2e', () => {
   }) => {
     test.setTimeout(180000);
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
+    // A case of the pending invite (walletInvitation with walletPendingInvite). In another position of the two switches
+    // the link proves what the app does with it there: walletInvitation off, nothing of the invite reaches the DFX API
+    // or the device; walletPendingInvite off, the device keeps the invite as before and asks the invite routes nothing.
+    const invitation = followSwitch('walletInvitation');
+    if (!invitation || !followSwitch('walletPendingInvite')) {
+      const traffic = recordInvitationTraffic(page);
+      await page.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
+      await page.waitForLoadState('networkidle');
+      if (invitation) {
+        expect(traffic.invite).toEqual([]);
+        expect(await storedInvite(page)).toBe(walletName);
+      } else {
+        await expectInvitationIgnored(page, traffic, walletName);
+      }
+      return;
+    }
     const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
       await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
       await expectInviteKey(launchPage);
@@ -2601,6 +2621,16 @@ test.describe('Sell + Swap e2e', () => {
     // The notice text, followed by the More link to the security incident page.
     const noticeText =
       'All DFX core features are available again. Do not send crypto tokens to deposit addresses you received from DFX before 18 November 2026. More';
+
+    // Switch serviceNotice off: neither /sell nor /swap shows the notice, once the form has rendered.
+    if (!followSwitch('serviceNotice')) {
+      for (const path of ['/sell', '/swap']) {
+        await openScreen(page, path, user.jwt);
+        await expect(page.locator('input[inputmode="decimal"]').first()).toBeVisible({ timeout: 15000 });
+        await expect(page.getByTestId('service-notice-banner')).toHaveCount(0);
+      }
+      return;
+    }
 
     for (const path of ['/sell', '/swap']) {
       await openScreen(page, path, user.jwt);

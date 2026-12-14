@@ -1672,6 +1672,20 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     return { userId: user.id, userDataId: user.userDataId };
   }
 
+  /**
+   * The switch walletTradePages in the set of the run (fixtures/feature-switches.ts). While it is off the wallet's own
+   * buy page is unreachable from the tile: Bank purchase signs in and hands off to the app's /buy, as before, so the
+   * wallet's own page shows no form. Returns whether the case goes on with the function.
+   */
+  async function tradePagesOn(page: Page): Promise<boolean> {
+    if (followSwitch('walletTradePages')) return true;
+    await openReceiveAddress(page);
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 60_000 }).toBe('/buy');
+    await expect(walletPage(page, 'Buy')).toHaveCount(0);
+    return false;
+  }
+
   function recordQuotes(page: Page, path: string): { depositAddress?: string }[] {
     const quotes: { depositAddress?: string }[] = [];
     page.on('response', async (response) => {
@@ -1694,6 +1708,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await openWallet(page);
     await registerWallet(page, 'E2E trade wallet');
+    if (!(await tradePagesOn(page))) return;
     // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
     const address = await openReceiveAddress(page);
 
@@ -1776,6 +1791,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E sell wallet');
+    if (!(await tradePagesOn(page))) return;
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await payTo(address, 300_000);
@@ -1830,6 +1846,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     });
     await openWallet(page);
     await registerWallet(page, 'E2E kept sell wallet');
+    if (!(await tradePagesOn(page))) return;
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await payTo(address, 300_000);

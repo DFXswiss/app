@@ -44,8 +44,11 @@ import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers 
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
 import {
   createInvitationWallet,
+  expectInvitationIgnored,
   expectInviteKey,
+  expectNoWalletInvitation,
   expectWalletInvitation,
+  recordInvitationTraffic,
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
@@ -378,6 +381,44 @@ async function signInByMailThroughInvitation(
       timeout: 30000,
     })
     .toBeTruthy();
+}
+
+/**
+ * The switches of the invitation link in the set of the run (fixtures/feature-switches.ts): walletInvitation, and
+ * walletPendingInvite, which acts only together with it. The invitation cases below are cases of the pending invite
+ * (the DFX API keeps the invite, the device only its key) and run while both are on. Otherwise this proves the position
+ * the set has and returns false:
+ * - walletInvitation off: the app reads no invite from the link; nothing reaches the invite routes or the device, and
+ *   the sign-up of a visitor who came through the link names no invitation wallet and becomes no invitation;
+ * - walletInvitation on, walletPendingInvite off: the app keeps the invite of the link on the device as before, asks
+ *   the invite routes nothing, and the sign-up names the invitation wallet without a key; the account becomes the
+ *   referrer's invitation.
+ */
+async function pendingInviteOn(page: Page, walletName: string, referrer: { userDataId: number }): Promise<boolean> {
+  const invitation = followSwitch('walletInvitation');
+  if (invitation && followSwitch('walletPendingInvite')) return true;
+  const traffic = recordInvitationTraffic(page);
+  await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
+  await page.waitForLoadState('networkidle');
+  expect(traffic.invite, 'requests to the invite routes').toEqual([]);
+  expect(await storedInviteKey(page)).toBeNull();
+  if (!invitation) {
+    expect(await storedInvite(page)).toBeUndefined();
+    const visitor = await launchVisitor(page);
+    trackRow('user_data', visitor.userDataId);
+    expect(visitor.wallet).toBeUndefined();
+    expect(visitor.inviteKey).toBeUndefined();
+    await expectInvitationIgnored(page, traffic, walletName);
+    await expectNoWalletInvitation(visitor.userDataId);
+    return false;
+  }
+  expect(await storedInvite(page)).toBe(walletName);
+  const visitor = await launchVisitor(page);
+  trackRow('user_data', visitor.userDataId);
+  expect(visitor.wallet).toBe(walletName);
+  expect(visitor.inviteKey).toBeUndefined();
+  await expectWalletInvitation(visitor.userDataId, referrer.userDataId);
+  return false;
 }
 
 test.describe('Auth area e2e', () => {
@@ -1379,6 +1420,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
     const frontend = process.env.E2E_FRONTEND_URL ?? 'http://frontend.e2e.test';
     const { referrer, walletName } = await createInvitationWallet('invite-frame-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const customer = await createUser({ tag: 'invite-frame-customer', language: 'EN' });
 
     // the embedding site, as in the case above: a page on loopback that frames the URL given in ?src
@@ -1736,6 +1778,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
 
     const email = testEmail('auth-invite');
     await page.goto(`/login/mail?invite=${encodeURIComponent(walletName)}`);
@@ -1789,6 +1832,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-launch-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
 
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
@@ -1831,6 +1875,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-logout-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
     const inviteKey = await expectInviteKey(page);
@@ -1869,6 +1914,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-one-link-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const visitor = ethers.Wallet.createRandom();
     const signature = await loginSignature({
       address: visitor.address,
@@ -1930,6 +1976,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(120000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-key-logout-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const signedIn = await launchVisitor(page);
     trackRow('user_data', signedIn.userDataId);
 
@@ -1956,7 +2003,8 @@ test.describe('Auth area e2e', () => {
   test('a later link with another wallet keeps the invitation at the mail login', async ({ page }) => {
     test.setTimeout(90000);
 
-    const { walletName } = await createInvitationWallet('invite-later-link-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-later-link-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
     const inviteKey = await expectInviteKey(page);
@@ -1989,6 +2037,7 @@ test.describe('Auth area e2e', () => {
     test.setTimeout(90000);
 
     const { referrer, walletName } = await createInvitationWallet('invite-existing-plain-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const customer = await createUser({ tag: 'invite-existing-plain-customer', language: 'EN' });
 
     await signInByMailThroughInvitation(page, walletName, required(customer.mail, 'existing customer mail'));
@@ -2003,7 +2052,8 @@ test.describe('Auth area e2e', () => {
   }) => {
     test.setTimeout(90000);
 
-    const { walletName } = await createInvitationWallet('invite-trading-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-trading-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const customer = await createUser({ tag: 'invite-trading-customer', language: 'EN' });
     const before = required(
       await queryOne<{ usedRef: string }>(`SELECT "usedRef" AS "usedRef" FROM "user" WHERE id = $1`, [customer.userId]),
@@ -2034,7 +2084,8 @@ test.describe('Auth area e2e', () => {
   }) => {
     test.setTimeout(90000);
 
-    const { walletName } = await createInvitationWallet('invite-existing-referrer');
+    const { referrer, walletName } = await createInvitationWallet('invite-existing-referrer');
+    if (!(await pendingInviteOn(page, walletName, referrer))) return;
     const otherReferrer = await createUser({ tag: 'invite-other-referrer', language: 'EN' });
     const otherRef = required(
       await queryOne<{ ref: string | null }>(`SELECT ref FROM "user" WHERE id = $1`, [otherReferrer.userId]),

@@ -467,20 +467,32 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       ).toEqual([]);
     }
 
-    // A reload keeps the open wallet without a passkey sign-in (walletReload is on in test.json, and wallet-api in
-    // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need
-    // the passkey's slot key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so
-    // Settings offers no "Manage wallets" in the restored session.
+    // While walletReload is on and wallet-api hands out the session's reload secret (passkey-reload.spec.ts), a reload
+    // keeps the open wallet without a passkey sign-in. The further wallets are not kept: they need the passkey's slot
+    // key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so Settings offers no
+    // "Manage wallets" in the restored session. Without the kept wallet a reload asks for the passkey.
     const signIns = countPasskeySignIns(page);
+    const kept =
+      followSwitch('walletReload') && followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret');
     await page.reload();
-    await expectDesk(page);
-    expect(signIns()).toBe(0);
-    await page.getByRole('button', { name: 'Settings' }).click();
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    await expect(settings).toBeVisible();
-    await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(settings).toBeHidden();
+    if (kept) {
+      await expectDesk(page);
+      expect(signIns()).toBe(0);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(settings).toBeVisible();
+      await expect(settings.getByRole('button', { name: /^Manage wallets/ })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(settings).toBeHidden();
+    } else {
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expectDesk(page);
+      expect(signIns()).toBe(1);
+      await openWallets(page);
+      await expect(walletRow(page, name)).toBeVisible();
+      return;
+    }
 
     // After "Use another passkey" and a new passkey sign-in the name comes back from the ciphertext, opened with the
     // same passkey on this device.

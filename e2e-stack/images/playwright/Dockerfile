@@ -25,8 +25,8 @@ COPY e2e-stack/tsconfig.json e2e-stack/playwright.config.ts ./
 COPY e2e-stack/specs ./specs
 # Frontend source for the route-coverage gate (App.tsx) and human debugging (guard.hook.ts).
 COPY src/App.tsx src/hooks/guard.hook.ts ./app-source/
-# The feature files, so a case follows the test switch set (test.json) every app build of the harness uses
-# (specs/fixtures/feature-switches.ts).
+# The feature files, so a case follows the switch set of the run (test.json or prd.json) every app build of the harness
+# uses (specs/fixtures/feature-switches.ts).
 COPY src/config/features ./app-source/features/
 
 ENTRYPOINT ["/entrypoint.sh"]
