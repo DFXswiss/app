@@ -24,7 +24,7 @@
   "lastPasskeyWarning": false,
   "walletPendingInvite": false,
   "walletSeedImport": false,
-  "staffHardwareKey": false,
+  "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
   "complianceCustomerBankData": false
