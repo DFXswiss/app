@@ -111,6 +111,7 @@ import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
 
 const switchedOn = FeatureFlags.walletManagement;
+const configuredSeedImport = FeatureFlags.walletSeedImport;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -133,11 +134,15 @@ describe('createWalletClient', () => {
     window.localStorage.clear();
     // The sessions below are the ones without further wallets; the switch's own cases are at the end.
     FeatureFlags.walletManagement = false;
+    // They open the imported wallets (switch walletSeedImport on, whatever src/config/features/ holds); the case of the
+    // switch off sets it itself.
+    FeatureFlags.walletSeedImport = true;
   });
 
   afterAll(() => {
     apiConfig.url = originalApiUrl;
     FeatureFlags.walletManagement = switchedOn;
+    FeatureFlags.walletSeedImport = configuredSeedImport;
   });
 
   it('builds the wallet-api client on <api>/<version> without a customer token', () => {

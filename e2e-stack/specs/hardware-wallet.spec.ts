@@ -1,6 +1,6 @@
 /**
  * Hardware wallets (Ledger, Trezor, BitBox02) beside the passkey wallet, against the real wallet-api of the harness
- * (compose.yml): the real frontend with the switch hardwareWallets on (loc.json), wallet-api with its own Postgres,
+ * (compose.yml): the real frontend with the switch hardwareWallets on (test.json), wallet-api with its own Postgres,
  * and a real passkey wallet opened through a Chromium virtual authenticator (fixtures/passkey-wallet.ts).
  *
  * Owns no route: /wallet/hardware is claimed by auth.spec.ts (registry/auth-account.ts), which checks the page before

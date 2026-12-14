@@ -6,8 +6,8 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * The frontend is built with the feature configuration loc; the spec needs the app's switch `lastPasskeyWarning`
- * on (its value is in src/config/features/loc.json). wallet-api runs with ENVIRONMENT=loc and needs its feature
+ * The frontend is built with the test switch set test.json; the spec needs the app's switch `lastPasskeyWarning`
+ * on (src/config/features/test.json). wallet-api runs with ENVIRONMENT=loc and needs its feature
  * `lastPasskeyConfirmation` on (its value is in wallet-api's configuration of loc, README "Features"): it refuses a block of the last active passkey without `confirmLast: true` with 409 LastCredential, and
  * its credential list marks that passkey with `lastActive: true`. The app decides nothing itself: it warns from
  * `lastActive` and asks again on the 409. This file checks:

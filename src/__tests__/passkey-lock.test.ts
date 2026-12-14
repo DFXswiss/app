@@ -25,6 +25,7 @@ import {
 } from '../components/home/wallet/passkey-lock';
 import { dropWalletDisplay, getWalletDisplay, showWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { FeatureFlags } from '../config/feature-flags';
 
 describe('lockOpenPasskey', () => {
   beforeEach(() => {
@@ -172,7 +173,8 @@ describe('lockOpenPasskey', () => {
   });
 });
 
-// Switch walletOfflineView: the offline view of a kept wallet shows the display copy without an open session.
+// Switch walletOfflineView: the offline view of a kept wallet shows the display copy without an open session. The cases
+// switch it on themselves, whatever src/config/features/ holds.
 describe('lockOfflineView', () => {
   const display = {
     v: 2 as const,
@@ -181,8 +183,14 @@ describe('lockOfflineView', () => {
     currency: 'CHF' as const,
     network: 'regtest' as const,
   };
+  const configuredOfflineView = FeatureFlags.walletOfflineView;
+
+  afterAll(() => {
+    FeatureFlags.walletOfflineView = configuredOfflineView;
+  });
 
   beforeEach(() => {
+    FeatureFlags.walletOfflineView = true;
     mockForgetOpenPasskey.mockClear();
     mockForgetRestoredEntry.mockClear();
     setOpenPasskey(undefined);

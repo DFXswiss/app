@@ -198,18 +198,21 @@ import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
-// The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
-// These cases run with the switch walletOfflineView off: a failed load keeps the desk as it
-// was; passkey-offline.test.tsx covers the switch on.
-const walletExitDefault = FeatureFlags.walletExit;
-const walletOfflineViewDefault = FeatureFlags.walletOfflineView;
+// The cases set every switch they depend on themselves, whatever src/config/features/ holds; a case or block that
+// tests the other position switches it again. The wallet-outside-DFX cases run with the switch walletExit on; one case
+// turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
+// covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
+// (walletTradePages) and the imported wallets (walletSeedImport) are on.
+const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletExit = true;
   FeatureFlags.walletOfflineView = false;
+  FeatureFlags.walletBusinessHistory = true;
+  FeatureFlags.walletTradePages = true;
+  FeatureFlags.walletSeedImport = true;
 });
 afterAll(() => {
-  FeatureFlags.walletExit = walletExitDefault;
-  FeatureFlags.walletOfflineView = walletOfflineViewDefault;
+  Object.assign(FeatureFlags, configuredFlags);
 });
 
 // The desk reads its page from the router; the mocked navigation hook drives a real memory router.
@@ -1373,7 +1376,7 @@ describe('PasskeyDesk', () => {
     });
   });
 
-  describe('switch walletTradePages off (Staging, Production)', () => {
+  describe('switch walletTradePages off', () => {
     const original = FeatureFlags.walletTradePages;
 
     beforeEach(() => {
@@ -4721,7 +4724,7 @@ describe('PasskeyDesk', () => {
   });
 });
 
-// The switch walletPortfolio on (all environments): total, chart and asset list come from the pre-computed
+// The switch walletPortfolio on: total, chart and asset list come from the pre-computed
 // portfolio of wallet-api, read as soon as the session is open.
 describe('PasskeyDesk with the portfolio', () => {
   const mockGetPortfolio = jest.fn();

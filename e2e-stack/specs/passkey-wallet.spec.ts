@@ -20,7 +20,7 @@
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
  * welcome step and the voluntary self-check of the recovery words (M-22), the public data of "Open your wallet
  * outside DFX" opened as a watch-only wallet in Bitcoin Core (M-04), the DFX Ultra explanation and setup choice
- * opened from Settings (the stack builds with loc.json, where the switches `ultra` and `walletReload` are on), a
+ * opened from Settings (the stack builds with test.json, where the switches `ultra` and `walletReload` are on), a
  * reload asking for the passkey again while wallet-api hands out no reload secret (its `loc` environment keeps
  * `sessionReloadSecret` off; a reload that keeps the wallet is passkey-reload.spec.ts on the DEV build), blocking the
  * passkey, wallet-api unreachable at login, a
@@ -384,7 +384,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // The visitor types the amount in BTC, the default unit of walletBtcAmount (on in loc.json): the app sends
+    // The visitor types the amount in BTC, the default unit of walletBtcAmount (on in test.json): the app sends
     // wallet-api the exact whole sats, and the review and the result show the BTC the visitor typed.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
@@ -752,7 +752,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       // No way to the recovery words on /wallet (owner decision 2026-12-11), also without an answer from wallet-api.
       await expect(page.getByText(/Emergency|recovery words|not reachable/i)).toHaveCount(0);
-      // The error card offers a new wallet (switch walletCreateOnError, on in loc.json): the welcome step of the
+      // The error card offers a new wallet (switch walletCreateOnError, on in test.json): the welcome step of the
       // entry screen, and Back returns to the error card with its sentence.
       await page.getByRole('button', { name: 'Create a new wallet' }).click();
       await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
@@ -1259,7 +1259,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 });
 
 // An invitation link (?invite=<wallet name>) on the passkey wallet: the app hands the invite to the DFX API, which
-// keeps it as a pending invite (walletPendingInvite, on in loc.json), and keeps only its key. As soon as the new
+// keeps it as a pending invite (walletPendingInvite, on in test.json), and keeps only its key. As soon as the new
 // wallet is open, it signs in to DFX with that key while the API reports the invite pending, and the API records the
 // new account as the referrer's confirmed wallet invitation.
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;

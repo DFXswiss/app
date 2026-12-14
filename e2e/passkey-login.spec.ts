@@ -219,7 +219,7 @@ test.describe('Passkey login', () => {
 
   // One open wallet per browser: a second tab asks for no passkey while the first holds the wallet and offers
   // "Use here"; taking it over opens it there and locks the first tab, which says so. The second tab claims the tab
-  // already for the restore of a reload (walletReload, on in the loc build), so the view shows without a click.
+  // already for the restore of a reload (walletReload, on in test.json), so the view shows without a click.
   test('keeps the wallet open in one tab only', async ({ page, context }) => {
     await registerUnlockedDesk(page);
     const second = await context.newPage();
@@ -481,7 +481,7 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-os.png', { fullPage: true });
   });
 
-  // A passkey without PRF of a password account (switch passwordWallet, on in loc.json): wallet-api names the account
+  // A passkey without PRF of a password account (switch passwordWallet, on in test.json): wallet-api names the account
   // in authenticate/finish and answers GET /wallet/seed. The set step runs the real wallet package in the browser
   // (Argon2id, envelope); the routes below only store and hand back its ciphertext, as wallet-api does.
   async function openPasswordAccount(page: import('@playwright/test').Page, stored: 'none' | 'broken') {

@@ -1,18 +1,18 @@
 /**
  * Cancel payment of the passkey wallet against the real wallet-api (switch `walletBitcoinCancel` of the app, on in
- * dev.json and loc.json; wallet-api's feature `bitcoinCancel`, on only in its `dev` environment): an unconfirmed payment
+ * test.json; wallet-api's feature `bitcoinCancel`, on only in its `dev` environment): an unconfirmed payment
  * of the wallet is cancelled with a replacement that wallet-api prepares, the device signs, and the sync service sends;
  * once a block holds the replacement the payment is gone and the coins are back. The device is a Chromium virtual
  * authenticator with the PRF extension; the chain is the regtest chain of the harness (Bitcoin Core with full RBF).
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
  * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any
  * screen.
  *
- * The transaction links follow the app switches of the DEV build's feature file (fixtures/feature-switches.ts, values in
- * src/config/features/) and wallet-api's config; the cases assert no position of their own. While the app's
+ * The transaction links follow the app switches of test.json the DEV build uses (fixtures/feature-switches.ts,
+ * src/config/features/test.json) and wallet-api's config; the cases assert no position of their own. While the app's
  * `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds` (DFXswiss/wallet-api#146) are on, Cancel payment opens the
  * transaction page as /wallet/tx/<historyId>, wallet-api's opaque id of the payment's history entry, and the txid is in
  * no URL (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves); while either is off, it opens as
@@ -37,7 +37,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { buildSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -76,10 +76,10 @@ function lastSegment(page: Page): string {
 
 /**
  * Whether the DEV build links a transaction under wallet-api's opaque id: while the app's switch `walletOpaqueTxIds`
- * (the build's feature file) and wallet-api's `opaqueHistoryIds` (its config) are on. Otherwise under the txid.
+ * (test.json) and wallet-api's `opaqueHistoryIds` (its config) are on. Otherwise under the txid.
  */
 async function opaqueLinks(): Promise<boolean> {
-  if (!buildSwitch(ENV, 'walletOpaqueTxIds')) return false;
+  if (!testSwitch('walletOpaqueTxIds')) return false;
   const config = await walletApiGet('/v1/wallet/config', ENV);
   return (config.body as { features?: Record<string, boolean> }).features?.opaqueHistoryIds === true;
 }
@@ -138,7 +138,7 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   await waitForAccountSynced(accountId, 90_000, ENV);
 
   const amount = await openSendAmount(page, await receiverAddress());
-  // The DEV build has walletBtcAmount on, so the amount step opens in BTC; this case pays in sats.
+  // test.json has walletBtcAmount on, so the amount step opens in BTC; this case pays in sats.
   await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
   await amount.getByLabel('Amount (sats)').fill('15000');
   await amount.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -245,8 +245,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     page,
   }) => {
     test.skip(
-      !buildSwitch(ENV, 'walletBusinessHistory'),
-      'walletBusinessHistory is off in the feature file of the DEV build: there is no merged entry to hand off from',
+      !testSwitch('walletBusinessHistory'),
+      'walletBusinessHistory is off in test.json: there is no merged entry to hand off from',
     );
     test.setTimeout(360_000);
     const { txid } = await walletWithUnconfirmedPayment(page, 'E2E outgoing tap wallet');
@@ -370,7 +370,7 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     // Bitcoin page of the payment (Confirmed), also with the merged history, which does not hold a txid. Neither offers
     // Cancel payment. The page has loaded wallet-api's answer before nothing is asserted.
     const opaque = await opaqueLinks();
-    const mergedEntry = opaque && buildSwitch(ENV, 'walletBusinessHistory');
+    const mergedEntry = opaque && testSwitch('walletBusinessHistory');
     const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
     await expect(async () => {
       await page.reload();

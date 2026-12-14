@@ -77,7 +77,7 @@ async function openSendAmount(page: Page): Promise<Locator> {
 // SEND_AMOUNT in BTC, as the fiat case types it.
 const SEND_AMOUNT_BTC = '0.0005';
 
-// The amount of the fixture payment in sats (the unit button of walletBtcAmount, on in loc.json, switches from the
+// The amount of the fixture payment in sats (the unit button of walletBtcAmount, on in test.json, switches from the
 // default BTC), then Continue: the app asks wallet-api to prepare it.
 async function preparePayment(page: Page): Promise<void> {
   const amount = await openSendAmount(page);
@@ -175,7 +175,7 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  // The switch walletPortfolio is on in loc.json: the card shows the pre-computed portfolio chart at once, and
+  // The switch walletPortfolio is on in test.json: the card shows the pre-computed portfolio chart at once, and
   // the asset list follows the actions.
   test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
@@ -309,7 +309,7 @@ test.describe('Passkey wallet home states', () => {
 });
 
 // The balance chart of a build with the switch walletPortfolio off. The visual gate builds
-// with loc.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
+// with test.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
 // passkey-desk.tsx, which exists only outside production builds and can only switch off.
 test.describe('Passkey wallet home states with the portfolio off', () => {
   test.beforeEach(async ({ page }) => {
@@ -360,7 +360,7 @@ test.describe('Passkey wallet home states with the portfolio off', () => {
 });
 
 // An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With walletPendingInvite
-// (on in loc.json) the DFX API keeps the invite and the device only its key: the key is in place and the API reports
+// (on in test.json) the DFX API keeps the invite and the device only its key: the key is in place and the API reports
 // its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
 // Like the password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so
 // they keep the balance-chart home of their baselines.
@@ -396,7 +396,7 @@ test.describe('Passkey invitation states', () => {
   });
 });
 
-// The wallet's own buy and sell pages (switch walletTradePages, on in loc.json): the page frame while the wallet
+// The wallet's own buy and sell pages (switch walletTradePages, on in test.json): the page frame while the wallet
 // signs in to DFX and after that sign-in failed, with its Try again. The forms inside are the app's buy and sell
 // screens and have their baselines there.
 test.describe('Passkey trade page states', () => {
@@ -502,12 +502,12 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-send-done.png');
   });
 
-  // Switch walletFiatValues (as loc.json sets it) with wallet-api's feature fiatValues on: the value of the typed amount in
+  // Switch walletFiatValues (test.json) with wallet-api's feature fiatValues on: the value of the typed amount in
   // the display currency (CHF) below the field, and the values of the prepare answer on the review and the sent payment.
   test('shows the fiat values of the amount, the review and the sent payment', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true });
     const amount = await openSendAmount(page);
-    // walletBtcAmount as loc.json sets it: the amount is typed in BTC, and the value is asked for its whole sats.
+    // walletBtcAmount (test.json): the amount is typed in BTC, and the value is asked for its whole sats.
     await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
     // A regtest wallet: wallet-api marks the values as test values, shown with the hint of the wallet card.
     const hint = 'Test value at the Bitcoin price';
@@ -542,7 +542,7 @@ test.describe('Passkey receive and send states', () => {
   });
 });
 
-// DFX Ultra (switch `ultra`, on in loc.json, which this gate builds with): Settings → DFX Ultra.
+// DFX Ultra (switch `ultra`, on in test.json, which this gate builds with): Settings → DFX Ultra.
 test.describe('DFX Ultra states', () => {
   async function openUltra(page: Page): Promise<Locator> {
     await openLoadedWallet(page);
@@ -737,7 +737,7 @@ test.describe('Passkey outgoing payments', () => {
   });
 });
 
-// The merged business history (switch walletBusinessHistory, on in loc.json) through useWalletApi of @dfx.swiss/react:
+// The merged business history (switch walletBusinessHistory, on in test.json) through useWalletApi of @dfx.swiss/react:
 // page.route answers wallet-api's routes (GET wallet/dfx-link, wallet/history, history/:id, its receipt and the
 // CoinTracking export). `business.mode` per call: 'hold' keeps the request open, 'fail' answers 502, any other mode
 // refuses it with that wallet-api code (TransactionDropped, PricesNotSynced, ReceiptRateLimited); an unknown entry
@@ -1052,7 +1052,7 @@ async function openBusinessEntry(page: Page, name: RegExp, heading: string): Pro
 
 test.describe('Passkey business history', () => {
   // The business history shots are about the history, its link notice, the exports and the entry pages, not the
-  // portfolio above them: they keep the balance-chart desk that Staging and Production show (switch walletPortfolio
+  // portfolio above them: they keep the balance-chart desk of the switch walletPortfolio off (switched
   // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
   // off), so the history stays inside the 844 px of the phone shot.
   test.beforeEach(async ({ page }) => {
@@ -1268,7 +1268,7 @@ test.describe('Passkey business history', () => {
   });
 });
 
-// Cancel payment (switch walletBitcoinCancel, on in loc): wallet-api's `cancellable` and `cancellation` of an
+// Cancel payment (switch walletBitcoinCancel, on in test.json): wallet-api's `cancellable` and `cancellation` of an
 // outgoing payment and its prepared replacement are fixtures; the SDK verifies and signs that replacement.
 test.describe('Passkey cancel payment', () => {
   const TXID = '7'.repeat(64);
@@ -1469,7 +1469,7 @@ const HARDWARE_WALLETS = {
   ],
 };
 
-// /wallet/hardware (switch hardwareWallets, on in loc.json). The pinned @dfx.swiss/react has the wallet management
+// /wallet/hardware (switch hardwareWallets, on in test.json). The pinned @dfx.swiss/react has the wallet management
 // calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api. The
 // states of a connected device (connecting, pairing, a connect error, the address check) need a device, which the
 // visual run has none of; e2e/visual/passkey-catalog.json lists them as unreachable.
@@ -1529,7 +1529,7 @@ test.describe('Hardware wallets', () => {
   });
 });
 
-// Further wallets (switch walletManagement, on in loc): GET /v1/wallet/wallets and the balance of each wallet
+// Further wallets (switch walletManagement, on in test.json): GET /v1/wallet/wallets and the balance of each wallet
 // (POST account with its importId) are fixtures. These shots do not prove what wallet-api stores, encrypts or syncs.
 test.describe('Passkey wallet list', () => {
   // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the

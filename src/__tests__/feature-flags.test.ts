@@ -15,7 +15,8 @@ import {
 
 const ROOT = join(__dirname, '..', '..');
 const FEATURES_DIR = join(ROOT, 'src', 'config', 'features');
-const ENVIRONMENTS: FeatureEnvironment[] = ['dev', 'stg', 'prd', 'loc'];
+// `test` is the switch set of the end-to-end, visual and full-stack builds, not an environment that ships.
+const ENVIRONMENTS: FeatureEnvironment[] = ['dev', 'stg', 'prd', 'loc', 'test'];
 
 function readConfigFile(environment: string): unknown {
   return JSON.parse(readFileSync(join(FEATURES_DIR, `${environment}.json`), 'utf8'));
@@ -45,9 +46,16 @@ describe('feature configuration files', () => {
   });
 
   // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
-  // features. An activation or deactivation changes stg.json and prd.json in the same pull request.
+  // features. An activation or deactivation changes the line of the switch in stg.json and in prd.json in the same
+  // pull request, one line per environment. The check compares the two files, never a value with a copy.
   it('gives Staging the feature configuration of Production', () => {
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
+  });
+
+  // The tests' own switch set: every feature on, so the end-to-end, visual and full-stack suites test every feature
+  // and a case that needs a feature off switches it off itself. It holds no value of an environment that ships.
+  it('turns every switch on in the test switch set', () => {
+    for (const name of FEATURE_FLAG_NAMES) expect(FEATURE_CONFIG.test[name]).toBe(true);
   });
 
   // Several files hold the same values, so only identity shows that each environment reads its own file.
@@ -677,6 +685,8 @@ describe.each(['build.sh', 'build-widget.sh'])('scripts/%s', (script) => {
     [['prod'], 'prd'],
     [[], 'prd'],
     [['other'], 'prd'],
+    // The tests' switch set is never a deploy build: the script builds production for it.
+    [['test'], 'prd'],
   ])('builds %p with the feature configuration %s', (args, environment) => {
     const output = run(args);
 
