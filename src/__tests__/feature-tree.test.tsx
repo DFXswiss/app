@@ -424,6 +424,50 @@ describe('FeatureTree', () => {
     expect(wallets?.tiles.map((tile) => tile.img)).not.toContain('bitcoinapp');
   });
 
+  it('names a service only on the Onramper page, whose tiles are all wallet tiles', () => {
+    const withService = FeatureTree.filter((page) => page.service != null).map((page) => [page.id, page.service]);
+    expect(withService).toEqual([['onramper', 'buy']]);
+
+    const onramper = FeatureTree.find((page) => page.id === 'onramper');
+    expect(onramper?.tiles.map((tile) => tile.id)).toEqual([
+      'dfx-wallet',
+      'metamask',
+      'walletconnect',
+      'bitbox',
+      'ledger',
+      'trezor',
+      'cli',
+    ]);
+    expect(onramper?.tiles.every((tile) => isWallet(tile))).toBe(true);
+  });
+
+  it('leaves the other entry pages with wallet tiles of their own without a service', () => {
+    const unchanged = [
+      'thorwallet',
+      'buy-fox',
+      'login',
+      'only-dfx-wallet',
+      'only-metamask-wallet',
+      'only-walletconnect-wallet',
+      'only-cli-wallet',
+      'only-trezor',
+      'only-ledger',
+      'only-bitbox',
+      'bitcoin-hardwarewallets',
+      'lightning-wallets',
+    ];
+
+    for (const id of unchanged) {
+      const page = FeatureTree.find((candidate) => candidate.id === id);
+      expect({ id, found: page != null, walletTiles: page?.tiles.some((tile) => isWallet(tile)) }).toEqual({
+        id,
+        found: true,
+        walletTiles: true,
+      });
+      expect({ id, service: page?.service }).toEqual({ id, service: undefined });
+    }
+  });
+
   it('puts the DFX Wallet first in the Bitcoin buy and sell wallet lists', () => {
     for (const pageId of ['buy', 'sell']) {
       const bitcoin = FeatureTree.find((page) => page.id === pageId)?.tiles.find((tile) => tile.id === 'bitcoin');
