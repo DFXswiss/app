@@ -11,7 +11,7 @@
   "walletExit": false,
   "hardwareWallets": false,
   "walletCreateOnError": true,
-  "walletReload": false,
+  "walletReload": true,
   "realunitCustomerExport": false,
   "walletTradePages": true,
   "walletFiatValues": false,
