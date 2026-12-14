@@ -211,7 +211,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
 | `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
 | `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
-| `frontend-stg`, `frontend-dev`       | the app built as `scripts/build.sh stg` / `dev` builds it: hosted API URL, public URL and feature switches                                              |
+| `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only

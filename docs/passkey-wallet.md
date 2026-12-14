@@ -57,7 +57,7 @@ Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **
 ![Hinweis bei fehlgeschlagener Passkey-Anmeldung mit der Schaltfläche Log in](../screenshots/baseline/passkey-login.spec.ts-passkey-login-failed-chromium-darwin.png)
 
 Zeigt die Anmeldung eine Fehlerkarte, wählst du **Try again** für einen neuen Versuch oder **Create a new wallet**
-für eine neue Wallet (Schalter `walletCreateOnError`, in allen Umgebungen an): Das führt in denselben
+für eine neue Wallet (Schalter `walletCreateOnError`, sein Wert je Umgebung steht in `src/config/features/`): Das führt in denselben
 Willkommensschritt wie auf der Wahl, und **Back** bringt dich zur Fehlerkarte zurück. Nach einem fehlgeschlagenen Erstellen fehlt diese zweite Schaltfläche, weil **Try again** die Wallet
 dort schon mit dem gewählten Namen erneut erstellt.
 
@@ -118,8 +118,7 @@ Verlauf, nicht in dieser Liste. Ein Eintrag öffnet seine Transaktionsseite mit 
 
 ### Zahlung stornieren
 
-Diese Funktion steht hinter dem Schalter `walletBitcoinCancel` (an in Develop und lokal, aus in Staging und
-Production) und braucht den Schalter `bitcoinCancel` von wallet-api. Eine eigene ausgehende Zahlung, die noch in keinem
+Diese Funktion steht hinter dem Schalter `walletBitcoinCancel` (sein Wert je Umgebung steht in `src/config/features/`) und braucht den Schalter `bitcoinCancel` von wallet-api. Eine eigene ausgehende Zahlung, die noch in keinem
 Block ist, kannst du stornieren, wie in der DFX Bitcoin Wallet (BTC Taro): Die Wallet sendet eine neue Transaktion mit
 höherer Netzwerkgebühr, die dieselben Coins ausgibt und den Betrag an deine eigene Wallet zurückzahlt (Replace-by-Fee).
 Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
@@ -187,7 +186,7 @@ Wenn weitere Einträge gerade geladen werden, siehst du Platzhalter. Falls das L
 
 ### Zusammengeführter Verlauf mit Belegen
 
-Mit dem Schalter `walletBusinessHistory` (heute nur in Develop und lokal an) zeigt **History** den Verlauf, den
+Mit dem Schalter `walletBusinessHistory` (sein Wert je Umgebung steht in `src/config/features/`) zeigt **History** den Verlauf, den
 wallet-api zusammenführt: Käufe, Verkäufe, Tausche, Bankeinzahlungen, Auszahlungen aus dem Guthaben in EUR und CHF
 (**Bank payout**) und die Blockchain-Transaktionen der Wallet. Ein Tausch steht als ein Eintrag mit beiden Beträgen da;
 eine Bankeinzahlung, die DFX noch keinem Auftrag zuordnen konnte, heisst **Unassigned bank deposit**. Ist das DFX-Konto
@@ -369,12 +368,12 @@ gibt es nicht.
 ### Betrag
 
 **Back** in der Kopfzeile führt zur Kamera zurück, nicht zur Startseite. Die Zeile **To** zeigt die kurze
-Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (aus in Staging und Production) steht der Betrag in
+Adresse und **Change**. Ohne den Schalter `walletBtcAmount` (sein Wert je Umgebung steht in `src/config/features/`) steht der Betrag in
 Sats. Darunter steht keine Fiat-Zeile, ausser mit dem Schalter `walletFiatValues` (unten). Ist das Bitcoin-Guthaben von wallet-api bekannt, steht **Available … sats**,
 derselbe Wert wie auf der Startseite. Die Zahl im Feld beginnt bei 48 px und wird in Zweierschritten verkleinert,
 bis die Ziffern in das Feld passen, mindestens auf 16 px. Die Einheit **sats** liegt rechts im Feld.
 
-Mit dem Schalter `walletBtcAmount` (an in Develop und lokal, also auf den Bildern) gibst du den Betrag in BTC oder
+Mit dem Schalter `walletBtcAmount` (auf den Bildern: die Bilder entstehen mit dem Testschaltersatz `src/config/features/test.json`, in dem jeder Schalter an ist) gibst du den Betrag in BTC oder
 in Sats ein. Rechts im Feld steht eine Schaltfläche mit der aktiven Einheit, **BTC** oder **sats**; für Screenreader
 heisst sie **BTC, switch to sats** bzw. **sats, switch to BTC**. Zu Beginn gilt BTC, die Tastatur des Telefons zeigt
 dann Ziffern mit Dezimaltrennzeichen, bei Sats nur Ziffern. Das Feld heisst **Amount (BTC)** bzw. **Amount
@@ -495,7 +494,7 @@ stammen beide Werte aus der neuen Vorbereitung mit diesem Satz.
 
 ![Zahlungsprüfung auf dem Telefon mit Slow](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-slow-chromium-darwin.png)
 
-Mit dem Schalter `walletCustomFee` (an in Develop und lokal, aus in Staging und Production) hat **Network fee** eine
+Mit dem Schalter `walletCustomFee` (sein Wert je Umgebung steht in `src/config/features/`) hat **Network fee** eine
 vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine ganze Zahl (nur Ziffern; die App prüft
 keine Grenze) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem
 Feld, zum Beispiel **1 to 15 sat/vB** (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt).
@@ -606,7 +605,7 @@ Passkey-Wallet nicht bezahlt.
 
 ## Kaufen und Verkaufen in der Wallet
 
-Diese Seiten stehen hinter dem Schalter `walletTradePages` (an in Develop und lokal, aus in Staging und Production).
+Diese Seiten stehen hinter dem Schalter `walletTradePages` (sein Wert je Umgebung steht in `src/config/features/`).
 Solange er aus ist, führen **Bank purchase** und **To bank** wie bisher nach der DFX-Anmeldung auf /buy bzw. /sell der
 App, und /wallet/buy und /wallet/sell ersetzen sich nach ihrer Anmeldung durch diese Seiten.
 

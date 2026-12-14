@@ -1,7 +1,7 @@
 /**
  * The offline view of the passkey wallet against the real wallet-api (switch `walletOfflineView`, its value in
  * `src/config/features/`; owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized on"). The
- * real frontend of the loc build, wallet-api with its own Postgres behind front-api, and a Chromium virtual
+ * real frontend (switches of test.json), wallet-api with its own Postgres behind front-api, and a Chromium virtual
  * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
  *
  * Covered: a wallet that loaded from wallet-api goes offline (the browser context loses its network): the desk shows

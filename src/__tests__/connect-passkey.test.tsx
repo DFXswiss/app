@@ -393,7 +393,7 @@ describe('ConnectPasskey', () => {
     });
   });
 
-  // walletBusinessHistory and walletBitcoinCancel on (dev, loc), with wallet-api serving the merged history: the
+  // walletBusinessHistory and walletBitcoinCancel on, with wallet-api serving the merged history: the
   // payment page and Cancel payment of Outgoing payments stay reachable, and a history entry keeps its own page.
   describe('the transaction page with the merged history served', () => {
     const TXID = 'a'.repeat(64);
@@ -3166,6 +3166,7 @@ describe('ConnectPasskey after a reload', () => {
 // lock removes the entry.
 describe('ConnectPasskey offline after a reload', () => {
   const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const configuredOfflineView = FeatureFlags.walletOfflineView;
 
   function setOnline(online: boolean): void {
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
@@ -3185,6 +3186,13 @@ describe('ConnectPasskey offline after a reload', () => {
     mockRestore.mockResolvedValue(undefined);
     mockRestoreDisplay.mockResolvedValue({ display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 });
     FeatureFlags.walletReload = true;
+    // The offline view is the switch walletOfflineView; these cases switch it on themselves, whatever
+    // src/config/features/ holds.
+    FeatureFlags.walletOfflineView = true;
+  });
+
+  afterAll(() => {
+    FeatureFlags.walletOfflineView = configuredOfflineView;
   });
 
   afterEach(() => {

@@ -1,12 +1,12 @@
 /**
  * Passkey wallet portfolio against the real wallet-api: the total balance chart and the asset list of the desk
- * (switch `walletPortfolio`, on in all environments), end to end. The real frontend, wallet-api with its own
+ * (switch `walletPortfolio`, on in test.json), end to end. The real frontend, wallet-api with its own
  * Postgres, its sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
- * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
  * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps the switches
  * `portfolioHistory` and `assetList` off (they are deployed off until they are released) and has no way to switch
  * them on, while its `dev` environment has them on, as Develop runs them. The first case checks that before any

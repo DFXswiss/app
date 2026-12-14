@@ -113,6 +113,7 @@ import { FeatureFlags } from '../config/feature-flags';
 
 const switchedOn = FeatureFlags.walletManagement;
 const dataCentralDefault = FeatureFlags.walletDataCentral;
+const configuredSeedImport = FeatureFlags.walletSeedImport;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -137,12 +138,16 @@ describe('createWalletClient', () => {
     FeatureFlags.walletManagement = false;
     // The cases below keep the device data of a build with walletDataCentral off; its own cases switch it on.
     FeatureFlags.walletDataCentral = false;
+    // They open the imported wallets (switch walletSeedImport on, whatever src/config/features/ holds); the case of the
+    // switch off sets it itself.
+    FeatureFlags.walletSeedImport = true;
   });
 
   afterAll(() => {
     apiConfig.url = originalApiUrl;
     FeatureFlags.walletManagement = switchedOn;
     FeatureFlags.walletDataCentral = dataCentralDefault;
+    FeatureFlags.walletSeedImport = configuredSeedImport;
   });
 
   describe('switch walletDataCentral on', () => {

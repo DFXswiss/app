@@ -17,7 +17,7 @@ jest.mock('src/components/error-hint', () => ({
   ErrorHint: ({ message }: { message: string }) => <div data-testid="error-hint">{message}</div>,
 }));
 
-// The tests outside 'switch complianceCustomerBankData' run with the switch on, as in loc and dev.
+// The tests outside 'switch complianceCustomerBankData' run with the switch on, whatever src/config/features/ holds.
 const switchedOn = FeatureFlags.complianceCustomerBankData;
 beforeEach(() => {
   FeatureFlags.complianceCustomerBankData = true;

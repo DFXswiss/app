@@ -463,7 +463,7 @@ describe('PasskeyBusinessDetail', () => {
   });
 
   it('hands an id the history does not hold (a Bitcoin txid of Outgoing payments) to the Bitcoin transaction page', async () => {
-    // Both switches on, as on dev and loc: the history answers, and the id is no entry of it.
+    // Both switches on: the history answers, and the id is no entry of it.
     FeatureFlags.walletBitcoinCancel = true;
     const txid = 'f'.repeat(64);
     const api = client({
