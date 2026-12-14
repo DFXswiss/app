@@ -9,7 +9,6 @@
  * Owns no route: every page opened here belongs to another suite; these cases open them on another origin.
  */
 
-import { spawn } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
 import { createServer } from 'http';
 import { tmpdir } from 'os';
@@ -54,8 +53,6 @@ const MENU_BUTTON = 'button[aria-controls="dfx-navigation-menu"]';
 const API_ORIGIN = 'http://localhost:3000';
 // The partner site of the frame case, served by the test process itself.
 const PARTNER_PORT = 3005;
-// The debugging port of the Chromium with a profile of its own (the installed-app case).
-const PROFILE_DEBUG_PORT = 9333;
 
 interface Answer {
   url: string;
@@ -115,45 +112,23 @@ async function underWorker(context: BrowserContext): Promise<Page> {
 }
 
 /**
- * Starts the full Chromium of Playwright with a profile directory of its own and connects to it over CDP. Its
- * default context is that profile: not incognito, so an installed app launches in it, with its worker and caches.
+ * The full Chromium of Playwright with a profile directory of its own: not incognito, so an installed app launches in
+ * this profile, with its worker and caches.
  */
-async function chromiumWithProfile(): Promise<{ browser: Browser; close: () => Promise<void> }> {
+async function chromiumWithProfile(): Promise<{
+  context: BrowserContext;
+  browser: Browser;
+  close: () => Promise<void>;
+}> {
   const profile = mkdtempSync(join(tmpdir(), 'pwa-profile-'));
-  const child = spawn(
-    chromium.executablePath(),
-    [
-      '--headless=new',
-      '--no-sandbox',
-      '--no-first-run',
-      '--no-default-browser-check',
-      `--user-data-dir=${profile}`,
-      `--remote-debugging-port=${PROFILE_DEBUG_PORT}`,
-      'about:blank',
-    ],
-    { stdio: 'ignore' },
-  );
-  let browser: Browser | undefined;
-  for (let attempt = 0; attempt < 50 && !browser; attempt += 1) {
-    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PROFILE_DEBUG_PORT}`).catch(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      return undefined;
-    });
-  }
-  if (!browser) {
-    child.kill();
-    throw new Error('Chromium with its own profile did not open its debugging port');
-  }
-  const connected = browser;
+  const context = await chromium.launchPersistentContext(profile, { channel: 'chromium', serviceWorkers: 'allow' });
+  const browser = context.browser();
+  if (!browser) throw new Error('the Chromium with a profile of its own has no browser connection');
   return {
-    browser: connected,
+    context,
+    browser,
     close: async () => {
-      await connected.close().catch(() => undefined);
-      if (child.exitCode === null && child.signalCode === null) {
-        const ended = new Promise((resolve) => child.once('exit', resolve));
-        child.kill();
-        await ended;
-      }
+      await context.close();
       rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
     },
   };
@@ -456,9 +431,8 @@ test.describe('Installable app: the main app under the worker', () => {
     // The full Chromium with a profile of its own on disk, as a customer's browser: the headless shell of the default
     // project has no app installation, and a Playwright context is an incognito profile, where Chromium installs no
     // app and opens a launched app in another profile, without the worker of the context.
-    const { browser, close } = await chromiumWithProfile();
+    const { context, browser, close } = await chromiumWithProfile();
     try {
-      const context = browser.contexts()[0];
       await isolateContextFromExternalHosts(context);
       const page = await underWorker(context);
       await page.goto(`${PAGES_ORIGIN}/wallet?lang=en`);
