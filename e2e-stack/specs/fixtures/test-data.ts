@@ -89,6 +89,20 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   48: 'Admin',
   // 49: a WebAuthn case (api-webauthn)
   49: 'Compliance',
+  // 20 to 31: the first YubiKey of every covered role from the home page, through the helper (20 to 25) and through
+  // WebAuthn (26 to 31) (describe 'first YubiKey of every staff role')
+  20: 'Admin',
+  21: 'SuperAdmin',
+  22: 'Compliance',
+  23: 'Support',
+  24: 'RealUnit',
+  25: 'Marketing',
+  26: 'Admin',
+  27: 'SuperAdmin',
+  28: 'Compliance',
+  29: 'Support',
+  30: 'RealUnit',
+  31: 'Marketing',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
