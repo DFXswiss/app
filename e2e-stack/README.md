@@ -287,7 +287,8 @@ its update cases run on `frontend-pages` instead (`images/frontend-pages`):
   in the buy chunk, `next-deploy.mjs`, and its own build ID, which the menu shows); `b-broken`, `b` without
   `/icons/icon-512.png`, a file of the shell; and `off`, `a` with the switch `pwaAppShell` off (`switch-off.mjs`).
   `check-builds.mjs` fails the image build when `a` and `b` do not differ in the main script, the worker and the buy
-  chunk as a deploy of that change does.
+  chunk as a deploy of that change does. The four builds always take the test switch set: the update cases need the
+  switch on in `a` and `b`, and `off` switches it off itself, whatever an environment's file says.
 - Port 80 serves the live build; the control port 8099 switches it (`PUT /build/<name>`), which is a deploy for every
   browser of the stack, and lists the files of a build (`GET /files/<name>`). `specs/fixtures/pages-host.ts` wraps
   both and opens the service at `http://localhost:3004` (a socat forwarder in the tests container), a secure context

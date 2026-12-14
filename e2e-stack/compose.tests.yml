@@ -32,6 +32,10 @@ services:
       # The browser's API host (localhost:3000 in the bundle) is front-api, which also carries /v1/wallet/*.
       front-api:
         condition: service_healthy
+      # The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml; specs/pwa-update.spec.ts and
+      # specs/pwa-main-app.spec.ts).
+      frontend-pages:
+        condition: service_healthy
       # wallet-api is healthy before the sync service starts (compose.yml), and the sync service is healthy only
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
@@ -44,9 +48,6 @@ services:
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
       tls-edge:
-        condition: service_healthy
-      # The app as Cloudflare Pages serves it, with the builds of a deploy (specs/pwa-update.spec.ts).
-      frontend-pages:
         condition: service_healthy
       wallet-sync-stg:
         condition: service_healthy

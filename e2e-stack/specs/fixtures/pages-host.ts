@@ -15,7 +15,7 @@
  */
 import { spawn } from 'child_process';
 import { connect } from 'net';
-import type { Page, Worker } from '@playwright/test';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
 
 export const PAGES_PORT = 3004;
 export const PAGES_ORIGIN = `http://localhost:${PAGES_PORT}`;
@@ -79,6 +79,25 @@ export async function deploy(build: PagesBuild): Promise<void> {
   if (!answer.ok) throw new Error(`frontend-pages did not switch to ${build}: ${answer.status} ${await answer.text()}`);
   const { build: live } = (await answer.json()) as { build: string };
   if (live !== build) throw new Error(`frontend-pages serves ${live} after the switch to ${build}`);
+}
+
+/**
+ * Takes the browser off the network for `run` and puts it back afterwards: the context's offline mode for the pages,
+ * and frontend-pages unreachable for what that mode does not cover, the browser's own update check of the worker.
+ */
+export async function whileOffline<T>(context: BrowserContext, run: () => Promise<T>): Promise<T> {
+  const reach = async (reachable: boolean): Promise<void> => {
+    const answer = await fetch(`${controlUrl()}/reachable/${reachable}`, { method: 'PUT' });
+    if (!answer.ok) throw new Error(`frontend-pages did not set reachable ${reachable}: ${answer.status}`);
+  };
+  await reach(false);
+  await context.setOffline(true);
+  try {
+    return await run();
+  } finally {
+    await context.setOffline(false);
+    await reach(true);
+  }
 }
 
 /** The files of a build under /static/ and its main script, as the build wrote them (asset-manifest.json). */

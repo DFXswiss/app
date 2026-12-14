@@ -9,7 +9,14 @@
  * Owns no route: every page opened here belongs to another suite; these cases open them on another origin.
  */
 
-import type { Browser, BrowserContext, CDPSession, Page, Response } from '@playwright/test';
+import {
+  devices,
+  type Browser,
+  type BrowserContext,
+  type CDPSession,
+  type Page,
+  type Response,
+} from '@playwright/test';
 import {
   authToken,
   createUser,
@@ -29,8 +36,13 @@ import {
   PAGES_WORKER_URL,
   registrations,
   shellCaches,
+  whileOffline,
   workerState,
 } from './fixtures/pages-host';
+
+// One frontend-pages serves every case, and the cases of pwa-update.spec.ts deploy on it: each case here deploys the
+// build it opens itself, and the cases never overlap.
+test.describe.configure({ mode: 'serial' });
 
 const MENU_BUTTON = 'button[aria-controls="dfx-navigation-menu"]';
 const API_ORIGIN = 'http://localhost:3000';
@@ -215,14 +227,20 @@ test.describe('Installable app: the main app under the worker', () => {
       const signIn = page.waitForResponse(
         (response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/v1/auth',
       );
-      await startApp(page, `/?address=${encodeURIComponent(wallet.address)}&signature=${encodeURIComponent(signature)}`);
+      await startApp(
+        page,
+        `/?address=${encodeURIComponent(wallet.address)}&signature=${encodeURIComponent(signature)}`,
+      );
       const answer = await signIn;
       expect(answer.ok()).toBe(true);
       expect(answer.fromServiceWorker()).toBe(false);
       await expect.poll(() => authToken(page), { timeout: 30000 }).toBeTruthy();
 
       // A launch with its own redirect-uri keeps the way back to the partner.
-      await startApp(page, `/?session=${encodeURIComponent(user.jwt)}&redirect-uri=${encodeURIComponent(PARTNER_RETURN_URI)}`);
+      await startApp(
+        page,
+        `/?session=${encodeURIComponent(user.jwt)}&redirect-uri=${encodeURIComponent(PARTNER_RETURN_URI)}`,
+      );
       await expect
         .poll(() => page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri')), { timeout: 15000 })
         .toBe(PARTNER_RETURN_URI);
@@ -237,7 +255,8 @@ test.describe('Installable app: the main app under the worker', () => {
           const cache = await caches.open(name);
           for (const request of await cache.keys()) {
             const response = await cache.match(request);
-            if (response && (response.headers.get('content-type') ?? '').includes('html')) bodies.push(await response.text());
+            if (response && (response.headers.get('content-type') ?? '').includes('html'))
+              bodies.push(await response.text());
           }
         }
         return bodies.join('\n');
@@ -249,7 +268,9 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('a hard reload starts the app past the worker, the next start is under the worker again', async ({ browser }) => {
+  test('a hard reload starts the app past the worker, the next start is under the worker again', async ({
+    browser,
+  }) => {
     test.setTimeout(240000);
     const context = await newProfile(browser);
     try {
@@ -343,22 +364,23 @@ test.describe('Installable app: the main app under the worker', () => {
     const context = await newProfile(browser);
     try {
       const page = await underWorker(context);
-      await context.setOffline(true);
-      try {
+      await whileOffline(context, async () => {
         const offline = await startApp(page, '/');
         expect(offline?.fromServiceWorker()).toBe(true);
         await expect(page.locator('#root > *')).not.toHaveCount(0);
 
-        // The buy screen's file was never loaded under the worker: offline it cannot open.
+        // The buy screen's file was never loaded under the worker: offline it cannot open. The app tries one reload
+        // (the chunk repair), which the worker answers with the kept shell, and then shows its error page: the
+        // customer reads that something went wrong, not a blank page.
         await followMenuLink(page, 'Buy');
-        await page.waitForTimeout(5000);
-        await expect(page.locator('#root > *')).not.toHaveCount(0);
-        await expect(page.locator('body')).not.toHaveText(/^\s*$/);
-      } finally {
-        await context.setOffline(false);
-      }
+        await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toBeVisible({
+          timeout: 30000,
+        });
+      });
+      // Online again, the screen opens.
       await startApp(page, '/buy');
       await expect(page).toHaveURL(/\/buy|\/login/);
+      await expect(page.getByRole('heading', { name: 'Oh, sorry, something went wrong' })).toHaveCount(0);
       await expect(page.locator('#root > *')).not.toHaveCount(0);
     } finally {
       await context.close();
@@ -388,15 +410,12 @@ test.describe('Installable app: the main app under the worker', () => {
 
       // Launched at its start URL (as from the home screen), offline: the worker answers it with the kept wallet page.
       const app = await context.newPage();
-      await context.setOffline(true);
-      try {
+      await whileOffline(context, async () => {
         const launch = await app.goto(new URL(data.start_url, manifest.url).href);
         expect(launch?.fromServiceWorker()).toBe(true);
         expect(await launch?.text()).toContain('href="/wallet-manifest.json"');
         await expect(app.locator('#root > *')).not.toHaveCount(0);
-      } finally {
-        await context.setOffline(false);
-      }
+      });
     } finally {
       await context.close();
     }
@@ -406,7 +425,7 @@ test.describe('Installable app: the main app under the worker', () => {
     test.setTimeout(240000);
     await ensurePagesHost();
     const context = await browser.newContext({
-      ...(await import('@playwright/test')).devices['iPhone 13'],
+      ...devices['iPhone 13'],
       serviceWorkers: 'allow',
     });
     await isolateContextFromExternalHosts(context);

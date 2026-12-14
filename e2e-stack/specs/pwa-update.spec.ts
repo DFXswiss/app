@@ -30,6 +30,7 @@ import {
   shellCaches,
   shownBuildId,
   STATIC_CACHE,
+  whileOffline,
   workerState,
 } from './fixtures/pages-host';
 
@@ -81,11 +82,15 @@ async function waitForTakeOver(context: BrowserContext, gone: string): Promise<v
         for (const worker of context.serviceWorkers()) {
           if (worker.url() !== PAGES_WORKER_URL) continue;
           try {
-            const state = await worker.evaluate(async () => ({
-              waiting: self.registration.waiting !== null,
-              active: self.registration.active?.state ?? null,
-              caches: await caches.keys(),
-            }));
+            const state = await worker.evaluate(async () => {
+              // The worker's global scope; this file's types describe a page.
+              const { registration } = self as unknown as { registration: ServiceWorkerRegistration };
+              return {
+                waiting: registration.waiting !== null,
+                active: registration.active?.state ?? null,
+                caches: await caches.keys(),
+              };
+            });
             if (!state.waiting && state.active === 'activated' && !state.caches.includes(gone)) return 'taken over';
           } catch {
             // A worker the browser stopped answers nothing; the next one is asked.
@@ -180,15 +185,12 @@ test.describe('Installable app: update path', () => {
       expect((kept[STATIC_CACHE] ?? []).filter((path) => !b.statics.includes(path))).toEqual([]);
 
       // And it starts offline from the shell of b.
-      await context.setOffline(true);
-      try {
+      await whileOffline(context, async () => {
         const offline = await startApp(after);
         expect(offline?.fromServiceWorker()).toBe(true);
         expect(await runningMain(after)).toBe(b.main);
         expect(await shownBuildId(after)).toBe(BUILD_ID.b);
-      } finally {
-        await context.setOffline(false);
-      }
+      });
     } finally {
       await context.close();
     }
@@ -215,7 +217,8 @@ test.describe('Installable app: update path', () => {
       await expect
         .poll(() => page.evaluate(() => document.documentElement.dataset.e2eBuyScreen ?? null), { timeout: 30000 })
         .toBe(BUY_CHUNK_MARK);
-      expect(new URL(page.url()).pathname).toBe('/buy');
+      // The buy screen of b sends a visitor without a session on to the login, as it does without the worker.
+      expect(['/buy', '/login']).toContain(new URL(page.url()).pathname);
       expect(await runningMain(page)).toBe(b.main);
       await expect(page.locator('#root > *')).not.toHaveCount(0);
       expect(await shownBuildId(page)).toBe(BUILD_ID.b);
@@ -285,17 +288,14 @@ test.describe('Installable app: update path', () => {
       await deploy('b');
 
       // Offline the app starts from the shell it holds, the build before the deploy, and finds no update.
-      await context.setOffline(true);
-      try {
+      await whileOffline(context, async () => {
         const offline = await startApp(page);
         expect(offline?.fromServiceWorker()).toBe(true);
         expect(await runningMain(page)).toBe(a.main);
         expect(await shownBuildId(page)).toBe(BUILD_ID.a);
         await page.waitForTimeout(2000);
-        expect((await workerState(page)).waiting).toBeNull();
-      } finally {
-        await context.setOffline(false);
-      }
+        expect(await workerState(page)).toMatchObject({ controlled: true, waiting: null, installing: null });
+      });
 
       // Online again, the next start runs b and installs its worker, which takes over once the page closed.
       await startApp(page);
@@ -336,15 +336,12 @@ test.describe('Installable app: update path', () => {
       expect((await keptPaths(page))[shellA]).toEqual(keptA);
 
       // Offline the app still starts from the shell of a.
-      await context.setOffline(true);
-      try {
+      await whileOffline(context, async () => {
         const offline = await startApp(page);
         expect(offline?.fromServiceWorker()).toBe(true);
         expect(await runningMain(page)).toBe(a.main);
         expect(await shownBuildId(page)).toBe(BUILD_ID.a);
-      } finally {
-        await context.setOffline(false);
-      }
+      });
 
       // The repaired deploy installs and takes over as usual.
       await deploy('b');
@@ -357,7 +354,9 @@ test.describe('Installable app: update path', () => {
       expect(await runningMain(after)).toBe(b.main);
       const kept = await keptPaths(after);
       expect(shellCaches(kept)).toHaveLength(1);
-      expect(kept[shellCaches(kept)[0]]).toEqual(expect.arrayContaining(['/', '/wallet', b.main, '/icons/icon-512.png']));
+      expect(kept[shellCaches(kept)[0]]).toEqual(
+        expect.arrayContaining(['/', '/wallet', b.main, '/icons/icon-512.png']),
+      );
     } finally {
       await context.close();
     }
@@ -404,12 +403,9 @@ test.describe('Installable app: update path', () => {
       await expect(after.locator('#root > *')).not.toHaveCount(0);
 
       // No worker answers any more: offline, the start fails as it does for an app without the worker.
-      await context.setOffline(true);
-      try {
+      await whileOffline(context, async () => {
         await expect(after.goto(`${PAGES_ORIGIN}/`)).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
-      } finally {
-        await context.setOffline(false);
-      }
+      });
     } finally {
       await context.close();
     }

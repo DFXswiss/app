@@ -9,6 +9,7 @@
 //
 //   GET  :8099/build          the live build, {"build":"a"}
 //   PUT  :8099/build/<name>   makes <name> (a, b, b-broken or off) the live build
+//   PUT  :8099/reachable/<bool> false: port 80 ends every connection without an answer (a browser without network)
 //   GET  :8099/files/<name>   the main script and every file under /static/ of a build, {"main":…,"statics":[…]}
 //   GET  :8099/ready          200 once every build answers its start page
 import { spawn } from 'node:child_process';
@@ -21,6 +22,7 @@ const COMPATIBILITY_DATE = process.env.PAGES_COMPATIBILITY_DATE ?? '2024-09-23';
 const port = (name) => FIRST_PORT + BUILDS.indexOf(name);
 
 let live = 'a';
+let reachable = true;
 
 for (const name of BUILDS) {
   // Each wrangler gets a directory of its own for its state, with the functions of this repository next to it.
@@ -53,6 +55,12 @@ for (const name of BUILDS) {
 }
 
 function forward(request, response) {
+  // Unreachable: every connection ends without an answer, as for a browser without network. Playwright's offline mode
+  // does not reach the browser's own update check of a service worker script, this does.
+  if (!reachable) {
+    request.socket.destroy();
+    return;
+  }
   const target = http.request(
     {
       host: '127.0.0.1',
@@ -111,6 +119,12 @@ function control(request, response) {
     live = switchTo[1];
     console.log(`live build: ${live}`);
     return json(200, { build: live });
+  }
+  const reach = /^\/reachable\/(true|false)$/.exec(request.url ?? '');
+  if (request.method === 'PUT' && reach) {
+    reachable = reach[1] === 'true';
+    console.log(`reachable: ${reachable}`);
+    return json(200, { reachable });
   }
   const files = /^\/files\/([a-z-]+)$/.exec(request.url ?? '');
   if (request.method === 'GET' && files) {

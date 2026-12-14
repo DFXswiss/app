@@ -7,6 +7,7 @@ const [file, name] = process.argv.slice(2);
 if (!file || !name) throw new Error('usage: switch-off.mjs <feature file> <switch>');
 
 const switches = JSON.parse(readFileSync(file, 'utf8'));
-if (switches[name] !== true) throw new Error(`${file}: the switch ${name} is ${JSON.stringify(switches[name])}, not true`);
+if (switches[name] !== true)
+  throw new Error(`${file}: the switch ${name} is ${JSON.stringify(switches[name])}, not true`);
 switches[name] = false;
 writeFileSync(file, `${JSON.stringify(switches, null, 2)}\n`);

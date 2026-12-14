@@ -4,16 +4,17 @@
 #
 # The builds use the same settings as images/frontend/Dockerfile (API URL, public URL, the test switch set test.json):
 # see there. build-all.sh makes the four builds one after the other.
-FROM node:24-bookworm-slim AS builder
+FROM node:24-bookworm-slim AS source
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY . .
-
 ENV REACT_APP_API_URL=http://localhost:3000
 ENV REACT_APP_PUBLIC_URL=http://frontend.e2e.test
 ENV REACT_APP_FEATURE_ENV=test
 ENV CI=false
+
+FROM source AS builder
 RUN sh e2e-stack/images/frontend-pages/build-all.sh
 
 FROM node:24-bookworm-slim
