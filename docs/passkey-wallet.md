@@ -123,8 +123,9 @@ Block ist, kannst du stornieren, wie in der DFX Bitcoin Wallet (BTC Taro): Die W
 höherer Netzwerkgebühr, die dieselben Coins ausgibt und den Betrag an deine eigene Wallet zurückzahlt (Replace-by-Fee).
 Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
 
-Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht unter **Outgoing payments** auf der
-Startseite und auf der Transaktionsseite **Cancel payment**. wallet-api baut die Ersatz-Transaktion und berechnet ihre
+Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht auf der Transaktionsseite der Zahlung
+**Cancel payment**. Die Startseite selbst bietet **Cancel payment** nicht an: tippe auf die Zahlung unter **Outgoing
+payments** oder auf ihre ausstehende Zeile im Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
 Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurückzahlt, und signiert sie.
 **Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
 zurückkommt), **New network fee** und **Network fee paid so far**. **Cancel payment** signiert und sendet (**Sending the
@@ -153,7 +154,7 @@ Ersatz-Transaktion mit ihrer Gebühr, und der Kontostand ist der von wallet-api.
 
 ![Startseite mit einer Zahlung, die storniert wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
 
-![Startseite mit Cancel payment unter einer unbestätigten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
+![Startseite mit einer stornierbaren Zahlung unter Outgoing payments, ohne eigenes Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
 
 ![Prüfung der Stornierung mit Rückzahlung und neuer Netzwerkgebühr](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-review-chromium-linux.png)
 
@@ -672,7 +673,12 @@ Wer die Wörter kennt, kann über das Guthaben verfügen.
 
 ![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-darwin.png)
 
-Unter **Danger zone** kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
+Unter **Advanced**, nach **Help**, liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet
+in einer Standard-Wallet oder nur zum Ansehen öffnest. **Advanced** ist beim Öffnen der Einstellungen geschlossen;
+tippe darauf, um den Eintrag zu zeigen. Ohne diesen Eintrag (Schalter `walletExit` aus) fehlt **Advanced** ganz.
+
+Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
+Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
 das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
 wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.

@@ -122,13 +122,10 @@ export default function PasskeyTxDetail({
   id,
   onBack,
   onUnknown,
-  startCancel = false,
 }: {
   id: string;
   onBack: () => void;
   onUnknown: () => void;
-  // Opened from Cancel payment of the home screen: the review starts once wallet-api says the payment can be cancelled.
-  startCancel?: boolean;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const open = useSyncExternalStore(subscribeOpenPasskey, getOpenPasskey, getOpenPasskey);
@@ -148,7 +145,6 @@ export default function PasskeyTxDetail({
   // The review of Cancel payment is open; `cancelNote` says that the cancellation was sent.
   const [reviewing, setReviewing] = useState(false);
   const [cancelNote, setCancelNote] = useState<string>();
-  const autoReview = useRef(startCancel);
   const heading = useRef<HTMLHeadingElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   // Set when the review closed: focus returns to Cancel payment, or to the heading when it is not offered any more.
@@ -244,7 +240,7 @@ export default function PasskeyTxDetail({
     if (view.status !== 'loading') heading.current?.focus();
   }, [view.status]);
 
-  // Opened from Cancel payment: the review opens once, when wallet-api answers that the payment can be cancelled.
+  // Cancel payment is offered only while wallet-api answers that the payment can be cancelled; the review opens on it.
   const payment = view.status === 'found' ? view.payment : undefined;
   const cancellable = payment !== undefined && offersCancel(payment);
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
@@ -252,12 +248,6 @@ export default function PasskeyTxDetail({
     () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
     [reviewing, open],
   );
-  useEffect(() => {
-    if (view.status === 'loading' || !autoReview.current) return;
-    autoReview.current = false;
-    if (cancellable) setReviewing(true);
-  }, [view.status, cancellable]);
-
   // The review closed: its focused section is gone, so focus goes to Cancel payment, or to the heading, once wallet-api's
   // answer read after the close is shown.
   useEffect(() => {

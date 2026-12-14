@@ -756,7 +756,13 @@
       "id": "settings-danger",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-danger",
-      "description": "Danger zone"
+      "description": "Danger zone opened: Block passkey"
+    },
+    {
+      "id": "settings-advanced",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-advanced",
+      "description": "Advanced opened: Open your wallet outside DFX"
     },
     {
       "id": "settings-reload",
@@ -1830,7 +1836,7 @@
       "id": "home-outgoing-cancel",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel",
-      "description": "Cancel payment under a payment wallet-api can cancel, on the home page (walletBitcoinCancel)"
+      "description": "A payment wallet-api can cancel, on the home page without Cancel payment: its row opens the transaction page that offers it (walletBitcoinCancel)"
     },
     {
       "id": "tx-cancel-review",
