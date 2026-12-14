@@ -34,7 +34,8 @@
       ".github/workflows/heavy-cancel-visual-update.yml",
       ".github/workflows/heavy-cancel-handbook-check.yml",
       ".github/workflows/heavy-cancel-full-stack-e2e.yml",
-      ".github/workflows/visual-update.yml"
+      ".github/workflows/visual-update.yml",
+      ".github/workflows/release-gate-main.yml"
     ],
     "required_checks": {
       ".github/workflows/pr.yml": ["Lint and Markdown format", "Build and test"]
