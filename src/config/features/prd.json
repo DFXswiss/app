@@ -8,7 +8,7 @@
   "pwaAppShell": false,
   "ultra": false,
   "walletPortfolio": true,
-  "walletExit": false,
+  "walletExit": true,
   "hardwareWallets": false,
   "walletCreateOnError": true,
   "walletReload": false,
