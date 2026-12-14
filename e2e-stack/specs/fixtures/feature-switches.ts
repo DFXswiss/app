@@ -1,8 +1,10 @@
 /**
- * The feature switches of an app build of the harness: the file src/config/features/<env>.json that the build reads
- * (REACT_APP_FEATURE_ENV, set by scripts/build.sh and images/frontend/Dockerfile; `dev` for the DEV build of
- * fixtures/hosted-wallet.ts). A full-stack case that depends on a switch reads it here and follows the state it finds,
- * so it never asserts the position a file holds (CONTRIBUTING.md, "Switch pull requests").
+ * The feature switches of every app build of the harness: the tests' own set src/config/features/test.json (every
+ * switch on), which images/frontend/Dockerfile and images/frontend-widget/Dockerfile select for `frontend`,
+ * `frontend-widget`, `frontend-stg` and `frontend-dev` alike. No build of the harness reads the file of an
+ * environment (dev.json, stg.json, prd.json, loc.json), so switching a feature there changes no case
+ * (CONTRIBUTING.md, "Switching a feature on or off is a one-line change"). A case that depends on a switch reads it
+ * here and follows the state it finds.
  *
  * The tests image copies the files to /work/app-source/features (images/playwright/Dockerfile), from the same checkout
  * the frontend images build; from a repository checkout the helper reads src/config/features.
@@ -11,22 +13,20 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-export type FeatureEnv = 'loc' | 'dev' | 'stg' | 'prd';
-
-function featureFile(env: FeatureEnv): string {
+function testSetFile(): string {
   const candidates = [
-    path.join('/work/app-source/features', `${env}.json`),
-    path.join(__dirname, '../../../src/config/features', `${env}.json`),
-    path.join(process.cwd(), 'src/config/features', `${env}.json`),
+    path.join('/work/app-source/features', 'test.json'),
+    path.join(__dirname, '../../../src/config/features', 'test.json'),
+    path.join(process.cwd(), 'src/config/features', 'test.json'),
   ];
   const found = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!found) throw new Error(`No feature file of ${env} (looked in ${candidates.join(', ')})`);
+  if (!found) throw new Error(`No test switch set (looked in ${candidates.join(', ')})`);
   return found;
 }
 
-/** Every switch of the build of `env`, as its file sets it. */
-export function buildSwitches(env: FeatureEnv): Readonly<Record<string, boolean>> {
-  const file = featureFile(env);
+/** Every switch of the harness builds, as the test switch set holds it. */
+export function testSwitches(): Readonly<Record<string, boolean>> {
+  const file = testSetFile();
   const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error(`${file} is no object of switches`);
@@ -39,9 +39,9 @@ export function buildSwitches(env: FeatureEnv): Readonly<Record<string, boolean>
   return Object.freeze(switches);
 }
 
-/** One switch of the build of `env`; a switch the file does not set is an error, never a default. */
-export function buildSwitch(env: FeatureEnv, name: string): boolean {
-  const value = buildSwitches(env)[name];
-  if (value === undefined) throw new Error(`The feature file of ${env} sets no switch ${name}`);
+/** One switch of the harness builds; a switch the test set does not hold is an error, never a default. */
+export function testSwitch(name: string): boolean {
+  const value = testSwitches()[name];
+  if (value === undefined) throw new Error(`The test switch set holds no switch ${name}`);
   return value;
 }

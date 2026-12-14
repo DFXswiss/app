@@ -1142,7 +1142,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `GET wallet/portfolio`, `GET wallet/portfolio/history` and `GET wallet/assets` are answered by `portfolioRoute` in the shape of DFXswiss/wallet-api#87 and #89. The registry has three entries (BTC on Bitcoin Regtest and Bitcoin Testnet4, ETH on Ethereum) in a fixed display order. The fixtures are `synced` (the account's 150 000 sats worth CHF 120, EUR 105 or USD 135, marked as a test value), `syncing` (every value `null`), `stale` (`pricesStale` true), `empty` (0), `none` (an account without a wallet: total 0, no assets and no history points; `e2e/wallet-entry.spec.ts` answers this one), `assets` (three registry assets and a custom token the registry does not list), `fail` (503 `PricesNotSynced`), `gaps` (the third and fifth history point without a value, so the fourth is a lone value), `registryOff` (`/assets` answers 403 `WalletFeatureDisabled`), `fiat` (the BTC holding and the EUR and CHF balances of a linked DFX account, source `fiat`, `fiat:EUR` and `fiat:CHF` in cents) and, in the states spec, `hold` (never answered). The history has six points of a fixed shape whose last point equals the total, and `syncedAt` is a fixed time. All values are placeholder values that look real. A green run does not prove a real wallet-api portfolio, a real sync of the `portfolio` job, real prices, that a real wallet-api history has gaps in this shape, the real answer of wallet-api with its switch `assetList` off, or the timing of a real `syncing` or `stale` answer.
 - **`e2e/passkey-wallet-states.spec.ts`: invitation sign-in answer.**
   The invitation shots store the key of a pending invite in `dfx.srv.inviteKey` before the page loads (switch
-  `walletPendingInvite`, as `loc.json` sets it); `installLoginRoutes` answers `GET /v1/auth/invite` with `Pending`. They hold
+  `walletPendingInvite`, on in the test switch set `test.json`); `installLoginRoutes` answers `GET /v1/auth/invite` with `Pending`. They hold
   `GET /v1/auth/signMessage` for the busy home and then answer it with 503. They switch the portfolio off with
   `__dfxHandbookPortfolioOff`, so the home shows the balance chart, not the portfolio. A green run does not prove a real DFX
   sign-in, a real API error, a real pending invite or that the API knows the invitation wallet.
@@ -1288,7 +1288,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
   from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. No full-stack
   case proves that `/wallet/ultra` answers 404 and Settings shows no DFX Ultra entry with the switch `ultra`
-  off: the stack builds with `loc.json` and tests the position that file sets.
+  off: the stack builds with the test switch set `test.json`, where every switch is on.
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
@@ -1372,14 +1372,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   wallet-api's `loc` environment keeps `fiatValues` off and has no switch to turn it on; it fails when the value route
   answers anything but 200 after the sync service's job `price-quotes` succeeded once. The price is the price mock's
   quote (72 514.31 CHF/BTC), stored by that job; nothing is planted. The case types `0.00015` BTC, the unit of
-  `walletBtcAmount` as `dev.json` sets it. A green run proves the value route's CHF value of those 15000 regtest sats with
+  `walletBtcAmount` in the test switch set. A green run proves the value route's CHF value of those 15000 regtest sats with
   `testValue`, the amount step showing it, `fiat` of prepare for the amount and the fee on «Check the payment», the
   value on «Payment sent», and the payment of 15000 sats in the outbox and the mempool. It does not prove EUR or USD
   (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real
   price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of its
   `dev` environment.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
-  (`scripts/build.sh dev`, `dev.json`) on `http://localhost:3003` against wallet-api in its `dev` environment
+  (API and public URL of `scripts/build.sh dev`, the test switch set) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
   wallet-api's `loc` environment keeps `portfolioHistory` and `assetList` off and has no switch to turn them on; its
   first case checks that both are on. A green run therefore proves the desk of the DEV build, not of the loc app, and
@@ -1398,7 +1398,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
   way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
   `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the
-  app's switches from the DEV build's file in `src/config/features/` (`e2e-stack/specs/fixtures/feature-switches.ts`)
+  app's switches from the test switch set `src/config/features/test.json` (`e2e-stack/specs/fixtures/feature-switches.ts`)
   and follow them, asserting no position: the link case runs while `walletOpaqueTxIds` is on and is skipped while it
   is off. It opens a received payment from the history the build shows - while `walletBusinessHistory` is on the
   merged history (row and page titled «Received», the txid under «Chain transactions»), while it is off the Bitcoin
@@ -2456,7 +2456,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key` and
   `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys" and no "Staff sign-in") and
   `sitemap-personal-iban.test.tsx` (off: neither page listed). The handbook spec and the full-stack cases build with
-  `loc.json` and test only the position that file sets, so a green run of them proves nothing about the other
+  the test switch set `test.json`, where every switch is on, so a green run of them proves nothing about the other
   position.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real

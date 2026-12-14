@@ -2,11 +2,13 @@ import dev from './features/dev.json';
 import loc from './features/loc.json';
 import prd from './features/prd.json';
 import stg from './features/stg.json';
+import test from './features/test.json';
 
 // Feature switches, one versioned file per environment in src/config/features/. The values live only in
 // those files: no env var or remote setting sets a switch, so changing one needs a reviewed PR and a
-// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh,
-// scripts/build-widget.sh and the full-stack harness images). Without it only a development run or Jest
+// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh and
+// scripts/build-widget.sh; the visual gate and the full-stack harness images set `test`, the tests' own switch
+// set). Without it only a development run or Jest
 // (NODE_ENV development or test: npm start, Jest) uses loc; every other build, for example an app that
 // bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
 // every switch as true or false and nothing else: a missing, unknown or non-boolean switch fails the type
@@ -47,7 +49,10 @@ export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
 
 export type FeatureFlagSet = Record<Feature, boolean>;
 
-export type FeatureEnvironment = 'dev' | 'stg' | 'prd' | 'loc';
+// `test` is no environment that ships: it is the switch set of the end-to-end, visual and full-stack builds
+// (features/test.json, every switch on), owned by those tests, so a change of dev.json, stg.json, prd.json or
+// loc.json changes none of them. scripts/build.sh and scripts/build-widget.sh never select it.
+export type FeatureEnvironment = 'dev' | 'stg' | 'prd' | 'loc' | 'test';
 
 // A file with a switch that is not in FEATURE_FLAG_NAMES fails the type check here, like one that lacks a switch.
 export function exactFeatureFlags<T extends FeatureFlagSet>(
@@ -61,6 +66,7 @@ export const FEATURE_CONFIG: Readonly<Record<FeatureEnvironment, FeatureFlagSet>
   stg: exactFeatureFlags(stg),
   prd: exactFeatureFlags(prd),
   loc: exactFeatureFlags(loc),
+  test: exactFeatureFlags(test),
 };
 
 export function featureEnvironment(

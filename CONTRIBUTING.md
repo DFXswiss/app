@@ -148,32 +148,34 @@ The feature switches of this app are in `src/config/features/`, one file per env
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
-these scripts. The images of the full-stack harness set `loc` themselves, except the STG and DEV builds of the hosted
-relying parties (`frontend-stg`, `frontend-dev`), which set `stg` and `dev`. Without that variable only a development run
-and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every
-other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+these scripts. Without that variable only a development run and Jest use `loc.json` (`npm start` and every other local
+start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles
+the npm package `@dfx.swiss/services-react`.
+
+The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
+switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
+is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
+example the handbook overrides of `walletPortfolio` and `realunitCustomerExport` below). The Playwright configurations
+(`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
+`playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`, and the harness images
+(`e2e-stack/images/frontend/Dockerfile`, `e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`,
+`frontend-widget` and the hosted STG and DEV builds (`frontend-stg`, `frontend-dev`, with the API and public URL of
+`scripts/build.sh stg` and `dev`) with it. A full-stack case that depends on a switch reads it from that set
+(`e2e-stack/specs/fixtures/feature-switches.ts`). `scripts/build.sh` and `scripts/build-widget.sh` never select it, so
+no deploy builds it. Their assertions and visual baselines describe the test switch set, so switching a feature in
+`dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them. A new switch gets its line, `true`, in `test.json`
+in the pull request that adds it, like in every other file.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
-is excluded); the two always switch together, one line in each. A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly.
-Secrets and connection settings (for example the API address) are not feature switches: they stay in the build
-environment. No test pins the value of a switch (see [Switch pull requests](#switch-pull-requests)). The following is
-an inventory of the heavy-suite tests that still depend on the contents of the file their build uses, a known bug that
-pull requests of their own remove together with this inventory (see [Switch pull requests](#switch-pull-requests)). The
-end-to-end and visual tests build with `loc.json` and test a feature in the state it has there (for example the
-service notice on `/sell` and `/swap`), and the full-stack cases on the STG and DEV builds use `stg.json` and
-`dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs with `stg.json` and `dev.json`,
-`e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json` and depends on `walletPortfolio`,
-`e2e-stack/specs/passkey-reload.spec.ts` with `dev.json` and depends on `walletReload` (and wallet-api's
-`sessionReloadSecret`) and, for its offline cases, on `walletOfflineView`, `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
-and `walletReload` (it expects a reload to keep the wallet without its further wallets),
-`e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
-`bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
-(and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
-`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
+is excluded); the two always switch together, one line in each. It checks `test.json` like the other files and that
+every switch is on in it. A build whose environment has no file stops. Code reads a switch only through
+`FeatureFlags` of `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example
+the API address) are not feature switches: they stay in the build environment. No test pins the value of a switch
+(see [Switch pull requests](#switch-pull-requests)).
 
 #### Switching a feature on or off is a one-line change
 
@@ -192,8 +194,10 @@ Owner order of 2026-12-14, binding for every switch of this repository:
 
 Every unit test that depends on a switch sets it itself, so the Jest suite passes whatever the files in
 `src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure, that `stg.json` equals
-`prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The end-to-end, visual and full-stack suites still depend on the files they build with (the inventory in
-[Feature configuration](#feature-configuration)); that is a known bug of this rule, fixed in pull requests of their own.
+`prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
+end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
+environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
+with a switch either.
 
 #### Switch pull requests
 
@@ -213,18 +217,16 @@ value per environment.
   between switches or files (for example `stg.json` equals `prd.json`, which switch together, one line in each). Where
   a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
   never relies on the value `loc.json` gives Jest.
-- End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
-  themselves, or test the behaviour in the state the file has without asserting that environment's position, so a
-  switch pull request never needs to change one of them (see the known bug below).
+- End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
+  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
+  needs to change one of them or a visual baseline.
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
   the switch and refer to the file that holds its value (for the feature switches, the files in
   `src/config/features/`). Describing what the switch does, and what each of its
   positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
-- Known bug: the unit tests no longer depend on a switch value, but the end-to-end, visual and full-stack suites in the
-  inventory of [Feature configuration](#feature-configuration) still do. A switch whose heavy suites (end-to-end,
-  visual, full-stack) would fail on such a test, or whose screens would need a new visual baseline, shows that bug: the
-  test is first fixed in a pull request of its own, and the switch pull request stays the switch lines alone. A
-  position statement that a switch makes stale is such a bug as well and is no defect of the switch pull request.
+- A switch pull request whose checks would fail on a test, or whose screens would need a new visual baseline, shows a
+  bug: the test is first fixed in a pull request of its own, and the switch pull request stays the switch lines alone.
+  A position statement that a switch makes stale is such a bug as well and is no defect of the switch pull request.
 
 #### The DFX feature configuration model
 

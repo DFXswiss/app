@@ -1,12 +1,12 @@
 /**
  * The custom fee rate of the passkey wallet against the real wallet-api (switch `walletCustomFee` of the app, on in
- * dev.json and loc.json; wallet-api's feature `customFeeRate`, on only in its `dev` environment): wallet-api's bounds of
+ * test.json; wallet-api's feature `customFeeRate`, on only in its `dev` environment): wallet-api's bounds of
  * a custom rate, its refusal of a rate above them in its words, and a payment prepared, sent and confirmed at a rate
  * inside them. The device is a Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of
  * the harness.
  *
- * The case runs on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
+ * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `customFeeRate` on (DFXswiss/wallet-api#136); its loc environment, which the loc app of this stack uses, keeps it off
  * and has no switch to turn it on. The DEV build has walletBtcAmount on too, so the amount is typed in BTC.
  *
