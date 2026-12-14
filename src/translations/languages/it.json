@@ -1366,6 +1366,7 @@
   "screens/sell": {
     "Add or select your IBAN": "Aggiungere o selezionare l'IBAN",
     "Select payment account": "Selezionare il conto di pagamento",
+    "The sell form could not be loaded. Please try again.": "Non è stato possibile caricare il modulo di vendita. Riprova.",
     "Send the selected amount to the address below. This address can be used multiple times, it is always the same for payouts from {{chain}} to your IBAN {{iban}} in {{currency}}.": "Inviare l'importo selezionato all'indirizzo sottostante. Questo indirizzo può essere utilizzato più volte, è sempre lo stesso per i versamenti da {{chain}} al vostro IBAN {{iban}} in {{currency}}.",
     "Address": "Indirizzo",
     "Click here once you have issued the transaction": "Fare clic qui una volta emessa la transazione",
