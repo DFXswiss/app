@@ -31,12 +31,14 @@ import {
   createWallet,
   doneToDesk,
   ENV,
+  fiatOf,
   fund,
   fundedWallet,
   listValue,
   outbox,
   preparedPayments,
   preparedReview,
+  slowRate,
   WALLET_PASSWORD,
 } from './fixtures/passkey-send-flow';
 import {
@@ -200,12 +202,16 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
   }) => {
     test.setTimeout(420_000);
     const { accountId } = await createWallet(page, 'E2E cancel dust wallet');
-    // 600 sats: 600 × 72 514.31 CHF/BTC = CHF 0.44.
-    await fund(page, accountId, [600], /^Total balance 0 \.44 CHF/);
+    // One coin that Send everything at Slow pays as about 350 sats: above the dust limit of 294, while a cancellation,
+    // whose fee is at least the payment's plus one sat/vB of its own size (about 110 vB), would leave less than 294.
+    const coin = 111 * (await slowRate()) + 350;
+    const [whole, cents] = fiatOf(coin).split('.');
+    await fund(page, accountId, [coin], new RegExp(`^Total balance ${whole} \\.${cents} CHF`));
     const destination = await receiverAddress();
     const txid = await sendPayment(page, accountId, destination, { sendAll: true });
     const [payment] = await outbox(accountId);
-    expect(Number(payment.amount) + Number(payment.fee)).toBe(600);
+    expect(Number(payment.amount) + Number(payment.fee)).toBe(coin);
+    expect(Number(payment.amount)).toBeGreaterThanOrEqual(294);
 
     const outgoing = page.getByTestId('passkey-outgoing');
     await reloadUntilShown(page, outgoing.getByRole('button', { name: 'Cancel payment' }));

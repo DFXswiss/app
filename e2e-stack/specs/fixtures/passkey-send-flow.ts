@@ -37,8 +37,51 @@ export const ENV = 'dev';
 /** The password of the password accounts of these specs. Regtest play money, not a credential. */
 export const WALLET_PASSWORD = 'e2e send flow password 7';
 
-/** wallet-api's fallback rates on regtest (no fee estimates there): fast, normal and slow, sat/vB. */
-export const REGTEST_RATES = { fast: 3, normal: 2, slow: 1 } as const;
+export type FeeRates = { fast: number; normal: number; slow: number };
+
+/**
+ * The rates of Fast, Normal and Slow as «Check the payment» shows them. They are wallet-api's: its fallback rates
+ * (3, 2, 1 sat/vB) while the regtest node has no fee estimates, and the node's estimates once enough blocks with
+ * payments were mined (the funding wallet pays 20 sat/vB, so a long run ends at 20, 20, 20). No case assumes either.
+ */
+export async function reviewRates(review: Locator): Promise<FeeRates> {
+  const group = review.getByRole('group', { name: 'Network fee' });
+  const rate = async (label: string) => {
+    const text = (await group.getByRole('button', { name: new RegExp(`^${label}`) }).textContent()) ?? '';
+    const value = Number(/(\d+) sat\/vB/.exec(text)?.[1]);
+    expect(Number.isInteger(value) && value > 0, `${label}: ${text}`).toBe(true);
+    return value;
+  };
+  return { fast: await rate('Fast'), normal: await rate('Normal'), slow: await rate('Slow') };
+}
+
+/** wallet-api's highest custom rate for these rates: five times Fast, at least 10 and at most 1000 sat/vB. */
+export function customMax(rates: FeeRates): number {
+  return Math.min(1000, Math.max(10, 5 * rates.fast));
+}
+
+/**
+ * wallet-api's current Slow rate, read where its sync service stores the node's estimates (`btc_fee_estimate`), by its
+ * rule (fee-estimates.ts: the estimate for 144 blocks, rounded up, never above Normal and Fast); 1 sat/vB, its fallback,
+ * while there are none. For a case that must size a coin before any screen shows a rate.
+ */
+export async function slowRate(): Promise<number> {
+  const [row] = await walletDb<{ estimates: Record<string, number> | null }>(
+    `SELECT estimates FROM btc_fee_estimate WHERE blockchain = $1`,
+    [REGTEST],
+    ENV,
+  );
+  const estimates = Object.entries(row?.estimates ?? {})
+    .map(([target, rate]) => [Number(target), rate] as const)
+    .filter(([target, rate]) => Number.isInteger(target) && target > 0 && Number.isFinite(rate) && rate > 0)
+    .sort((a, b) => a[0] - b[0]);
+  if (estimates.length === 0) return 1;
+  const pick = (target: number) => {
+    const found = estimates.find(([candidate]) => candidate >= target) ?? estimates[estimates.length - 1];
+    return Math.max(1, Math.ceil(found[1] - 0.05));
+  };
+  return Math.min(pick(1), pick(6), pick(144));
+}
 
 /** The prices of the price mock (images/price-mock/server.mjs) in hundredths, per BTC. */
 export const CENTS_PER_BTC = { chf: 7_251_431n, eur: 7_781_020n, usd: 9_023_350n } as const;

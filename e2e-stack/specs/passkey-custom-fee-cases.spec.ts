@@ -8,8 +8,9 @@
  * and with a password account (a passkey without PRF).
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on. Regtest has no fee
- * estimates, so wallet-api's rates and bounds come from its fallback rates (fast 3, normal 2, slow 1 sat/vB).
+ * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on. The cases read the
+ * rates from the review (fixtures/passkey-send-flow.ts, reviewRates): wallet-api's fallback rates while the regtest node
+ * has no estimates, the node's estimates once enough payments were mined.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -31,7 +32,8 @@ import {
   fiatOf,
   fundedWallet,
   preparedPayments,
-  REGTEST_RATES,
+  customMax,
+  reviewRates,
   reviewFeeSats,
   reviewPayment,
 } from './fixtures/passkey-send-flow';
@@ -58,8 +60,10 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const field = review.getByLabel('Fee rate (sat/vB)');
     const apply = review.getByRole('button', { name: 'Apply' });
 
-    // The hint names wallet-api's bounds before anything is typed: on regtest from its fallback rates (fast 3).
-    const max = Math.min(1000, Math.max(10, 5 * REGTEST_RATES.fast));
+    // The hint names wallet-api's bounds before anything is typed: 1 sat/vB, and five times Fast (at least 10).
+    const rates = await reviewRates(review);
+    const max = customMax(rates);
+    expect(max, 'the highest custom rate lies above Fast').toBeGreaterThan(rates.fast);
     await expect(review.getByText(`1 to ${max} sat/vB`, { exact: true })).toBeVisible();
     await expect(field).toHaveAccessibleDescription(`1 to ${max} sat/vB`);
 
@@ -119,30 +123,34 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const apply = review.getByRole('button', { name: 'Apply' });
     const notice = page.getByTestId('passkey-send-review-error');
 
-    /** The newest prepared payment once its rate is `rate`: the only live one, with the fee the review shows. */
+    let seen = 0;
+    /** A new prepared payment at `rate`: the only live one, with the fee the review shows. */
     const expectPrepared = async (rate: number) => {
       const rows = await waitFor(
-        `a prepared payment at ${rate} sat/vB`,
+        `a new prepared payment at ${rate} sat/vB`,
         () => preparedPayments(accountId),
-        (found) => found.at(-1)?.fee_rate === String(rate),
+        (found) => found.length > seen && found.at(-1)?.fee_rate === String(rate),
       );
+      seen = rows.length;
       await expect(confirm).toBeEnabled({ timeout: 30_000 });
+      const now = await preparedPayments(accountId);
       expect(
-        rows.filter((row) => row.live),
+        now.filter((row) => row.live),
         'only the newest prepare holds the coins',
       ).toHaveLength(1);
-      expect(rows.at(-1)!.fee).toBe(String(await reviewFeeSats(review)));
+      expect(now.at(-1)!.fee).toBe(String(await reviewFeeSats(review)));
     };
 
-    // Normal at first, with the rate on its button.
+    // Normal at first, with the rate on its button; a custom rate inside the bounds that no preset has.
+    const rates = await reviewRates(review);
+    const customRate = [7, 8, 9, 6, 5, 4].find((rate) => !Object.values(rates).includes(rate)) as number;
     await expect(group.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
-    await expect(group.getByRole('button', { name: /^Normal/ })).toContainText(`${REGTEST_RATES.normal} sat/vB`);
-    await expectPrepared(REGTEST_RATES.normal);
+    await expectPrepared(rates.normal);
 
     // The connection drops before Apply: the wallet shows its offline view (walletOfflineView), read-only, and the
     // review is gone; nothing is prepared at the typed rate.
     await custom.click();
-    await field.fill('7');
+    await field.fill(String(customRate));
     const offline = page.getByText('You are offline. Sending, receiving and changes need a connection.');
     await context.setOffline(true);
     try {
@@ -151,7 +159,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     } finally {
       await context.setOffline(false);
     }
-    expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain('7');
+    expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain(String(customRate));
     // Online again, the wallet is back by itself on the first step of Send: the payment starts anew, and its prepare
     // releases the earlier one.
     await expect(offline).toHaveCount(0, { timeout: 30_000 });
@@ -160,19 +168,19 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await send.getByRole('button', { name: 'Back' }).click();
     await expectDesk(page);
     await reviewPayment(page, accountId, destination, '0.0002');
-    await expectPrepared(REGTEST_RATES.normal);
+    await expectPrepared(rates.normal);
     await custom.click();
-    await field.fill('7');
+    await field.fill(String(customRate));
     await apply.click();
-    await expect(custom).toContainText('7 sat/vB', { timeout: 30_000 });
+    await expect(custom).toContainText(`${customRate} sat/vB`, { timeout: 30_000 });
     await expect(notice).toHaveCount(0);
-    await expectPrepared(7);
+    await expectPrepared(customRate);
 
     // Back to a preset: the field closes, Custom names no rate, and the payment is prepared at the preset.
     for (const [label, rate] of [
-      ['Normal', REGTEST_RATES.normal],
-      ['Fast', REGTEST_RATES.fast],
-      ['Slow', REGTEST_RATES.slow],
+      ['Normal', rates.normal],
+      ['Fast', rates.fast],
+      ['Slow', rates.slow],
     ] as const) {
       const preset = group.getByRole('button', { name: new RegExp(`^${label}`) });
       await preset.click();
@@ -189,8 +197,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const [sent] = await broadcastPayments(accountId);
     expect(sent).toMatchObject({ amount: '20000', fee: String(fee), destination });
     const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
-    expect(fee / entry.vsize).toBeGreaterThanOrEqual(REGTEST_RATES.slow);
-    expect(fee / entry.vsize).toBeLessThan(REGTEST_RATES.slow + 1);
+    expect(fee / entry.vsize).toBeGreaterThanOrEqual(rates.slow);
+    expect(fee / entry.vsize).toBeLessThan(rates.slow + 1);
   });
 
   test('more prepares than wallet-api allows in a minute are refused in its words; after the minute Try again prepares', async ({
@@ -204,9 +212,11 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const field = review.getByLabel('Fee rate (sat/vB)');
     const apply = review.getByRole('button', { name: 'Apply' });
     const notice = page.getByTestId('passkey-send-review-error');
-    // wallet-api allows 10 prepares per account and minute (PREPARE_REQUESTS_PER_WINDOW); the review used one.
+    // wallet-api allows 10 prepares per account and minute (PREPARE_REQUESTS_PER_WINDOW); the review used one. The
+    // bounds hold at least 10 rates (1 to at least 10 sat/vB).
+    const max = customMax(await reviewRates(review));
     let refusedAt: number | undefined;
-    for (let rate = 2; rate <= 14 && refusedAt === undefined; rate += 1) {
+    for (let rate = 1; rate <= max && refusedAt === undefined; rate += 1) {
       await field.fill(String(rate));
       await apply.click();
       const custom = review.getByRole('button', { name: /^Custom/ });
