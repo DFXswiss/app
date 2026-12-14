@@ -156,7 +156,10 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(confirm).toBeEnabled();
     // The network fee wallet-api prepared for that rate.
     const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-    const shownFee = Number(/^(\d+) sats$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1]);
+    // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+    // after the sats, "≈ CHF 0.41".
+    const feeText = ((await feeRow.locator('dd').textContent()) ?? '').trim();
+    const shownFee = Number(/^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(feeText)?.[1]);
     expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
     await confirm.click();
 
