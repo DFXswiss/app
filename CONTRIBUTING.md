@@ -97,8 +97,8 @@ binds in this repository; a change of the rule comes into this section through a
   approvals.
 - Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
   the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
-  no other configuration change, except what the transition in [Switch pull requests](#switch-pull-requests) allows
-  until the cleanup pull request is merged. An agent prepares and opens it only after an explicit order of a person;
+  no other configuration change (see [Switching a feature on or off is a one-line
+  change](#switching-a-feature-on-or-off-is-a-one-line-change)). An agent prepares and opens it only after an explicit order of a person;
   it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
   `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
   request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
@@ -157,13 +157,14 @@ Every file sets every switch to `true` or `false`, and nothing else. The switche
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
-written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
-is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
-`src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
-are not feature switches: they stay in the build environment. No test pins the value of a switch (see
-[Switch pull requests](#switch-pull-requests)). The following is an inventory of the tests that still depend on the
-contents of the file their build uses; the cleanup pull request that section names removes these dependencies and this
-inventory, and until then a switch pull request may change these tests only as that section's transition allows. The
+written twice in one file and an unknown environment name. That Staging equals Production is guarded by the review,
+not by a test: a test that compares `stg.json` with `prd.json` would turn the switch of one environment, which the
+workflow allows during an ordered release, into a change of more than one line. A build whose environment has no file
+stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly.
+Secrets and connection settings (for example the API address) are not feature switches: they stay in the build
+environment. No test pins the value of a switch (see [Switch pull requests](#switch-pull-requests)). The following is
+an inventory of the heavy-suite tests that still depend on the contents of the file their build uses, a known bug that
+pull requests of their own remove together with this inventory (see [Switch pull requests](#switch-pull-requests)). The
 end-to-end and visual tests build with `loc.json` and test a feature in the state it has there (for example the
 service notice on `/sell` and `/swap`), and the full-stack cases on the STG and DEV builds use `stg.json` and
 `dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs with `stg.json` and `dev.json`,
@@ -176,6 +177,26 @@ and `walletReload` (it expects a reload to keep the wallet without its further w
 (and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
 `walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
 
+#### Switching a feature on or off is a one-line change
+
+Owner order of 2026-12-14, binding for every switch of this repository:
+
+- Switching a feature on or off in an environment is a change of exactly one line of code: the line of that switch for
+  that environment in its versioned configuration file (`src/config/features/<env>.json`).
+- Nothing else changes with it: no test, fixture, contract, snapshot or document.
+- Switching the same feature in several environments together is one such line per environment and nothing more.
+- Tests check the mechanism of the switches (structure of the file, behaviour with a switch they set themselves), never
+  the shipped value of a real switch.
+- Documents, comments and examples name the switch and point to the configuration file; they do not state which
+  environment has it on or off.
+- A pull request that needs more than these lines for a switch change shows a bug, which is fixed in a pull request of
+  its own.
+
+Every unit test that depends on a switch sets it itself, so the Jest suite passes whatever the files in
+`src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure and how the build picks
+one. The end-to-end, visual and full-stack suites still depend on the files they build with (the inventory in
+[Feature configuration](#feature-configuration)); that is a known bug of this rule, fixed in pull requests of their own.
+
 #### Switch pull requests
 
 The line of a switch in the file of an environment is the only place that holds its value there. This applies to every
@@ -186,28 +207,27 @@ value per environment.
   else. Where the workflow switches several files together (an activation changes `stg.json` and `prd.json` together,
   because Staging equals Production), the pull request changes exactly the line of the switch in each of those files
   and nothing else. The [Development and release workflow](#development-and-release-workflow) applies to it unchanged:
-  a pull request of its own, only on the explicit order of a person, and the emergency switch-off. Until the cleanup,
-  both "nothing else" of this point have the exceptions of the transition below.
+  a pull request of its own, only on the explicit order of a person, and the emergency switch-off.
 - Tests do not copy the value of a switch per environment (no value pins). They may make any check whose result does
   not depend on the value of a switch, for example: one file per environment, every switch in every file, only `true`
   or `false`, an unknown or duplicate switch refused (`FEATURE_FLAG_NAMES`, `Record<Feature, boolean>`), an unknown
   environment refused, the mapping of each environment to its file including the build fallback, and dependencies
-  between switches or files (for example `stg.json` equals `prd.json`). Where a value must be guarded, the review
-  guards it, not a copy in a test. A unit test sets the switch it needs itself.
+  between switches within one file. A check that compares the values of two files (for example `stg.json` with
+  `prd.json`) makes switching one environment a change of more than one line and is not allowed. Where a value or the
+  equality of two files must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it
+  needs itself and never relies on the value `loc.json` gives Jest.
 - End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
-  themselves, or test the behaviour in the state the file has without asserting that environment's position. Once the
-  cleanup pull request is merged, a switch pull request never needs to change one of them (until then see the
-  transition).
+  themselves, or test the behaviour in the state the file has without asserting that environment's position, so a
+  switch pull request never needs to change one of them (see the known bug below).
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
   the switch and refer to the file that holds its value (for the feature switches, the files in
   `src/config/features/`). Describing what the switch does, and what each of its
   positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
-- Transition: the value pins and position statements that exist today are removed by a separate cleanup pull request.
-  Until it is merged, a switch pull request whose light checks or heavy suites (visual, full-stack) would fail on such a
-  test may also change that test, and only that test (no document, comment or other file). It may also contain the
-  baseline commit of `visual-update.yml` (see [Updating baselines](#updating-baselines)) for the screens the switch
-  changes, and no other baseline. A position statement that the switch makes stale is left to the cleanup and is no
-  defect of the switch pull request.
+- Known bug: the unit tests no longer depend on a switch value, but the end-to-end, visual and full-stack suites in the
+  inventory of [Feature configuration](#feature-configuration) still do. A switch whose heavy suites (end-to-end,
+  visual, full-stack) would fail on such a test, or whose screens would need a new visual baseline, shows that bug: the
+  test is first fixed in a pull request of its own, and the switch pull request stays the switch lines alone. A
+  position statement that a switch makes stale is such a bug as well and is no defect of the switch pull request.
 
 #### The DFX feature configuration model
 
@@ -227,7 +247,10 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
    and a test checks it.
 
-This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
+This app meets points 1 and 2. It meets points 4 and 6 for the switches in the files, and point 7 except its test:
+that `stg.json` equals `prd.json` is guarded by the review, because a test of it would make switching one environment
+more than one line (see [Switching a feature on or off is a one-line
+change](#switching-a-feature-on-or-off-is-a-one-line-change)). It meets point 5 as follows. The
 one runtime override, `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`, read only outside production builds, for
 the handbook and the visual gate), can only switch `walletPortfolio` off, never on.
 
@@ -1655,7 +1678,7 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   focusing a field with text below 16 pixels does not zoom the page; iOS still lets a person zoom with two fingers.
   Other browsers keep the viewport as it is, because there the limit would also stop zooming with two fingers.
 
-With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
+With the switch off (its value per environment is in `src/config/features/`), a page registers nothing and keeps its viewport, and the worker
 of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
 earlier build installed. Every start of a top-level page of that build also unregisters any worker of the app and
 deletes the caches above, whether a worker still controls the page or not: an old worker that still controls an open
@@ -2240,7 +2263,7 @@ A page reload of `/wallet`, or a new tab of the same browser while no other tab 
 passkey wallet while its wallet-api session is valid, without a passkey prompt (owner directive of 2026-12-10; the
 session lifetime stays 12 hours, owner decision of 2026-12-11). One open wallet per browser (measure M-07) comes
 first: the restore claims the tab like every sign-in, so a new tab while another tab holds the wallet reopens nothing
-and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
+and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (its value per environment is in `src/config/features/`)
 decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
 earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
 keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
@@ -2319,7 +2342,7 @@ DFX logout end this at once.
 
 The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
 by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
-minutes later opens the wallet without the passkey while `walletReload` is on (develop and local builds). This deviates
+minutes later opens the wallet without the passkey while `walletReload` is on (its value per environment is in `src/config/features/`). This deviates
 from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
 server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
 the entry. A change that keeps the

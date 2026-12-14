@@ -44,11 +44,9 @@ describe('feature configuration files', () => {
     expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
   });
 
-  // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
-  // features. An activation or deactivation changes stg.json and prd.json in the same pull request.
-  it('gives Staging the feature configuration of Production', () => {
-    expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
-  });
+  // No test compares the values of two files (for example stg.json with prd.json): switching a feature in one
+  // environment is the one line of that switch in that file (CONTRIBUTING.md, "Switching a feature on or off is a
+  // one-line change"); the review guards that Staging equals Production.
 
   // Several files hold the same values, so only identity shows that each environment reads its own file.
   it.each(ENVIRONMENTS)('maps %s to its own file', (environment) => {
