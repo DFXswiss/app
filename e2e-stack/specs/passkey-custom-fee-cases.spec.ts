@@ -80,14 +80,25 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     );
     expect(prepares(), 'no prepare for the rate 0').toBe(before);
 
-    // A fraction is no rate: the field never turns it into another number, and nothing is prepared at such a rate.
-    for (const text of ['2.5', '2,5']) {
+    // A fraction is no rate: the field keeps it as typed, Apply is refused in wallet-api's words, and nothing is
+    // prepared at the number its digits make (1.5 must never become 15, the highest rate of the bounds here).
+    for (const [text, digits] of [
+      ['1.5', '15'],
+      ['2.5', '25'],
+      ['2,5', '25'],
+    ] as const) {
+      const asked = prepares();
       await field.fill(text);
-      await expect(field, `the field after typing ${text}`).not.toHaveValue('25');
-      if (await apply.isEnabled()) await apply.click();
-      await expect(review.getByRole('button', { name: /Custom/ })).not.toContainText('25 sat/vB');
+      await expect(field, `the field after typing ${text}`).toHaveValue(text);
+      await apply.click();
+      await expect(notice).toContainText(
+        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
+        { timeout: 30_000 },
+      );
+      await expect(review.getByRole('button', { name: /Custom/ })).not.toContainText(`${digits} sat/vB`);
+      expect(prepares(), `no prepare for ${text}`).toBe(asked);
     }
-    expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain('25');
+    expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain('15');
 
     // The lowest rate of the bounds.
     await field.fill('1');
@@ -150,7 +161,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await expect(group.getByRole('button', { name: /^Normal/ })).toContainText(`${REGTEST_RATES.normal} sat/vB`);
     await expectPrepared(REGTEST_RATES.normal);
 
-    // Apply while the browser is offline: nothing is prepared, the choice and the field stay; online, Apply prepares.
+    // Apply while the browser is offline: nothing is prepared, the choice and the field stay.
     await custom.click();
     await field.fill('7');
     await context.setOffline(true);
@@ -161,7 +172,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     } finally {
       await context.setOffline(false);
     }
-    await apply.click();
+    // Online again: Try again prepares the rate in the field.
+    await page.getByRole('button', { name: 'Try again' }).click();
     await expect(custom).toContainText('7 sat/vB', { timeout: 30_000 });
     await expect(notice).toHaveCount(0);
     await expectPrepared(7);
