@@ -166,6 +166,18 @@ async function reviewPayment() {
   });
 }
 
+// The cases run with the switch walletSeedImport on, whatever src/config/features/ holds; the case of the switch off
+// sets it itself.
+const configuredSeedImport = FeatureFlags.walletSeedImport;
+
+beforeEach(() => {
+  FeatureFlags.walletSeedImport = true;
+});
+
+afterAll(() => {
+  FeatureFlags.walletSeedImport = configuredSeedImport;
+});
+
 describe('imported wallets sheet (M-03 part B)', () => {
   beforeEach(() => {
     mockSend.mockReset();

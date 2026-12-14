@@ -201,14 +201,15 @@ const onRevoked = jest.fn();
 // The cases set every switch they depend on themselves, whatever src/config/features/ holds; a case or block that
 // tests the other position switches it again. The wallet-outside-DFX cases run with the switch walletExit on; one case
 // turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
-// covers the switch on. The merged business history (walletBusinessHistory) and the wallet's own trade pages
-// (walletTradePages) are on.
+// covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
+// (walletTradePages) and the imported wallets (walletSeedImport) are on.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletExit = true;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
+  FeatureFlags.walletSeedImport = true;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
