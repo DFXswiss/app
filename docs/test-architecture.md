@@ -2644,6 +2644,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`, none of which checks anything about the worker. A green run
   does not prove the update from one build to the next or the removal of the worker by a build with `pwaAppShell` off;
   the unit tests of `src/pwa/` cover those paths without a browser.
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
+  harness builds only the test switch set `test.json`, where the switch is on; the cases with the switch off set
+  `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
+  development build and a build of the test switch set). A green run does not prove a build whose file holds the
+  switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file.
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
+  `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
+  and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
+  runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
