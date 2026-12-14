@@ -19,7 +19,7 @@ import {
   type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -62,6 +62,35 @@ export type SendFeeRate = FeeChoice | CustomFeeRate;
 
 export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
   return typeof rate === 'object';
+}
+
+// The text of the Custom field: exactly as typed or pasted, only a whole number loses its leading zeros ("012" is the
+// rate 12). No character is dropped, so no text turns into another number: "1.5" never becomes the rate 15, "1e2"
+// never 12, "1a2" never 12.
+export function customFeeEntry(typed: string): string {
+  return /^\d+$/.test(typed) ? typed.replace(/^0+(?=\d)/, '') : typed;
+}
+
+// The highest custom rate @dfx.swiss/wallet takes; wallet-api's own bounds are narrower and come with the fees.
+export const CUSTOM_FEE_RATE_MAX = 1000;
+
+// The rate Apply sends for the text of the Custom field: the whole number of ASCII digits it names (spaces around it
+// allowed) from 1 to CUSTOM_FEE_RATE_MAX, or undefined for any other text (a fraction, an exponent, a sign, letters,
+// other digits, 0, a number above the maximum). Apply refuses undefined on the device and asks wallet-api nothing.
+export function customFeeRate(entry: string): number | undefined {
+  const trimmed = entry.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const rate = Number(trimmed);
+  return isAllowedCustomFeeRate(rate) ? rate : undefined;
+}
+
+export function isAllowedCustomFeeRate(rate: number): boolean {
+  return Number.isSafeInteger(rate) && rate >= 1 && rate <= CUSTOM_FEE_RATE_MAX;
+}
+
+// Whether the Custom field holds anything to apply.
+export function hasCustomFeeEntry(entry: string): boolean {
+  return entry.trim() !== '';
 }
 
 export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
@@ -867,7 +896,7 @@ export function PasskeySendPanel({
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
   // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
-  // the chosen Custom option (its field shows), `customEntry` the digits typed; Apply prepares with them. Off, the
+  // the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry); Apply prepares with the rate it names (customFeeRate). Off, the
   // fee choice is the three options of wallet-api's rates.
   const customFeeOn = FeatureFlags.walletCustomFee;
   const restoredCustom = progress !== undefined && isCustomFeeRate(progress.input.feeRate);
@@ -1097,6 +1126,16 @@ export function PasskeySendPanel({
     confirmedRef.current = false;
     setSendError(undefined);
     setSubmitFailure(undefined);
+    // A custom rate that is no whole number from 1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
+    // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
+    if (isCustomFeeRate(choice) && !isAllowedCustomFeeRate(choice.custom)) {
+      setRefreshingReview(false);
+      setReview(undefined);
+      setSendError(PASSKEY_ERROR_FEE_RATE);
+      setPrepareFinal(true);
+      setStage('review-error');
+      return;
+    }
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
@@ -1196,11 +1235,12 @@ export function PasskeySendPanel({
     setCustomOpen(true);
   }
 
-  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Its bounds are
-  // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
+  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Any other text names no
+  // rate (NaN) and is refused by prepareSend without a request; a whole rate outside wallet-api's bounds comes back as
+  // its refusal with its sentence.
   function applyCustom(): void {
-    if (customEntry === '') return;
-    changeFee({ custom: Number(customEntry) });
+    if (!hasCustomFeeEntry(customEntry)) return;
+    changeFee({ custom: customFeeRate(customEntry) ?? Number.NaN });
   }
 
   function selectDestination(value: string): void {
@@ -1509,7 +1549,7 @@ export function PasskeySendPanel({
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(isCustomFeeRate(feeRate) && customEntry !== '' && feeRate.custom === Number(customEntry));
+      !(isCustomFeeRate(feeRate) && hasCustomFeeEntry(customEntry) && feeRate.custom === customFeeRate(customEntry));
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1656,8 +1696,7 @@ export function PasskeySendPanel({
                     autoComplete="off"
                     value={customEntry}
                     aria-describedby={fees?.custom ? customHintId : undefined}
-                    // Digits only, without leading zeros: "012" is the rate 12, as Apply sends it.
-                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+                    onChange={(event) => setCustomEntry(customFeeEntry(event.target.value))}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return;
                       event.preventDefault();
@@ -1669,10 +1708,10 @@ export function PasskeySendPanel({
                       its accent, also a disabled one (wallet-design.css). */}
                   <button
                     type="button"
-                    disabled={customEntry === ''}
+                    disabled={!hasCustomFeeEntry(customEntry)}
                     onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
-                      customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
+                      hasCustomFeeEntry(customEntry) ? 'bg-dfxBlue-800 text-white' : 'bg-dfxGray-400 text-dfxGray-800'
                     }`}
                   >
                     {t('Apply')}

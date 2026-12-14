@@ -1431,9 +1431,13 @@ export default function PasskeyDesk({
   }
 
   // Offline (the browser, or wallet-api on the last load): the last synced state of this session, read-only, on every
-  // wallet page. A payment in flight keeps its page. Without a synced state the desk shows as before.
+  // wallet page. A payment in flight keeps its page, and so does a send page that shows the outcome of a payment of
+  // this session: after a submission without an answer it is the only place that says the payment may have been sent
+  // and submits the same signed payment again (Try again); the reload after that submission fails while wallet-api is
+  // away. Without a synced state the desk shows as before.
+  const sendOutcomeShown = (page === 'send' || page === 'send-address') && sendProgress !== undefined;
   const offlineDisplay =
-    FeatureFlags.walletOfflineView && (!online || unreachable) && !submissionPending && !tradeBusy
+    FeatureFlags.walletOfflineView && (!online || unreachable) && !submissionPending && !tradeBusy && !sendOutcomeShown
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
   if (offlineDisplay) {

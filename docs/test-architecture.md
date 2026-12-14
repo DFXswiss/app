@@ -2460,7 +2460,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
   without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key`,
   `/hardware-key/add` and `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys", no "Staff
-  sign-in" and no "Add a further YubiKey") and `sitemap-personal-iban.test.tsx` (off: none of the pages listed). The handbook spec and the full-stack cases build with
+  sign-in" and no "Add a further YubiKey"), `sitemap-personal-iban.test.tsx` (off: none of the pages listed) and
+  `pending-hardware-key-redirect.hook.test.tsx` (off: a pending staff session is not sent to `/hardware-key`). The
+  handbook spec and the full-stack cases build with
   the test switch set `test.json`, where every switch is on, so a green run of them proves nothing about the other
   position.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
@@ -2609,8 +2611,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     answer `HardwareKeyWebAuthnUnavailable` (503), the explanation stays past the re-check of that screen without
     offering the touch again, and the gate signs in by itself once the helper answers.
 
-  The menu entries "Staff sign-in" (pending session), "Hardware keys" (proven admin) and "Add a further YubiKey"
-  (proven session) are clicked, not opened by URL.
+  A pending session goes to the staff sign-in by itself (describe "pending session"): from the home page to the
+  staff home, from `/buy` and from `/account` back to that page after the proof, with no `POST /v1/user/change` sent
+  with the pending token; `/hardware-key/add` is a page of the staff sign-in and keeps the pending session. The menu
+  entries "Hardware keys" (proven admin) and "Add a further YubiKey" (proven session) are clicked, not opened by URL;
+  the entry "Staff sign-in" of a pending session has no full-stack case, since every page sends that session to
+  `/hardware-key` before the menu can be opened (`navigation.test.tsx` covers it).
   The admin page approves and rejects a Pending key and revokes an active key (switch on). The admin role check for a
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
