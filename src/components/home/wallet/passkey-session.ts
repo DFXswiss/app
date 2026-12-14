@@ -106,7 +106,9 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
 // whether it was applied, so a caller can drop what it brought (a key) when it was not.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'imports' | 'wallets' | 'walletsWithoutKey'>>,
+  patch: Partial<
+    Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'imports' | 'wallets' | 'walletsWithoutKey'>
+  >,
 ): boolean {
   if (!current || !sameSession(current, session)) return false;
   setOpenPasskey({ ...current, ...patch });

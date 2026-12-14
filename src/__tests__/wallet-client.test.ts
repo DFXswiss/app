@@ -922,8 +922,8 @@ describe('createWalletClient', () => {
       expect(mockManagementCreated).not.toHaveBeenCalled();
     });
 
-    // A password wallet is equal to a PRF wallet: its further wallets use the key of its password.
-    it('opens a password session with its further wallets under the key of the password', async () => {
+    // A password wallet is equal to a PRF wallet: its further wallets and its imported seeds use the key of its password.
+    it('opens a password session with its further wallets and imported seeds under the key of the password', async () => {
       const passwordKey = { kind: 'passphrase' };
       const ring = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
       const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
@@ -937,9 +937,15 @@ describe('createWalletClient', () => {
         ...locked,
         keys: ring,
         password: mockPasswordWallet,
+        imports: { imported: true },
         wallets: { management: true },
       });
       expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'stg' }), {
+        token: 'wallet-token',
+        walletAccountId: 'account-1',
+        slotKey: passwordKey,
+      });
+      expect(mockImportsCreated).toHaveBeenLastCalledWith(expect.anything(), {
         token: 'wallet-token',
         walletAccountId: 'account-1',
         slotKey: passwordKey,
