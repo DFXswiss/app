@@ -15,7 +15,8 @@ import {
 
 const ROOT = join(__dirname, '..', '..');
 const FEATURES_DIR = join(ROOT, 'src', 'config', 'features');
-const ENVIRONMENTS: FeatureEnvironment[] = ['dev', 'stg', 'prd', 'loc'];
+// `test` is the switch set of the end-to-end, visual and full-stack builds, not an environment that ships.
+const ENVIRONMENTS: FeatureEnvironment[] = ['dev', 'stg', 'prd', 'loc', 'test'];
 
 function readConfigFile(environment: string): unknown {
   return JSON.parse(readFileSync(join(FEATURES_DIR, `${environment}.json`), 'utf8'));
@@ -45,9 +46,16 @@ describe('feature configuration files', () => {
   });
 
   // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
-  // features. An activation or deactivation changes stg.json and prd.json in the same pull request.
+  // features. An activation or deactivation changes the line of the switch in stg.json and in prd.json in the same
+  // pull request, one line per environment. The check compares the two files, never a value with a copy.
   it('gives Staging the feature configuration of Production', () => {
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
+  });
+
+  // The tests' own switch set: every feature on, so the end-to-end, visual and full-stack suites test every feature
+  // and a case that needs a feature off switches it off itself. It holds no value of an environment that ships.
+  it('turns every switch on in the test switch set', () => {
+    for (const name of FEATURE_FLAG_NAMES) expect(FEATURE_CONFIG.test[name]).toBe(true);
   });
 
   // Several files hold the same values, so only identity shows that each environment reads its own file.
@@ -120,12 +128,14 @@ describe('exactFeatureFlags', () => {
       hardwareWallets: false,
       walletCreateOnError: true,
       walletReload: true,
+      realunitCustomerExport: false,
       walletTradePages: false,
       walletFiatValues: true,
       walletCustomFee: false,
       walletBtcAmount: true,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      walletSeedImport: false,
       walletOfflineView: true,
       walletOpaqueTxIds: true,
       lastPasskeyWarning: false,
@@ -133,6 +143,7 @@ describe('exactFeatureFlags', () => {
       staffHardwareKey: false,
       optionalMails: true,
       complianceOrganizationEdit: false,
+      complianceCustomerBankData: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -155,12 +166,14 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      realunitCustomerExport: true,
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletSeedImport: true,
       walletOfflineView: false,
       walletOpaqueTxIds: false,
       lastPasskeyWarning: true,
@@ -168,6 +181,7 @@ describe('checkedFeatureFlags', () => {
       staffHardwareKey: true,
       optionalMails: true,
       complianceOrganizationEdit: true,
+      complianceCustomerBankData: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -185,12 +199,14 @@ describe('checkedFeatureFlags', () => {
       hardwareWallets: true,
       walletCreateOnError: false,
       walletReload: true,
+      realunitCustomerExport: true,
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
       walletBtcAmount: false,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletSeedImport: true,
       walletOfflineView: false,
       walletOpaqueTxIds: false,
       lastPasskeyWarning: true,
@@ -198,6 +214,7 @@ describe('checkedFeatureFlags', () => {
       staffHardwareKey: true,
       optionalMails: true,
       complianceOrganizationEdit: true,
+      complianceCustomerBankData: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -373,6 +390,13 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set optionalMails to true or false',
     ],
     [
+      'a configuration without the compliance customer bank data switch',
+      Object.fromEntries(
+        FEATURE_FLAG_NAMES.filter((name) => name !== 'complianceCustomerBankData').map((name) => [name, true]),
+      ),
+      'Feature configuration of test does not set complianceCustomerBankData to true or false',
+    ],
+    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -527,6 +551,7 @@ describe('checkedFeatureFlags', () => {
         hardwareWallets: false,
         walletCreateOnError: true,
         walletReload: true,
+        realunitCustomerExport: true,
         walletTradePages: true,
         walletFiatValues: true,
         walletCustomFee: true,
@@ -534,6 +559,7 @@ describe('checkedFeatureFlags', () => {
         walletOfflineView: true,
         lastPasskeyWarning: true,
         optionalMails: true,
+        complianceCustomerBankData: true,
         passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
@@ -659,6 +685,8 @@ describe.each(['build.sh', 'build-widget.sh'])('scripts/%s', (script) => {
     [['prod'], 'prd'],
     [[], 'prd'],
     [['other'], 'prd'],
+    // The tests' switch set is never a deploy build: the script builds production for it.
+    [['test'], 'prd'],
   ])('builds %p with the feature configuration %s', (args, environment) => {
     const output = run(args);
 

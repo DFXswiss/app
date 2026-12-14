@@ -1204,7 +1204,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  // /wallet/hardware (switch hardwareWallets, on in the harness's loc.json). Before a passkey wallet is open the page
+  // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page
   // names the devices and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
   // harness and the released hardware signers; docs/hardware-wallets.md names what this case does not prove yet.
   test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {

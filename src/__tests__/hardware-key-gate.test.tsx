@@ -168,7 +168,16 @@ function withoutHelper(): void {
   mockHelper.getHelperStatus.mockRejectedValue(unreachable());
 }
 
+// The gate cases run with the switch staffHardwareKey on, whatever src/config/features/ holds; the cases of the
+// switch below turn it off themselves.
+const configuredStaffHardwareKey = FeatureFlags.staffHardwareKey;
+
+afterAll(() => {
+  FeatureFlags.staffHardwareKey = configuredStaffHardwareKey;
+});
+
 beforeEach(() => {
+  FeatureFlags.staffHardwareKey = true;
   jest.useRealTimers();
   forgetHardwareKeyStatus();
   jest.clearAllMocks();
@@ -278,15 +287,9 @@ describe('HardwareKeyGate', () => {
     });
   });
 
-  // Switch staffHardwareKey off (Staging, Production until it is switched on): every staff screen opens as when the
-  // API does not require the proof, without a request to the hardware-key routes and without the local helper.
+  // Switch staffHardwareKey off (its value per environment is in src/config/features/): every staff screen opens as
+  // when the API does not require the proof, without a request to the hardware-key routes and without the local helper.
   describe('switch staffHardwareKey', () => {
-    const original = FeatureFlags.staffHardwareKey;
-
-    afterEach(() => {
-      FeatureFlags.staffHardwareKey = original;
-    });
-
     it('opens the screen of a staff session without its proof at once while the switch is off', () => {
       FeatureFlags.staffHardwareKey = false;
       renderGate();

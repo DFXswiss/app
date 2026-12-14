@@ -190,7 +190,7 @@ void ensureFactoryTagCounterSeeded().catch(() => {});
 // Test IBANs live in ./test-data — the single place for shared constants. Re-exported here so
 // callers can keep importing them alongside the factories, but not redeclared: two `export const`s
 // of the same name would make `export *` from the barrel drop the name as ambiguous.
-export { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
+export { syntheticSwissIban, TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './test-data';
 
 interface CreatedRef {
   table: string;

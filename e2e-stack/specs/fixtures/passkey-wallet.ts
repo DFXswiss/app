@@ -43,21 +43,13 @@ function base64UrlOfBase64(value: string): string {
 /**
  * A platform authenticator with resident keys, user verification and the PRF extension (CTAP 2.1
  * hmac-secret), as a phone or laptop passkey provider. Chromium computes the PRF output itself, the same for
- * registration and every login of that passkey.
+ * registration and every login of that passkey. With `prf: false` it is a passkey without PRF, as many password
+ * managers are: the app then opens the wallet as a password account (switch passwordWallet).
  */
-export async function installPrfAuthenticator(page: Page): Promise<VirtualPasskeyDevice> {
-  return installAuthenticator(page, true);
-}
-
-/**
- * The same authenticator without the PRF extension, as a passkey provider that cannot hold the wallet key: the wallet
- * registers a password account (switch `passwordWallet`) and its seed is protected by the visitor's password.
- */
-export async function installAuthenticatorWithoutPrf(page: Page): Promise<VirtualPasskeyDevice> {
-  return installAuthenticator(page, false);
-}
-
-async function installAuthenticator(page: Page, hasPrf: boolean): Promise<VirtualPasskeyDevice> {
+export async function installPrfAuthenticator(
+  page: Page,
+  options: { prf?: boolean } = {},
+): Promise<VirtualPasskeyDevice> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   await cdp.send('WebAuthn.enable');
   const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
@@ -68,7 +60,7 @@ async function installAuthenticator(page: Page, hasPrf: boolean): Promise<Virtua
       hasResidentKey: true,
       hasUserVerification: true,
       isUserVerified: true,
-      hasPrf,
+      hasPrf: options.prf ?? true,
       automaticPresenceSimulation: true,
     },
   });

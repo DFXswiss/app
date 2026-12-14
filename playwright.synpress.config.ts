@@ -65,5 +65,7 @@ export default defineConfig({
     url: 'http://localhost:3001',
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
+    // The tests' own feature switches (src/config/features/test.json), never the file of an environment.
+    env: { REACT_APP_FEATURE_ENV: 'test' },
   },
 });

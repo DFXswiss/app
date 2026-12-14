@@ -2,11 +2,13 @@ import dev from './features/dev.json';
 import loc from './features/loc.json';
 import prd from './features/prd.json';
 import stg from './features/stg.json';
+import test from './features/test.json';
 
 // Feature switches, one versioned file per environment in src/config/features/. The values live only in
 // those files: no env var or remote setting sets a switch, so changing one needs a reviewed PR and a
-// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh,
-// scripts/build-widget.sh and the full-stack harness images). Without it only a development run or Jest
+// redeploy. The build only chooses the file (REACT_APP_FEATURE_ENV, set by scripts/build.sh and
+// scripts/build-widget.sh; the visual gate and the full-stack harness images set `test`, the tests' own switch
+// set). Without it only a development run or Jest
 // (NODE_ENV development or test: npm start, Jest) uses loc; every other build, for example an app that
 // bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
 // every switch as true or false and nothing else: a missing, unknown or non-boolean switch fails the type
@@ -26,12 +28,14 @@ export const FEATURE_FLAG_NAMES = [
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
   'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
+  'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
   'walletBtcAmount', // passkey wallet send: the amount in BTC (default) or sats with a unit switch; off means sats only
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
+  'walletSeedImport', // passkey wallet: imported BIP39 seeds (M-03 part B, wallet-api imported-seeds); off means no Settings row, no sheet and no request
   'walletOfflineView', // passkey wallet: offline, the last synced state read-only with "Last synchronized on"; off keeps nothing
   'walletOpaqueTxIds', // passkey wallet: a transaction opens as /wallet/tx/<opaque history id>, never with its txid (wallet-api opaqueHistoryIds)
   'lastPasskeyWarning', // passkey wallet: the block sheet warns for the last passkey and sends confirmLast (M-05)
@@ -39,13 +43,17 @@ export const FEATURE_FLAG_NAMES = [
   'staffHardwareKey', // staff YubiKey sign-in: /hardware-key, /admin/hardware-keys, their menu and sitemap entries and the gate; off means staff screens open ungated
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
   'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
+  'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
 
 export type FeatureFlagSet = Record<Feature, boolean>;
 
-export type FeatureEnvironment = 'dev' | 'stg' | 'prd' | 'loc';
+// `test` is no environment that ships: it is the switch set of the end-to-end, visual and full-stack builds
+// (features/test.json, every switch on), owned by those tests, so a change of dev.json, stg.json, prd.json or
+// loc.json changes none of them. scripts/build.sh and scripts/build-widget.sh never select it.
+export type FeatureEnvironment = 'dev' | 'stg' | 'prd' | 'loc' | 'test';
 
 // A file with a switch that is not in FEATURE_FLAG_NAMES fails the type check here, like one that lacks a switch.
 export function exactFeatureFlags<T extends FeatureFlagSet>(
@@ -59,6 +67,7 @@ export const FEATURE_CONFIG: Readonly<Record<FeatureEnvironment, FeatureFlagSet>
   stg: exactFeatureFlags(stg),
   prd: exactFeatureFlags(prd),
   loc: exactFeatureFlags(loc),
+  test: exactFeatureFlags(test),
 };
 
 export function featureEnvironment(

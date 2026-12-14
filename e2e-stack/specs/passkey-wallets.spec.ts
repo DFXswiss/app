@@ -1,12 +1,12 @@
 /**
- * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in dev.json): the
+ * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in test.json): the
  * wallet list, adding addresses, an extended public key, a descriptor, a private key and recovery words, and removing a
  * wallet, end to end: the real
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003, whose relying
- * party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
  * relying parties"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
  * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)
  * and has no way to switch it on, while its `dev` environment has it on, as Develop runs it. The first case checks
@@ -401,7 +401,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       ).toEqual([]);
     }
 
-    // A reload keeps the open wallet without a passkey sign-in (walletReload is on in dev.json, and wallet-api in
+    // A reload keeps the open wallet without a passkey sign-in (walletReload is on in test.json, and wallet-api in
     // DEV hands out the session's reload secret; passkey-reload.spec.ts). The further wallets are not kept: they need
     // the passkey's slot key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so
     // Settings offers no "Manage wallets" in the restored session.

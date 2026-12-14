@@ -282,6 +282,11 @@ function keys() {
   return { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };
 }
 
+// The imported wallets of a session (M-03 part B); only their wipe matters here.
+function imported() {
+  return { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['imports']> & { wipe: jest.Mock };
+}
+
 function session(ring = keys()): OpenPasskey {
   return { token: 'wallet-token', credentialId: 'cred', keys: ring, bitcoinNetwork: 'regtest' };
 }
@@ -388,7 +393,7 @@ describe('ConnectPasskey', () => {
     });
   });
 
-  // walletBusinessHistory and walletBitcoinCancel on (dev, loc), with wallet-api serving the merged history: the
+  // walletBusinessHistory and walletBitcoinCancel on, with wallet-api serving the merged history: the
   // payment page and Cancel payment of Outgoing payments stay reachable, and a history entry keeps its own page.
   describe('the transaction page with the merged history served', () => {
     const TXID = 'a'.repeat(64);
@@ -940,12 +945,15 @@ describe('ConnectPasskey', () => {
   });
 
   it('keeps a session without keys on the login card', async () => {
-    mockLogin.mockResolvedValue({ ...session(), keys: undefined });
+    const imports = imported();
+    mockLogin.mockResolvedValue({ ...session(), keys: undefined, imports });
     await renderReady();
     await click('Log in');
     expect(screen.getByRole('alert')).toHaveTextContent(DID_NOT_UNLOCK);
     expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
     expect(getOpenPasskey()).toBeUndefined();
+    // The dropped session takes the slot key of its imported wallets with it.
+    expect(imports.wipe).toHaveBeenCalledTimes(1);
   });
 
   it('does not replace a session that opened while the login was running', async () => {
@@ -972,8 +980,10 @@ describe('ConnectPasskey', () => {
     const view = await renderReady();
     await click('Log in');
     view.unmount();
-    await act(async () => finish(session(ring)));
+    const imports = imported();
+    await act(async () => finish({ ...session(ring), imports }));
     expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(imports.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
   });
 
@@ -3156,6 +3166,7 @@ describe('ConnectPasskey after a reload', () => {
 // lock removes the entry.
 describe('ConnectPasskey offline after a reload', () => {
   const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const configuredOfflineView = FeatureFlags.walletOfflineView;
 
   function setOnline(online: boolean): void {
     Object.defineProperty(window.navigator, 'onLine', { configurable: true, get: () => online });
@@ -3175,6 +3186,13 @@ describe('ConnectPasskey offline after a reload', () => {
     mockRestore.mockResolvedValue(undefined);
     mockRestoreDisplay.mockResolvedValue({ display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 });
     FeatureFlags.walletReload = true;
+    // The offline view is the switch walletOfflineView; these cases switch it on themselves, whatever
+    // src/config/features/ holds.
+    FeatureFlags.walletOfflineView = true;
+  });
+
+  afterAll(() => {
+    FeatureFlags.walletOfflineView = configuredOfflineView;
   });
 
   afterEach(() => {

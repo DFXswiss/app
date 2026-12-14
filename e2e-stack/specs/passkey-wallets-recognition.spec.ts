@@ -1,5 +1,5 @@
 /**
- * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in dev.json): the visitor
+ * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in test.json): the visitor
  * pastes or types (Enter) what a wallet can be added from, the real `@dfx.swiss/wallet` in the page recognises it on the
  * device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator

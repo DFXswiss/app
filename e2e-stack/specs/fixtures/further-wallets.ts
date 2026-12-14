@@ -1,11 +1,6 @@
 import { expect, type Page, type Request } from '@playwright/test';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './hosted-wallet';
-import {
-  installAuthenticatorWithoutPrf,
-  installPrfAuthenticator,
-  registerPasswordWallet,
-  registerWallet,
-} from './passkey-wallet';
+import { installPrfAuthenticator, registerPasswordWallet, registerWallet } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
 /**
@@ -13,7 +8,7 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  * passkey-wallets-recognition.spec.ts reach them: a new passkey wallet, Settings › Manage wallets, the list and what
  * wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Both specs run on the DEV build of the app (scripts/build.sh dev, dev.json) on http://localhost:3003 against
+ * Both specs run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
  * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
  * `walletManagement` off and has no way to switch it on. The DEV build calls dev.api.dfx.swiss, which only a browser
  * started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
@@ -86,8 +81,8 @@ export async function newWallet(
   keepUnlocked = false,
 ): Promise<{ walletAccountId: string; sent: string[]; origin: string }> {
   await allowHostedNames(page);
-  const device =
-    password === undefined ? await installPrfAuthenticator(page) : await installAuthenticatorWithoutPrf(page);
+  // Without a password a passkey with PRF; with one a passkey without PRF, which registers a password account.
+  const device = await installPrfAuthenticator(page, { prf: password === undefined });
   const sent = recordRequests(page);
   const origin = await ensureLocalBuildPage(FURTHER_WALLETS_ENV);
   await openWalletAt(page, origin);

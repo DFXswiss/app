@@ -28,6 +28,7 @@ const mockClient = {
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
   changePassword: jest.fn(),
+  renewImports: jest.fn(),
   deviceUnlockUntil: jest.fn(),
   forgetOnDevice: jest.fn(),
   passwordWords: jest.fn(),
@@ -178,6 +179,7 @@ import PasskeyDesk, {
   enabledFamilies,
   followPortfolio,
 } from '../components/home/wallet/passkey-desk';
+import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import {
   getDeskSend,
@@ -196,18 +198,21 @@ import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
-// The wallet-outside-DFX cases run with the switch walletExit on, independent of loc.json; one case turns it off.
-// These cases run with the switch walletOfflineView off: a failed load keeps the desk as it
-// was; passkey-offline.test.tsx covers the switch on.
-const walletExitDefault = FeatureFlags.walletExit;
-const walletOfflineViewDefault = FeatureFlags.walletOfflineView;
+// The cases set every switch they depend on themselves, whatever src/config/features/ holds; a case or block that
+// tests the other position switches it again. The wallet-outside-DFX cases run with the switch walletExit on; one case
+// turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
+// covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
+// (walletTradePages) and the imported wallets (walletSeedImport) are on.
+const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletExit = true;
   FeatureFlags.walletOfflineView = false;
+  FeatureFlags.walletBusinessHistory = true;
+  FeatureFlags.walletTradePages = true;
+  FeatureFlags.walletSeedImport = true;
 });
 afterAll(() => {
-  FeatureFlags.walletExit = walletExitDefault;
-  FeatureFlags.walletOfflineView = walletOfflineViewDefault;
+  Object.assign(FeatureFlags, configuredFlags);
 });
 
 // The desk reads its page from the router; the mocked navigation hook drives a real memory router.
@@ -1371,7 +1376,7 @@ describe('PasskeyDesk', () => {
     });
   });
 
-  describe('switch walletTradePages off (Staging, Production)', () => {
+  describe('switch walletTradePages off', () => {
     const original = FeatureFlags.walletTradePages;
 
     beforeEach(() => {
@@ -3259,6 +3264,8 @@ describe('PasskeyDesk', () => {
       password: { lock } as unknown as NonNullable<OpenPasskey['password']>,
     });
     mockClient.changePassword.mockResolvedValue(undefined);
+    const renewed = { wipe: jest.fn() };
+    mockClient.renewImports.mockReturnValue(renewed);
     const until = new Date('2026-12-15T10:00:00Z');
     mockClient.deviceUnlockUntil.mockResolvedValue(until);
     mockClient.forgetOnDevice.mockResolvedValue(undefined);
@@ -3286,6 +3293,10 @@ describe('PasskeyDesk', () => {
       'correct horse battery',
     );
     expect(within(dialog).getByText('The password was changed.')).toBeInTheDocument();
+    // The imported seeds are re-wrapped under the new password: the session opens them with the new key from now on.
+    expect(mockClient.renewImports).toHaveBeenCalledWith(expect.objectContaining({ token: session.token }));
+    expect(getOpenPasskey()?.imports).toBe(renewed);
+    expect(renewed.wipe).not.toHaveBeenCalled();
     expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
 
     // The button under the form; the header button closes the same way.
@@ -3599,6 +3610,139 @@ describe('PasskeyDesk', () => {
     expect(keys.wipe).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the imported wallets from the settings and warns before blocking the only passkey of an import', async () => {
+    const imports = {
+      available: true,
+      list: jest.fn(async () => [{ id: 'one', createdAt: 'c', readable: true, name: 'Old wallet', wordCount: 12 }]),
+      onlySlotOf: jest.fn(async () => ['one']),
+      wipe: jest.fn(),
+    };
+    open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+    await renderDesk();
+    await click('Settings');
+    await click(/^Imported wallets/);
+    const sheet = screen.getByRole('dialog', { name: 'Imported wallets' });
+    expect(await within(sheet).findByText('Old wallet')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Imported wallets' })).not.toBeInTheDocument());
+
+    await click('Settings');
+    await click('Block passkey');
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'After this, DFX can no longer open these imported wallets: Old wallet.',
+    );
+    expect(imports.onlySlotOf).toHaveBeenCalledWith('slot-cred');
+  });
+
+  it('waits for the check of the imports before blocking, warns when it fails, and drops a late answer', async () => {
+    let answer: (ids: string[]) => void = () => undefined;
+    const imports = {
+      available: true,
+      list: jest.fn(async () => []),
+      onlySlotOf: jest.fn(() => new Promise<string[]>((resolve) => (answer = resolve))),
+      wipe: jest.fn(),
+    };
+    open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+    await renderDesk();
+    await click('Settings');
+    await click('Block passkey');
+    expect(screen.getByText('Checking imported wallets…')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    expect(screen.getByRole('button', { name: 'Block' })).toBeDisabled();
+    // The sheet closes before the answer: the answer belongs to no sheet any more.
+    await click('Cancel');
+    await act(async () => answer(['one']));
+    expect(screen.queryByText('Checking imported wallets…')).not.toBeInTheDocument();
+
+    imports.onlySlotOf.mockImplementation(() => Promise.reject(new Error('offline')));
+    await click('Settings');
+    await click('Block passkey');
+    expect(await screen.findByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
+  });
+
+  it('blocks Use another passkey and Block passkey while a payment of an imported wallet is being sent', async () => {
+    const imports = {
+      available: true,
+      list: jest.fn(async () => []),
+      onlySlotOf: jest.fn(async () => []),
+      wipe: jest.fn(),
+    };
+    const keys = ring();
+    open(keys, { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+    mockClient.revoke.mockResolvedValue(undefined);
+    const payments = paymentsOf(imports);
+    const sending = { kind: 'sending' as const, review: {} as never, settled: new Promise<void>(() => undefined) };
+    // As the imports sheet records a payment: the desk follows every start and end.
+    const start = () => act(async () => void (payments.set('one', sending), importPaymentsChanged()));
+    const end = () => act(async () => void (payments.delete('one'), importPaymentsChanged()));
+    await renderDesk();
+
+    // Opened while the payment runs (its sheet closed by a page change): both rows are disabled until it ends.
+    await start();
+    await click('Settings');
+    const settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeDisabled();
+    expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeDisabled();
+    await end();
+    expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeEnabled();
+
+    // A click that comes before the desk rendered the new payment does nothing either.
+    payments.set('one', sending);
+    fireEvent.click(within(settings).getByRole('button', { name: 'Use another passkey' }));
+    fireEvent.click(within(settings).getByRole('button', { name: 'Block passkey' }));
+    expect(getOpenPasskey()?.imports).toBe(imports);
+    expect(imports.wipe).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Block passkey' })).not.toBeInTheDocument();
+
+    // The block sheet opened before the payment: its Block waits as well.
+    payments.delete('one');
+    fireEvent.click(within(settings).getByRole('button', { name: 'Block passkey' }));
+    fireEvent.click(await screen.findByLabelText('I understand that this cannot be undone.'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Block' })).toBeEnabled());
+    payments.set('one', sending);
+    await click('Block');
+    expect(mockClient.revoke).not.toHaveBeenCalled();
+
+    // Once the payment ended, the block goes through.
+    payments.delete('one');
+    await click('Block');
+    expect(mockClient.revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no imported wallets and checks none before a block while the switch walletSeedImport is off', async () => {
+    const original = FeatureFlags.walletSeedImport;
+    FeatureFlags.walletSeedImport = false;
+    try {
+      const imports = { available: true, list: jest.fn(), onlySlotOf: jest.fn(), wipe: jest.fn() };
+      open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
+      await renderDesk();
+      await click('Settings');
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('button', { name: /^Imported wallets/ })).not.toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
+
+      // The block sheet is the one of before: no check, no note about imported wallets.
+      await click('Block passkey');
+      expect(screen.queryByText('Checking imported wallets…')).not.toBeInTheDocument();
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+      expect(screen.getByRole('button', { name: 'Block' })).toBeEnabled();
+      expect(imports.onlySlotOf).not.toHaveBeenCalled();
+      expect(imports.list).not.toHaveBeenCalled();
+    } finally {
+      FeatureFlags.walletSeedImport = original;
+    }
+  });
+
+  it('wipes the opened imports when the session ends', async () => {
+    const imports = { available: false, wipe: jest.fn() };
+    open(ring(), { imports: imports as unknown as OpenPasskey['imports'] });
+    await renderDesk();
+    await click('Settings');
+    await click('Use another passkey');
+    expect(imports.wipe).toHaveBeenCalledTimes(1);
   });
 
   describe('the last passkey', () => {
@@ -4580,7 +4724,7 @@ describe('PasskeyDesk', () => {
   });
 });
 
-// The switch walletPortfolio on (all environments): total, chart and asset list come from the pre-computed
+// The switch walletPortfolio on: total, chart and asset list come from the pre-computed
 // portfolio of wallet-api, read as soon as the session is open.
 describe('PasskeyDesk with the portfolio', () => {
   const mockGetPortfolio = jest.fn();
