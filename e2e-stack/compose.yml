@@ -60,8 +60,10 @@ services:
       # setting), and three for the payment links: PaymentLinkPayment is the request gate of the payment-link routes, Lightning the
       # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
       # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
+      # RealUnitCustomerExport is no payment-link process: it is the request gate of the RealUnit customer export
+      # (GET /v1/realunit/compliance/customers/export).
       # env/api.env carries the same list; change both together.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
@@ -105,7 +107,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
     networks:
       - sandbox
     depends_on:
@@ -140,7 +142,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
     networks:
       - sandbox
     depends_on:
@@ -429,8 +431,9 @@ services:
   # The hosted relying parties: the passkey wallet as it runs on stg-app.dfx.swiss and dev-app.dfx.swiss, and a
   # STG or DEV build on http://localhost against the hosted wallet-api (README, "Developing against STG";
   # specs/passkey-wallet-hosted.spec.ts; the DEV build also for specs/passkey-portfolio.spec.ts,
-  # specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts and
-  # specs/passkey-custom-fee.spec.ts). Per environment: wallet-api in that environment with its own
+  # specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts, specs/passkey-custom-fee.spec.ts,
+  # specs/passkey-fiat-values.spec.ts, specs/passkey-cancel.spec.ts and specs/passkey-tx-links.spec.ts). Per
+  # environment: wallet-api in that environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
@@ -663,9 +666,10 @@ services:
     healthcheck: *front-api-hosted-health
     restart: "no"
 
-  # The app built as scripts/build.sh stg and dev build it: API https://stg.api.dfx.swiss or
-  # https://dev.api.dfx.swiss, the public URL of that host, and its feature switches. Served on the hosted name
-  # through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
+  # The app built with the API and public URL scripts/build.sh stg and dev use: API https://stg.api.dfx.swiss or
+  # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the tests' own set
+  # (src/config/features/test.json, images/frontend/Dockerfile), never stg.json or dev.json. Served on the hosted
+  # name through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
   frontend-stg:
     build:
       context: ..
@@ -673,7 +677,6 @@ services:
       args:
         REACT_APP_API_URL: https://stg.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://stg-app.dfx.swiss
-        REACT_APP_FEATURE_ENV: stg
     networks:
       - sandbox
     healthcheck:
@@ -690,7 +693,6 @@ services:
       args:
         REACT_APP_API_URL: https://dev.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://dev-app.dfx.swiss
-        REACT_APP_FEATURE_ENV: dev
     networks:
       - sandbox
     healthcheck:

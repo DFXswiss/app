@@ -3,6 +3,7 @@ const path = require('path');
 const webpack = require('webpack');
 const { toWalletHtml } = require('./scripts/wallet-html');
 const { applyTailwind4 } = require('./scripts/tailwind-postcss');
+const { applyMapLibreUrlRule } = require('./scripts/maplibre-url');
 const version = require('./package.json').version;
 const widgetVersion = version.split('.').slice(0, 2).join('.');
 
@@ -75,6 +76,10 @@ function override(config, env) {
     include: path.resolve(__dirname, 'src'),
     use: [{ loader: require.resolve('wasm-loader'), options: {} }],
   });
+
+  // MapLibre's worker URL stays a plain `new URL(e, "<file url>")` (scripts/maplibre-url.js)
+  applyMapLibreUrlRule(config);
+
   config.experiments = {
     asyncWebAssembly: true,
   };
@@ -85,6 +90,16 @@ function override(config, env) {
   config.ignoreWarnings = [
     ...(config.ignoreWarnings || []),
     { module: /node_modules/, message: /Failed to parse source map/ },
+    // viem 2.5x lists its Tempo chains in `viem/chains`, which `@wagmi/core/chains` re-exports, and they reach ox's
+    // salt mining (`mineSaltAsync` of ox/tempo/VirtualMaster.js). Its worker pool loads `node:worker_threads` through
+    // `import(id)` with the name in a variable, which webpack cannot resolve and reports as a critical dependency. That
+    // import runs only under Node.js (`isNode`) when `mineSaltAsync` is called, and neither viem nor this app calls it
+    // (the app uses no Tempo feature), so the warning of exactly this module is ignored.
+    {
+      module:
+        /node_modules[\\/]viem[\\/]node_modules[\\/]ox[\\/]_esm[\\/]tempo[\\/]internal[\\/]virtualMasterPool\.js$/,
+      message: /Critical dependency: the request of a dependency is an expression/,
+    },
   ];
 
   // react-scripts builds src/service-worker.ts with workbox's InjectManifest in every production build. The widget

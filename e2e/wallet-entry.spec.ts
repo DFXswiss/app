@@ -55,6 +55,11 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    // wallet-api's merged history is off here (403 WalletFeatureDisabled), so the desk keeps its Bitcoin history.
+    if (path === '/v1/wallet/dfx-link' || path.startsWith('/v1/wallet/history')) {
+      const refusal = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
+      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify(refusal) });
+    }
     return fulfillJson(route, []);
   });
 
