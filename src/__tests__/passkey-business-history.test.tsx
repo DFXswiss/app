@@ -29,6 +29,8 @@ import PasskeyBusinessHistory, {
   EXPORT_ERROR,
   EXPORT_SCOPE_HINT,
   HISTORY_LOAD_ERROR,
+  PasskeyCoinTrackingExport,
+  useBusinessClient,
 } from '../components/home/wallet/passkey-business-history';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -69,10 +71,18 @@ function client(patch: Partial<BusinessHistoryClient> = {}): jest.Mocked<Busines
 const onOpen = jest.fn();
 const fallback = <p>Bitcoin history</p>;
 
-async function show() {
+// The exports as the wallet settings show them: with the history client of the open session, as the desk hands it over.
+function SessionExport() {
+  const { client } = useBusinessClient();
+  return client ? <PasskeyCoinTrackingExport client={client} /> : null;
+}
+
+// `withExport`: the exports beside the list; the home list itself shows none (they are in the wallet settings).
+async function show(withExport = false) {
   const view = render(
     <MemoryRouter>
       <PasskeyBusinessHistory onOpen={onOpen} fallback={fallback} />
+      {withExport && <SessionExport />}
     </MemoryRouter>,
   );
   await act(async () => undefined);
@@ -148,7 +158,9 @@ describe('PasskeyBusinessHistory', () => {
     await show();
 
     expect(screen.getByText('No transactions yet.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
+    // The exports are in the wallet settings, not on the home list.
+    expect(screen.queryByRole('button', { name: /Export/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
   });
 
   it('says that the history holds only the chain transactions while the DFX account is not linked', async () => {
@@ -461,7 +473,7 @@ describe('PasskeyBusinessHistory', () => {
     });
     mockUseWalletApi.mockReturnValue(api);
 
-    await show();
+    await show(true);
     expect(screen.getByText(EXPORT_SCOPE_HINT)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' }));
     expect(screen.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
@@ -484,7 +496,7 @@ describe('PasskeyBusinessHistory', () => {
     const api = client({ getCoinTrackingExport: jest.fn().mockReturnValueOnce(pending.promise) });
     mockUseWalletApi.mockReturnValue(api);
 
-    await show();
+    await show(true);
     fireEvent.click(screen.getByRole('button', { name: 'Export without the DFX account (CSV)' }));
     expect(screen.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeDisabled();
@@ -506,7 +518,7 @@ describe('PasskeyBusinessHistory', () => {
     const api = client({ getCoinTrackingExport: jest.fn().mockResolvedValue(file) });
     mockUseWalletApi.mockReturnValue(api);
 
-    await show();
+    await show(true);
 
     expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
     expect(api.getHistory).toHaveBeenCalledWith({ limit: 20 });

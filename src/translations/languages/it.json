@@ -687,6 +687,7 @@
     "The export could not be downloaded. Try again.": "Non è stato possibile scaricare l'esportazione. Riprova.",
     "Loading transactions…": "Caricamento delle transazioni…",
     "Preparing the export…": "Preparazione dell'esportazione…",
+    "Export": "Esportazione",
     "Export for CoinTracking (CSV)": "Esportazione per CoinTracking (CSV)",
     "Export without the DFX account (CSV)": "Esportazione senza il conto DFX (CSV)",
     "If your DFX account is already connected to CoinTracking, use the export without the DFX account, so nothing is counted twice.": "Se il tuo conto DFX è già collegato a CoinTracking, usa l'esportazione senza il conto DFX, così nulla viene contato due volte.",
