@@ -16,6 +16,7 @@ import { emitWalletEvent, injectWallet, type WalletAnswer } from './fixtures/inj
 import {
   apiDelete,
   apiGet,
+  autofill,
   cleanupCreatedData,
   createBuy,
   createPaymentLink,
@@ -1134,6 +1135,58 @@ test.describe('Payment links / routes / invoice', () => {
 
     // `<account>_<external ID>` in lower case with every space replaced; the browser may add the extension
     expect(filename.replace(/\.png$/, '')).toBe(`${accountId}_e2e_shop_till_${suffix}`);
+  });
+
+  // The API keeps what the merchant enters for a link in payment_link.config as JSON, the recipient's country as its
+  // symbol under recipient.address.country (backend payment-link.service.ts update -> updatePaymentLinkInternal ->
+  // getMergedConfig / configToString: `JSON.stringify(config)`).
+  test('/routes: Edit recipient shows the hint for an unknown country and stores one autofilled in French', async ({
+    page,
+  }) => {
+    const user = await createUser({
+      tag: 'pl-routes-recipient',
+      language: 'EN',
+      kycLevel: 30,
+      completePersonalData: true,
+    });
+    const pl = await createPaymentLink(user.jwt, { tag: 'pl-routes-recipient', label: 'e2e-routes-recipient-label' });
+    await waitForRow(`SELECT id FROM payment_link WHERE id = $1`, [pl.paymentLinkId]);
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.getByText('e2e-routes-recipient-label', { exact: true }).click();
+    // the owner's view shows the account's own data as the recipient; the row opens with its chevron
+    await page.getByText('Recipient', { exact: true }).first().locator('xpath=..').getByRole('img').click();
+    await page.getByRole('button', { name: 'Edit recipient', exact: true }).click();
+
+    const country = page.locator('input[name="country"]');
+    await expect(country).toBeVisible({ timeout: 15000 });
+    await autofill(country, 'Allemagn');
+    await expect(page.getByText('Please select a country from the list', { exact: true })).toBeVisible();
+
+    await autofill(country, 'Allemagne');
+    await expect(page.getByText('Please select a country from the list', { exact: true })).toHaveCount(0);
+    const save = page.getByRole('button', { name: 'Save', exact: true });
+    await expect(save).toBeEnabled({ timeout: 15000 });
+    const stored = page.waitForResponse(
+      (r) => r.request().method() === 'PUT' && new URL(r.url()).pathname.startsWith('/v1/paymentLink'),
+    );
+    await save.click();
+    expect((await stored).ok()).toBe(true);
+    await expect(country).toBeHidden({ timeout: 15000 });
+
+    await expect
+      .poll(
+        async () => {
+          const row = await queryOne<{ config: string | null }>(`SELECT config FROM payment_link WHERE id = $1`, [
+            pl.paymentLinkId,
+          ]);
+          return row?.config
+            ? (JSON.parse(row.config) as { recipient?: { address?: { country?: string } } }).recipient?.address?.country
+            : null;
+        },
+        { timeout: 15000, message: 'payment_link.config must carry the recipient country after Save' },
+      )
+      .toBe('DE');
   });
 
   test('/routes: a refused default configuration save stays in its form with the error, the next save is stored', async ({

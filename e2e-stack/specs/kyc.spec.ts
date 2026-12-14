@@ -726,6 +726,58 @@ test.describe('KYC area e2e', () => {
     expect(row).toBeUndefined();
   });
 
+  // An organization account shows a second address with its own country, from the organization countries of the API
+  // (`kycOrganizationAllowed`, the column dfxOrganizationEnable). The stack's seed opens no country for organizations
+  // (backend migration/seed/country.csv), so every text names no country of that list here: the form names the reason
+  // and the API stores nothing. A stored organization country is a declared deviation (docs/test-architecture.md).
+  test('/kyc personal data names the reason for an organization country outside the list and stores nothing', async ({
+    page,
+  }) => {
+    const user = await createUser({ tag: 'kyc-organization-country', kycLevel: 0, language: 'EN' });
+    const hash = await kycHashOf(user.userDataId);
+
+    await page.goto(`/kyc?code=${hash}&step=PersonalData`);
+    await expect(page.getByText('Account Type', { exact: true })).toBeVisible({ timeout: 25000 });
+    await page.getByText('Select...').first().click();
+    await page.getByText('Organization / company', { exact: true }).click();
+    await expect(page.getByText('Organization Information', { exact: true })).toBeVisible();
+
+    // the personal address comes first, the organization's address second; their fields share the autocomplete names
+    await page.locator('input[name="firstname"]').fill('E2EOrganization');
+    await page.locator('input[name="lastname"]').fill('E2ECountry');
+    await page.locator('input[name="street"]').nth(0).fill('Bahnhofstrasse');
+    await page.locator('input[name="house-number"]').nth(0).fill('1');
+    await page.locator('input[name="zip"]').nth(0).fill('8001');
+    await page.locator('input[name="city"]').nth(0).fill('Zurich');
+    await autofill(page.locator('input[name="country"]').nth(0), 'Schweiz');
+    await page.locator('input[name="phone"]').fill('+41791234567');
+
+    await page.locator('input[name="organization-name"]').fill('E2E Country AG');
+    await page.locator('input[name="street"]').nth(1).fill('Friedrichstrasse');
+    await page.locator('input[name="house-number"]').nth(1).fill('2');
+    await page.locator('input[name="zip"]').nth(1).fill('10117');
+    await page.locator('input[name="city"]').nth(1).fill('Berlin');
+    // Germany in Italian: a name the field takes for a country of its list, which Germany is not for organizations here
+    const organizationCountry = page.locator('input[name="country"]').nth(1);
+    await autofill(organizationCountry, 'Germania');
+    await expect(page.getByText('Please select a country from the list', { exact: true })).toBeVisible();
+
+    // Next stays enabled, names the reason and sends nothing
+    const next = page.getByRole('button', { name: 'Next' });
+    await expect(next).toBeEnabled();
+    await next.click();
+    await expect(page.getByText('Please complete the marked fields.', { exact: true })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    const untouched = await queryOne<{
+      firstname: string | null;
+      organizationCountryId: number | null;
+      organizationId: number | null;
+    }>(`SELECT firstname, "organizationCountryId", "organizationId" FROM user_data WHERE id = $1`, [user.userDataId]);
+    expect(untouched?.firstname ?? null).not.toBe('E2EOrganization');
+    expect(untouched?.organizationCountryId ?? null).toBeNull();
+    expect(untouched?.organizationId ?? null).toBeNull();
+  });
+
   // The API opens NationalityData only after the earlier ladder steps; the open step is the starting state.
   test('/kyc nationality names the reason on Next and stores a nationality autofilled in French', async ({ page }) => {
     const user = await createUser({ tag: 'kyc-nationality', kycLevel: 0, language: 'EN', completePersonalData: true });
@@ -812,11 +864,13 @@ test.describe('KYC area e2e', () => {
     await next.click();
 
     await waitForStepResult(step.kycStepId);
+    // the API stores the managing director as the account and the customer as the related account
+    // (backend kyc.service.ts createRelatedUserData -> createUserDataRelationInternal(beneficialOwner, user, ...))
     const director = await waitForRow<{ id: number; symbol: string }>(
       `SELECT ud.id, c.symbol FROM user_data_relation r
-       JOIN user_data ud ON ud.id = r."relatedAccountId"
+       JOIN user_data ud ON ud.id = r."accountId"
        JOIN country c ON c.id = ud."countryId"
-       WHERE r."accountId" = $1 AND r.relation = 'ControlHolder' AND ud.firstname = $2`,
+       WHERE r."relatedAccountId" = $1 AND r.relation = 'ControlHolder' AND ud.firstname = $2`,
       [user.userDataId, 'E2EDirector'],
       20000,
     );
