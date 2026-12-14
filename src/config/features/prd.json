@@ -21,7 +21,7 @@
   "walletBitcoinCancel": true,
   "walletOfflineView": false,
   "walletOpaqueTxIds": false,
-  "lastPasskeyWarning": false,
+  "lastPasskeyWarning": true,
   "walletPendingInvite": false,
   "walletSeedImport": false,
   "staffHardwareKey": true,
