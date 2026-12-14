@@ -335,7 +335,8 @@ jest.mock('../components/error-hint', () => ({
 }));
 jest.mock('../components/exchange-rate', () => ({
   ExchangeRate: () => <div data-testid="exchange-rate" />,
-  UnavailableFeeDisclosure: () => null,
+  // The wallet design's rate card without a quote: "Exchange rate —".
+  UnavailableFeeDisclosure: () => <div data-testid="exchange-rate-unavailable" />,
 }));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
@@ -1976,8 +1977,9 @@ describe('SellScreen', () => {
     const WALLET_LOGIN = 'bc1qwalletloginaddress';
     const DEPOSIT = 'bc1qdfxdepositaddress';
 
-    function renderWallet() {
-      return render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+    function renderWallet(walletDesign = false) {
+      const form = <SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />;
+      return render(walletDesign ? <WalletDesignProvider enabled>{form}</WalletDesignProvider> : form);
     }
 
     beforeEach(() => {
@@ -2381,6 +2383,29 @@ describe('SellScreen', () => {
       expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.00038181 }));
     });
 
+    it('checks the shown quote again when the wallet balance arrives after it', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      let answerBalance: (balances: unknown) => void = () => undefined;
+      mockGetBalances.mockReturnValue(new Promise((resolve) => (answerBalance = resolve)));
+      renderWallet();
+      await flushQuote();
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.001');
+      expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+
+      await act(async () => {
+        answerBalance([{ asset: btc, amount: 0.00038181 }]);
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+        'Entered amount is higher than available balance of {{amount}} {{asset}}',
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+    });
+
     it.each([
       [
         'the text of its code',
@@ -2403,8 +2428,10 @@ describe('SellScreen', () => {
       async (_name, refusal, text) => {
         mockCanSendTransaction.mockReturnValue(true);
         mockSendTransaction.mockRejectedValue(refusal);
-        renderWallet();
+        // The wallet's own design, where a hidden quote leaves the rate card with "Exchange rate —".
+        renderWallet(true);
         await flushQuote();
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
         await act(async () => {
           screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
           await Promise.resolve();
@@ -2413,8 +2440,9 @@ describe('SellScreen', () => {
         expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
         expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
         expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-        // The quote with its rate and the confirmation stay: nothing was sent.
+        // The quote with its rate and the confirmation stay: nothing was sent, so the rate card keeps its rate.
         expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        expect(screen.queryByTestId('exchange-rate-unavailable')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeInTheDocument();
 
         // A new amount asks for a new quote, which clears the cause.

@@ -519,6 +519,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     };
   }, [useDebounce(validatedData, 500), retryToken]);
 
+  // The balances can arrive after the quote (the passkey wallet asks wallet-api for its own): check the shown quote
+  // against them again, so an amount above the balance is caught whichever answer came first.
+  useEffect(() => {
+    if (paymentInfo) validateSell(paymentInfo);
+  }, [balances]);
+
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
     setKycError(undefined);
