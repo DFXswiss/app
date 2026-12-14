@@ -245,9 +245,11 @@ function HomeScreenContent(): JSX.Element {
   // blockchain has to be one of the session, without one the session needs an address. It replaces the page, so
   // Back leaves the app instead of returning here, and it goes to the service itself, never to an older return
   // path. A sign-in that is under way continues through start().
-  const sessionFitsLink = appParams.blockchain
-    ? session?.blockchains.includes(appParams.blockchain as Blockchain)
-    : session?.address != null;
+  const sessionFitsLink =
+    pageTarget != null &&
+    (appParams.blockchain
+      ? session?.blockchains.includes(appParams.blockchain as Blockchain)
+      : session?.address != null);
   const skipTarget =
     !specialMode &&
     isInitialized &&
