@@ -388,7 +388,7 @@ describe('ConnectPasskey', () => {
     });
   });
 
-  // walletBusinessHistory and walletBitcoinCancel on (dev, loc), with wallet-api serving the merged history: the
+  // walletBusinessHistory and walletBitcoinCancel on, with wallet-api serving the merged history: the
   // payment page and Cancel payment of Outgoing payments stay reachable, and a history entry keeps its own page.
   describe('the transaction page with the merged history served', () => {
     const TXID = 'a'.repeat(64);
