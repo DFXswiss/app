@@ -1,0 +1,449 @@
+/**
+ * Reload of the passkey wallet on every wallet page, for a PRF and a password account, against the real wallet-api
+ * (switch `walletReload` of the app, wallet-api's `sessionReloadSecret`; CONTRIBUTING.md, "Reload of the passkey wallet"
+ * and "Password wallets are equal to PRF wallets"). passkey-reload.spec.ts covers the reload of /wallet for a PRF
+ * account, the kept entry, the offline copy beside it and a session that ended; this file adds the wallet pages, the
+ * password account, the tabs, the lock and the outages.
+ *
+ * The cases run on the DEV build of the app (http://localhost:3003) against wallet-api in DEV behind front-api-dev, the
+ * one wallet-api of the harness with `sessionReloadSecret` and `passwordWallet` on. A PRF account uses the virtual
+ * authenticator with PRF, a password account the one without (fixtures/password-wallet.ts), with or without "Keep the
+ * wallet unlocked on this device" as the case says.
+ *
+ * Covered (docs/passkey-wallet-scenarios.md): PW-RL-008 and PW-XI-001 (a reload, and a new load, of /wallet,
+ * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
+ * transaction page keep the open wallet on the same page, without a passkey prompt; PRF and password), PW-RL-004
+ * (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page), PW-RL-010 without
+ * the 15 minutes (a new tab after the last one closed opens the kept wallet), the second tab (other-tab view), PW-RL-003
+ * and PW-RL-006 for a password account (a session wallet-api ended: the login, the entry gone), PW-RL-009 (the idle lock
+ * removes the entry: a reload shows the login), a reload with wallet-api unreachable (PRF and password kept: the copy
+ * read-only; password not kept: the login, no copy; the wallet opens once wallet-api answers), a reload while a payment
+ * is being entered (nothing is sent; the open wallet shows the send page again), and a reload while the browser is
+ * offline together with the offline view (the app shell of the installable app serves the page, the copy shows).
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: in wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its 12
+ * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine.
+ *
+ * Not covered here: a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007; wallet-link of the harness
+ * can only cut the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it), a reload
+ * secret wallet-api refuses for a live session on the DEV build (PW-RL-002 runs on the loc app, whose wallet-api has
+ * `sessionReloadSecret` off: passkey-wallet.spec.ts › without a reload secret from wallet-api a reload asks for the passkey
+ * again), and a DFX logout on another page (PW-RL-011).
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import {
+  backToDesk,
+  countPasskeySignIns,
+  expectDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  registerWallet,
+  reloadUntilShown,
+  walletPage,
+} from './fixtures/passkey-wallet';
+import {
+  PASSWORD,
+  PASSWORD_ENV,
+  registerPasswordWallet,
+  submitPassword,
+  switchOn,
+  UNLOCK_HEADING,
+} from './fixtures/password-wallet';
+import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import {
+  outgoingTransactions,
+  setWalletApiReachable,
+  waitFor,
+  waitForChainTip,
+  walletAccountOfCredential,
+  walletDb,
+} from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+const ENV = PASSWORD_ENV;
+
+type Kind = 'prf' | 'password kept' | 'password not kept';
+
+/** A new wallet of `kind` on the DEV build, open on the desk: its origin, account and receive address. */
+async function openWalletOf(
+  page: Page,
+  kind: Kind,
+  name: string,
+): Promise<{ origin: string; accountId: string; address: string }> {
+  let origin: string;
+  let accountId: string;
+  if (kind === 'prf') {
+    await allowHostedNames(page);
+    const device = await installPrfAuthenticator(page);
+    origin = await ensureLocalBuildPage(ENV);
+    await openWalletAt(page, origin);
+    await registerWallet(page, name);
+    const credentialId = await device.onlyCredentialId();
+    const account = await waitFor(
+      'wallet-api in DEV to store the passkey',
+      () => walletAccountOfCredential(credentialId, ENV),
+      (row) => row !== undefined,
+    );
+    accountId = account!.wallet_account_id;
+  } else {
+    ({ origin, accountId } = await registerPasswordWallet(page, name, { keepUnlocked: kind === 'password kept' }));
+  }
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  return { origin, accountId, address };
+}
+
+/** The wallet pages a load can land on, each with what shows when the open wallet is there. */
+const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
+  { path: '/wallet', shows: (page) => expectDesk(page) },
+  {
+    path: '/wallet/receive',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Receive').getByTestId('passkey-receive-address')).toBeVisible({ timeout: 30_000 });
+    },
+  },
+  {
+    path: '/wallet/receive/address',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Receive Bitcoin to my address')).toBeVisible({ timeout: 30_000 });
+    },
+  },
+  {
+    path: '/wallet/send',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+    },
+  },
+  {
+    path: '/wallet/send/address',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Send Bitcoin to an address')).toBeVisible({ timeout: 30_000 });
+    },
+  },
+  {
+    path: '/wallet/buy',
+    shows: async (page) => {
+      await expect(walletPage(page, 'Buy').getByRole('heading', { name: 'You spend' })).toBeVisible({
+        timeout: 60_000,
+      });
+    },
+  },
+  {
+    path: '/wallet/sell',
+    shows: async (page) => {
+      const sell = walletPage(page, 'Sell');
+      await expect(sell.getByRole('heading', { level: 1, name: 'Sell' })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('passkey-trade-locked')).toHaveCount(0);
+    },
+  },
+];
+
+/** The page shows the open wallet: no login, no password step, and `shows` of the page. */
+async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
+  await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}(\\?|$)`), { timeout: 30_000 });
+  await shows(page);
+  await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
+}
+
+/** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
+async function keptEntry(page: Page): Promise<string | undefined> {
+  return page.evaluate(
+    () =>
+      new Promise<string | undefined>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (db.objectStoreNames.length === 0) return resolve(undefined);
+          const all = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]).getAll();
+          all.onerror = () => reject(all.error);
+          all.onsuccess = () => {
+            const found = (all.result as unknown[])
+              .map((row) => (row as { value?: unknown }).value ?? row)
+              .find((value) => typeof (value as { token?: unknown })?.token === 'string') as
+              { token: string } | undefined;
+            resolve(found?.token);
+          };
+        };
+      }),
+  );
+}
+
+/** A payment to the wallet, mined; the history row is opened and the transaction page's path returned. */
+async function transactionPage(page: Page, address: string): Promise<string> {
+  await payTo(address, 50_000);
+  await mineBlocks(1);
+  await waitForChainTip(await blockCount(), 60_000, ENV);
+  const row = page
+    .getByRole('region', { name: 'History' })
+    .getByRole('button')
+    .filter({ hasText: /Received/ });
+  await reloadUntilShown(page, row.filter({ hasNotText: /Unconfirmed|Pending|Processing/ }), 180_000);
+  await row.first().click();
+  await expect(page).toHaveURL(/\/wallet\/tx\/.+/);
+  await expect(page.getByRole('heading', { level: 1, name: /^Received/ })).toBeVisible({ timeout: 30_000 });
+  return new URL(page.url()).pathname;
+}
+
+test.describe('Passkey wallet reload on every page, PRF and password', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test.afterEach(async ({ context }, testInfo) => {
+    await context.setOffline(false);
+    if (testInfo.status === testInfo.expectedStatus) return;
+    for (const [index, open] of context.pages().entries()) {
+      const text = await open
+        .locator('body')
+        .innerText()
+        .catch(() => '(closed)');
+      console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
+    }
+  });
+
+  for (const kind of ['prf', 'password kept'] as const) {
+    test(`${kind}: a load and a reload of every wallet page keep the open wallet on that page, without a passkey prompt`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      expect(switchOn('walletReload'), 'this case covers walletReload').toBe(true);
+      const { origin, address } = await openWalletOf(page, kind, `E2E reload pages ${kind}`);
+      const txPath = await transactionPage(page, address);
+      const signIns = countPasskeySignIns(page);
+      for (const { path, shows } of [
+        ...PAGES,
+        {
+          path: txPath,
+          shows: async (open: Page) => {
+            await expect(open.getByRole('heading', { level: 1, name: /^Received/ })).toBeVisible({ timeout: 30_000 });
+          },
+        },
+      ]) {
+        await page.goto(`${origin}${path}`);
+        await expectOpenOn(page, path, shows);
+        await page.reload();
+        await expectOpenOn(page, path, shows);
+      }
+      expect(signIns()).toBe(0);
+      // The receive address after all of it is the wallet's own: the keys came back with the restore.
+      await page.goto(`${origin}/wallet`);
+      await expectDesk(page);
+      expect(await openReceiveAddress(page)).toBe(address);
+    });
+  }
+
+  test('password not kept: a reload asks for the password and then shows the same page, nothing of the seed is kept', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const { origin, address } = await openWalletOf(page, 'password not kept', 'E2E reload password step');
+    await page.goto(`${origin}/wallet/send`);
+    await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
+    // The entry holds the session, not the seed and no data key.
+    const token = await keptEntry(page);
+    expect(token).toBeDefined();
+    const stored = await page.evaluate(() => JSON.stringify({ ...window.localStorage, ...window.sessionStorage }));
+    expect(stored).not.toContain(PASSWORD);
+
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+    expect(signIns()).toBe(0);
+    await submitPassword(page, PASSWORD);
+    await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
+    await page.goto(`${origin}/wallet`);
+    await expectDesk(page);
+    expect(await openReceiveAddress(page)).toBe(address);
+  });
+
+  for (const kind of ['prf', 'password kept', 'password not kept'] as const) {
+    test(`${kind}: a new tab after the last one closed opens the kept wallet; a second tab while it is open shows the other-tab view`, async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(300_000);
+      const { origin, address } = await openWalletOf(page, kind, `E2E reload tabs ${kind}`);
+
+      // A second tab while the first holds the wallet: nothing reopens there.
+      const second = await context.newPage();
+      await allowHostedNames(second);
+      const secondSignIns = countPasskeySignIns(second);
+      await second.goto(`${origin}/wallet?lang=en`);
+      await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(second.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      expect(secondSignIns()).toBe(0);
+      await second.close();
+
+      // The tab closes; a new tab of the same browser opens the kept wallet (a password account without "Keep the
+      // wallet unlocked" asks for its password there).
+      await page.close();
+      const next = await context.newPage();
+      await allowHostedNames(next);
+      const signIns = countPasskeySignIns(next);
+      await next.goto(`${origin}/wallet/receive?lang=en`);
+      if (kind === 'password not kept') {
+        await expect(next.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+        await submitPassword(next, PASSWORD);
+      }
+      await expectOpenOn(next, '/wallet/receive', PAGES[1].shows);
+      expect(signIns()).toBe(0);
+      await expect(walletPage(next, 'Receive').getByTestId('passkey-receive-address')).toHaveAttribute(
+        'aria-label',
+        address,
+        { timeout: 30_000 },
+      );
+    });
+  }
+
+  test('password kept: a session wallet-api ended is not opened by a reload; the login shows, the entry is gone, and the passkey opens the wallet without the password', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const { accountId } = await openWalletOf(page, 'password kept', 'E2E reload ended session');
+    expect(await keptEntry(page)).toBeDefined();
+    await walletDb(`UPDATE wallet_session SET expires_at = now() WHERE wallet_account_id = $1`, [accountId], ENV);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await keptEntry(page)).toBeUndefined();
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expectDesk(page);
+  });
+
+  for (const kind of ['prf', 'password kept'] as const) {
+    test(`${kind}: the idle lock removes the kept entry, and a reload after it shows the login`, async ({ page }) => {
+      test.setTimeout(240_000);
+      await page.clock.install();
+      const { accountId } = await openWalletOf(page, kind, `E2E reload idle ${kind}`);
+      expect(await keptEntry(page)).toBeDefined();
+      await page.clock.runFor('16:00');
+      await expect(
+        page.getByText('Your wallet was locked after 15 minutes without activity.', { exact: true }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeUndefined();
+      await waitFor(
+        'the session to end on wallet-api',
+        () =>
+          walletDb<{ live: number }>(
+            `SELECT count(*)::int AS live FROM wallet_session WHERE wallet_account_id = $1 AND revoked_at IS NULL`,
+            [accountId],
+            ENV,
+          ),
+        (rows) => rows[0].live === 0,
+        30_000,
+      );
+      const signIns = countPasskeySignIns(page);
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      expect(signIns()).toBe(0);
+    });
+  }
+
+  for (const kind of ['password kept', 'password not kept'] as const) {
+    test(`${kind}: a reload while wallet-api cannot be reached shows ${
+      kind === 'password kept' ? 'the kept copy read-only' : 'the login and no copy'
+    }, and once it answers the wallet opens`, async ({ page }) => {
+      test.setTimeout(300_000);
+      expect(switchOn('walletOfflineView'), 'this case covers walletOfflineView').toBe(true);
+      await openWalletOf(page, kind, `E2E reload outage ${kind}`);
+      await setWalletApiReachable(false, ENV);
+      try {
+        await page.reload();
+        const notice = page.getByTestId('passkey-offline');
+        if (kind === 'password kept') {
+          await expect(notice).toBeVisible({ timeout: 60_000 });
+          await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
+          await page.getByRole('button', { name: 'Send', exact: true }).click();
+          expect(new URL(page.url()).pathname).toBe('/wallet');
+        } else {
+          await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+          await expect(notice).toHaveCount(0);
+        }
+        // The entry stays for the next load.
+        expect(await keptEntry(page)).toBeDefined();
+      } finally {
+        await setWalletApiReachable(true, ENV);
+      }
+      await page.reload();
+      if (kind === 'password not kept') {
+        await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+        await submitPassword(page, PASSWORD);
+      }
+      await expectDesk(page);
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+    });
+  }
+
+  for (const kind of ['prf', 'password kept'] as const) {
+    test(`${kind}: a reload while a payment is being entered sends nothing and shows the send page of the open wallet again`, async ({
+      page,
+    }) => {
+      test.setTimeout(300_000);
+      const { origin, accountId } = await openWalletOf(page, kind, `E2E reload send ${kind}`);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Enter address' });
+      await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(await receiverAddress());
+      await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+      const amount = page.getByTestId('passkey-send-amount');
+      await expect(amount).toBeVisible();
+      const unit = switchOn('walletBtcAmount') ? 'Amount (BTC)' : 'Amount (sats)';
+      await amount.getByLabel(unit).fill(switchOn('walletBtcAmount') ? '0.0001' : '10000');
+      const path = new URL(page.url()).pathname;
+      expect(path.startsWith('/wallet/send')).toBe(true);
+
+      const signIns = countPasskeySignIns(page);
+      await page.reload();
+      await expect(page).toHaveURL(new RegExp(`${origin}/wallet/send`));
+      await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+      await expect(walletPage(page, 'Send').or(walletPage(page, 'Send Bitcoin to an address'))).toBeVisible({
+        timeout: 30_000,
+      });
+      expect(signIns()).toBe(0);
+      expect(await outgoingTransactions(accountId, ENV)).toEqual([]);
+    });
+  }
+
+  test('password kept: a reload while the browser is offline loads from the app shell and shows the kept copy; back online the wallet opens', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    expect(switchOn('pwaAppShell'), 'this case covers the offline reload through the app shell (pwaAppShell)').toBe(
+      true,
+    );
+    expect(switchOn('walletOfflineView'), 'this case covers walletOfflineView').toBe(true);
+    const { origin } = await openWalletOf(page, 'password kept', 'E2E reload offline');
+    // The app shell's service worker controls the page after the first load: a second load runs under it.
+    await page.goto(`${origin}/wallet?lang=en`);
+    await expectDesk(page);
+    await expect
+      .poll(() => page.evaluate(() => navigator.serviceWorker?.controller !== null), { timeout: 30_000 })
+      .toBe(true);
+
+    await context.setOffline(true);
+    await page.reload();
+    const notice = page.getByTestId('passkey-offline');
+    await expect(notice).toBeVisible({ timeout: 60_000 });
+    await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
+    await expect(notice).toContainText('You are offline.');
+
+    await context.setOffline(false);
+    await expect(notice).toHaveCount(0, { timeout: 60_000 });
+    await expectDesk(page);
+  });
+});
