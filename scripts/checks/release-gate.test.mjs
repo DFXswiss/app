@@ -285,7 +285,8 @@ const RECORDED_TEXT = 'recorded as passed';
 const NOT_RECORDED_TEXT = 'not recorded yet';
 const startText = (file) =>
   `not started - start by hand: gh workflow run ${file} --ref staging${
-    { 'full-stack-e2e.yml': ' -f branch=staging', 'pr-review-bot.yml': ` -f pr_number=${PR} -f base_ref=main` }[file] ?? ''
+    { 'full-stack-e2e.yml': ' -f branch=staging', 'pr-review-bot.yml': ` -f pr_number=${PR} -f base_ref=main` }[file] ??
+    ''
   }`;
 // The statuses a run of the passing world sets, as the combined status of the commit lists them afterwards.
 const passingStatuses = () => [
@@ -344,9 +345,7 @@ export const CASES = [
     name: 'a failed newest run fails its item with its conclusion and link',
     world: withRun('visual.yml', [run(101, { conclusion: 'failure' })]),
     final: 'failure',
-    items: [
-      status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(101)),
-    ],
+    items: [status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(101))],
   },
   ...['cancelled', 'timed_out', 'skipped', 'startup_failure'].map((conclusion) => ({
     name: `a newest run that ended ${conclusion} fails its item`,
@@ -1434,7 +1433,10 @@ function judge(c, got) {
     if (!SAFE_TEXT.test(s.description ?? '') || s.description.length > 140) {
       problems.push(`a description that is not fixed text of at most 140 characters: ${JSON.stringify(s.description)}`);
     }
-    if (s.target_url !== RUN_URL && !/^https:\/\/github\.com\/DFXswiss\/app\/actions\/runs\/[0-9]+$/.test(s.target_url)) {
+    if (
+      s.target_url !== RUN_URL &&
+      !/^https:\/\/github\.com\/DFXswiss\/app\/actions\/runs\/[0-9]+$/.test(s.target_url)
+    ) {
       problems.push(`a link that is no run of this repository: ${s.target_url}`);
     }
   }
@@ -1460,14 +1462,16 @@ function judge(c, got) {
         : items.some((s) => s.state === 'failure')
           ? 'failure'
           : 'pending';
-      if (overall.state !== expected) problems.push(`the overall status is ${overall.state}, its items say ${expected}`);
+      if (overall.state !== expected)
+        problems.push(`the overall status is ${overall.state}, its items say ${expected}`);
     }
   }
   if (c.missing) {
     const want = missingItem(c.missing);
     const item = byContext(want.context)[0];
     if (!item || item.state === 'success') problems.push(`${want.context} is ${item?.state ?? 'not posted'}`);
-    if (want.state && item?.state !== want.state) problems.push(`${want.context} is ${item?.state}, expected ${want.state}`);
+    if (want.state && item?.state !== want.state)
+      problems.push(`${want.context} is ${item?.state}, expected ${want.state}`);
     if (want.description && item?.description !== want.description) {
       problems.push(`${want.context} says "${item?.description}", expected "${want.description}"`);
     }
@@ -1478,7 +1482,8 @@ function judge(c, got) {
   for (const want of c.items ?? []) {
     const item = byContext(want.context)[0];
     for (const key of ['state', 'description', 'target_url']) {
-      if (item?.[key] !== want[key]) problems.push(`${want.context} ${key} is "${item?.[key]}", expected "${want[key]}"`);
+      if (item?.[key] !== want[key])
+        problems.push(`${want.context} ${key} is "${item?.[key]}", expected "${want[key]}"`);
     }
   }
   if (c.posts !== undefined && got.statuses.length !== c.posts) {
@@ -1493,7 +1498,9 @@ function judge(c, got) {
   const cancelAt = got.requests.findIndex(([method, target]) => method === 'POST' && target === CANCEL);
   const sleepAt = got.requests.findIndex(([method]) => method === 'SLEEP');
   if (c.cancel) {
-    const overallAt = got.requests.findIndex(([method, , fields]) => method === 'POST' && fields?.includes(`|context=${CONTEXT}|`));
+    const overallAt = got.requests.findIndex(
+      ([method, , fields]) => method === 'POST' && fields?.includes(`|context=${CONTEXT}|`),
+    );
     if (cancelAt < 0) problems.push('the run did not cancel itself');
     if (sleepAt < cancelAt) problems.push('the run did not wait for its cancellation');
     if (overall && overallAt > cancelAt) problems.push('the run cancelled itself before it posted the overall status');
@@ -1585,7 +1592,10 @@ test('release gate: a description over 140 characters is cut, and the cut text c
   assert.equal(posted.context, CONTEXT);
   assert.equal(posted.state, 'pending');
   assert.equal(posted.description.length, 140);
-  const again = runGate({ ...world, statuses: first.statuses.map((s) => status(s.state, s.description, s.context, s.target_url)) });
+  const again = runGate({
+    ...world,
+    statuses: first.statuses.map((s) => status(s.state, s.description, s.context, s.target_url)),
+  });
   assert.deepEqual(again.statuses, []);
 });
 
@@ -1603,7 +1613,10 @@ test('release gate: it starts no workflow, checks out nothing and reads the reco
   const hint = /^\s*start="gh workflow run \$\{file\} --ref staging"$/m;
   assert.match(gateScript(), hint);
   for (const script of [resolveScript(), gateScript().replace(hint, '')]) {
-    assert.doesNotMatch(script, /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/);
+    assert.doesNotMatch(
+      script,
+      /gh\s+workflow\s+run|\/dispatches|gh\s+run\s+(rerun|cancel)|git\s+(clone|checkout|fetch)/,
+    );
     // The only run this job may cancel is its own.
     for (const line of script.split('\n').filter((l) => /\/cancel\b/.test(l))) {
       assert.equal(line.trim(), 'gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null');
@@ -1731,9 +1744,17 @@ export const MUTATIONS = [
   ['the success of the newest heavy run', `if [ "$conclusion" != 'success' ]; then`, 'if false; then'],
   // The item statuses.
   ['not started is pending', `item "$head" "$name" pending "not started`, `item "$head" "$name" failure "not started`],
-  ['running is pending', `item "$head" "$name" pending "running (attempt`, `item "$head" "$name" failure "running (attempt`],
+  [
+    'running is pending',
+    `item "$head" "$name" pending "running (attempt`,
+    `item "$head" "$name" failure "running (attempt`,
+  ],
   ['the attempt of a running run', '"running (attempt ${attempt})"', '"running (attempt 1)"'],
-  ['the link of a running run', '"running (attempt ${attempt})" "${runs_url}/${id}"', '"running (attempt ${attempt})" "$RUN_URL"'],
+  [
+    'the link of a running run',
+    '"running (attempt ${attempt})" "${runs_url}/${id}"',
+    '"running (attempt ${attempt})" "$RUN_URL"',
+  ],
   [
     'the link of the deciding run',
     `item "$head" "$name" success 'passed on this head' "\${runs_url}/\${id}"`,
@@ -1850,10 +1871,22 @@ export const MUTATIONS = [
   ],
   // The release pull request's own pull_request run.
   ['the failed job on a pull_request event', 'failure) exit 1 ;;', 'failure) ;;'],
-  ['a green job only on overall success', 'case "$overall" in\n    success) ;;', 'case "$overall" in\n    success | pending) ;;'],
-  ['the self-cancel of a pending run', 'gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null', 'true'],
+  [
+    'a green job only on overall success',
+    'case "$overall" in\n    success) ;;',
+    'case "$overall" in\n    success | pending) ;;',
+  ],
+  [
+    'the self-cancel of a pending run',
+    'gh api -X POST "repos/${REPO}/actions/runs/${RUN_ID}/cancel" > /dev/null',
+    'true',
+  ],
   ['the wait for the cancellation', 'sleep 300\n', ''],
-  ['the failure when the cancellation does not take effect', 'ending green."\n      exit 1', 'ending green."\n      exit 0'],
+  [
+    'the failure when the cancellation does not take effect',
+    'ending green."\n      exit 1',
+    'ending green."\n      exit 0',
+  ],
   [
     'the failed job of a case variant of the release pull request',
     `if [ "$EVENT" = 'pull_request' ]; then\n    echo "::error::#\${NUMBER}: a pull request into main`,
