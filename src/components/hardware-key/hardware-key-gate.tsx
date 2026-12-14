@@ -1,15 +1,10 @@
-import {
-  SpinnerSize,
-  StyledButton,
-  StyledButtonColor,
-  StyledButtonWidth,
-  StyledLoadingSpinner,
-} from '@dfx.swiss/react-components';
-import { PropsWithChildren, ReactNode, useEffect, useRef } from 'react';
+import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
+import { PropsWithChildren, ReactNode, useEffect, useRef, type JSX } from 'react';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
+import { useNavigation } from 'src/hooks/navigation.hook';
 import { HardwareKeyIllustration } from './hardware-key-illustration';
 
 const NS = 'screens/hardware-key';
@@ -72,8 +67,8 @@ interface StepContent {
   busy?: boolean;
   plugged?: boolean;
   details?: ReactNode;
+  // one action per screen: the sign-in never offers a second button (owner decision 2026-12-12)
   primary?: { label: string; onClick: () => void };
-  secondary?: { label: string; onClick: () => void };
 }
 
 function useStepContent(gate: Gate): StepContent | undefined {
@@ -84,9 +79,9 @@ function useStepContent(gate: Gate): StepContent | undefined {
       {t('If your browser asks whether this page may access apps on this device, allow it.')}
     </p>
   );
-  // adding a further YubiKey is always free: in the WebAuthn fallback, a YubiKey that is not (or no longer) a key of the
-  // account, e.g. a new one after a lost one, is added with the touch instead of asking for the registered one again
-  const addKey = gate.mode === 'webauthn' ? { label: t('Add this YubiKey'), onClick: gate.register } : undefined;
+  // A further YubiKey (a replacement after a lost one, a second key) is added on its own page, never on the sign-in of
+  // an account with a registered key (owner decision 2026-12-12): its screens only name that page.
+  const furtherKey = <FurtherKeyHint />;
 
   switch (gate.step as Exclude<HardwareKeyGateStep, 'open'>) {
     case 'checking':
@@ -113,7 +108,6 @@ function useStepContent(gate: Gate): StepContent | undefined {
           ? t('Your YubiKey confirmation runs out soon. Confirm again to keep working. Your page stays as it is.')
           : t('Plug in your YubiKey, press the button and touch the YubiKey when it blinks.'),
         primary: { label: t('Confirm with YubiKey'), onClick: gate.confirm },
-        secondary: addKey,
       };
 
     case 'register':
@@ -144,10 +138,11 @@ function useStepContent(gate: Gate): StepContent | undefined {
       return {
         title: t('The confirmation was cancelled'),
         text: t('The YubiKey was not touched in time, or the window of the browser was closed. Try again.'),
+        // the browser answers a YubiKey without a credential of the account like a cancelled prompt: after a sign-in
+        // touch the screen names the page for a further YubiKey; after a cancelled first registration "Try again" adds
+        // the YubiKey already
+        details: gate.cancelledRegistration ? undefined : furtherKey,
         primary: { label: t('Try again'), onClick: gate.retryTouch },
-        // after a cancelled registration "Try again" adds the YubiKey already, or (an account with a WebAuthn
-        // credential) returns to the touch screen, which offers both buttons
-        secondary: gate.cancelledRegistration ? undefined : addKey,
       };
 
     case 'wrong-key':
@@ -155,15 +150,22 @@ function useStepContent(gate: Gate): StepContent | undefined {
         ? {
             title: t('This is not your registered YubiKey'),
             text: t('The YubiKey you touched is not registered for your account. Use your registered YubiKey.'),
+            // the page for a further YubiKey only for a credential the API answers HardwareKeyNotRegistered (no key of
+            // this account; a key of another account is answered the same way, and that page then says it is
+            // registered already); a revoked or rejected one would be refused there as well
+            details: gate.addable ? furtherKey : undefined,
             primary: { label: t('Try again'), onClick: gate.confirm },
-            secondary: addKey,
           }
         : {
             title: t('This is not your registered YubiKey'),
             text: t(
               'The YubiKey plugged in is not the one registered for your account. Plug in your registered YubiKey. The sign-in continues by itself.',
             ),
-            primary: { label: t('Check again'), onClick: gate.retry },
+            // a YubiKey that is no key of the account is not added here (owner decision 2026-12-12); as above, the page
+            // is named for a YubiKey that is no key of this account (gate.addable), not for a revoked, rejected or
+            // registered-already one
+            details: gate.addable ? furtherKey : undefined,
+            primary: { label: t('Try again'), onClick: gate.retry },
           };
 
     case 'unsupported':
@@ -243,6 +245,32 @@ function useStepContent(gate: Gate): StepContent | undefined {
   }
 }
 
+// The page for a further YubiKey, named in words and as a link; no button adds a key on the sign-in.
+const HARDWARE_KEY_ADD_PATH = '/hardware-key/add';
+
+function FurtherKeyHint(): JSX.Element {
+  const { translate } = useSettingsContext();
+  const { navigate } = useNavigation();
+  return (
+    <p className="text-sm text-dfxGray-800" data-testid="hardware-key-further-key">
+      {translate(
+        NS,
+        'Is this YubiKey not registered for your account yet, for example a replacement for a lost one? Add it first on the page:',
+      )}{' '}
+      <a
+        href={HARDWARE_KEY_ADD_PATH}
+        className="underline text-dfxBlue-800"
+        onClick={(e) => {
+          e.preventDefault();
+          navigate(HARDWARE_KEY_ADD_PATH);
+        }}
+      >
+        {translate(NS, 'Add a further YubiKey')}
+      </a>
+    </p>
+  );
+}
+
 function GateScreen({ gate }: { gate: Gate }): JSX.Element {
   const { translate } = useSettingsContext();
   const content = useStepContent(gate);
@@ -282,14 +310,6 @@ function GateScreen({ gate }: { gate: Gate }): JSX.Element {
       {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
       {content.primary && (
         <StyledButton label={content.primary.label} onClick={content.primary.onClick} width={StyledButtonWidth.FULL} />
-      )}
-      {content.secondary && (
-        <StyledButton
-          label={content.secondary.label}
-          onClick={content.secondary.onClick}
-          width={StyledButtonWidth.FULL}
-          color={StyledButtonColor.STURDY_WHITE}
-        />
       )}
     </section>
   );

@@ -322,9 +322,10 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key` and
-  `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither screen mounts
-  and no key is registered, the menu shows neither "Hardware keys" nor "Staff sign-in", the sitemap lists neither page,
+- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key`, `/hardware-key/add`
+  and `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so no screen of them
+  mounts and no key is registered, the menu shows none of "Hardware keys", "Staff sign-in" and "Add a further YubiKey",
+  the sitemap lists none of these pages,
   and `HardwareKeyGate` opens every staff screen at once, without a request to the hardware-key routes or to the local
   helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
@@ -342,7 +343,17 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
   session looped between `/buy` and `/connect` on DEV.
   Its value per environment is in `src/config/features/`; the full-stack and visual cases of the staff sign-in run
-  with the test switch set `test.json`, where it is on. While it is off and the API requires the proof, staff requests are
+  with the test switch set `test.json`, where it is on. While it is on, the sign-in of an account with a registered YubiKey
+  offers only the confirmation (owner decision 2026-12-12); a further YubiKey (a replacement after a lost one, a second
+  key) is added on `/hardware-key/add`, which the menu offers every staff session (the pending one of the first factor
+  as well) and which the cancelled and wrong-key screens of the sign-in name for a YubiKey that is no key of this
+  account (not for a revoked or rejected one, nor for one refused as registered already; the API answers a key of
+  another account like an unknown one, so the link shows for it too and `/hardware-key/add` then says it is registered
+  already). The sign-in adds no YubiKey by itself either: through the DFX YubiKey app, a
+  plugged-in YubiKey of an account that has a key (also when its keys work only in the browser) ends on the wrong-key
+  screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
+  the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
+  through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12). While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
 - `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
