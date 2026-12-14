@@ -1,6 +1,6 @@
 {
   "serviceNotice": true,
-  "passwordWallet": false,
+  "passwordWallet": true,
   "walletManagement": false,
   "walletBusinessHistory": false,
   "debugQuery": true,
