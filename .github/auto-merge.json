@@ -1,0 +1,23 @@
+{
+  "schema": "auto-merge/v1",
+  "classes": {
+    "markdown": {
+      "paths": ["**/*.md"],
+      "except": [".github/**", "CONTRIBUTING.md", "AGENTS.md", "CLAUDE.md", "REVIEW.md", "**/SKILL.md"]
+    },
+    "tests": {
+      "paths": [
+        "src/**/__tests__/**",
+        "src/**/*.test.ts",
+        "src/**/*.test.tsx",
+        "e2e/**",
+        "e2e-stack/specs/**",
+        "test/**",
+        "scripts/**/*.test.mjs",
+        "scripts/**/*.test.sh",
+        "scripts/**/*.spec.ts"
+      ],
+      "except": ["**/*.config.*", "**/tsconfig*.json", "**/package.json", "**/Dockerfile*"]
+    }
+  }
+}
