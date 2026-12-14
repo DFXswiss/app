@@ -9,7 +9,13 @@
  * Owns no route: every page opened here belongs to another suite; these cases open them on another origin.
  */
 
+import { spawn } from 'child_process';
+import { mkdtempSync, rmSync } from 'fs';
+import { createServer } from 'http';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import {
+  chromium,
   devices,
   type Browser,
   type BrowserContext,
@@ -46,6 +52,10 @@ test.describe.configure({ mode: 'serial' });
 
 const MENU_BUTTON = 'button[aria-controls="dfx-navigation-menu"]';
 const API_ORIGIN = 'http://localhost:3000';
+// The partner site of the frame case, served by the test process itself.
+const PARTNER_PORT = 3005;
+// The debugging port of the Chromium with a profile of its own (the installed-app case).
+const PROFILE_DEBUG_PORT = 9333;
 
 interface Answer {
   url: string;
@@ -102,6 +112,51 @@ async function underWorker(context: BrowserContext): Promise<Page> {
   await expect(page.locator(MENU_BUTTON)).toBeVisible({ timeout: 30000 });
   expect((await workerState(page)).controlled).toBe(true);
   return page;
+}
+
+/**
+ * Starts the full Chromium of Playwright with a profile directory of its own and connects to it over CDP. Its
+ * default context is that profile: not incognito, so an installed app launches in it, with its worker and caches.
+ */
+async function chromiumWithProfile(): Promise<{ browser: Browser; close: () => Promise<void> }> {
+  const profile = mkdtempSync(join(tmpdir(), 'pwa-profile-'));
+  const child = spawn(
+    chromium.executablePath(),
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--no-first-run',
+      '--no-default-browser-check',
+      `--user-data-dir=${profile}`,
+      `--remote-debugging-port=${PROFILE_DEBUG_PORT}`,
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  );
+  let browser: Browser | undefined;
+  for (let attempt = 0; attempt < 50 && !browser; attempt += 1) {
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${PROFILE_DEBUG_PORT}`).catch(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      return undefined;
+    });
+  }
+  if (!browser) {
+    child.kill();
+    throw new Error('Chromium with its own profile did not open its debugging port');
+  }
+  const connected = browser;
+  return {
+    browser: connected,
+    close: async () => {
+      await connected.close().catch(() => undefined);
+      if (child.exitCode === null && child.signalCode === null) {
+        const ended = new Promise((resolve) => child.once('exit', resolve));
+        child.kill();
+        await ended;
+      }
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
 }
 
 /** Every path of every cache of the origin, with its origin. */
@@ -219,7 +274,9 @@ test.describe('Installable app: the main app under the worker', () => {
       expect(await authToken(page)).toBeNull();
       await page.locator(MENU_BUTTON).click();
       await expect(page.locator('#dfx-navigation-menu').getByRole('button', { name: 'Login' })).toBeVisible();
-      await page.locator(MENU_BUTTON).click();
+      // The open menu lays a layer over the page; a click where the button is closes it, whichever gets it.
+      await page.locator(MENU_BUTTON).click({ force: true });
+      await expect(page.locator('#dfx-navigation-menu')).toHaveCount(0);
 
       // A partner launch with ?address=&signature=: the app signs in with them.
       const wallet = testWallet(9310);
@@ -237,10 +294,12 @@ test.describe('Installable app: the main app under the worker', () => {
       await expect.poll(() => authToken(page), { timeout: 30000 }).toBeTruthy();
 
       // A launch with its own redirect-uri keeps the way back to the partner.
-      await startApp(
-        page,
-        `/?session=${encodeURIComponent(user.jwt)}&redirect-uri=${encodeURIComponent(PARTNER_RETURN_URI)}`,
+      // The partner account is signed in now, so the app asks before it switches to the account of the link.
+      await page.goto(
+        `${PAGES_ORIGIN}/?session=${encodeURIComponent(user.jwt)}&redirect-uri=${encodeURIComponent(PARTNER_RETURN_URI)}`,
       );
+      await page.getByRole('button', { name: 'Switch account' }).click({ timeout: 30000 });
+      await expect.poll(() => authToken(page), { timeout: 30000 }).toBe(user.jwt);
       await expect
         .poll(() => page.evaluate(() => window.sessionStorage.getItem('dfx.srv.redirectUri')), { timeout: 15000 })
         .toBe(PARTNER_RETURN_URI);
@@ -330,18 +389,21 @@ test.describe('Installable app: the main app under the worker', () => {
   test('the app in a frame of another site registers no worker and works', async ({ browser }) => {
     test.setTimeout(240000);
     await ensurePagesHost();
+    // A partner site that embeds the app: a page of another site (127.0.0.1 is not localhost), served by a real
+    // server on the loopback, so the browser frames the app as it frames app.dfx.swiss on a partner's page. A partner
+    // page answered by the browser's request interception would be a public page that Chromium does not let frame a
+    // loopback host.
+    const partnerServer = createServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      response.end(
+        `<!doctype html><title>Partner</title><iframe id="app" src="${PAGES_ORIGIN}/?lang=en" width="400" height="700"></iframe>`,
+      );
+    });
+    await new Promise<void>((resolve) => partnerServer.listen(PARTNER_PORT, '127.0.0.1', resolve));
     const context = await newProfile(browser);
     try {
-      const partner = 'https://partner-site.e2e.test/';
-      await context.route(partner, (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: 'text/html',
-          body: `<!doctype html><title>Partner</title><iframe id="app" src="${PAGES_ORIGIN}/?lang=en" width="400" height="700"></iframe>`,
-        }),
-      );
       const page = await context.newPage();
-      await page.goto(partner);
+      await page.goto(`http://127.0.0.1:${PARTNER_PORT}/`);
       const frame = page.frameLocator('#app');
       await expect(frame.locator(MENU_BUTTON)).toBeVisible({ timeout: 30000 });
       const app = page.frames().find((candidate) => candidate.url().startsWith(PAGES_ORIGIN));
@@ -354,6 +416,7 @@ test.describe('Installable app: the main app under the worker', () => {
       expect(context.serviceWorkers().filter((worker) => worker.url() === PAGES_WORKER_URL)).toEqual([]);
     } finally {
       await context.close();
+      await new Promise((resolve) => partnerServer.close(resolve));
     }
   });
 
@@ -387,37 +450,72 @@ test.describe('Installable app: the main app under the worker', () => {
     }
   });
 
-  test('the installed wallet app launches at /wallet under the worker, also offline', async ({ browser }) => {
+  test('the installed wallet app launches at /wallet under the worker, also offline', async () => {
     test.setTimeout(240000);
-    const context = await newProfile(browser);
+    await ensurePagesHost();
+    // The full Chromium with a profile of its own on disk, as a customer's browser: the headless shell of the default
+    // project has no app installation, and a Playwright context is an incognito profile, where Chromium installs no
+    // app and opens a launched app in another profile, without the worker of the context.
+    const { browser, close } = await chromiumWithProfile();
     try {
+      const context = browser.contexts()[0];
+      await isolateContextFromExternalHosts(context);
       const page = await underWorker(context);
       await page.goto(`${PAGES_ORIGIN}/wallet?lang=en`);
       const session = await context.newCDPSession(page);
-      const errors = (await session.send('Page.getInstallabilityErrors')) as { installabilityErrors: unknown[] };
+      const errors = (await session.send('Page.getInstallabilityErrors')) as {
+        installabilityErrors: Array<{ errorId: string }>;
+      };
       expect(errors.installabilityErrors).toEqual([]);
       const manifest = (await session.send('Page.getAppManifest')) as { url: string; data: string };
       expect(manifest.url).toBe(`${PAGES_ORIGIN}/wallet-manifest.json`);
-      const data = JSON.parse(manifest.data) as { start_url: string; display: string; icons: Array<{ src: string }> };
+      const data = JSON.parse(manifest.data) as {
+        id?: string;
+        start_url: string;
+        display: string;
+        icons: Array<{ src: string; type?: string }>;
+      };
       expect(new URL(data.start_url, manifest.url).pathname).toBe('/wallet');
       expect(data.display).toBe('standalone');
       for (const icon of data.icons) {
         const answer = await page.request.get(new URL(icon.src, manifest.url).href);
         expect(answer.status(), icon.src).toBe(200);
-        expect(answer.headers()['content-type'], icon.src).toBe('image/png');
+        // The PNG icons as PNG; the favicon is declared image/x-icon and served as image/vnd.microsoft.icon, the
+        // registered name of the same format.
+        const served = answer.headers()['content-type'] ?? '';
+        if (icon.type === 'image/png') expect(served, icon.src).toBe('image/png');
+        else expect(served, icon.src).toMatch(/^image\/(x-icon|vnd\.microsoft\.icon)$/);
       }
       expect(shellCaches(await keptPaths(page))).toHaveLength(1);
 
-      // Launched at its start URL (as from the home screen), offline: the worker answers it with the kept wallet page.
-      const app = await context.newPage();
-      await whileOffline(context, async () => {
-        const launch = await app.goto(new URL(data.start_url, manifest.url).href);
-        expect(launch?.fromServiceWorker()).toBe(true);
-        expect(await launch?.text()).toContain('href="/wallet-manifest.json"');
-        await expect(app.locator('#root > *')).not.toHaveCount(0);
-      });
+      // Installed and launched as from the home screen, while the device is offline: the app opens at its start URL,
+      // the worker answers it with the kept wallet page and the wallet starts.
+      const manifestId = new URL(typeof data.id === 'string' ? data.id : data.start_url, manifest.url).href;
+      const browserSession = await browser.newBrowserCDPSession();
+      try {
+        await browserSession.send('PWA.install', { manifestId, installUrlOrBundleUrl: page.url() });
+        await whileOffline(context, async () => {
+          const launched = context.waitForEvent('page', {
+            predicate: (opened) => new URL(opened.url()).pathname === '/wallet',
+            timeout: 30000,
+          });
+          await browserSession.send('PWA.launch', { manifestId });
+          const app = await launched;
+          await app.waitForLoadState('load');
+          expect(new URL(app.url()).pathname).toBe('/wallet');
+          await expect(app.locator('#root > *')).not.toHaveCount(0, { timeout: 30000 });
+          expect(await app.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBe(
+            PAGES_WORKER_URL,
+          );
+          expect(await app.evaluate(() => document.querySelector('link[rel="manifest"]')?.getAttribute('href'))).toBe(
+            '/wallet-manifest.json',
+          );
+        });
+      } finally {
+        await browserSession.send('PWA.uninstall', { manifestId }).catch(() => undefined);
+      }
     } finally {
-      await context.close();
+      await close();
     }
   });
 
