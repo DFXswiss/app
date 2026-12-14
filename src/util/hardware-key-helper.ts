@@ -16,6 +16,19 @@ export interface HardwareKeyHelperStatus {
   keyPresent: boolean;
   publicKey?: string;
   fingerprint?: string;
+  // the namespaces the helper signs in, and the version of its contract with the API (DFXServer/intern#671); a helper
+  // from before that contract names neither
+  namespaces?: string[];
+  contractVersion?: number;
+}
+
+// The error code of the helper's refusal of a namespace it does not sign in (answer 400, body {"error": ...}).
+export const HELPER_NAMESPACE_REFUSED = 'namespace_refused';
+
+// Does the helper name this namespace among the ones it signs in? A helper that names no namespaces at all is one from
+// before the contract: it signs in the login namespace only.
+export function helperSignsNamespace(status: HardwareKeyHelperStatus, namespace: string): boolean {
+  return Array.isArray(status.namespaces) && status.namespaces.includes(namespace);
 }
 
 export interface HardwareKeyHelperAttestation {
@@ -34,9 +47,21 @@ export class HardwareKeyHelperError extends Error {
   constructor(
     readonly kind: HardwareKeyHelperErrorKind,
     message: string,
+    // the helper's own error code of a refusal (for example namespace_refused), when its answer names one
+    readonly code?: string,
   ) {
     super(message);
     this.name = 'HardwareKeyHelperError';
+  }
+}
+
+// The error code a refusing helper names in its JSON body, if any.
+async function refusalCode(response: Response): Promise<string | undefined> {
+  try {
+    const { error } = (await response.json()) as { error?: unknown };
+    return typeof error === 'string' ? error : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -64,7 +89,11 @@ async function request<T>(
   }
 
   if (!response.ok) {
-    throw new HardwareKeyHelperError(refusal, `The local signing helper answered with status ${response.status}`);
+    throw new HardwareKeyHelperError(
+      refusal,
+      `The local signing helper answered with status ${response.status}`,
+      await refusalCode(response),
+    );
   }
 
   try {

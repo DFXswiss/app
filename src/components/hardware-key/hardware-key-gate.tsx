@@ -169,9 +169,14 @@ function useStepContent(gate: Gate): StepContent | undefined {
     case 'unsupported':
       return {
         title: t('This browser cannot use your YubiKey'),
-        text: t(
-          'Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
-        ),
+        // an outdated helper: the page does not check again by itself (see the hint below the text)
+        text: gate.helperOutdated
+          ? t(
+              'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Use a current version of Chrome, Edge, Firefox or Safari, then press "Check again".',
+            )
+          : t(
+              'Neither the DFX YubiKey app nor this browser can confirm your sign-in. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
+            ),
         details: allowApps,
         primary: { label: t('Check again'), onClick: gate.retry },
       };
@@ -279,6 +284,14 @@ function GateScreen({ gate }: { gate: Gate }): JSX.Element {
       </h2>
       <p className="text-base text-dfxBlue-800">{content.text}</p>
       {content.details}
+      {gate.helperOutdated && !content.busy && (
+        <p className="text-sm text-dfxGray-800" data-testid="hardware-key-helper-outdated">
+          {translate(
+            NS,
+            'Your DFX YubiKey app is outdated and cannot register your YubiKey, so this step uses your browser. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person.',
+          )}
+        </p>
+      )}
       {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
       {content.primary && (
         <StyledButton label={content.primary.label} onClick={content.primary.onClick} width={StyledButtonWidth.FULL} />

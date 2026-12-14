@@ -23,7 +23,7 @@ type Path = 'Piv' | 'WebAuthn';
 interface Scenario {
   keyState?: KeyState;
   paths?: Path[]; // the paths of the active keys (default: Piv)
-  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'deny-sign';
+  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'deny-sign' | 'outdated';
   webAuthn?: 'ok' | 'pending' | 'cancel' | 'missing'; // the browser's answer to navigator.credentials
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration through the helper
@@ -248,9 +248,19 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         publicKey: scenario.helper === 'no-key' ? undefined : 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
         fingerprint:
           scenario.helper === 'no-key' ? undefined : scenario.helper === 'other-key' ? OTHER_FINGERPRINT : FINGERPRINT,
+        // a helper from before the contract of DFXServer/intern#671 names neither field
+        ...(scenario.helper === 'outdated'
+          ? {}
+          : { namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'], contractVersion: 1 }),
       });
     }
     if (path === '/sign' && scenario.helper === 'deny-sign') return fulfillJson(route, { error: 'refused' }, 403);
+    if (path === '/sign' && scenario.helper === 'outdated') {
+      const { namespace } = route.request().postDataJSON() as { namespace: string };
+      if (namespace !== 'login@api.dfx.swiss') {
+        return fulfillJson(route, { error: 'namespace_refused', message: 'namespace not allowed' }, 400);
+      }
+    }
     if (path === '/sign') return fulfillJson(route, { signature: '-----BEGIN SSH SIGNATURE-----\nsynthetic' });
     if (path === '/attestation') {
       return fulfillJson(route, {
@@ -438,6 +448,15 @@ test.describe('Staff hardware-key gate', () => {
     await expect(page.getByRole('heading', { name: 'Dieser YubiKey ist bereits registriert' })).toBeVisible();
     await expect(page.getByText('Wenn dieser YubiKey dein registrierter ist,', { exact: false })).toBeVisible();
     await shot(page, 'hardware-key-23-already-registered-webauthn.png');
+  });
+
+  // DFXServer/intern#671: an outdated DFX YubiKey app (login namespace only) cannot register the YubiKey; this step
+  // takes the touch in the browser and the screen asks to set the app up again
+  test('24 the DFX YubiKey app is outdated: the registration uses the browser', async ({ page }) => {
+    await openGate(page, { keyState: 'None', helper: 'outdated' }, 'Deinen YubiKey hinzufügen');
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toContainText('setup-yubikey-ssh.sh --person');
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-24-helper-outdated.png');
   });
 
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {

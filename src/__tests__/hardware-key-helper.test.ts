@@ -6,7 +6,9 @@ import {
   getHelperStatus,
   HARDWARE_KEY_HELPER_URL,
   HardwareKeyHelperError,
+  HELPER_NAMESPACE_REFUSED,
   HELPER_PROBE_TIMEOUT_MS,
+  helperSignsNamespace,
   signWithHelper,
 } from 'src/util/hardware-key-helper';
 
@@ -125,5 +127,67 @@ describe('hardware-key helper client', () => {
     mockFetch.mockResolvedValue(response(200, new SyntaxError('Unexpected token')));
 
     await expect(getHelperStatus()).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  // the helper names why it refused in {"error": ...}; the gate tells a refused namespace from other refusals by it
+  it('keeps the error code of a refusal', async () => {
+    mockFetch.mockResolvedValue(response(400, { error: 'namespace_refused', message: 'namespace not allowed' }));
+
+    const error = await signWithHelper('text', 'enrollment@api.dfx.swiss').catch((e) => e);
+    expect(error).toMatchObject({ kind: 'denied', code: HELPER_NAMESPACE_REFUSED });
+    expect(HELPER_NAMESPACE_REFUSED).toBe('namespace_refused');
+  });
+
+  it.each([
+    ['no error field', { message: 'origin not allowed' }],
+    ['an error that is no text', { error: 403 }],
+    ['an unreadable body', new SyntaxError('Unexpected token')],
+  ])('keeps no error code for a refusal with %s', async (_case, body) => {
+    mockFetch.mockResolvedValue(response(403, body));
+
+    const error = await signWithHelper('text', 'login@api.dfx.swiss').catch((e) => e);
+    expect(error).toMatchObject({ kind: 'denied' });
+    expect(error.code).toBeUndefined();
+  });
+
+  it('reads the namespaces and the contract version of a current helper', async () => {
+    const status = {
+      version: '2.0.0',
+      keyPresent: true,
+      namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'],
+      contractVersion: 1,
+    };
+    mockFetch.mockResolvedValue(response(200, status));
+
+    await expect(getHelperStatus()).resolves.toEqual(status);
+  });
+});
+
+describe('helperSignsNamespace', () => {
+  const current = {
+    version: '2',
+    keyPresent: true,
+    namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'],
+    contractVersion: 1,
+  };
+
+  it('accepts a namespace the helper names', () => {
+    expect(helperSignsNamespace(current, 'enrollment@api.dfx.swiss')).toBe(true);
+    expect(helperSignsNamespace(current, 'login@api.dfx.swiss')).toBe(true);
+  });
+
+  it('refuses a namespace the helper does not name', () => {
+    expect(helperSignsNamespace({ ...current, namespaces: ['login@api.dfx.swiss'] }, 'enrollment@api.dfx.swiss')).toBe(
+      false,
+    );
+  });
+
+  it('refuses every namespace for a helper from before the contract, which names none', () => {
+    expect(helperSignsNamespace({ version: '1', keyPresent: true }, 'login@api.dfx.swiss')).toBe(false);
+  });
+
+  it('refuses every namespace when the helper answers something that is no list', () => {
+    const odd = { version: '2', keyPresent: true, namespaces: 'enrollment@api.dfx.swiss' as unknown as string[] };
+    expect(helperSignsNamespace(odd, 'enrollment@api.dfx.swiss')).toBe(false);
   });
 });

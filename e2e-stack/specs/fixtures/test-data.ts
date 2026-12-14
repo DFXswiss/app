@@ -71,6 +71,11 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 32 to 34: a computer with an outdated helper (DFXServer/intern#671): the sign-in with a key of the account (32) and
+  // the first YubiKey of an account (33, 34)
+  32: 'Compliance',
+  33: 'Compliance',
+  34: 'Compliance',
   // 36 and 37: a pending admin session on /buy and on /account goes to the staff sign-in and comes back (describe
   // 'pending session')
   36: 'Admin',
