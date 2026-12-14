@@ -362,7 +362,8 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
-  and `e2e-stack/specs/passkey-imports-password.spec.ts` run with the test switch set `test.json` (see
+  and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
+  also needs `walletManagement`) run with the test switch set `test.json` (see
   [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
@@ -2751,8 +2752,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-wallets-recognition.spec.ts`, `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`,
-`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
+`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-custom-fee.spec.ts`,
+`passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
