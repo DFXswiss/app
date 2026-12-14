@@ -42,6 +42,8 @@ const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 }, custom: { min: 
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
 const CUSTOM_REVIEW: SendReview = { ...REVIEW, fee: 1692, feeRate: 12 };
 const SENTENCE = 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
+// The line under the Custom field for a text refused on the device, with bounds as wide as the package's.
+const RANGE_1000 = 'Enter a whole number from 1 to 1000 sat/vB.';
 
 // wallet-api's refusal of a rate outside its bounds, in the shape of @dfx.swiss/core's ApiException.
 function outOfRange(): Error {
@@ -196,7 +198,7 @@ describe('the custom fee rate on "Check the payment"', () => {
       if (rate === 'refused') {
         // Refused at the field in wallet-api's words: no prepare, the text stays, the payment of the last applied
         // rate stays on the review and cannot be confirmed while the field holds the refused text.
-        expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(PASSKEY_ERROR_FEE_RATE);
+        expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(RANGE_1000);
         expect(send).toHaveBeenCalledTimes(calls);
         expect(field).toHaveValue(shown);
         expect(field).toHaveAttribute('aria-invalid', 'true');
@@ -218,7 +220,7 @@ describe('the custom fee rate on "Check the payment"', () => {
       await waitFor(() =>
         expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(`Custom${rate} sat/vB`),
       );
-      expect(screen.queryByText(PASSKEY_ERROR_FEE_RATE)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-custom-fee-error')).not.toBeInTheDocument();
       expect(confirmButton()).toBeEnabled();
     }
     // Only whole rates from 1 to 1000 reached the wallet package: never NaN, 0 or the digits of a refused text run
@@ -238,7 +240,7 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(field).toHaveValue('1.5');
     expect(confirmButton()).toBeDisabled();
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+    expect(await screen.findByText('Enter a whole number from 1 to 45 sat/vB.')).toBeInTheDocument();
     expect(send).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(/^Custom$/);
     // The payment summary stays.
@@ -252,7 +254,7 @@ describe('the custom fee rate on "Check the payment"', () => {
       expect.any(Function),
     );
     await waitFor(() => expect(confirmButton()).toBeEnabled());
-    expect(screen.queryByText(PASSKEY_ERROR_FEE_RATE)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-custom-fee-error')).not.toBeInTheDocument();
   });
 
   it('shows exactly the three choices of today with the switch off', async () => {
@@ -412,17 +414,18 @@ describe('the custom fee rate on "Check the payment"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     // No request to wallet-api: the device knows the bounds.
-    expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(SENTENCE);
+    const range = 'Enter a whole number from 1 to 10 sat/vB.';
+    expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(range);
     expect(send).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
     expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(field).toHaveAccessibleDescription(`1 to 10 sat/vB ${SENTENCE}`);
+    expect(field).toHaveAccessibleDescription(`1 to 10 sat/vB ${range}`);
     // Amount, recipient and fee of the last valid rate stay; the field's rate is not that payment's, so Confirm and
     // send is disabled and names the reason.
     expect(screen.getByText('To')).toBeInTheDocument();
     expect(screen.getByText('141 sats')).toBeInTheDocument();
     expect(confirmButton()).toBeDisabled();
-    expect(confirmButton()).toHaveAccessibleDescription(SENTENCE);
+    expect(confirmButton()).toHaveAccessibleDescription(range);
     fireEvent.click(confirmButton());
     expect(decisions).toEqual([]);
     // Editing the field clears the message.

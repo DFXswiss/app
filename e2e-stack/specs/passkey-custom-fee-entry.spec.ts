@@ -45,8 +45,6 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 /** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
 const ENV = 'dev';
 
-const REFUSAL = 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
-
 test.describe('Passkey wallet: what the Custom fee field takes', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -151,7 +149,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
       // Refused at the field; the payment at Normal stays on the review and cannot be confirmed.
-      await expect(inline, `the refusal of ${text}`).toHaveText(REFUSAL, { timeout: 30_000 });
+      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a whole number from 1 to ${max} sat/vB.`, {
+        timeout: 30_000,
+      });
       await expect(notice).toHaveCount(0);
       await expect(custom).not.toContainText(`${digits} sat/vB`);
       await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();

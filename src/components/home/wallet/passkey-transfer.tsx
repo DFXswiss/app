@@ -166,6 +166,9 @@ const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
 // Under the Custom field while the payment on the review does not have the rate in the field yet (switch
 // walletCustomFee); it describes the disabled Confirm and send.
 export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
+// Under the Custom field for a text Apply refuses on the device (applicableCustomFeeRate), with the bounds it checked.
+// One short line, so the review with its payment summary still fits a 1280×720 desktop.
+export const CUSTOM_FEE_RANGE_ERROR = 'Enter a whole number from {{min}} to {{max}} sat/vB.';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -918,7 +921,7 @@ export function PasskeySendPanel({
   // A refused custom rate shows its sentence at the field (`customError`) and the review keeps the payment of the last
   // valid rate. `reviewStale`: wallet-api refused the new rate after the review of that payment was declined, so the
   // shown payment can no longer be confirmed; Confirm and send stays disabled until a rate is applied again.
-  const [customError, setCustomError] = useState<string>();
+  const [customError, setCustomError] = useState<{ text: string; values?: Record<string, number> }>();
   const [reviewStale, setReviewStale] = useState(false);
   const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
@@ -1189,7 +1192,7 @@ export function PasskeySendPanel({
         // be confirmed any more (its review was declined for the new rate) until a rate is applied again.
         setFeeRate(previous);
         setReviewStale(true);
-        setCustomError(paymentErrorText(caught));
+        setCustomError({ text: paymentErrorText(caught) });
         setStage('review');
         return;
       }
@@ -1284,7 +1287,10 @@ export function PasskeySendPanel({
     if (!hasCustomFeeEntry(customEntry)) return;
     const rate = applicableCustomFeeRate(customEntry, fees?.custom);
     if (rate === undefined) {
-      setCustomError(PASSKEY_ERROR_FEE_RATE);
+      setCustomError({
+        text: CUSTOM_FEE_RANGE_ERROR,
+        values: { min: fees?.custom?.min ?? 1, max: fees?.custom?.max ?? CUSTOM_FEE_RATE_MAX },
+      });
       return;
     }
     setCustomError(undefined);
@@ -1779,7 +1785,7 @@ export function PasskeySendPanel({
                       className="col-span-2 text-sm leading-[1.43] text-dfxRed-100"
                       data-testid="passkey-custom-fee-error"
                     >
-                      {t(customError)}
+                      {t(customError.text, customError.values)}
                     </p>
                   ) : customPending ? (
                     <p id={applyHintId} className="col-span-2 text-sm leading-[1.43] text-dfxGray-800">

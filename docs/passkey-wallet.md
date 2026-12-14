@@ -514,8 +514,8 @@ Wahl Fast, Normal und Slow wie bisher.
 
 ![Zahlungsprüfung auf dem Telefon mit 12 sat/vB](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied-chromium-darwin.png)
 
-Ist die Zahl keine ganze Zahl oder liegt sie ausserhalb der angezeigten Grenzen, steht unter dem Feld **This fee rate
-is not possible right now. Please enter a fee rate within the limits shown.**, ohne dass wallet-api gefragt wird.
+Ist die Zahl keine ganze Zahl oder liegt sie ausserhalb der angezeigten Grenzen, steht unter dem Feld zum Beispiel
+**Enter a whole number from 1 to 15 sat/vB.** (ohne Grenzen von wallet-api 1 bis 1000), ohne dass wallet-api gefragt wird.
 Lehnt wallet-api die Rate trotzdem ab (`FeeRateOutOfRange`), steht ihr Satz ebenso unter dem Feld. In beiden Fällen
 bleibt die Zahlung der letzten gültigen Rate mit Betrag, Empfänger und Netzwerkgebühr stehen, und **Confirm and send**
 ist deaktiviert, bis eine gültige Rate übernommen oder Fast, Normal oder Slow gewählt ist: so wird nie eine Zahlung mit
