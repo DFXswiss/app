@@ -71,6 +71,10 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 36 and 37: a pending admin session on /buy and on /account goes to the staff sign-in and comes back (describe
+  // 'pending session')
+  36: 'Admin',
+  37: 'Admin',
   // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
   38: 'Admin',
   39: 'Admin',

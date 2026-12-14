@@ -329,6 +329,18 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
   `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
+  While it is on, every page sends a pending staff session (the API's pending account token, claim `hardwareKeyUser`)
+  to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself and every path below it (a page
+  there may work with the first factor alone), and the staff sign-in opens the page the session wanted after the
+  proof (from a sign-in page the page that sent the person to sign in, else the staff home of the role; never a page
+  under `/hardware-key`); while it
+  is off, nothing is sent there and the session stays on its page (`usePendingHardwareKeyRedirect`,
+  `src/__tests__/pending-hardware-key-redirect.hook.test.tsx` tests both positions). In either position no screen asks
+  the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
+  (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
+  `/account` or the swap quote (the SDK's `receiveFor` switches to the receiver address first), and the address guard
+  sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
+  session looped between `/buy` and `/connect` on DEV.
   Its value per environment is in `src/config/features/`; the full-stack and visual cases of the staff sign-in run
   with the test switch set `test.json`, where it is on. While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
