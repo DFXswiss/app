@@ -49,7 +49,8 @@ import {
 import { bitcoinRpc, mempoolTxids, mineBlocks, receivedSats, receiverAddress } from './fixtures/regtest';
 import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
-test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+// A step that cannot happen fails within a minute instead of at the end of the case.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
 
 /** Sats as the cancel review writes them (formatBtc): BTC without trailing zeros. */
 function btc(sats: string): string {

@@ -37,7 +37,8 @@ import { openSendAmount } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, receivedSats, receiverAddress } from './fixtures/regtest';
 import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
 
-test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, locale: 'en-US' });
+// A step that cannot happen fails within a minute instead of at the end of the case.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, locale: 'en-US', actionTimeout: 60_000 });
 
 test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () => {
   test.beforeEach(async () => {
@@ -126,12 +127,12 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await proceed.click();
     const error = page.getByTestId('passkey-send-review-error');
     await expect(error).toContainText('The payment could not be prepared', { timeout: 30_000 });
-    await expect(error).toContainText('The amount is too small to send. Enter a larger amount.');
+    await expect(error).toContainText('The amount is too small to be sent to this address.');
     await expect(error).not.toContainText('AmountBelowDust');
     expect(await preparedPayments(accountId)).toHaveLength(0);
 
     // 294 sats are the smallest payment: prepared and shown as 0.00000294 BTC.
-    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
     await field.fill('0.00000294');
     await proceed.click();
     let review = await preparedReview(page, accountId);
@@ -142,13 +143,13 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await review.getByRole('button', { name: 'Back' }).click();
     await field.fill('0.002');
     await proceed.click();
-    await expect(error).toContainText('Your balance is not enough for this (including the network fee).', {
+    await expect(error).toContainText('Your balance is not enough for this amount and the network fee.', {
       timeout: 30_000,
     });
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 
     // Send everything pays the balance less the fee, shown in BTC.
-    await page.getByRole('button', { name: 'Back' }).click();
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
     await step.getByRole('button', { name: 'Send everything' }).click();
     await expect(step.getByText('The network fee is taken from the amount.')).toBeVisible();
     await proceed.click();

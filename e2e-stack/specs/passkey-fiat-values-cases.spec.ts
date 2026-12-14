@@ -43,7 +43,8 @@ import { openSendAmount } from './fixtures/passkey-wallet';
 import { mempoolTxids, receiverAddress } from './fixtures/regtest';
 import { setWalletApiReachable, waitFor, walletApiGet, walletDb, whilePriceSource } from './fixtures/wallet-api';
 
-test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+// A step that cannot happen fails within a minute instead of at the end of the case.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
 
 const chfOf = (sats: number) => fiatOf(sats, 'chf');
 

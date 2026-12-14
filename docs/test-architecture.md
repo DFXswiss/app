@@ -1392,9 +1392,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-fiat-values-cases.spec.ts` proves the values of an amount in sats and their rounding (1 and
   7 sats, more than 21 million BTC, which has none), EUR and USD as display currency on a 390-pixel screen, and a send
   without any stored price: that case deletes `price_quote` of wallet-api in DEV while the price source fails and lets
-  the sync service store the prices again. `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves what the Custom
-  field takes, the lowest and the highest rate of the bounds (the highest, above Fast, sent and paid at it), the way
-  back to Fast, Normal and Slow with the prepared rate of each, an Apply while the browser is offline, and 429
+  the sync service store the prices again. `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed, 0 refused
+  without a prepare (`passkey-custom-fee-entry.spec.ts` proves every other form the Custom field takes), the lowest and the highest rate of the bounds (the highest, above Fast, sent and paid at it), the way
+  back to Fast, Normal and Slow with the prepared rate of each, a connection that drops on the review (the offline
+  view replaces it, the next prepare releases the earlier one), and 429
   `PrepareRateLimited` after wallet-api's ten prepares per minute. `e2e-stack/specs/passkey-cancel-cases.spec.ts`
   proves Cancel payment on the payment's page with the refund and both fees of wallet-api's replacement on a 390-pixel
   screen, 422 `CancelNotAffordable` for a payment whose refund would be dust, the cancellation of a payment sent at a
