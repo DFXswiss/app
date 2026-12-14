@@ -1,6 +1,6 @@
 // Turns the JSON report of `npm audit` into the security section of the PR review bot
-// (.github/workflows/pr-review-bot.yml), so high and critical findings show on every pull request
-// instead of only being counted.
+// (.github/workflows/pr-review-bot.yml), so high and critical findings show in the comment on the
+// pull request it runs for instead of only being counted.
 //
 // - A package counts as high (critical) when it has an advisory of that severity, or depends on a
 //   package that has one, never above the severity npm gives it: the way `npm audit` counts.
