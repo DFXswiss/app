@@ -9,11 +9,14 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  *   (src/components/submit-reason.tsx).
  *
  * The forms: the customer refund (/tx/:uid/:secret/refund), the KYC steps personal data (personal and organization
- * address), nationality, beneficial owner (the submit hint of the owner count sub-step, the owner's address, and the
- * managing director's address, which is the same form under another heading), manual ident and address change, the
- * recipient of a payment link (/routes, country hint only: the form has no submit hint), and the staff forms manual
- * bank transaction (/sepa/manual) and bank transaction return (/compliance/bank-tx/:id/return). The chargeback dialog
- * has its own spec (compliance-chargeback-dialog.spec.ts).
+ * address), nationality, beneficial owner (the submit hints of the owner count and account-holder sub-steps, the
+ * owner's address, and the managing director's address, which is the same form under another heading), manual ident
+ * and address change, the recipient of a payment link (/routes, country hint only: the form has no submit hint), and
+ * the staff forms manual bank transaction (/sepa/manual) and bank transaction return (/compliance/bank-tx/:id/return).
+ * The chargeback dialog has its own spec (compliance-chargeback-dialog.spec.ts).
+ *
+ * The country list itself: the customer refund in German, French and Italian (`lang=`), with the list open, shows the
+ * countries named and sorted in that language (src/util/country.util.ts); every other shot is English.
  *
  * Every API call is answered here with synthetic fixtures (fake ids, names and IBANs); a call without a fixture is
  * answered with 501. This spec only brings each form into the state it photographs: what the country fields match and
@@ -42,6 +45,19 @@ const COUNTRY_AT = { ...COUNTRY_CH, id: 3, symbol: 'AT', name: 'Austria', foreig
 const COUNTRIES = [COUNTRY_CH, COUNTRY_DE, COUNTRY_AT];
 
 const LANGUAGE_EN = { id: 1, name: 'English', symbol: 'EN', foreignName: 'English', enable: true };
+const LANGUAGES = [
+  LANGUAGE_EN,
+  { id: 2, name: 'German', symbol: 'DE', foreignName: 'Deutsch', enable: true },
+  { id: 3, name: 'French', symbol: 'FR', foreignName: 'Français', enable: true },
+  { id: 4, name: 'Italian', symbol: 'IT', foreignName: 'Italiano', enable: true },
+];
+
+// The country list in each app language other than English: the labels in that language, sorted in it.
+const LOCALIZED_COUNTRY_LISTS = [
+  { lang: 'de', labels: ['Deutschland', 'Österreich', 'Schweiz'] },
+  { lang: 'fr', labels: ['Allemagne', 'Autriche', 'Suisse'] },
+  { lang: 'it', labels: ['Austria', 'Germania', 'Svizzera'] },
+];
 
 const KYC_CODE = 'SYNTHETIC_KYC_CODE';
 const ACTION_SECRET = 'cd'.repeat(32);
@@ -137,7 +153,7 @@ async function installSyntheticApi(page: Page): Promise<string[]> {
     const method = request.method();
 
     if (method === 'GET') {
-      if (path === '/v1/language') return fulfillJson(route, [LANGUAGE_EN]);
+      if (path === '/v1/language') return fulfillJson(route, LANGUAGES);
       if (path === '/v1/country') return fulfillJson(route, COUNTRIES);
       if (path === '/v1/fiat') return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
       if (['/v1/asset', '/v1/bankAccount', '/v1/paymentLink'].includes(path)) return fulfillJson(route, []);
@@ -246,6 +262,19 @@ test.describe('Country field and submit hints', () => {
     await snap(page, SUBMIT_HINT, 'country-field-hints-02-refund-submit.png');
   });
 
+  LOCALIZED_COUNTRY_LISTS.forEach(({ lang, labels }, index) => {
+    test(`customer refund: country list in ${lang}`, async ({ page }) => {
+      await page.goto(`/tx/${TX_UID}/${ACTION_SECRET}/refund?lang=${lang}`);
+      const country = page.locator('input[name="country"]');
+      await expect(country).toBeVisible({ timeout: 15_000 });
+      await page.waitForLoadState('networkidle');
+
+      await country.click();
+      for (const label of labels) await expect(page.getByText(label, { exact: true })).toBeVisible();
+      await snap(page, labels[labels.length - 1], `country-field-hints-${24 + index}-refund-country-list-${lang}.png`);
+    });
+  });
+
   test('KYC personal data of a personal account', async ({ page }) => {
     await openKycStep(page, 'PersonalData', page.getByText('Select...').first());
     await page.getByText('Select...').first().click();
@@ -296,21 +325,27 @@ test.describe('Country field and submit hints', () => {
     await submitEmpty(page, next);
     await snap(page, SUBMIT_HINT, 'country-field-hints-09-kyc-beneficial-owner-count-submit.png');
 
-    // one beneficial owner who is not the account holder: the form asks for that owner's address
+    // one beneficial owner: the account-holder sub-step without an answer
     await page.getByText('Select...').click();
     await page.getByText('1', { exact: true }).click();
     await next.click();
+    await expect(page.getByText(SUBMIT_HINT)).toBeHidden();
+    await submitEmpty(page, next);
+    await snap(page, SUBMIT_HINT, 'country-field-hints-10-kyc-beneficial-owner-holder-submit.png');
+
+    // the owner is not the account holder: the form asks for that owner's address
     await page.getByText('Select...').click();
     await page.getByText('No', { exact: true }).click();
     await next.click();
     const country = page.locator('input[name="country"]');
     await expect(country).toBeVisible();
+    await expect(page.getByText(SUBMIT_HINT)).toBeHidden();
 
     await enterUnknownCountry(page, country);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-10-kyc-beneficial-owner-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-11-kyc-beneficial-owner-country.png');
 
     await submitEmpty(page, next);
-    await snap(page, SUBMIT_HINT, 'country-field-hints-11-kyc-beneficial-owner-submit.png');
+    await snap(page, SUBMIT_HINT, 'country-field-hints-12-kyc-beneficial-owner-submit.png');
   });
 
   test('KYC managing director', async ({ page }) => {
@@ -328,7 +363,10 @@ test.describe('Country field and submit hints', () => {
     await expect(page.getByText('Managing director', { exact: true })).toBeVisible();
 
     await enterUnknownCountry(page, country);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-12-kyc-managing-director-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-13-kyc-managing-director-country.png');
+
+    await submitEmpty(page, next);
+    await snap(page, SUBMIT_HINT, 'country-field-hints-14-kyc-managing-director-submit.png');
   });
 
   test('KYC manual ident', async ({ page }) => {
@@ -337,10 +375,10 @@ test.describe('Country field and submit hints', () => {
     await openKycStep(page, 'Ident/Manual', nationality);
 
     await enterUnknownCountry(page, nationality);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-13-kyc-manual-ident-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-15-kyc-manual-ident-country.png');
 
     await submitEmpty(page, page.getByRole('button', { name: 'Next' }));
-    await snap(page, SUBMIT_HINT, 'country-field-hints-14-kyc-manual-ident-submit.png');
+    await snap(page, SUBMIT_HINT, 'country-field-hints-16-kyc-manual-ident-submit.png');
   });
 
   test('KYC address change', async ({ page }) => {
@@ -348,10 +386,10 @@ test.describe('Country field and submit hints', () => {
     await openKycStep(page, 'AddressChange', country);
 
     await enterUnknownCountry(page, country);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-15-kyc-address-change-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-17-kyc-address-change-country.png');
 
     await submitEmpty(page, page.getByRole('button', { name: 'Next' }));
-    await snap(page, SUBMIT_HINT, 'country-field-hints-16-kyc-address-change-submit.png');
+    await snap(page, SUBMIT_HINT, 'country-field-hints-18-kyc-address-change-submit.png');
   });
 
   test('payment link recipient', async ({ page }) => {
@@ -362,7 +400,7 @@ test.describe('Country field and submit hints', () => {
     await expect(country).toBeVisible({ timeout: 15_000 });
 
     await enterUnknownCountry(page, country);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-17-payment-link-recipient-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-19-payment-link-recipient-country.png');
   });
 
   test('manual bank transaction (staff)', async ({ page }) => {
@@ -375,10 +413,10 @@ test.describe('Country field and submit hints', () => {
     await page.waitForLoadState('networkidle');
 
     await enterUnknownCountry(page, country);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-18-sepa-manual-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-20-sepa-manual-country.png');
 
     await submitEmpty(page, page.getByRole('button', { name: 'Upload' }));
-    await snap(page, SUBMIT_HINT, 'country-field-hints-19-sepa-manual-submit.png');
+    await snap(page, SUBMIT_HINT, 'country-field-hints-21-sepa-manual-submit.png');
   });
 
   test('bank transaction return (staff)', async ({ page }) => {
@@ -388,9 +426,9 @@ test.describe('Country field and submit hints', () => {
     await expect(country).toBeVisible({ timeout: 15_000 });
 
     await enterUnknownCountry(page, country);
-    await snap(page, COUNTRY_HINT, 'country-field-hints-20-bank-tx-return-country.png');
+    await snap(page, COUNTRY_HINT, 'country-field-hints-22-bank-tx-return-country.png');
 
     await submitEmpty(page, page.getByRole('button', { name: 'Confirm refund' }));
-    await snap(page, SUBMIT_HINT, 'country-field-hints-21-bank-tx-return-submit.png');
+    await snap(page, SUBMIT_HINT, 'country-field-hints-23-bank-tx-return-submit.png');
   });
 });
