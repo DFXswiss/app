@@ -1,12 +1,11 @@
 // Shared by the invitation-link cases of auth.spec.ts, widget.spec.ts, passkey-wallet.spec.ts and sell-swap.spec.ts: an invitation wallet
-// of a referrer, the invitation the app keeps in its stored parameters, and the wallet invitation the API records for
-// an account.
+// of a referrer, the key of the pending invite the app keeps, and the wallet invitation the API records for an account.
 import { expect, type Page } from '@playwright/test';
 import { queryOne, queryRows, waitForRow, withDb } from './db';
 import { createUser, trackRow } from './factories';
 import { required } from './index';
 
-// A referrer that may recommend (KYC 50, trading approved) and an invitation wallet that names the referrer's ref code.
+// A referrer that may recommend (KYC 50, trading approved, with a trade) and an invitation wallet that names the referrer's ref code.
 // The wallet approves no trading by itself (autoTradeApproval false): an account's trade approval can only come from
 // the invitation the API confirms.
 export async function createInvitationWallet(
@@ -20,7 +19,7 @@ export async function createInvitationWallet(
   const ref = referrerUser.ref ?? `e2e-${referrer.userId}`;
   await withDb(async (client) => {
     await client.query(`UPDATE "user" SET ref = $1 WHERE id = $2`, [ref, referrer.userId]);
-    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [referrer.userDataId]);
+    await client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW(), "buyVolume" = 1000 WHERE id = $1`, [referrer.userDataId]);
   });
   const walletName = `E2E-Invite-${referrer.userDataId}`;
   const wallet = required(
@@ -39,9 +38,24 @@ export async function storedInvite(page: Page): Promise<unknown> {
   return stored ? (JSON.parse(stored) as { invite?: unknown }).invite : undefined;
 }
 
+// walletPendingInvite (on in loc.json): the DFX API keeps the invite of a link until the first sign-in, and the app
+// keeps only its key, never the invite.
+export async function storedInviteKey(page: Page): Promise<string | null> {
+  return page.evaluate(() => window.localStorage.getItem('dfx.srv.inviteKey'));
+}
+
+// Waits until the app has handed the invite of its link to the DFX API and kept the key, and checks that the device
+// keeps no invite; returns the key.
+export async function expectInviteKey(page: Page): Promise<string> {
+  await expect.poll(async () => (await storedInviteKey(page)) ?? '', { timeout: 20000 }).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(await storedInvite(page)).toBeUndefined();
+  expect(await page.evaluate(() => window.localStorage.getItem('dfx.srv.deliveredInvite'))).toBeNull();
+  return (await storedInviteKey(page)) as string;
+}
+
 // The account is the referrer's confirmed wallet invitation, which approved its trading and gave every user of the
-// account the referrer's ref code.
-export async function expectWalletInvitation(accountId: number, referrerId: number): Promise<void> {
+// account the referrer's ref code. An account that only signed in by mail has no user yet (`hasUser` false).
+export async function expectWalletInvitation(accountId: number, referrerId: number, hasUser = true): Promise<void> {
   const invitation = await waitForRow<{ recommenderId: number; isConfirmed: boolean; type: string; method: string }>(
     `SELECT "recommenderId" AS "recommenderId", "isConfirmed" AS "isConfirmed", type, method
      FROM recommendation WHERE "recommendedId" = $1`,
@@ -64,6 +78,6 @@ export async function expectWalletInvitation(accountId: number, referrerId: numb
     `SELECT "usedRef" AS "usedRef" FROM "user" WHERE "userDataId" = $1`,
     [accountId],
   );
-  expect(usedRefs.length).toBeGreaterThan(0);
+  expect(usedRefs.length > 0).toBe(hasUser);
   expect(usedRefs.map((row) => row.usedRef)).toEqual(usedRefs.map(() => referrerRef));
 }

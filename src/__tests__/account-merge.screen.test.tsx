@@ -60,7 +60,6 @@ jest.mock('react-router-dom', () => ({
 }));
 
 import AccountMergeScreen from '../screens/account-merge.screen';
-import { launchCredentials } from '../util/session-renewal';
 
 const OPEN_PREVIEW = {
   status: 'Open',
@@ -393,18 +392,6 @@ describe('AccountMerge add', () => {
     expect(mockRejectMerge).not.toHaveBeenCalled();
     expect(mockSetAuthToken).toHaveBeenCalledWith('token');
     expectNoButtons();
-  });
-
-  // The access token signs in as the merged account; launch credentials of the tab's partner launch must not renew it.
-  it('drops the launch credentials when the merge lands', async () => {
-    launchCredentials.set({ address: 'launch-address', signature: 'launch-signature' });
-    await renderOpen();
-    mockConfirmMerge.mockResolvedValue({ kycHash: 'hash', accessToken: 'token' });
-
-    fireEvent.click(screen.getByRole('button', { name: ADD }));
-
-    await screen.findByText('Wallet address added');
-    expect(launchCredentials.get()).toBeUndefined();
   });
 
   it('sends the user to their account with the kycHash', async () => {

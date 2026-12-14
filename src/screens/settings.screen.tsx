@@ -32,6 +32,8 @@ import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay
 import { EditBankAccount } from 'src/components/overlay/edit-bank-overlay';
 import { EditOverlay } from 'src/components/overlay/edit-overlay';
 import { AddBankAccount } from 'src/components/payment/add-bank-account';
+import { OptionalMailsSetting } from 'src/components/settings/optional-mails-setting';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { addressLabel, PhoneCallTimeLabels } from 'src/config/labels';
 import { useAppHandlingContext } from 'src/contexts/app-handling.context';
 import { useLayoutContext } from 'src/contexts/layout.context';
@@ -392,51 +394,54 @@ export default function SettingsScreen(): JSX.Element {
           {!isUserLoading &&
             (!user?.kyc.phoneCallStatus ||
               ![PhoneCallStatus.COMPLETED, PhoneCallStatus.FAILED].includes(user.kyc.phoneCallStatus)) && (
-            <StyledVerticalStack full gap={2}>
-              <h1
-                ref={verificationCallRef}
-                className="text-dfxGray-800 font-semibold text-base flex justify-center items-center"
-              >
-                {translate('screens/settings', 'Verification Call')}
-              </h1>
+              <StyledVerticalStack full gap={2}>
+                <h1
+                  ref={verificationCallRef}
+                  className="text-dfxGray-800 font-semibold text-base flex justify-center items-center"
+                >
+                  {translate('screens/settings', 'Verification Call')}
+                </h1>
 
-              <StyledVerticalStack full gap={4}>
-                <p className="text-dfxGray-700 text-sm text-center">
-                  {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
-                </p>
+                <StyledVerticalStack full gap={4}>
+                  <p className="text-dfxGray-800 text-sm text-center">
+                    {translate('screens/settings', 'Verification may require a phone call. Should we call you?')}
+                  </p>
 
-                <Form control={control} errors={errors}>
-                  <StyledDropdown<boolean>
-                    rootRef={rootRef}
-                    name="acceptCall"
-                    label={translate('screens/settings', 'Phone verification')}
-                    smallLabel={true}
-                    placeholder={translate('general/actions', 'Select') + '...'}
-                    items={[true, false]}
-                    labelFunc={(item) =>
-                      item
-                        ? translate('screens/settings', 'Yes, call me')
-                        : translate('screens/settings', "No, don't call me")
-                    }
-                  />
-                </Form>
-
-                {acceptCall && (
                   <Form control={control} errors={errors}>
-                    <StyledDropdownMultiChoice<PhoneCallTime>
+                    <StyledDropdown<boolean>
                       rootRef={rootRef}
-                      name="preferredPhoneTimes"
-                      label={translate('screens/settings', 'Preferred call time')}
+                      name="acceptCall"
+                      label={translate('screens/settings', 'Phone verification')}
                       smallLabel={true}
                       placeholder={translate('general/actions', 'Select') + '...'}
-                      items={Object.values(PhoneCallTime)}
-                      labelFunc={(item) => translate('screens/settings', PhoneCallTimeLabels[item])}
+                      items={[true, false]}
+                      labelFunc={(item) =>
+                        item
+                          ? translate('screens/settings', 'Yes, call me')
+                          : translate('screens/settings', "No, don't call me")
+                      }
                     />
                   </Form>
-                )}
+
+                  {acceptCall && (
+                    <Form control={control} errors={errors}>
+                      <StyledDropdownMultiChoice<PhoneCallTime>
+                        rootRef={rootRef}
+                        name="preferredPhoneTimes"
+                        label={translate('screens/settings', 'Preferred call time')}
+                        smallLabel={true}
+                        placeholder={translate('general/actions', 'Select') + '...'}
+                        items={Object.values(PhoneCallTime)}
+                        labelFunc={(item) => translate('screens/settings', PhoneCallTimeLabels[item])}
+                      />
+                    </Form>
+                  )}
+                </StyledVerticalStack>
               </StyledVerticalStack>
-            </StyledVerticalStack>
-          )}
+            )}
+
+          {/* off: no section and no request to /v1/mailPreference */}
+          {FeatureFlags.optionalMails && <OptionalMailsSetting />}
 
           <StyledVerticalStack full gap={2}>
             <button
@@ -451,7 +456,7 @@ export default function SettingsScreen(): JSX.Element {
             {open && isEmbedded && <SettingsFrameNote />}
             {open && !isEmbedded && (
               <StyledVerticalStack full gap={4}>
-                <p className="text-dfxGray-700 text-sm text-center">
+                <p className="text-dfxGray-800 text-sm text-center">
                   {translate(
                     'screens/settings',
                     'Deleting your account ends our business relationship. Under Swiss law we are required to retain all data for 10 years and then permanently delete it.',

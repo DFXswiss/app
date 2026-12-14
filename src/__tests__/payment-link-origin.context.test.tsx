@@ -43,6 +43,7 @@ jest.mock('src/hooks/polling', () => ({
 jest.mock('src/hooks/session-store.hook', () => ({
   useSessionStore: () => ({
     paymentLinkApiUrlStore: { get: mockStoreGet, set: mockStoreSet, remove: mockStoreRemove },
+    paymentLinkReportStore: { get: () => undefined, set: jest.fn(), remove: jest.fn() },
   }),
 }));
 

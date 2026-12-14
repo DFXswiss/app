@@ -15,6 +15,7 @@ const mockSetPaymentIdentifier = jest.fn();
 const mockFetchPayRequest = jest.fn();
 const mockFetchPaymentIdentifier = jest.fn();
 const mockPayWithMetaMask = jest.fn();
+const mockReportMetaMaskPaymentAgain = jest.fn();
 const mockCopy: jest.Mock<unknown, unknown[]> = jest.fn();
 const mockOpen = jest.fn();
 const mockScrollIntoView = jest.fn();
@@ -70,14 +71,10 @@ interface MockPaymentLinkContext {
   isLoadingPaymentIdentifier: boolean;
   paymentStatus: string;
   isLoadingMetaMask: boolean;
-  metaMaskInfo:
-    | {
-        transferAmount: number;
-        transferAsset: { name: string; blockchain: string };
-      }
-    | undefined;
+  metaMaskPayment: { state: string; amount?: number; asset?: string; blockchain?: string } | undefined;
   metaMaskError: string | undefined;
   isMetaMaskPaying: boolean;
+  isMetaMaskReportHeld: boolean;
   isMerchantMode: boolean;
   showAssets: boolean;
   showMap: boolean;
@@ -87,6 +84,7 @@ interface MockPaymentLinkContext {
   fetchPayRequest: jest.Mock;
   fetchPaymentIdentifier: jest.Mock;
   payWithMetaMask: jest.Mock;
+  reportMetaMaskPaymentAgain: jest.Mock;
 }
 
 interface MockWalletsHook {
@@ -498,9 +496,10 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.isLoadingPaymentIdentifier = false;
   mockPaymentLinkContext.paymentStatus = PaymentLinkPaymentStatus.PENDING;
   mockPaymentLinkContext.isLoadingMetaMask = false;
-  mockPaymentLinkContext.metaMaskInfo = undefined;
+  mockPaymentLinkContext.metaMaskPayment = undefined;
   mockPaymentLinkContext.metaMaskError = undefined;
   mockPaymentLinkContext.isMetaMaskPaying = false;
+  mockPaymentLinkContext.isMetaMaskReportHeld = false;
   mockPaymentLinkContext.isMerchantMode = false;
   mockPaymentLinkContext.showAssets = false;
   mockPaymentLinkContext.showMap = false;
@@ -510,6 +509,7 @@ function resetPaymentLinkContext(): void {
   mockPaymentLinkContext.fetchPayRequest = mockFetchPayRequest;
   mockPaymentLinkContext.fetchPaymentIdentifier = mockFetchPaymentIdentifier;
   mockPaymentLinkContext.payWithMetaMask = mockPayWithMetaMask;
+  mockPaymentLinkContext.reportMetaMaskPaymentAgain = mockReportMetaMaskPaymentAgain;
 }
 
 function resetWalletsHook(): void {
@@ -1008,12 +1008,9 @@ describe('PaymentLinkScreen', () => {
       expect(screen.queryByTestId('dropdown-paymentStandard')).not.toBeInTheDocument();
     });
 
-    it('hides the standards dropdown when metaMaskInfo is set', () => {
+    it('hides the standards dropdown when the in-app wallet has an answer of the API', () => {
       mockPaymentLinkContext.paymentStandards = [openCryptoPayStandard];
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 1,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
+      mockPaymentLinkContext.metaMaskPayment = { state: 'Payable', amount: 1, asset: 'USDC', blockchain: 'Ethereum' };
 
       renderScreen();
 
@@ -1565,34 +1562,105 @@ describe('PaymentLinkScreen', () => {
   });
 
   describe('MetaMask', () => {
-    it('shows MetaMask error text', () => {
+    const payable = { state: 'Payable', amount: 3, asset: 'USDC', blockchain: 'Ethereum' };
+
+    it('shows the error of the wallet check instead of the Pay button and the OpenCryptoPay path', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
       mockPaymentLinkContext.metaMaskError = 'Please connect MetaMask';
 
       renderScreen();
 
       expect(screen.getByText('Please connect MetaMask')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
     });
 
-    it('calls payWithMetaMask from the info pay button', () => {
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 3,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
+    it('offers Pay with the amount, asset and blockchain the API names for a payable wallet', () => {
+      mockPaymentLinkContext.metaMaskPayment = payable;
 
       renderScreen();
 
+      expect(mockTranslate).toHaveBeenCalledWith(
+        'screens/payment',
+        'Complete this payment using {{amount}} {{asset}} on {{blockchain}}.',
+        { amount: 3, asset: 'USDC', blockchain: 'Ethereum' },
+      );
       const pay = screen.getByRole('button', { name: 'Pay' });
       expect(pay).toHaveAttribute('data-loading', 'false');
       fireEvent.click(pay);
       expect(mockPayWithMetaMask).toHaveBeenCalled();
     });
 
+    it('keeps the Pay button under the error of a payment attempt, so the visitor can try again', () => {
+      mockPaymentLinkContext.metaMaskPayment = payable;
+      mockPaymentLinkContext.metaMaskError = 'Invalid transaction id';
+
+      renderScreen();
+
+      expect(screen.getByText('Invalid transaction id')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Pay' }));
+      expect(mockPayWithMetaMask).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['Sent', 'Payment sent, waiting for its confirmation.'],
+      ['UnsupportedBlockchain', 'Selected blockchain is not supported'],
+      ['InsufficientBalance', 'Your wallet does not hold enough funds for this payment on its current network.'],
+    ])('shows the state %s without Pay and without the OpenCryptoPay path', (state, text) => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+      mockPaymentLinkContext.metaMaskPayment = { state, blockchain: 'Ethereum' };
+
+      renderScreen();
+
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('offers to report a held transfer again instead of Pay, with the error of its report', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+      mockPaymentLinkContext.metaMaskPayment = payable;
+      mockPaymentLinkContext.metaMaskError = 'Service Unavailable';
+      mockPaymentLinkContext.isMetaMaskReportHeld = true;
+      mockPaymentLinkContext.isMetaMaskPaying = true;
+
+      renderScreen();
+
+      expect(screen.getByText('Service Unavailable')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      const again = screen.getByRole('button', { name: 'Report the payment again' });
+      expect(again).toHaveAttribute('data-loading', 'true');
+      fireEvent.click(again);
+      expect(mockReportMetaMaskPaymentAgain).toHaveBeenCalled();
+      expect(mockPayWithMetaMask).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText('Scan the QR-Code with a compatible app to complete the payment.'),
+      ).not.toBeInTheDocument();
+    });
+
+    it('shows no Pay and none of the state texts for a state the page does not know', () => {
+      mockPaymentLinkContext.payRequest = quotedPayRequest({ displayQr: true });
+      mockPaymentLinkContext.metaMaskPayment = { state: 'SomethingNew', blockchain: 'Ethereum' };
+
+      renderScreen();
+
+      expect(screen.queryByRole('button', { name: 'Pay' })).not.toBeInTheDocument();
+      for (const text of [
+        'Payment sent, waiting for its confirmation.',
+        'Selected blockchain is not supported',
+        'Your wallet does not hold enough funds for this payment on its current network.',
+        'Scan the QR-Code with a compatible app to complete the payment.',
+      ]) {
+        expect(screen.queryByText(text)).not.toBeInTheDocument();
+      }
+    });
+
     it('calls payWithMetaMask while isMetaMaskPaying', () => {
-      mockPaymentLinkContext.metaMaskInfo = {
-        transferAmount: 3,
-        transferAsset: { name: 'USDC', blockchain: 'Ethereum' },
-      };
+      mockPaymentLinkContext.metaMaskPayment = payable;
       mockPaymentLinkContext.isMetaMaskPaying = true;
 
       renderScreen();

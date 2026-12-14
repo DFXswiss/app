@@ -41,7 +41,7 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData } from './fixtures/factories';
-import { createInvitationWallet, expectWalletInvitation } from './fixtures/invitation';
+import { createInvitationWallet, expectWalletInvitation, storedInvite, storedInviteKey } from './fixtures/invitation';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -474,6 +474,9 @@ test.describe('Widget mode — invitation attribute', () => {
     const response = await signUp;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
     expect(response.request().postDataJSON()).toMatchObject({ address: visitor.address, wallet: walletName });
+    // walletPendingInvite (on in loc.json): the sign-up waits for the key of the invite the widget handed to the DFX API
+    // and sends it
+    expect((response.request().postDataJSON() as { inviteKey?: unknown }).inviteKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
 
     const user = await waitForRow<{ userDataId: number }>(
       `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
@@ -482,5 +485,10 @@ test.describe('Widget mode — invitation attribute', () => {
     );
     trackRow('user_data', user.userDataId);
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
+
+    // walletPendingInvite (on in loc.json): a widget keeps the key of its pending invite in memory only and leaves the
+    // host page's storage alone (SEC-076)
+    expect(await storedInviteKey(page)).toBeNull();
+    expect(await storedInvite(page)).toBeUndefined();
   });
 });

@@ -84,7 +84,6 @@ jest.mock('@dfx.swiss/react', () => ({
     isJwt: (...args: unknown[]) => mockIsJwt(...args),
   },
   useApiSession: () => ({ updateSession: mockUpdateSession }),
-  useAuth: () => ({ getSignMessage: mockGetSignMessage }),
   useSessionContext: () => mockSessionContext,
   useUserContext: () => ({
     addSpecialCode: mockAddSpecialCode,
@@ -122,12 +121,23 @@ jest.mock('../contexts/app-handling.context', () => ({
   useAppHandlingContext: () => ({
     isInitialized: mockParams.isInitialized,
     params: mockParams.current,
+    // no pending invite (walletPendingInvite): the sign-ins go as before
+    inviteKeyForSignIn: () => Promise.resolve(undefined),
   }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({
   useBalanceContext: () => ({
     readBalances: (...args: unknown[]) => mockReadBalances(...args),
+  }),
+}));
+
+// The sign info of an API without the single-use challenge: the static message only.
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: jest.requireActual('../hooks/sign-in-challenge.hook').signsStaticMessage,
+  useSignInChallenge: () => ({
+    getSignInfo: (address: string) => mockGetSignMessage(address).then((message: string) => ({ message })),
+    authenticate: jest.fn(),
   }),
 }));
 
@@ -143,7 +153,7 @@ jest.mock('../components/url-login-gate', () => ({
 
 import { Blockchain } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { act, render, renderHook, waitFor } from '@testing-library/react';
 import {
   supportsBlockchain,
@@ -205,6 +215,8 @@ describe('useWalletContext', () => {
 describe('WalletContextProvider', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // router.navigate() returns a promise in React Router 7.
+    mockNavigate.mockResolvedValue(undefined);
     mockSession.isInitialized = false;
     mockSession.isLoggedIn = false;
     mockParams.isInitialized = false;

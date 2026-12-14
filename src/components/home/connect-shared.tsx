@@ -4,11 +4,14 @@ import { BitcoinAddressType } from '../../config/key-path';
 import { useSettingsContext } from '../../contexts/settings.context';
 import { WalletType } from '../../contexts/wallet.context';
 import { useReportDisplayedError } from '../../hooks/report-displayed-error.hook';
+import { SignInfo } from '../../hooks/sign-in-challenge.hook';
 
 export type Account =
   | {
       address: string;
       signature?: string;
+      // the sign info the given signature was made for
+      signInfo?: SignInfo;
       key?: string;
       accountIndex?: number;
       index?: number;

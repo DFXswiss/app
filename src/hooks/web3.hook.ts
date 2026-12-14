@@ -1,6 +1,5 @@
 import { Blockchain } from '@dfx.swiss/react';
 import { useMemo } from 'react';
-import Web3 from 'web3';
 
 export interface Web3Interface {
   toBlockchain: (chainId: string | number) => Blockchain | undefined;
@@ -39,7 +38,7 @@ export function useWeb3(): Web3Interface {
 
   function toChainHex(blockchain: Blockchain): string | undefined {
     const id = toChainId(blockchain);
-    return id && Web3.utils.toHex(id);
+    return id && `0x${Number(id).toString(16)}`;
   }
 
   function toChainId(blockchain: Blockchain): string | undefined {

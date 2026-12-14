@@ -7,7 +7,9 @@ import {
   useMemo,
   useRef,
   useState,
+  type JSX,
 } from 'react';
+import { useLayoutContext } from '../../../contexts/layout.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 
 interface PasskeyWalletPageProps {
@@ -48,6 +50,8 @@ export default function PasskeyWalletPage({
   children,
 }: PropsWithChildren<PasskeyWalletPageProps>): JSX.Element {
   const { translate } = useSettingsContext();
+  // The app's scroll container; undefined outside the app layout (an embedded component).
+  const scrollRef = useLayoutContext()?.scrollRef;
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [stepHeading, setStepHeading] = useState<string | null | undefined>(undefined);
@@ -67,9 +71,7 @@ export default function PasskeyWalletPage({
     [reportSendStep, setStepBack, sendBarHidden],
   );
   const shownTitle =
-    stepHeading === undefined
-      ? title
-      : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading);
+    stepHeading === undefined ? title : translate('screens/home', stepHeading === null ? 'Payment sent' : stepHeading);
   const visibleHeading = headingText ?? title;
   // The column is already inset by the page padding (--dfx-page-padding-*, 20px without the standalone
   // design). From sm, amount, review and the sent result move down by what the top padding lacks to the
@@ -79,6 +81,12 @@ export default function PasskeyWalletPage({
   const titleLeading = fit || (deskStageInset && stepHeading !== null);
   // aria-labelledby wins over aria-label, so a shorter visible heading names the page from the title alone.
   const splitName = headingText !== undefined && headingText !== title;
+
+  // A page opened from a scrolled desk starts at the top, so a fitted page (Receive) fills the screen exactly
+  // instead of keeping the desk's scroll offset.
+  useEffect(() => {
+    scrollRef?.current?.scrollTo?.(0, 0);
+  }, [scrollRef]);
 
   useEffect(() => {
     const target = titleInContent ? section.current?.querySelector<HTMLHeadingElement>('h1') : heading.current;

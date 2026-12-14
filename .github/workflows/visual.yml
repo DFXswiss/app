@@ -25,9 +25,11 @@ on:
 permissions:
   contents: read
 
-# A new run of the same branch cancels the previous one.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-visual.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: visual-${{ github.ref }}
+  group: heavy:visual:${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:

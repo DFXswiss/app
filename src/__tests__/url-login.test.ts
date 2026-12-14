@@ -4,9 +4,13 @@ jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 import {
   checkLinkSession,
   getPendingUrlLogin,
+  headerList,
   installLinkSessionCheck,
+  isAuthorization,
+  isSameAddress,
   keepCurrentLogin,
   prepareUrlLogin,
+  requestUrl,
   switchToUrlLogin,
   takeReplacedSession,
 } from '../util/url-login';
@@ -440,5 +444,34 @@ describe('the check of a same-account link session by the API', () => {
     uninstall();
 
     expect(window.fetch).toBe(mockFetch);
+  });
+});
+
+// The request helpers came from session-renewal.ts, which SEC-084 removed together with the launch-signature replay.
+describe('the request helpers of the link-session check', () => {
+  it('reads header pairs, a Headers object, a plain object and no headers', () => {
+    expect(headerList([['Authorization', 'Bearer a']])).toEqual([['Authorization', 'Bearer a']]);
+    expect(headerList(new Headers({ Authorization: 'Bearer b' }))).toEqual([['authorization', 'Bearer b']]);
+    expect(headerList({ Authorization: 'Bearer c' })).toEqual([['Authorization', 'Bearer c']]);
+    expect(headerList()).toEqual([]);
+  });
+
+  it('finds the authorization header in any letter case', () => {
+    expect(isAuthorization(['AUTHORIZATION', 'x'])).toBe(true);
+    expect(isAuthorization(['Content-Type', 'x'])).toBe(false);
+  });
+
+  it('takes the address of a string, a URL and a request', () => {
+    expect(requestUrl('https://api.example/v2/user')).toBe('https://api.example/v2/user');
+    expect(requestUrl(new URL('https://api.example/v2/user'))).toBe('https://api.example/v2/user');
+    expect(requestUrl({ url: 'https://api.example/v1/auth' } as Request)).toBe('https://api.example/v1/auth');
+  });
+
+  it('compares hex addresses in any letter case and other addresses exactly', () => {
+    expect(isSameAddress('0xabcdef', '0xABCDEF')).toBe(true);
+    expect(isSameAddress('bc1qabc', 'bc1qabc')).toBe(true);
+    expect(isSameAddress('1AbC', '1abc')).toBe(false);
+    expect(isSameAddress(undefined, '0xabc')).toBe(false);
+    expect(isSameAddress('0xabc', '0xabd')).toBe(false);
   });
 });

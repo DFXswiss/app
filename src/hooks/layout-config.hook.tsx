@@ -2,17 +2,12 @@ import { isEqual } from 'lodash';
 import { useLayoutEffect, useRef } from 'react';
 import { LayoutConfig, useLayoutConfigContext } from '../contexts/layout-config.context';
 
-export function useLayoutOptions({
-  title,
-  hasPageHeading,
-  backButton,
-  textStart,
-  noPadding,
-  noHeader,
-  noMaxWidth,
-  smallMenu,
-  onBack,
-}: LayoutConfig): void {
+// `enabled` false leaves the layout to the screen around this one: a form shown inside another page (the buy and sell
+// forms on the passkey wallet's own pages) neither sets nor clears the options of the page that frames it.
+export function useLayoutOptions(
+  { title, hasPageHeading, backButton, textStart, noPadding, noHeader, noMaxWidth, smallMenu, onBack }: LayoutConfig,
+  enabled = true,
+): void {
   const { setConfig } = useLayoutConfigContext();
   const prevConfig = useRef<LayoutConfig>();
   const onBackRef = useRef(onBack);
@@ -20,6 +15,11 @@ export function useLayoutOptions({
   onBackRef.current = onBack;
 
   useLayoutEffect(() => {
+    if (!enabled) {
+      // The cleanup below has cleared what this screen set; switched on again, it sets its options anew.
+      prevConfig.current = undefined;
+      return;
+    }
     const newConfig: LayoutConfig = {
       title,
       hasPageHeading,
@@ -41,9 +41,22 @@ export function useLayoutOptions({
       prevConfig.current = newConfig;
       setConfig(newConfig);
     }
-  }, [title, hasPageHeading, backButton, textStart, noPadding, noHeader, noMaxWidth, smallMenu, onBack, setConfig]);
+  }, [
+    enabled,
+    title,
+    hasPageHeading,
+    backButton,
+    textStart,
+    noPadding,
+    noHeader,
+    noMaxWidth,
+    smallMenu,
+    onBack,
+    setConfig,
+  ]);
 
   useLayoutEffect(() => {
+    if (!enabled) return undefined;
     return () => setConfig({});
-  }, [setConfig]);
+  }, [enabled, setConfig]);
 }

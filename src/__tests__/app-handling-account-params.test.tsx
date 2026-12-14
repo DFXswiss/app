@@ -5,11 +5,14 @@
 const mockReadBalances = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
 let mockAuth: { isInitialized: boolean; session?: { account: number } };
+// the pending-invite requests of walletPendingInvite stay unanswered here (set in beforeEach: Jest resets mocks)
+const mockCall = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
   useAuthContext: () => mockAuth,
+  useApi: () => ({ call: mockCall }),
 }));
 
 jest.mock('../contexts/balance.context', () => ({
@@ -20,8 +23,9 @@ jest.mock('../hooks/iframe.hook', () => ({
   useIframe: () => ({ isUsedByIframe: false, sendMessage: jest.fn() }),
 }));
 
-import { Router } from '@remix-run/router';
 import { act, render } from '@testing-library/react';
+import type { JSX } from 'react';
+import type { DataRouter as Router } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider, AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
 
@@ -75,6 +79,7 @@ function storedQueryParams(): AppParams | undefined {
 describe('AppHandlingContextProvider account-changing link parameters', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCall.mockImplementation(() => new Promise(() => undefined));
     localStorage.clear();
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
@@ -106,6 +111,15 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
       expect(ctx.params.mail).toBe('attacker@example.com');
       expect(storedQueryParams()).toBeUndefined();
+    });
+
+    it('stores nothing when the account changes and the store is empty', async () => {
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params).toEqual({});
     });
 
     it('does not store account-changing parameters set later in the visit', async () => {
@@ -172,9 +186,11 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
   describe('change of the signed-in account', () => {
     const invitationSwitch = FeatureFlags.walletInvitation;
+    const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
 
     afterEach(() => {
       FeatureFlags.walletInvitation = invitationSwitch;
+      FeatureFlags.walletPendingInvite = pendingInviteSwitch;
     });
 
     beforeEach(() => {
@@ -239,6 +255,17 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       expect(storedQueryParams()).toBeUndefined();
     });
 
+    it('stores nothing when the account changes and no parameters are stored', async () => {
+      localStorage.removeItem(QUERY_PARAMS_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.invite).toBeUndefined();
+    });
+
     it('keeps them while the same account stays signed in', async () => {
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();
@@ -270,6 +297,7 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
     it('keeps a stored invitation through the change of the account and drops the rest', async () => {
       FeatureFlags.walletInvitation = true;
+      FeatureFlags.walletPendingInvite = false;
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();
@@ -318,11 +346,13 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
     // parameters that loadQueryParams does not store do not count as the address's own either
     it.each([
-      ['only the bank-account parameter', '/sell?bank-account=DE89370400440532013000', true],
-      ['only an empty invite', '/?invite=', true],
-      ['only an invite while the invitation link is switched off', '/?invite=Partner', false],
-    ])('drops them for a page load whose address brought %s', async (_, url, invitation) => {
+      ['only the bank-account parameter', '/sell?bank-account=DE89370400440532013000', true, false],
+      ['only an empty invite', '/?invite=', true, false],
+      ['only an invite while the invitation link is switched off', '/?invite=Partner', false, false],
+      ['only an invite while the DFX API keeps it', '/?invite=Partner', true, true],
+    ])('drops them for a page load whose address brought %s', async (_, url, invitation, pendingInvite) => {
       FeatureFlags.walletInvitation = invitation;
+      FeatureFlags.walletPendingInvite = pendingInvite;
       window.history.pushState({}, '', url);
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();

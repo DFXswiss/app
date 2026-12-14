@@ -7,6 +7,10 @@ export const HARDWARE_KEY_HELPER_URL = 'http://127.0.0.1:48217';
 // A helper that does not answer within this time counts as not running.
 const HELPER_TIMEOUT_MS = 5000;
 
+// The first question to the helper decides between the helper and the WebAuthn fallback: a helper that runs answers
+// its status at once over the loopback, so a short wait is enough and keeps the fallback quick.
+export const HELPER_PROBE_TIMEOUT_MS = 1500;
+
 export interface HardwareKeyHelperStatus {
   version: string;
   keyPresent: boolean;
@@ -36,9 +40,14 @@ export class HardwareKeyHelperError extends Error {
   }
 }
 
-async function request<T>(path: string, refusal: 'refused' | 'denied', init?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  refusal: 'refused' | 'denied',
+  init?: RequestInit,
+  timeoutMs = HELPER_TIMEOUT_MS,
+): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), HELPER_TIMEOUT_MS);
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   let response: Response;
   try {
@@ -65,8 +74,8 @@ async function request<T>(path: string, refusal: 'refused' | 'denied', init?: Re
   }
 }
 
-export function getHelperStatus(): Promise<HardwareKeyHelperStatus> {
-  return request<HardwareKeyHelperStatus>('/status', 'refused');
+export function getHelperStatus(timeoutMs = HELPER_TIMEOUT_MS): Promise<HardwareKeyHelperStatus> {
+  return request<HardwareKeyHelperStatus>('/status', 'refused', undefined, timeoutMs);
 }
 
 export async function signWithHelper(message: string, namespace: string): Promise<string> {

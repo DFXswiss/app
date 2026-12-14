@@ -79,7 +79,12 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
-import { createInvitationWallet, expectWalletInvitation, storedInvite } from './fixtures/invitation';
+import {
+  createInvitationWallet,
+  expectInviteKey,
+  expectWalletInvitation,
+  storedInviteKey,
+} from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -918,7 +923,7 @@ async function openSellWithInjectedWalletAs(
     addChain,
     sendTransaction,
   });
-  // web3 waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
+  // the app waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
   // answers the receipt as mined. Only a test whose wallet accepts the transaction reaches this request.
   let sentTo: unknown = null;
   const calls = await injectWallet(page, (method, params) => {
@@ -1932,7 +1937,8 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // stored invitation, and the verified master the slave is merged into is the referrer's invitation afterwards.
+  // key of the pending invite the DFX API keeps (walletPendingInvite, on in loc.json), and the verified master the
+  // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,
     browser,
@@ -1941,13 +1947,14 @@ test.describe('Sell + Swap e2e', () => {
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
     const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
       await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
-      await expect.poll(() => storedInvite(launchPage), { timeout: 20000 }).toBe(walletName);
+      await expectInviteKey(launchPage);
     });
-    // the launch signed the slave in with the invitation wallet
+    // the launch signed the slave in with the key, so with the invitation wallet, and redeemed the invite
     await expectWalletInvitation(slave.userDataId, referrer.userDataId);
-    // the merge mail's return page keeps the invitation like every other page parameter
+    await expect.poll(() => storedInviteKey(page), { timeout: 20000 }).toBeNull();
+    // the invitation lives on the DFX API, not in a page parameter: the merge mail's return page names none
     const returnPage = new URL(required(mergeLink.searchParams.get('return-url'), 'return-url of the merge mail'));
-    expect(returnPage.searchParams.get('invite')).toBe(walletName);
+    expect(returnPage.searchParams.get('invite')).toBeNull();
 
     const mailBrowser = await browser.newContext();
     try {
@@ -1973,15 +1980,15 @@ test.describe('Sell + Swap e2e', () => {
 
   // The partner case: `page` is the partner's WebView, opened with `address`+`signature` of a fresh wallet. The merge
   // mail is confirmed in another browser (a new browser context without shared storage, as a mail app opens it), so
-  // the WebView's session belongs to the merged account when the user taps OK there.
-  test('/sell: a partner launch with address and signature enters the mail of a verified account on /link, the merge mail is confirmed in another browser, and OK keeps /sell signed in to the verified account', async ({
+  // the WebView's session belongs to the merged-away account when the user taps OK there. SEC-084: the launch
+  // signature is not sent a second time, so that session ends and the visitor signs in fresh.
+  test('/sell: a partner launch with address and signature enters the mail of a verified account on /link, the merge mail is confirmed in another browser, and OK ends the merged-away session without sending the launch signature again', async ({
     page,
     browser,
   }) => {
     test.setTimeout(180000);
-    const { master, slave, signature, spend, mergeLink } = await startPartnerMerge(page, 'sell-merge');
+    const { master, slave, signature, mergeLink } = await startPartnerMerge(page, 'sell-merge');
 
-    let mergeConfirmedAt = 0;
     const mailBrowser = await browser.newContext();
     try {
       const mailPage = await mailBrowser.newPage();
@@ -2004,7 +2011,6 @@ test.describe('Sell + Swap e2e', () => {
         20000,
       );
       expect(merge.isCompleted).toBe(true);
-      mergeConfirmedAt = Date.now();
 
       // Confirmed without a session, so the API issues no access token and the button opens the account by its code
       // instead of the return-url.
@@ -2018,34 +2024,25 @@ test.describe('Sell + Swap e2e', () => {
       await mailBrowser.close();
     }
 
-    const visited: string[] = [];
-    page.on('framenavigated', (frame) => {
-      if (frame !== page.mainFrame() || !frame.url().startsWith('http')) return;
-      visited.push(normPath(new URL(frame.url()).pathname));
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && /\/v1\/auth$/.test(new URL(request.url()).pathname)) {
+        signIns.push(request.postData() ?? '');
+      }
     });
-    // Wait out the API's 10-second sign-in cache, which still maps the launch address to its former account.
-    await page.waitForTimeout(Math.max(0, mergeConfirmedAt + 11000 - Date.now()));
-    const relogin = page.waitForResponse(
-      (response) => response.request().method() === 'POST' && /\/v1\/auth$/.test(new URL(response.url()).pathname),
-      { timeout: 20000 },
-    );
+    // The slave session still belongs to the merged-away account, which the API rejects with 401.
+    expect(await sessionAccount(page)).toBe(slave.userDataId);
     await page.getByRole('button', { name: 'OK', exact: true }).click();
-    expect((await relogin).ok(), 'the re-login with the launch signature').toBe(true);
 
-    await page.waitForURL((url) => normPath(url.pathname) === '/sell', { timeout: 15000 });
-    await expect.poll(() => sessionAccount(page), { timeout: 20000 }).toBe(master.userDataId);
-    const sessionAccountId = required(await sessionAccount(page), 'the account of the session');
-    const { kycLevel } = await userDataRow<{ kycLevel: number }>(sessionAccountId, '"kycLevel" AS "kycLevel"');
-    expect(kycLevel).toBeGreaterThan(0);
-    await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(spend).toHaveValue('0.2', { timeout: 15000 });
-    await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0, { timeout: 15000 });
-    expect(await page.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBe(
-      WALLET_REDIRECT_URI,
-    );
-    expect(visited).not.toContain('/login');
-    expect(normPath(new URL(page.url()).pathname)).toBe('/sell');
+    // The rejected session ends like every other one: no sign-in with the launch signature, the session is gone and
+    // the guarded /sell sends the visitor to the login.
+    await expect.poll(() => sessionAccount(page), { timeout: 20000 }).toBeUndefined();
+    await page.waitForURL((url) => normPath(url.pathname) === '/login', { timeout: 15000 });
+    await page.waitForTimeout(2000);
+    expect(signIns, 'no sign-in after the merge').toEqual([]);
+    expect(await sessionAccount(page)).toBeUndefined();
     expect(await page.evaluate(() => JSON.stringify(window.localStorage))).not.toContain(signature);
+    expect(await page.evaluate(() => JSON.stringify(window.sessionStorage))).not.toContain(signature);
   });
 
   // The return with a session: the merge mail is confirmed in a new page of the WebView's own browser context, which

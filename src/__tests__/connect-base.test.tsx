@@ -399,6 +399,7 @@ describe('ConnectBase login', () => {
       Blockchain.ETHEREUM,
       expect.any(Function),
       undefined,
+      undefined,
     );
     expect(mockOnLogin).toHaveBeenCalled();
   });
@@ -419,6 +420,7 @@ describe('ConnectBase login', () => {
       Blockchain.ETHEREUM,
       expect.any(Function),
       'public-key',
+      undefined,
     );
   });
 
@@ -445,6 +447,24 @@ describe('ConnectBase login', () => {
 
     await expect(mockLogin.mock.results[0].value).resolves.toBe('existing-signature');
     expect(mockSignMessage).not.toHaveBeenCalled();
+  });
+
+  // SEC-084: a signature made before the login (the command line) belongs to the sign info it was made for.
+  it('passes the sign info of the signature the account already carries to the login', async () => {
+    const signInfo = { message: 'sign this', challenge: 'sign this_Nonce:_abc' };
+    mockGetAccount.mockResolvedValue({ address: '0xabc', signature: 'existing-signature', signInfo });
+    await renderReady();
+
+    await act(() => content().connect());
+
+    expect(mockLogin).toHaveBeenCalledWith(
+      WalletType.META_MASK,
+      '0xabc',
+      Blockchain.ETHEREUM,
+      expect.any(Function),
+      undefined,
+      signInfo,
+    );
   });
 
   it('asks the wallet to sign and shows the sign hint while it does', async () => {

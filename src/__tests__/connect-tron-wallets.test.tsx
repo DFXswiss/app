@@ -192,6 +192,7 @@ describe.each([
         Blockchain.TRON,
         expect.any(Function),
         undefined,
+        undefined,
       ),
     );
     expect(mockConnect).toHaveBeenCalled();
@@ -213,6 +214,7 @@ describe.each([
         Blockchain.TRON,
         expect.any(Function),
         undefined,
+        undefined,
       ),
     );
     expect(mockConnect).not.toHaveBeenCalled();
@@ -233,6 +235,7 @@ describe.each([
         'TronAddress',
         Blockchain.TRON,
         expect.any(Function),
+        undefined,
         undefined,
       ),
     );

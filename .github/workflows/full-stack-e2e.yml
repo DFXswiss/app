@@ -19,8 +19,17 @@
 # passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), no
 # layer of it is written to the GitHub Actions cache, its build output is not printed, and the container logs of the
 # API and its database (services api, db) stay out of the shard artifact and the job logs.
+#
+# What ran, in a checkable form (the release gates of the four repositories read it; keep both formats stable):
+# - the run name (the API's display_title) names the inputs, `-` for an empty override:
+#   `Full-stack E2E (branch <branch>, app <app|->, wallet-api <wallet_api|->, front-api <front_api|->, backend <backend|->)`;
+#   an override of exactly `-` would read like an empty one, so "Resolve heads" refuses it before it resolves anything;
+# - the summary job's name names the resolved commits:
+#   `Full-stack E2E (branch <branch>, app <40-char sha>, api <sha>, wallet-api <sha>, front-api <sha>)`.
+# The log lines of "Resolve heads" stay as they are.
 
 name: Full-stack E2E
+run-name: Full-stack E2E (branch ${{ inputs.branch }}, app ${{ inputs.app || '-' }}, wallet-api ${{ inputs.wallet_api || '-' }}, front-api ${{ inputs.front_api || '-' }}, backend ${{ inputs.backend || '-' }})
 
 on:
   workflow_dispatch:
@@ -56,9 +65,12 @@ permissions:
   # Resolve heads reads whether an override pull request comes from a fork.
   pull-requests: read
 
-# A new run of the same branch and overrides cancels the previous one.
+# One run per app target (the input app, else the input branch): a newer run of the same target cancels the
+# older one, and heavy-cancel-full-stack-e2e.yml cancels it without a runner on a push of that branch or when
+# its pull request is closed (CONTRIBUTING.md, "CI start rule"). Start it with the branch name as `app` so a
+# newer commit cancels it; a run for a pull request number, a tag or a SHA is not cancelled by a push.
 concurrency:
-  group: full-stack-e2e-${{ inputs.branch }}-${{ inputs.app }}-${{ inputs.wallet_api }}-${{ inputs.front_api }}-${{ inputs.backend }}
+  group: heavy:full-stack-e2e:${{ inputs.app || inputs.branch }}
   cancel-in-progress: true
 
 env:
@@ -95,6 +107,13 @@ jobs:
             develop|staging|main) ;;
             *) echo "::error::branch must be develop, staging or main (got '${BRANCH}')."; exit 1 ;;
           esac
+          # The run name shows `-` for an empty override, so an override of exactly `-` would look like none.
+          for override in "$APP" "$WALLET_API" "$FRONT_API" "$BACKEND"; do
+            if [ "$override" = '-' ]; then
+              echo "::error::An override of exactly '-' is not allowed: the run name shows '-' for an empty override."
+              exit 1
+            fi
+          done
           if [ -z "${KEY:-}" ]; then
             echo '::error::E2E_API_CHECKOUT_KEY is not available to this run, so the private API repository cannot be read and the full stack cannot run.'
             exit 1
@@ -443,8 +462,11 @@ jobs:
         if: always()
         run: bash e2e-stack/scripts/down.sh
 
+  # Its name carries the branch and every commit that ran: the release gate into main (release-gate-main.yml) counts a
+  # run for the head of the release pull request only when this job,
+  # `Full-stack E2E (branch staging, app <that head>, api <sha>, wallet-api <sha>, front-api <sha>)`, succeeded.
   result:
-    name: Full-stack E2E
+    name: Full-stack E2E (branch ${{ needs.heads.outputs.branch }}, app ${{ needs.heads.outputs.app }}, api ${{ needs.heads.outputs.api }}, wallet-api ${{ needs.heads.outputs.wallet_api }}, front-api ${{ needs.heads.outputs.front_api }})
     needs: [heads, api-image, images, shard]
     if: always()
     runs-on: ubuntu-24.04-arm

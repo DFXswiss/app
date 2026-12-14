@@ -3,6 +3,7 @@ const mockUseAppParams = jest.fn();
 const mockSetParams = jest.fn();
 const mockUpdateAccount = jest.fn();
 const mockSendTransaction = jest.fn();
+const mockResubmitTransaction = jest.fn();
 const mockCanSendTransaction = jest.fn();
 const mockGetBalances = jest.fn();
 const mockNavigate = jest.fn();
@@ -53,7 +54,14 @@ let mockIsUserLoading = false;
 let mockHasBankAccount = true;
 const mockGetAsset = (list: any[], name?: string) =>
   name ? (list ?? []).find((a: any) => a.name === name) : undefined;
-const mockGetAssets = () => mockAssets;
+const mockGetAssetsCalls = jest.fn();
+const mockGetAssets = (...args: unknown[]) => {
+  mockGetAssetsCalls(...args);
+  return mockAssets;
+};
+const mockLayoutEnabled = jest.fn();
+const mockAddressGuard = jest.fn();
+const mockBankSelectorProps = jest.fn();
 const mockIsSameAsset = (asset: any, filter: string) => asset.name === filter || asset.uniqueName === filter;
 const mockGetCurrency = (list: any[], name?: string) => (list ?? []).find((c: any) => c.name === name);
 const mockGetDefaultCurrency = (list: any[]) => list?.[0];
@@ -166,7 +174,13 @@ jest.mock('@dfx.swiss/react-components', () => {
         <button
           type="button"
           data-testid="form-submit"
-          onClick={() => onSubmit?.({ preventDefault() { return undefined; } })}
+          onClick={() =>
+            onSubmit?.({
+              preventDefault() {
+                return undefined;
+              },
+            })
+          }
         >
           submit
         </button>
@@ -288,7 +302,9 @@ jest.mock('@dfx.swiss/react-components', () => {
 });
 
 jest.mock('src/components/order/bank-account-selector', () => ({
-  BankAccountSelector: ({ onChange, onModalToggle }: any) => {
+  BankAccountSelector: (props: any) => {
+    const { onChange, onModalToggle } = props;
+    mockBankSelectorProps(props);
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     const React = require('react');
     React.useEffect(() => {
@@ -314,7 +330,9 @@ jest.mock('src/components/payment/payment-info-sell', () => ({
     </div>
   ),
 }));
-jest.mock('../components/error-hint', () => ({ ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div> }));
+jest.mock('../components/error-hint', () => ({
+  ErrorHint: ({ message }: any) => <div data-testid="error-hint">{message}</div>,
+}));
 jest.mock('../components/exchange-rate', () => ({
   ExchangeRate: () => <div data-testid="exchange-rate" />,
   UnavailableFeeDisclosure: () => null,
@@ -395,25 +413,35 @@ jest.mock('../hooks/blockchain.hook', () => ({
   useBlockchain: () => ({ toString: () => 'Ethereum' }),
 }));
 jest.mock('../hooks/guard.hook', () => ({
-  useAddressGuard: () => undefined,
+  useAddressGuard: (...args: unknown[]) => mockAddressGuard(...args),
 }));
 jest.mock('../hooks/layout-config.hook', () => ({
-  useLayoutOptions: (opts: unknown) => mockLayoutOptions(opts),
+  useLayoutOptions: (opts: unknown, enabled?: boolean) => {
+    mockLayoutOptions(opts);
+    mockLayoutEnabled(enabled);
+  },
 }));
 jest.mock('../hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
+}));
+// passkey-submit reads its texts from passkey-host, which loads the wallet SDK; the sell screen needs only the codes.
+jest.mock('../components/home/wallet/passkey-host', () => ({
+  PASSKEY_GENERIC_ERROR: 'Something went wrong. Please try again.',
+  passkeyMessage: (error: unknown) => (error instanceof Error ? error.message : 'Something went wrong.'),
 }));
 jest.mock('../hooks/tx-helper.hook', () => ({
   useTxHelper: () => ({
     getBalances: (...args: unknown[]) => mockGetBalances(...args),
     sendTransaction: (...args: unknown[]) => mockSendTransaction(...args),
+    resubmitTransaction: (...args: unknown[]) => mockResubmitTransaction(...args),
     canSendTransaction: () => mockCanSendTransaction(),
   }),
 }));
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
-import SellScreen from 'src/screens/sell.screen';
+import SellScreen, { WALLET_SELL_FAILED } from 'src/screens/sell.screen';
+import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -506,9 +534,7 @@ describe('SellScreen', () => {
     );
     await flushQuote();
 
-    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(
-      screen.getByTestId('exchange-rate'),
-    );
+    expect(container.querySelector('.dfx-wallet-amount-card')).toContainElement(screen.getByTestId('exchange-rate'));
     expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
       'data-color',
       'blue',
@@ -871,9 +897,7 @@ describe('SellScreen', () => {
   });
 
   it('routes KYC quote errors through QuoteErrorHint', async () => {
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('quote-error')).toHaveTextContent('KycRequired');
@@ -883,9 +907,7 @@ describe('SellScreen', () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 20 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -908,9 +930,7 @@ describe('SellScreen', () => {
     mockSession = { address: '0xabc', account: 7 };
     mockIsLoggedIn = true;
     mockUser = { accountId: 7, kyc: { level: 0 } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -939,9 +959,7 @@ describe('SellScreen', () => {
     mockIsLoggedIn = state.loggedIn;
     mockIsUserLoading = state.loading;
     mockUser = { accountId: state.accountId, kyc: { level: state.level } };
-    mockReceiveFor.mockImplementation((req: any) =>
-      Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }),
-    );
+    mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'KycRequired' }));
 
     render(
       <WalletDesignProvider enabled>
@@ -950,9 +968,7 @@ describe('SellScreen', () => {
     );
     await flushQuote();
 
-    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(
-      expect.objectContaining({ showAlreadyVerifiedLink: false }),
-    );
+    expect(mockQuoteErrorProps).toHaveBeenLastCalledWith(expect.objectContaining({ showAlreadyVerifiedLink: false }));
   });
 
   it.each(['LimitExceeded', 'EmailRequired', 'BankTransactionMissing', 'BankTransactionOrVideoMissing'])(
@@ -980,9 +996,9 @@ describe('SellScreen', () => {
   });
 
   it('shows a generic error and retries', async () => {
-    mockReceiveFor.mockRejectedValueOnce({ statusCode: 500, message: 'boom' }).mockImplementation((req: any) =>
-      Promise.resolve(quoteFor(req)),
-    );
+    mockReceiveFor
+      .mockRejectedValueOnce({ statusCode: 500, message: 'boom' })
+      .mockImplementation((req: any) => Promise.resolve(quoteFor(req)));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
@@ -1180,6 +1196,69 @@ describe('SellScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('payment-info')).toBeInTheDocument();
     expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+  });
+
+  it('keeps a passkey payment that failed on submit also on the app page, also after a resubmit error', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'Passkey';
+    mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+    mockResubmitTransaction.mockRejectedValue({ message: 'down' });
+    render(<SellScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+    await act(async () => {
+      screen.getByRole('button', { name: 'Try again' }).click();
+      await Promise.resolve();
+    });
+    expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+    // No manual transfer is offered for a payment that may be on its way: the kept view stays with the error.
+    expect(screen.getByTestId('sell-kept-error')).toHaveTextContent(WALLET_SELL_FAILED);
+    expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+    expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
+  });
+
+  it('keeps a passkey payment on the app page in the wallet design with its Try again', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'Passkey';
+    mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+    render(
+      <WalletDesignProvider enabled>
+        <SellScreen />
+      </WalletDesignProvider>,
+    );
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(mockResubmitTransaction).not.toHaveBeenCalled();
+  });
+
+  it('offers the manual transfer on the app page after a passkey payment wallet-api refused for good', async () => {
+    mockCanSendTransaction.mockReturnValue(true);
+    mockActiveWallet = 'Passkey';
+    mockSendTransaction.mockRejectedValue({
+      code: 'submit-refused',
+      prepared: {},
+      signed: {},
+      refusal: { userMessage: 'This payment cannot be sent.', retryable: false },
+    });
+    render(<SellScreen />);
+    await flushQuote();
+    await act(async () => {
+      screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+    expect(screen.getByTestId('error-hint')).toHaveTextContent(
+      'Transaction failed. Click Retry to see the deposit address for manual transfer.',
+    );
   });
 
   it('marks a manual transfer complete without sending', async () => {
@@ -1585,9 +1664,7 @@ describe('SellScreen', () => {
 
   it('uses available blockchains when wallet and URL chain are unset', async () => {
     mockWalletBlockchain = undefined;
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ blockchain: undefined, availableBlockchains: ['Ethereum'] }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ blockchain: undefined, availableBlockchains: ['Ethereum'] }));
     render(<SellScreen />);
     await flushQuote();
     expect(screen.getByTestId('select-asset-ETH')).toBeInTheDocument();
@@ -1595,9 +1672,7 @@ describe('SellScreen', () => {
 
   it('uses an empty blockchain list when none are provided', async () => {
     mockWalletBlockchain = undefined;
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ blockchain: undefined, availableBlockchains: undefined }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ blockchain: undefined, availableBlockchains: undefined }));
     render(<SellScreen />);
     await act(async () => {
       jest.advanceTimersByTime(500);
@@ -1696,9 +1771,7 @@ describe('SellScreen', () => {
     mockIsInitialized = false;
     mockSession = { address: '0xabc' };
     mockHideTarget = false;
-    mockUseAppParams.mockReturnValue(
-      baseAppParams({ hideTargetSelection: false, blockchain: 'Ethereum' }),
-    );
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: false, blockchain: 'Ethereum' }));
     render(<SellScreen />);
     await act(async () => {
       jest.advanceTimersByTime(500);
@@ -1882,5 +1955,386 @@ describe('SellScreen', () => {
     await flushQuote();
     expect(screen.getByTestId('error-hint')).toHaveTextContent('boom');
     expect(screen.queryByText('I am already verified with DFX')).not.toBeInTheDocument();
+  });
+
+  it('keeps the address choice, the deposit address and its own layout and guard on the app page', async () => {
+    mockSession = { address: 'bc1qwalletlogin' };
+    mockUseAppParams.mockReturnValue(baseAppParams({ hideTargetSelection: false }));
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('dropdown-address')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
+    expect(mockAddressGuard).toHaveBeenLastCalledWith('/login', true);
+    expect(mockLayoutEnabled).toHaveBeenLastCalledWith(true);
+    expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ modalVariant: undefined }));
+  });
+
+  describe('on the passkey wallet page /wallet/sell', () => {
+    const onDone = jest.fn();
+    const WALLET_LOGIN = 'bc1qwalletloginaddress';
+    const DEPOSIT = 'bc1qdfxdepositaddress';
+
+    function renderWallet() {
+      return render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+    }
+
+    beforeEach(() => {
+      mockAssets = [btc];
+      mockSession = { address: WALLET_LOGIN, account: 7 };
+      mockIsLoggedIn = true;
+      mockActiveWallet = 'Passkey';
+      // The app's own state names another chain and asks for the address choice: the wallet page ignores both.
+      mockWalletBlockchain = 'Ethereum';
+      mockHideTarget = false;
+      mockUseAppParams.mockReturnValue(baseAppParams({ assetIn: 'BTC', hideTargetSelection: false }));
+      mockReceiveFor.mockImplementation((req: any) =>
+        Promise.resolve({
+          ...quoteFor(req),
+          asset: btc,
+          depositAddress: DEPOSIT,
+          paymentRequest: `bitcoin:${DEPOSIT}?amount=0.001`,
+        }),
+      );
+    });
+
+    it('offers only the wallet chain and shows no address, no address choice and no deposit QR code', async () => {
+      const { container } = renderWallet();
+      await flushQuote();
+      expect(mockGetAssetsCalls).toHaveBeenLastCalledWith(['Bitcoin'], { sellable: true, comingSoon: false });
+      expect(screen.queryByTestId('dropdown-address')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('address-switch')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+      expect(screen.getByTestId('wallet-sell-info')).toHaveTextContent(
+        'Your wallet sends {{amount}} {{asset}} to DFX when you confirm. DFX pays the proceeds out to your IBAN {{iban}} in {{currency}}.',
+      );
+      expect(container.textContent).not.toContain(DEPOSIT);
+      expect(container.textContent).not.toContain(WALLET_LOGIN);
+      expect(container.textContent).not.toContain('bitcoin:');
+      // No address field is set either, so no address choice reaches the app state.
+      expect(mockSetParams).not.toHaveBeenCalled();
+      expect(mockSwitchBlockchain).not.toHaveBeenCalled();
+    });
+
+    it('leaves layout and session guard to the wallet and opens the bank list as a dialog', async () => {
+      renderWallet();
+      await flushQuote();
+      expect(mockAddressGuard).toHaveBeenLastCalledWith('/login', false);
+      expect(mockLayoutEnabled).toHaveBeenLastCalledWith(false);
+      expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ modalVariant: 'dialog' }));
+    });
+
+    it('lets the wallet pay after the confirmation and closes back into the wallet', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ depositAddress: DEPOSIT }));
+      expect(mockHandOff).not.toHaveBeenCalled();
+      expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+      expect(screen.queryByText(DEPOSIT)).not.toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Close' }).click();
+      });
+      expect(onDone).toHaveBeenCalledTimes(1);
+      expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('never ends in a manual transfer when the wallet cannot pay', async () => {
+      mockCanSendTransaction.mockReturnValue(false);
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.queryByRole('button', { name: 'Click here once you have issued the transaction' })).toBeNull();
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(mockHandOff).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(WALLET_SELL_FAILED);
+    });
+
+    it('reports a running payment to the wallet from the click on, and the end of it', async () => {
+      const onBusy = jest.fn();
+      let finish: (txid: string) => void = () => undefined;
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+      const view = render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone, onBusy }} />);
+      await flushQuote();
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+      await act(async () => {
+        finish('wallet-txid');
+        await Promise.resolve();
+      });
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      onBusy.mockClear();
+      view.unmount();
+      expect(onBusy).toHaveBeenCalledWith(false);
+    });
+
+    it.each([
+      ['submit-unknown', {}, 'The payment may have been sent.', true],
+      [
+        'submit-refused',
+        { refusal: { userMessage: 'Please try again in a minute.', retryable: true } },
+        'Please try again in a minute.',
+        false,
+      ],
+    ])(
+      'keeps a %s payment wallet-api allows again and submits that same payment, never a new one',
+      async (code, refusal, message, hint) => {
+        const failure = { code, prepared: {}, signed: {}, ...refusal };
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(failure);
+        mockResubmitTransaction.mockRejectedValueOnce({ ...failure, code: 'submit-unknown', refusal: undefined });
+        mockResubmitTransaction.mockResolvedValueOnce('resubmitted-txid');
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent(message);
+        // The hint that the same payment is submitted again belongs to an unknown outcome only.
+        if (hint) {
+          expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent(
+            'Try again submits this same payment again.',
+          );
+        } else {
+          expect(screen.getByTestId('sell-kept-payment')).not.toHaveTextContent('Try again submits this same payment');
+        }
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        // Only the kept order shows: no field to change it and no new quote that could differ from it.
+        expect(screen.getByTestId('sell-kept-order')).toHaveTextContent(`0.001 BTC → ${bankAccount.iban} (CHF)`);
+        expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('bank-account-selector')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('wallet-sell-info')).not.toBeInTheDocument();
+        const quotes = mockReceiveFor.mock.calls.length;
+        await flushQuote();
+        expect(mockReceiveFor).toHaveBeenCalledTimes(quotes);
+
+        // The first resubmit fails again: the newer failure is kept, still no new payment.
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        expect(mockResubmitTransaction).toHaveBeenLastCalledWith(failure);
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        expect(mockResubmitTransaction).toHaveBeenCalledTimes(2);
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+        expect(screen.getByText('resubmitted-txid')).toBeInTheDocument();
+      },
+    );
+
+    it('keeps no payment wallet-api refused for good and shows its sentence with the form', async () => {
+      const onBusy = jest.fn();
+      const refused = {
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { userMessage: 'This payment cannot be sent.', retryable: false },
+      };
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue(refused);
+      render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone, onBusy }} />);
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+      expect(mockResubmitTransaction).not.toHaveBeenCalled();
+    });
+
+    it('shows the wallet sentence and the kept order without an IBAN the formatter cannot read', async () => {
+      mockFormatIban.mockReturnValue(undefined);
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+      const { container } = renderWallet();
+      await flushQuote();
+      expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('sell-kept-order')).toHaveTextContent('0.001 BTC → (CHF)');
+      expect(container.textContent).not.toMatch(/undefined|null/);
+    });
+
+    it('drops a kept payment whose resubmit wallet-api refuses for good and brings the form back', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+      mockResubmitTransaction.mockRejectedValue({
+        code: 'submit-refused',
+        prepared: {},
+        signed: {},
+        refusal: { userMessage: 'This payment cannot be sent.', retryable: false },
+      });
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('sell-kept-payment')).toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Try again' }).click();
+        await Promise.resolve();
+      });
+      await act(async () => undefined);
+      expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+    });
+
+    it('holds the wallet Back while a payment that may be on its way is kept', async () => {
+      const onBusy = jest.fn();
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+      mockResubmitTransaction.mockResolvedValue('resubmitted-txid');
+      render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone, onBusy }} />);
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      await act(async () => undefined);
+      expect(screen.getByTestId('sell-kept-payment')).toBeInTheDocument();
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+      await act(async () => {
+        screen.getByRole('button', { name: 'Try again' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+      expect(onBusy).toHaveBeenLastCalledWith(false);
+    });
+
+    it('keeps the payment, its order and the Back hold when a resubmit fails without a code', async () => {
+      const failure = { code: 'submit-unknown', prepared: {}, signed: {} };
+      const onBusy = jest.fn();
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue(failure);
+      mockResubmitTransaction.mockRejectedValueOnce(new Error('Another payment from this wallet is still being sent.'));
+      mockResubmitTransaction.mockResolvedValueOnce('later-txid');
+      render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone, onBusy }} />);
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        screen.getByRole('button', { name: 'Try again' }).click();
+        await Promise.resolve();
+      });
+      await act(async () => undefined);
+      expect(screen.getByTestId('sell-kept-error')).toHaveTextContent(WALLET_SELL_FAILED);
+      expect(screen.getByTestId('sell-kept-order')).toHaveTextContent(`BTC → ${bankAccount.iban}`);
+      expect(screen.queryByTestId('input-amount')).not.toBeInTheDocument();
+      expect(onBusy).toHaveBeenLastCalledWith(true);
+      // The next Try again submits the same kept payment, not a new one.
+      await act(async () => {
+        screen.getByRole('button', { name: 'Try again' }).click();
+        await Promise.resolve();
+      });
+      expect(mockResubmitTransaction).toHaveBeenLastCalledWith(failure);
+      expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+    });
+
+    it('restores a kept payment when the page is left and opened again for the same wallet session', async () => {
+      const wallet = { token: 'kept-token', credentialId: 'cred', bitcoinNetwork: 'regtest' } as OpenPasskey;
+      setOpenPasskey(wallet);
+      try {
+        const failure = { code: 'submit-unknown', prepared: {}, signed: {} };
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(failure);
+        mockResubmitTransaction.mockResolvedValue('restored-txid');
+        const first = renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('sell-kept-payment')).toBeInTheDocument();
+        // Browser history or a session change unmounts the form.
+        first.unmount();
+
+        renderWallet();
+        await flushQuote();
+        expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        expect(screen.queryByRole('button', { name: 'Complete transaction in your wallet' })).toBeNull();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await Promise.resolve();
+        });
+        expect(mockResubmitTransaction).toHaveBeenCalledWith(failure);
+        expect(mockSendTransaction).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+
+        // Once it went through, a new visit starts with the form again.
+        cleanup();
+        renderWallet();
+        await flushQuote();
+        expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+      } finally {
+        setOpenPasskey(undefined);
+      }
+    });
+
+    it('starts one resubmit for two clicks before the page renders busy', async () => {
+      let finish: (txid: string) => void = () => undefined;
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue({ code: 'submit-unknown', prepared: {}, signed: {} });
+      mockResubmitTransaction.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      const again = screen.getByRole('button', { name: 'Try again' });
+      await act(async () => {
+        again.click();
+        again.click();
+        await Promise.resolve();
+      });
+      expect(mockResubmitTransaction).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        finish('one-txid');
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('sell-completion')).toBeInTheDocument();
+    });
+
+    it('asks to try the wallet payment again, not for a manual transfer, when it fails', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockRejectedValue(new Error('Broadcast failed'));
+      renderWallet();
+      await flushQuote();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('error-hint')).toHaveTextContent(WALLET_SELL_FAILED);
+      expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
+    });
   });
 });

@@ -2,9 +2,28 @@ import * as nodeCrypto from 'crypto';
 import { Camt053Data, buildCamt053Xml } from 'src/util/camt053-builder';
 
 const FROZEN_NOW = new Date('2026-03-15T12:34:56.000Z');
-const FROZEN_UUID = '11111111-1111-1111-1111-111111111111';
+// Every random byte 0x11, with the version (4) and variant (10xx) bits of a version 4 UUID set.
+const FROZEN_UUID = '11111111-1111-4111-9111-111111111111';
 const FROZEN_TIMESTAMP = '20260315123456';
 const FROZEN_ISO = '2026-03-15T12:34:56.000+00:00';
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+// The crypto of an origin without a secure context: getRandomValues only, no randomUUID.
+function installCrypto(getRandomValues: (array: Uint8Array) => Uint8Array) {
+  const mock = jest.fn(getRandomValues);
+  Object.defineProperty(globalThis, 'crypto', { value: { getRandomValues: mock }, configurable: true });
+  return mock;
+}
+
+function fillBytes(value: number): (array: Uint8Array) => Uint8Array {
+  return (array) => array.fill(value);
+}
+
+function acctSvcrRef(xml: string): string {
+  const refs = [...xml.matchAll(/<AcctSvcrRef>([^<]*)<\/AcctSvcrRef>/g)].map((match) => match[1]);
+  expect(refs).toHaveLength(1);
+  return refs[0];
+}
 
 function baseData(overrides: Partial<Camt053Data> = {}): Camt053Data {
   return {
@@ -27,11 +46,10 @@ describe('buildCamt053Xml', () => {
   const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
 
   beforeEach(() => {
-    Object.defineProperty(globalThis, 'crypto', { value: nodeCrypto, configurable: true });
+    installCrypto(fillBytes(0x11));
     jest.useFakeTimers({ now: FROZEN_NOW });
     // CRA Jest does not freeze new Date() via useFakeTimers({ now }); production uses toISOString().
     jest.spyOn(Date.prototype, 'toISOString').mockReturnValue('2026-03-15T12:34:56.000Z');
-    jest.spyOn(nodeCrypto, 'randomUUID').mockReturnValue(FROZEN_UUID);
   });
 
   afterEach(() => {
@@ -299,5 +317,37 @@ describe('buildCamt053Xml', () => {
     expect(xml).toContain(`<Id>STM-C053-${FROZEN_TIMESTAMP}-01</Id>`);
     expect(xml).toContain(`<CreDtTm>${FROZEN_ISO}</CreDtTm>`);
     expect(xml).toContain(`<AcctSvcrRef>${FROZEN_UUID}</AcctSvcrRef>`);
+  });
+
+  // An origin without a secure context (plain HTTP on a host other than localhost) has no crypto.randomUUID, only
+  // crypto.getRandomValues. The builder threw there before, and the manual upload sent no request.
+  it('builds a random version 4 UUID as reference where crypto has no randomUUID', () => {
+    installCrypto((array) => nodeCrypto.webcrypto.getRandomValues(array));
+
+    const first = acctSvcrRef(buildCamt053Xml(baseData()));
+    const second = acctSvcrRef(buildCamt053Xml(baseData()));
+
+    expect(first).toMatch(UUID_V4);
+    expect(second).toMatch(UUID_V4);
+    expect(first).not.toBe(second);
+  });
+
+  it('sets the version and variant bits whatever the random bytes are', () => {
+    installCrypto(fillBytes(0x00));
+    expect(acctSvcrRef(buildCamt053Xml(baseData()))).toBe('00000000-0000-4000-8000-000000000000');
+
+    installCrypto(fillBytes(0xff));
+    expect(acctSvcrRef(buildCamt053Xml(baseData()))).toBe('ffffffff-ffff-4fff-bfff-ffffffffffff');
+  });
+
+  it('asks for exactly 16 random bytes, once per file', () => {
+    const getRandomValues = installCrypto(fillBytes(0x11));
+
+    buildCamt053Xml(baseData());
+
+    expect(getRandomValues).toHaveBeenCalledTimes(1);
+    const [array] = getRandomValues.mock.calls[0] as [Uint8Array];
+    expect(array).toBeInstanceOf(Uint8Array);
+    expect(array).toHaveLength(16);
   });
 });
