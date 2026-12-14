@@ -23,6 +23,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 jest.mock('react-qr-code', () => ({
   __esModule: true,
@@ -81,8 +82,9 @@ function coded(code: string, statusCode = 422): Error {
   return Object.assign(new Error(code), { statusCode, code });
 }
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
-const SHORT_ADDR = 'bcrt1qqqqq…qqqqqqqq';
+// A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
+const SHORT_ADDR = 'bcrt1qqqqq…qqdku202';
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 } };
 const INPUT: SendInput = { destination: ADDR, amount: '15000', feeRate: 'normal' };
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
@@ -1301,7 +1303,7 @@ describe('send amount fitting', () => {
 });
 
 describe('PasskeySendPanel', () => {
-  it('opens four scan tiles and continues from any non-empty address', async () => {
+  it('opens four scan tiles and continues only from a valid address of the network', async () => {
     await renderSend(jest.fn());
     expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Paste',
@@ -1331,10 +1333,21 @@ describe('PasskeySendPanel', () => {
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     fireEvent.click(continueButton);
     expect(dialog).toBeInTheDocument();
+    // An address is checked as it is typed: an invalid one says so at the field and keeps Continue off.
     fireEvent.change(field, { target: { value: 'not-an-address' } });
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
-    expect(continueButton).toBeEnabled();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This is not a valid Bitcoin address.');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAttribute('aria-describedby', 'passkey-send-address-error passkey-send-address-hint');
+    expect(continueButton).toBeDisabled();
+    fireEvent.click(continueButton);
+    expect(dialog).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq9e75rs' } });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('This address belongs to another Bitcoin network.');
+    expect(continueButton).toBeDisabled();
     fireEvent.change(field, { target: { value: ADDR } });
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute('aria-invalid');
+    expect(field).toHaveAttribute('aria-describedby', 'passkey-send-address-hint');
     expect(continueButton).toBeEnabled();
     fireEvent.click(continueButton);
 
@@ -1364,7 +1377,7 @@ describe('PasskeySendPanel', () => {
     expect(enter).toHaveFocus();
   });
 
-  it('keeps Continue disabled for a fraction and leaves a zero to wallet-api', async () => {
+  it('keeps Continue disabled for a fraction and leaves an amount above dust to wallet-api', async () => {
     const send = jest.fn(async () => {
       throw Object.assign(new Error('AmountInvalid'), {
         statusCode: 400,
@@ -1376,7 +1389,8 @@ describe('PasskeySendPanel', () => {
     await renderSend(send);
     enterAmount(ADDR, '1.5');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '0' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '294' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Amount (sats)')).not.toHaveAttribute('aria-invalid');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
@@ -1384,7 +1398,26 @@ describe('PasskeySendPanel', () => {
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('This amount is not valid.');
     expect(alert).not.toHaveTextContent('AmountInvalid');
-    expect(send).toHaveBeenCalledWith({ ...INPUT, amount: '0' }, expect.any(Function));
+    expect(send).toHaveBeenCalledWith({ ...INPUT, amount: '294' }, expect.any(Function));
+  });
+
+  it.each([
+    ['0', 294],
+    ['293', 294],
+  ])('refuses %s sats below the dust limit of the P2WPKH recipient at the amount field', async (typed, minimum) => {
+    const send = jest.fn();
+    await renderSend(send);
+    enterAmount(ADDR, typed);
+    expect(screen.getByTestId('passkey-send-dust')).toHaveTextContent(
+      `This amount is too small to send. The minimum is ${minimum} sats.`,
+    );
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(send).not.toHaveBeenCalled();
+    // Send everything is never dust: wallet-api decides what is left after the fee.
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    expect(screen.queryByTestId('passkey-send-dust')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
 
   it('fits the amount figure to the measured field and clears it when the field has no room', async () => {
@@ -1521,6 +1554,11 @@ describe('PasskeySendPanel', () => {
         name: 'Continue',
       });
       fireEvent.change(screen.getByLabelText('Bitcoin address'), { target: { value: 'not-an-address' } });
+      expect(sheetContinue).toBeDisabled();
+      // Without a network the wallet is mainnet's: a mainnet address is accepted.
+      fireEvent.change(screen.getByLabelText('Bitcoin address'), {
+        target: { value: 'bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq9e75rs' },
+      });
       expect(sheetContinue).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
@@ -1588,8 +1626,10 @@ describe('PasskeySendPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'To bank' }));
       expect(onSell).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      expect(await screen.findByText('bitcoin:bc…amount=1')).toBeInTheDocument();
-      expect(screen.queryByText(SHORT_ADDR)).not.toBeInTheDocument();
+      // A pasted BIP21 URI keeps only its bare address; its amount (1 BTC) fills the amount field.
+      expect(await screen.findByText(SHORT_ADDR)).toBeInTheDocument();
+      expect(screen.queryByText(/bitcoin:/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toHaveValue('100000000');
       pasted.unmount();
 
       Object.defineProperty(navigator, 'clipboard', {
@@ -1600,9 +1640,23 @@ describe('PasskeySendPanel', () => {
         <PasskeySendPanel loadFees={async () => FEES} send={jest.fn()} onDone={jest.fn()} network="regtest" />,
       );
       fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
-      expect(await screen.findByText('not an address')).toBeInTheDocument();
-      expect(screen.getByLabelText('Amount (sats)')).toBeInTheDocument();
+      // Pasted text that is no address stays on the scanner with its reason; the amount step does not open.
+      expect(await screen.findByTestId('passkey-send-recipient-invalid')).toHaveTextContent(
+        'This is not a valid Bitcoin address.',
+      );
+      expect(screen.queryByLabelText('Amount (sats)')).not.toBeInTheDocument();
       expect(screen.queryByTestId('passkey-send-paste-invalid')).not.toBeInTheDocument();
+      // Enter clears the reason; a valid paste afterwards opens the amount step.
+      fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+      expect(screen.queryByTestId('passkey-send-recipient-invalid')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { readText: jest.fn().mockResolvedValue(ADDR) },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+      expect(await screen.findByText(SHORT_ADDR)).toBeInTheDocument();
+      expect(screen.getByLabelText('Amount (sats)')).toHaveValue('');
       raw.unmount();
 
       const disabledSell = render(
@@ -1668,9 +1722,9 @@ describe('PasskeySendPanel', () => {
     const previousDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices');
     const previousRaf = window.requestAnimationFrame;
     const previousCancel = window.cancelAnimationFrame;
-    const ignored = 'bcrt1qignored-while-busy';
+    const ignored = 'bcrt1qzyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3lgth6c';
     const ignoredCode = `  ${ignored}  `;
-    const taken = 'bcrt1qtaken-after-busy';
+    const taken = ADDR;
     const detect = jest
       .fn()
       .mockResolvedValueOnce([{ rawValue: ignoredCode }])
@@ -2094,7 +2148,7 @@ describe('PasskeySendPanel', () => {
       return new Promise((resolve) => (release = resolve));
     };
     await renderSend(send);
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByTestId('passkey-send-review');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -2153,7 +2207,7 @@ describe('PasskeySendPanel', () => {
     await renderSend(async () => {
       throw refusal;
     });
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The balance of this wallet is too small for this payment.');
@@ -2179,7 +2233,7 @@ describe('PasskeySendPanel', () => {
         throw new Error('stop');
       });
     await renderSend(send);
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('Your wallet is still being synchronised. Please try again in a few seconds.');
@@ -2229,7 +2283,7 @@ describe('PasskeySendPanel', () => {
       },
       () => Promise.reject(new Error('503')),
     );
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     expect(screen.getByText('Fee estimates are not available.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const alert = await screen.findByTestId('passkey-send-review-error');
@@ -2330,7 +2384,7 @@ describe('PasskeySendPanel', () => {
     await renderSend(async () => {
       throw new Error(message);
     });
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const notice = await screen.findByTestId('passkey-send-review-error');
     expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
@@ -2344,7 +2398,7 @@ describe('PasskeySendPanel', () => {
     await renderSend(async () => {
       throw coded('DestinationInvalid', 400);
     });
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const notice = await screen.findByTestId('passkey-send-review-error');
     expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
@@ -2358,7 +2412,7 @@ describe('PasskeySendPanel', () => {
     await renderSend(async () => {
       throw new Error('raw text of an error without a code');
     });
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     const notice = await screen.findByTestId('passkey-send-review-error');
     expect(notice.querySelector('strong')).toHaveTextContent('The payment could not be prepared');
@@ -2540,7 +2594,7 @@ describe('PasskeySendPanel', () => {
       return { txid: 'never' };
     };
     const view = await renderSend(send, () => fees.promise);
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByTestId('passkey-send-review');
     view.unmount();
@@ -2646,7 +2700,7 @@ describe('PasskeySendPanel', () => {
         <PasskeySendPanel loadFees={async () => FEES} send={send} onDone={jest.fn()} network="regtest" />
       </PasskeyWalletPage>,
     );
-    enterAmount(ADDR, '100');
+    enterAmount(ADDR, '1000');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(screen.getByRole('button', { name: 'Continue' })).toHaveAttribute('aria-busy', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));

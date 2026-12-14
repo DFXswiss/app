@@ -20,6 +20,7 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
+import { AMOUNT_BELOW_DUST, belowDust, parseRecipient, recipientDustLimit } from './passkey-send-recipient';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -929,6 +930,8 @@ export function PasskeySendPanel({
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
   const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
+  // Why the scanned or pasted recipient cannot be paid (parseRecipient); the camera stays and says so.
+  const [recipientError, setRecipientError] = useState<string>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
   const [refreshingReview, setRefreshingReview] = useState(false);
@@ -996,7 +999,10 @@ export function PasskeySendPanel({
   }, []);
 
   const satsAmount = sendMax ? 'max' : amountSats(amount, unit, typed);
-  const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
+  // An amount below the dust limit of the recipient's output type cannot be sent: it is refused here, not at prepare.
+  const dustLimit = destination.trim() === '' ? undefined : recipientDustLimit(destination.trim(), network);
+  const dust = belowDust(satsAmount, dustLimit);
+  const canContinue = destination.trim() !== '' && satsAmount !== undefined && !dust && stage === 'amount';
   // The unit is passed along only with the switch on, so a request without it stays as it was.
   const unitInput = btcAmount ? { unit } : {};
 
@@ -1243,14 +1249,27 @@ export function PasskeySendPanel({
     changeFee({ custom: customFeeRate(customEntry) ?? Number.NaN });
   }
 
-  function selectDestination(value: string): void {
+  // The recipient of a scan, a paste or the Enter field: only the bare address of a valid recipient is kept (a BIP21
+  // URI's amount fills the amount field); anything else stays on this step with its reason and returns false.
+  function selectDestination(value: string): boolean {
     pasteGenRef.current += 1;
-    setDestination(value);
+    const parsed = parseRecipient(value, network);
     setPasteState(undefined);
+    if (!parsed.ok) {
+      setRecipientError(parsed.error);
+      return false;
+    }
+    setRecipientError(undefined);
+    setDestination(parsed.recipient.address);
+    if (parsed.recipient.amount !== undefined) {
+      setSendMax(false);
+      setAmount(amountText(parsed.recipient.amount, unit, separator));
+    }
     setSendError(undefined);
     stopScan();
     setManualOpen(false);
     setStage('amount');
+    return true;
   }
 
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -1314,10 +1333,8 @@ export function PasskeySendPanel({
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      if (found !== undefined && !sellBusyRef.current) {
-        selectDestination(found);
-        return;
-      }
+      // A QR code that is no payable recipient shows its reason and the camera keeps scanning.
+      if (found !== undefined && !sellBusyRef.current && selectDestination(found)) return;
       frameIdRef.current = requestAnimationFrame(() => void frame());
     }
     try {
@@ -1397,6 +1414,7 @@ export function PasskeySendPanel({
     pasteGenRef.current += 1;
     stopScan();
     setEntry('');
+    setRecipientError(undefined);
     setManualOpen(true);
   }
 
@@ -1412,6 +1430,7 @@ export function PasskeySendPanel({
     resolve?.(false);
     setSendError(undefined);
     setReview(undefined);
+    setRecipientError(undefined);
     setManualOpen(false);
     setStage('camera');
     void onScan();
@@ -1855,6 +1874,15 @@ export function PasskeySendPanel({
               </span>
             </label>
           )}
+          {dust ? (
+            <p
+              role="alert"
+              data-testid="passkey-send-dust"
+              className="text-center text-sm leading-[1.43] text-[#ae445f]"
+            >
+              {t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })}
+            </p>
+          ) : null}
           {amountFiat !== undefined
             ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
             : null}
@@ -1896,6 +1924,10 @@ export function PasskeySendPanel({
   }
 
   const cameraOff = cameraState !== 'live';
+  // The Enter field is checked as it is typed or pasted into: Continue stays off while it names no payable recipient.
+  const entered = enteredDestination(entry);
+  const entryParsed = entered === undefined ? undefined : parseRecipient(entered, network);
+  const entryError = entryParsed?.ok === false ? entryParsed.error : undefined;
 
   return (
     <CameraSurface scrollRef={scrollRef}>
@@ -1972,6 +2004,9 @@ export function PasskeySendPanel({
         ) : null}
         {pasteState === 'unavailable' ? (
           <DangerNotice testId="passkey-send-paste-unavailable" title={t(PASTE_UNAVAILABLE)} />
+        ) : null}
+        {recipientError !== undefined ? (
+          <DangerNotice testId="passkey-send-recipient-invalid" title={t(recipientError)} />
         ) : null}
       </div>
       <div className={SEND_TILES} lang={locale}>
@@ -2052,19 +2087,32 @@ export function PasskeySendPanel({
                   autoFocus
                   value={entry}
                   aria-label={t('Bitcoin address')}
-                  aria-describedby="passkey-send-address-hint"
+                  aria-describedby={
+                    entryError ? 'passkey-send-address-error passkey-send-address-hint' : 'passkey-send-address-hint'
+                  }
+                  aria-invalid={entryError ? true : undefined}
                   onChange={(event) => setEntry(event.target.value)}
                   className="h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
                 />
               </label>
+              {entryError ? (
+                <p
+                  id="passkey-send-address-error"
+                  role="alert"
+                  data-testid="passkey-send-address-error"
+                  className="text-sm leading-[1.43] text-[#ae445f]"
+                >
+                  {t(entryError)}
+                </p>
+              ) : null}
               <p id="passkey-send-address-hint" className="text-sm leading-[1.43] text-dfxGray-800">
                 {network ? t(bitcoinAddressHint(network)) : ''}
               </p>
               <button
                 type="button"
                 className={`${primary} passkey-manual-submit`}
-                disabled={enteredDestination(entry) === undefined}
-                onClick={() => acceptEnteredAddress(enteredDestination(entry), selectDestination)}
+                disabled={entryParsed?.ok !== true}
+                onClick={() => acceptEnteredAddress(entered, selectDestination)}
               >
                 {t('Continue')}
               </button>

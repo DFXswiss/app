@@ -330,6 +330,13 @@ const addedHomeKeys = [
   'Hold the QR code in front of the camera.',
   'The camera is not allowed. Allow it in the browser settings, or paste the text instead.',
   'This browser cannot use the camera here. Paste the text instead.',
+  // The recipient of a send, checked when it is scanned, pasted or entered (passkey-send-recipient).
+  'This is not a valid Bitcoin address.',
+  'This address belongs to another Bitcoin network.',
+  'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+  'This payment request is not valid.',
+  'This payment request needs something this wallet does not support.',
+  'This amount is too small to send. The minimum is {{amount}}.',
 ];
 
 // Network names and the fee unit read the same in every language.

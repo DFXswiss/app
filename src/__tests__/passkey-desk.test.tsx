@@ -60,6 +60,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   bitcoinSegwitAccountKey: (keys: { bitcoinAccount: () => { xpub: string } }) =>
     keys.bitcoinAccount().xpub.replace('tpub', 'vpub'),
   PASSWORD_MIN_LENGTH: 10,
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
   checkNewPassword: (password: string) => {
     if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
   },

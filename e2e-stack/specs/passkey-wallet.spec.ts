@@ -496,17 +496,15 @@ test.describe('Passkey wallet with wallet-api', () => {
     // wallet-api calls the refusal final, so the page offers no Try again.
     await expect(page.getByTestId('passkey-send-review').getByRole('button', { name: 'Try again' })).toHaveCount(0);
 
-    // An amount of 0 is no amount the app refuses by itself either: it goes to wallet-api, which refuses it
-    // (AmountInvalid) in its words.
+    // An amount of 0 is below the dust limit of the P2WPKH receiver (294 sats): the app refuses it at the amount field
+    // and nothing goes to wallet-api.
     await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
     await expect(amount).toBeVisible();
     await amount.getByLabel('Amount (sats)').fill('0');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(refused).toContainText(
-      'This amount is not valid. Please enter an amount of at least 1 sat and at most 21 million BTC.',
-      { timeout: 30_000 },
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+      'This amount is too small to send. The minimum is 294 sats.',
     );
-    await expect(refused).not.toContainText('AmountInvalid');
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
 
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
@@ -700,13 +698,45 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await openReceiveAddress(page)).toBe(address);
   });
 
-  // M-14: wallet-api answers a destination of another Bitcoin network with 400 DestinationWrongNetwork; the app shows
-  // the sentence of that code (never the code or wallet-api's message) and nothing is prepared or sent.
+  // M-14: an address of another Bitcoin network is refused where it is entered, with the sentence wallet-api uses for
+  // DestinationWrongNetwork; the amount step does not open, and nothing is prepared or sent. wallet-api's own refusal
+  // stays behind it as the last safety net.
   test('an address of another Bitcoin network is refused with its own sentence', async ({ page }) => {
     test.setTimeout(240_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E network wallet');
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+
+    // A mainnet address (BIP-173 test vector) on the regtest wallet, bare and as a BIP21 URI.
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const send = walletPage(page, 'Send');
+    await send.getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    for (const entered of [
+      'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+      'bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0001',
+    ]) {
+      await field.fill(entered);
+      await expect(dialog.getByRole('alert')).toHaveText('This address belongs to another Bitcoin network.');
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    }
+    await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
+    await expect(page.getByText(/DestinationWrongNetwork|statusCode/)).toHaveCount(0);
+
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+  });
+
+  // A BIP21 URI entered as the recipient (app#2013): the amount step shows only its bare address and takes its amount;
+  // the owner's example amount of 0.000001 BTC (100 sats) is below the 294-sat dust limit of a P2WPKH receiver and is
+  // refused at the amount field; with a larger amount, wallet-api prepares the payment to the bare address.
+  test('a BIP21 URI pays its bare address, takes its amount and refuses dust at the amount field', async ({ page }) => {
+    test.setTimeout(240_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E BIP21 wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await payTo(address, 50_000);
@@ -716,18 +746,41 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // A mainnet address (BIP-173 test vector) on the regtest wallet.
-    const amount = await openSendAmount(page, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
-    await amount.getByLabel('Amount (BTC)').fill('0.0001');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(page.getByText('This address belongs to another Bitcoin network.', { exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(page.getByText('The payment could not be prepared', { exact: true })).toBeVisible();
-    await expect(page.getByText(/DestinationWrongNetwork|statusCode/)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
+    const destination = await receiverAddress();
+    const shown = `${destination.slice(0, 10)}…${destination.slice(-8)}`;
+    const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`);
+    await expect(amount.getByText(shown, { exact: true })).toBeVisible();
+    await expect(amount.getByText(/bitcoin:/)).toHaveCount(0);
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.000001');
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+      'This amount is too small to send. The minimum is 0.00000294 BTC.',
+    );
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('100');
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+      'This amount is too small to send. The minimum is 294 sats.',
+    );
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
 
-    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+    // The same receiver as a URI without an amount, in the capitals of a QR code: the amount the user types is sent.
+    await amount.getByRole('button', { name: 'Change', exact: true }).click();
+    const send = walletPage(page, 'Send');
+    await send.getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(`BITCOIN:${destination.toUpperCase()}`);
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(amount.getByText(shown, { exact: true })).toBeVisible();
+    await amount.getByLabel('Amount (sats)').fill('15000');
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveCount(0);
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    const review = page.getByTestId('passkey-send-review');
+    await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled({ timeout: 30_000 });
+    await expect(review.getByLabel(destination)).toBeVisible();
+    await expect(page.getByText('The payment could not be prepared', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('This is not a valid Bitcoin address.', { exact: true })).toHaveCount(0);
   });
 
   test('login while wallet-api is unreachable shows an error and works once it is back', async ({ page }) => {
