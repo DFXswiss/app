@@ -133,6 +133,18 @@ async function installSettingsRoutes(page: Page, kycOverride: KycOverride = {}):
   });
 }
 
+/**
+ * The defined state before a screenshot: the last section of the page (Emails, /v1/mailPreference) has loaded and
+ * the app has handled the anchor `a=call` (it removes the parameter when it scrolls). The app scrolls only after
+ * every section has loaded, so the scroll position no longer depends on which request answers first.
+ */
+async function expectAnchorScrolled(page: Page): Promise<void> {
+  await expect(page.getByRole('heading', { name: 'Verification Call' })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('checkbox', { name: /^Optional emails/ })).toBeVisible();
+  await expect(page).not.toHaveURL(/[?&]a=call\b/);
+  await page.waitForTimeout(1000);
+}
+
 test.describe('Settings Verification Call - Visual Regression Tests', () => {
   const token = jwt();
 
@@ -140,8 +152,7 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
     await installSettingsRoutes(page);
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en&a=call`);
-    await expect(page.getByRole('heading', { name: 'Verification Call' })).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(1000);
+    await expectAnchorScrolled(page);
 
     await expect(page.getByText('Verification may require a phone call. Should we call you?')).toBeVisible();
     await expect(
@@ -161,8 +172,7 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
     });
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en&a=call`);
-    await expect(page.getByRole('heading', { name: 'Verification Call' })).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(1000);
+    await expectAnchorScrolled(page);
 
     await expect(page.getByText('Verification may require a phone call. Should we call you?')).toBeVisible();
     await expect(page.getByText('Yes, call me')).toBeVisible();
@@ -181,8 +191,7 @@ test.describe('Settings Verification Call - Visual Regression Tests', () => {
     });
 
     await page.goto(`/settings?session=${encodeURIComponent(token)}&lang=en&a=call`);
-    await expect(page.getByRole('heading', { name: 'Verification Call' })).toBeVisible({ timeout: 15_000 });
-    await page.waitForTimeout(1000);
+    await expectAnchorScrolled(page);
 
     await expect(page.getByText('Verification may require a phone call. Should we call you?')).toBeVisible();
     await expect(page.getByText("No, don't call me")).toBeVisible();
