@@ -12,6 +12,7 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
+  onImports: () => void;
   // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04).
   onExit?: () => void;
   // Further wallets (switch walletManagement); without it the row is not shown.
@@ -33,6 +34,7 @@ interface PasskeySettingsSheetProps {
 const icons = {
   key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l2 2M14 9l2 2',
   words: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  imports: 'M4 7h16v12H4zM8 7V5h8v2M12 10v6M9 13h6',
   exit: 'M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5',
   wallets: 'M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2',
   refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
@@ -197,6 +199,17 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <button className={row} disabled={props.busy} onClick={props.onPassword}>
             <Icon path={icons.key} />
             <span className={text}>{t('Change password')}</span>
+            <Chevron />
+          </button>
+        )}
+        {/* Switch walletSeedImport: without it there is no entry, and the sheet cannot open. */}
+        {FeatureFlags.walletSeedImport && (
+          <button className={row} disabled={props.busy} onClick={props.onImports}>
+            <Icon path={icons.imports} />
+            <span className={text}>
+              {t('Imported wallets')}
+              <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
+            </span>
             <Chevron />
           </button>
         )}

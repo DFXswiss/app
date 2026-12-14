@@ -81,10 +81,18 @@ export function extendedKeyBody(key: string): string {
   return ethers.utils.hexlify(payload.slice(4));
 }
 
-/** The regtest P2WPKH receive address at `index` of the BIP-84 account 0 of `mnemonic`. */
-export function regtestReceiveAddress(mnemonic: string, index: number): string {
-  const node = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'/0/${index}`);
+/**
+ * The regtest P2WPKH receive address at `index` of the BIP-84 account 0 of `mnemonic`, with the optional BIP-39
+ * passphrase (the "25th word"; empty or absent: none).
+ */
+export function regtestReceiveAddress(mnemonic: string, index: number, passphrase?: string): string {
+  const node = ethers.utils.HDNode.fromMnemonic(mnemonic, passphrase || undefined).derivePath(`m/84'/1'/0'/0/${index}`);
   return regtestP2wpkhAddress(node.publicKey);
+}
+
+/** New random BIP-39 recovery words (English list, 12 words), made in the test for one imported wallet. */
+export function randomMnemonic(): string {
+  return ethers.utils.entropyToMnemonic(ethers.utils.randomBytes(16));
 }
 
 function base58Check(payload: Uint8Array): string {
@@ -112,6 +120,19 @@ export function regtestAccountVpub(mnemonic: string): string {
 export function regtestAccountVprv(mnemonic: string): string {
   const account = ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`);
   return withVersion(account.extendedKey, VPRV);
+}
+
+// BIP-32 version bytes of a test-network public extended key (`tpub`), the form a Trezor answers for the coin `regtest`.
+const TPUB = [0x04, 0x35, 0x87, 0xcf];
+
+/** A mainnet `xpub` (as ethers writes it) under the test-network version bytes, as a `tpub`. */
+export function testnetPublicKey(xpub: string): string {
+  return withVersion(xpub, TPUB);
+}
+
+/** The account key m/84'/1'/0' of `mnemonic` as a test-network `tpub`. */
+export function regtestAccountTpub(mnemonic: string): string {
+  return testnetPublicKey(ethers.utils.HDNode.fromMnemonic(mnemonic).derivePath(`m/84'/1'/0'`).neuter().extendedKey);
 }
 
 // BIP-32 version bytes of a test-network private extended key (`tprv`), the only form Bitcoin Core's descriptors read.

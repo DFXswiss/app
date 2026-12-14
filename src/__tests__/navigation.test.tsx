@@ -174,8 +174,16 @@ function linkLabels(): string[] {
 
 describe('Navigation', () => {
   let rectSpy: jest.SpyInstance;
+  // The menu cases run with the switch staffHardwareKey on, whatever src/config/features/ holds; the cases of the
+  // switch below turn it off themselves.
+  const configuredStaffHardwareKey = FeatureFlags.staffHardwareKey;
+
+  afterAll(() => {
+    FeatureFlags.staffHardwareKey = configuredStaffHardwareKey;
+  });
 
   beforeEach(() => {
+    FeatureFlags.staffHardwareKey = true;
     mockWebComponent = false;
     mockParams.headless = undefined;
     mockIsEmbedded = true;
