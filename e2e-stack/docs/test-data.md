@@ -26,10 +26,11 @@ The `/wallet` unlock-form cases and the payment simulation cases open `http://lo
 Master data (fiats, assets, countries, languages, banks, fees, one wallet) is seeded at API boot.
 `ENVIRONMENT=loc` mocks outbound HTTP and disables mail sending (notification rows are still written);
 The api service in `compose.yml` sets
-`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool`
+`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport`
 (it overrides the same value in `env/api.env`). The API's `loc` configuration switches payment links and Lightning on
 (DFXswiss/backend#6735), as in production. `Scorechain`, `UserDataRiskStatus`, `Buy`, `Sell`,
-`SupportDebug` and `PaymentLinkPayment` are request-path gates, not jobs. `Lightning` opens the Lightning request
+`SupportDebug`, `PaymentLinkPayment` and `RealUnitCustomerExport` (the customer export of the RealUnit compliance page)
+are request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` is the
 one job that runs: every minute it fills the pool of per-quote EVM payment addresses. No job of the processing chain
 runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
@@ -269,6 +270,7 @@ The self-reference check is deliberately conservative for a key spanning several
 | Payout / batch **Complete** with on-chain `txId` from real chain | No blockchain nodes; factory sets placeholder `txId` / amounts for UI only                                                                                                                                                                                              |
 | **Checkout / card** txs                                          | External Checkout provider mocked; not covered by these factories                                                                                                                                                                                                       |
 | Customer-created RealUnit **buy quote** via `/buy`               | RealUnit admin quote screens still SQL-insert a `transaction_request` for a REALU token quote. That is not the customer bank-buy path: a `WaitingForPayment` CHF/EUR buy is created through `PUT /buy/paymentInfos` plus confirm (`waiting_for_payment_buy`).           |
+| Completed RealUnit **REALU purchase**                            | The settlement of a REALU buy runs at RealUnit, outside this stack: the customer export case SQL-inserts a `Completed` `transaction_request` with `completedAt` and sets `user_data.serviceProviders` to `RealUnit`                                                     |
 
 ### Transaction states attempted
 
