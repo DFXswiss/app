@@ -911,9 +911,12 @@ test.describe('KYC area e2e', () => {
     });
     await next.click();
 
-    const result = await waitForStepResult<{ address?: { city?: string; country?: { symbol?: string } } }>(step.id);
+    // the API keeps only the country's id in an AddressChange result (KycAddress.country in its kyc-data.dto.ts)
+    const result = await waitForStepResult<{ address?: { city?: string; country?: { id?: number } } }>(step.id);
+    const austria = await queryOne<{ id: number }>(`SELECT id FROM country WHERE symbol = $1`, ['AT']);
+    expect(austria).toBeTruthy();
     expect(result.address?.city).toBe('Wien');
-    expect(result.address?.country?.symbol).toBe('AT');
+    expect(result.address?.country?.id).toBe(austria?.id);
   });
 
   test('/account phone change starts its KYC step without the step confirmation', async ({ page }) => {
