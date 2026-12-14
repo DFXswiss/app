@@ -13,7 +13,14 @@
         "scripts/**/*.test.sh",
         "scripts/**/*.spec.ts"
       ],
-      "except": ["**/*.config.*", "**/tsconfig*.json", "**/package.json", "**/Dockerfile*", "e2e/screenshots/**"]
+      "except": [
+        "**/*.config.*",
+        "**/tsconfig*.json",
+        "**/package.json",
+        "**/Dockerfile*",
+        "e2e/screenshots/**",
+        "e2e/**/*.json"
+      ]
     }
   }
 }
