@@ -78,9 +78,9 @@ binds in this repository; a change of the rule comes into this section through a
 
 - Development, deployment and switching a feature on are separate steps.
 - A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
-  Staging and Production. A missing configuration is not allowed. Staging and Production have the same feature
-  configuration; they differ only for a while during an explicitly ordered release, to test the coming change on
-  Staging.
+  Staging and Production. A missing configuration is not allowed. Staging and Production have identical feature
+  switches at every commit; a difference is a bug (see [Staging and Production have identical feature
+  switches](#staging-and-production-have-identical-feature-switches)).
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
   only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
@@ -176,6 +176,36 @@ every switch is on in it. A build whose environment has no file stops. Code read
 `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example
 the API address) are not feature switches: they stay in the build environment. No test pins the value of a switch
 (see [Switch pull requests](#switch-pull-requests)).
+
+#### Staging and Production have identical feature switches
+
+Owner decision of 2026-12-14, binding for every feature switch of this repository, in the owner's words: "die Feature
+Schalter müssen zwischen PRD und STG immer identsich sein, wenn es nicht identisch ist, ist es ein bug! bitte
+sicherstellen dass das als Regel definiert und korrekt umgesetzt ist" (the feature switches of PRD and STG must always
+be identical; a difference is a bug).
+
+- There is no exception: no allowlist, no test exception, no second file, no override and no environment variable that
+  gives Staging a feature switch Production does not have.
+- Production is live, and Staging follows Production. A difference is removed by setting the switch in `stg.json` to its
+  value in `prd.json`, never by changing a Production value for it.
+- An activation or deactivation changes the line of the switch in `stg.json` and in `prd.json` together, in one pull
+  request (see [Switching a feature on or off is a one-line change](#switching-a-feature-on-or-off-is-a-one-line-change)).
+- Enforced by the test "gives Staging exactly the feature switches of Production" in
+  `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
+  switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
+  It runs in the job `Unit tests` of the light checks (`.github/workflows/pr.yml`): it is listed in
+  `scripts/checks/jest-fs-tests.txt`, so every reduced run of a pull request that changes a file under `src/` runs it,
+  and the whole suite runs it on every push to `develop`, `staging` and `main` and in the job `Lint and test` of the
+  deploy workflows.
+
+Interpretation, by the session that wrote this rule down (the owner may correct it): the rule holds for the versioned
+configuration files at every commit of every branch, so `stg.json` equals `prd.json` in every switch. The only
+difference left is the one in time: `staging` is deployed before a person merges the release into `main` and Production
+is rolled out, so Staging runs a newer commit of the same files for that while.
+
+Functions that the page host or the URL flag switch on outside these files are not covered by the test; where they
+make Staging show what Production does not, that is a bug under this rule as well (see the page host under
+[The DFX feature configuration model](#the-dfx-feature-configuration-model)).
 
 #### Switching a feature on or off is a one-line change
 
@@ -453,8 +483,9 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
 
-Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
-release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
+Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch at every commit (see [Staging and
+Production have identical feature switches](#staging-and-production-have-identical-feature-switches)); Staging may run a
+newer commit of the same files until the release reaches Production, never different values. The functions that
 the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5 and 6, the page
 host points 4, 5, 6 and 7. The deviations below keep their behaviour; each needs a pull request of its own, and
 changing what a person can see needs the owner's order.
@@ -472,15 +503,18 @@ changing what a person can see needs the owner's order.
   home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
   a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
   flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
-  Recommendation: a switch `passkeyWallet` in the files (set as the rule for new features says, with Staging and
-  Production as the owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
+  Recommendation: a switch `passkeyWallet` in the files (set as the rule for new features says, with the same value
+  in Staging and Production) that also turns those routes off, and that the URL flag may only narrow further, never widen.
 - Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
   URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
-  checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
-  Recommendation: switches in the files, with the simulated payment kept off in `prd.json` for good and its use on
-  Staging decided by the owner, because it breaks `stg` equals `prd`.
+  checks switch functions on at runtime outside the files, and they make Staging show what Production does not: under
+  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
+  both are bugs, not tolerated deviations, and the test of that rule does not see them because they are not in the
+  files. Their removal is open: the DFX Wallet tile follows Production once Staging no longer counts as a test network
+  host for it, and the simulated bank payment and payout need a decision of the owner whether they are a property of
+  the test environment (with the API of that environment deciding) or a feature that Staging loses like Production.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
 - Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
