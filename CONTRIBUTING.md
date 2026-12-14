@@ -85,7 +85,7 @@ binds in this repository; a change of the rule comes into this section through a
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
   only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
   deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
-  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two SSH approvals from two different approver devices; a merge into `main` is
+  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two valid approvals from whitelisted keys (owner decision 2026-12-14); a merge into `main` is
   not the production rollout (see [Production rollout](#production-rollout)).
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
@@ -94,7 +94,7 @@ binds in this repository; a change of the rule comes into this section through a
   pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
-  device approvals.
+  approvals.
 - Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
   the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
   no other configuration change, except what the transition in [Switch pull requests](#switch-pull-requests) allows
@@ -102,7 +102,7 @@ binds in this repository; a change of the rule comes into this section through a
   it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
   `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
   request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
-  Production once that commit is rolled out there after the two device approvals.
+  Production once that commit is rolled out there after the two approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -456,7 +456,7 @@ changing what a person can see needs the owner's order.
 
 Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
 deploys DEV and a push to `staging` deploys STG; `main` holds what may go to PRD, and PRD is rolled out only after two
-SSH approvals from two different approver devices (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
+valid approvals from whitelisted keys (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
 `staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
 nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
@@ -499,8 +499,9 @@ the repository variable `A38_RELEASE_RECORDERS`.
 
 ### Production rollout
 
-Production is rolled out only after two SSH approvals from two different approver devices. A merge into `main` by a
-person is not the production rollout; nothing goes live with the merge.
+Production is rolled out only after exactly two valid approvals from whitelisted keys (owner decision 2026-12-14).
+Nothing requires the two approvals to come from two different devices or two different persons. A merge into `main`
+by a person is not the production rollout; nothing goes live with the merge.
 
 Today Develop and Staging deploy automatically from `develop` and `staging`, without an approval. Planned: Develop and
 Staging also need two key approvals; a two-key gate for all environments is designed and built in a task of its own
@@ -508,9 +509,9 @@ Staging also need two key approvals; a two-key gate for all environments is desi
 
 The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so a push to `main` starts no deploy;
 its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
-production rollout as well and needs the same two device approvals before `publish`.
+production rollout as well and needs the same two approvals before `publish`.
 
-Open point: no tool for the two device approvals exists yet. Without both approvals, Production of this app is not
+Open point: no tool for the two approvals exists yet. Without both approvals, Production of this app is not
 rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
@@ -907,8 +908,8 @@ pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
 under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
-(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two SSH approvals from two
-different approver devices (see [Production rollout](#production-rollout)).
+(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two valid approvals from
+whitelisted keys (see [Production rollout](#production-rollout)).
 
 ### Staging
 
@@ -964,7 +965,7 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
 `dfx-app-prd`. The workflow is disabled on GitHub (see [Production rollout](#production-rollout)). The script below
 does the same steps by hand; a person with deploy rights on `dfx-app-prd` uses it only for a production rollout that
-has the two SSH approvals from two different approver devices, and never as a way around them:
+has the two valid approvals from whitelisted keys, and never as a way around them:
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
