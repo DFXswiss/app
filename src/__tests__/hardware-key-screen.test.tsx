@@ -90,6 +90,16 @@ describe('HardwareKeyScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
   });
 
+  // React Router 7's navigate returns a Promise. Returned from the effect, React took it for the effect's cleanup and
+  // threw "is not a function" when the screen unmounted on the way to /login (production, 2026-12-14).
+  it('leaves for the login without handing the navigation result to React as cleanup', () => {
+    mockIsLoggedIn = false;
+    mockNavigate.mockReturnValueOnce(Promise.resolve());
+    const { unmount } = render(<HardwareKeyScreen />);
+    expect(mockNavigate).toHaveBeenCalledWith('/login', { setRedirect: true });
+    expect(() => unmount()).not.toThrow();
+  });
+
   it('opens the page the pending session wanted to open, instead of the staff area', () => {
     mockSession = { role: 'Admin' };
     mockLocationState = { hardwareKeyTarget: '/buy?asset-out=BTC' };
