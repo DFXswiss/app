@@ -12,6 +12,8 @@ import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
  *   No Alby tile.
  * - lightning-wallets: the Bitcoin Lightning wallet list with the DFX app and the command-line
  *   wallet. No Alby tile.
+ * - onramper: the partner page whose wallet tiles sit on the page itself. A sign-in there continues to
+ *   /buy; this spec only pins the page, the sign-in runs in e2e-stack/specs/auth.spec.ts.
  *
  * Bootstrap GETs are mocked via page.route, so the suite does not need a live API; the client-error
  * POST is fulfilled and recorded. UI language is pinned with `lang=en`. Unmatched v1/v2 calls are
@@ -176,6 +178,27 @@ test.describe('Partner wallet selection', () => {
     expect(reports).toEqual([]);
     await imagesLoaded(page);
     await expect(page).toHaveScreenshot('partner-wallet-selection-03-lightning-wallets.png', {
+      fullPage: true,
+    });
+  });
+
+  test('the Onramper page shows its wallet tiles', async ({ page }) => {
+    const reports: string[] = [];
+    await installRoutes(page, reports);
+
+    await page.goto('/?mode=onramper&lang=en');
+
+    await expect(page.getByText('Buy and sell crypto directly into your wallet!')).toBeVisible({ timeout: 15000 });
+    for (const tile of ['dfx-wallet', 'metamask', 'walletconnect', 'bitbox', 'ledger', 'trezor', 'cli']) {
+      await expect(page.locator(`[data-dfx-tile="${tile}"]`)).toBeVisible();
+    }
+    await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
+
+    await page.waitForLoadState('networkidle');
+    await page.waitForTimeout(500);
+    expect(reports).toEqual([]);
+    await imagesLoaded(page);
+    await expect(page).toHaveScreenshot('partner-wallet-selection-04-onramper.png', {
       fullPage: true,
     });
   });
