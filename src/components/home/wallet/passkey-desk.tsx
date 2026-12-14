@@ -97,6 +97,7 @@ import {
 } from './passkey-session';
 import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
+import { spendableSats } from './passkey-spendable';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
@@ -1409,7 +1410,7 @@ export default function PasskeyDesk({
           sellDisabled={busy || submissionPending}
           sellBusy={dfxPending}
           network={network}
-          availableSats={account ? String(account.balance.total) : undefined}
+          availableSats={account ? String(spendableSats(account)) : undefined}
           dfxUnreachable={noteKind === 'dfx'}
           fiat={
             FeatureFlags.walletFiatValues

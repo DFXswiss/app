@@ -442,6 +442,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SellScreen, { WALLET_SELL_FAILED } from 'src/screens/sell.screen';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1984,6 +1985,8 @@ describe('SellScreen', () => {
       mockSession = { address: WALLET_LOGIN, account: 7 };
       mockIsLoggedIn = true;
       mockActiveWallet = 'Passkey';
+      // What the wallet can spend (useTxHelper): enough for every quote unless a test says otherwise.
+      mockGetBalances.mockResolvedValue([{ asset: btc, amount: 10 }]);
       // The app's own state names another chain and asks for the address choice: the wallet page ignores both.
       mockWalletBlockchain = 'Ethereum';
       mockHideTarget = false;
@@ -2159,7 +2162,9 @@ describe('SellScreen', () => {
         await Promise.resolve();
       });
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      // The known cause, without the general error headline.
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
       expect(onBusy).toHaveBeenLastCalledWith(false);
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
@@ -2201,7 +2206,8 @@ describe('SellScreen', () => {
       });
       await act(async () => undefined);
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     });
 
     it('holds the wallet Back while a payment that may be on its way is kept', async () => {
@@ -2336,5 +2342,88 @@ describe('SellScreen', () => {
       expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
       expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
     });
+
+    it('blocks an amount above the wallet balance inline, with MAX and the balance in the asset list', async () => {
+      // The reported case: 0.001 BTC from a wallet that can spend 38,181 sats.
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      mockGetBalances.mockResolvedValue([{ asset: btc, amount: 0.00038181 }]);
+      renderWallet();
+      await flushQuote();
+      // The wallet names no address: it pays from its own (useTxHelper reads its balance without one).
+      expect(mockGetBalances).toHaveBeenCalledWith([btc], undefined, undefined);
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.001');
+      expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+        'Entered amount is higher than available balance of {{amount}} {{asset}}',
+      );
+      expect(screen.getByTestId('input-amount-max')).toBeInTheDocument();
+      expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('0.00038181');
+      // The quote and its rate stay visible next to the balance message.
+      expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+      // MAX takes what the wallet can spend, which it pays.
+      await act(async () => {
+        screen.getByTestId('input-amount-max').click();
+      });
+      await flushQuote();
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.00038181');
+      expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.00038181 }));
+    });
+
+    it.each([
+      [
+        'the text of its code',
+        Object.assign(new Error('InsufficientFunds'), { code: 'InsufficientFunds', statusCode: 400 }),
+        PASSKEY_ERROR_FUNDS,
+      ],
+      [
+        'its own sentence',
+        {
+          code: 'InsufficientFunds',
+          statusCode: 400,
+          message: 'InsufficientFunds',
+          userMessage: 'Your bitcoin is not enough for this payment.',
+          retryable: false,
+        },
+        'Your bitcoin is not enough for this payment.',
+      ],
+    ])(
+      'names a payment wallet-api refused before signing with %s, not the general failure',
+      async (_name, refusal, text) => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(refusal);
+        renderWallet();
+        await flushQuote();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+        // The quote with its rate and the confirmation stay: nothing was sent.
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeInTheDocument();
+
+        // A new amount asks for a new quote, which clears the cause.
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0002' } });
+        });
+        await flushQuote();
+        expect(screen.queryByTestId('wallet-sell-error')).not.toBeInTheDocument();
+      },
+    );
   });
 });

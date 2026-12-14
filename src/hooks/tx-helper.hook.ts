@@ -1,4 +1,14 @@
-import { Asset, Blockchain, Sell, Swap, useAuthContext, useSell, useSwap, useWalletApi } from '@dfx.swiss/react';
+import {
+  Asset,
+  AssetType,
+  Blockchain,
+  Sell,
+  Swap,
+  useAuthContext,
+  useSell,
+  useSwap,
+  useWalletApi,
+} from '@dfx.swiss/react';
 import BigNumber from 'bignumber.js';
 import { useMemo, useSyncExternalStore } from 'react';
 import { DFX_SESSION_MISMATCH, dfxLoginAddress } from '../components/home/wallet/passkey-dfx-account';
@@ -14,6 +24,7 @@ import {
   settleSellPayment,
   subscribeOpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import { loadPasskeySpendable } from '../components/home/wallet/passkey-spendable';
 import { useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance, useBalanceContext } from '../contexts/balance.context';
 import { WalletType, useWalletContext } from '../contexts/wallet.context';
@@ -75,6 +86,9 @@ export function useTxHelper(): TxHelperInterface {
     address: string | undefined,
     blockchain?: Blockchain,
   ): Promise<AssetBalance[] | undefined> {
+    // The passkey wallet pays from its own addresses, so a form names none: its balance is what it can spend, the
+    // amount its send panel offers (passkey-spendable.ts), on its coin.
+    if (activeWallet === WalletType.PASSKEY) return passkeyBalances(assets);
     if (!activeWallet || !address || !blockchain) return getParamBalances(assets);
 
     const supportedWallets = [
@@ -102,6 +116,15 @@ export function useTxHelper(): TxHelperInterface {
 
     // no balance available for unsupported wallets
     return undefined;
+  }
+
+  async function passkeyBalances(assets: Asset[]): Promise<AssetBalance[] | undefined> {
+    const spendable = await loadPasskeySpendable();
+    if (!spendable) return undefined;
+    const amount = new BigNumber(spendable.sats).shiftedBy(-8).toNumber();
+    return assets
+      .filter((asset) => (asset.blockchain as string) === spendable.blockchain && asset.type === AssetType.COIN)
+      .map((asset) => ({ asset, amount }));
   }
 
   async function sendTransaction(tx: Sell | Swap): Promise<string> {
