@@ -27,7 +27,7 @@ import {
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
-import { updateOpenPasskey, type OpenPasskey } from './passkey-session';
+import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -175,6 +175,27 @@ export function createWalletClient() {
       { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
       { token, walletAccountId, slotKey },
     );
+  }
+
+  // A password session opened with the key this device kept holds no password key: neither its imported seeds nor the
+  // keys and recovery words of its further wallets open. The password entered on either screen (the imports screen,
+  // openImportsWithPassword, or the wallets sheet, passwordWallets) brings the key back for both, so the password is
+  // entered once. Each side applies only to the session that is still open, and only where the key is still missing.
+  function shareKeyWithWallets(session: OpenPasskey, key: WalletSlotKey): void {
+    const open = getOpenPasskey();
+    if (!open || !sameSession(open, session) || !open.wallets || !open.walletsWithoutKey) return;
+    const previous = open.wallets;
+    const { wallets } = walletManagement(session.token, session.accountId, () => key);
+    // The switch is read again: off since, the session keeps what it holds.
+    if (!wallets) return;
+    updateOpenPasskey(session, { wallets, walletsWithoutKey: false });
+    previous.wipe();
+  }
+
+  function shareKeyWithImports(session: OpenPasskey, key: WalletSlotKey): void {
+    const open = getOpenPasskey();
+    if (!FeatureFlags.walletSeedImport || !open || !sameSession(open, session) || open.imports) return;
+    updateOpenPasskey(session, { imports: importedWallets(session.token, accountIdOf(session), key) });
   }
 
   // Only an `unlocked` result opens the wallet: the SDK hands back keys also for a seed mismatch (the account holds
@@ -347,13 +368,15 @@ export function createWalletClient() {
     // with the key this device kept): the package derives the key from the password the
     // user entered and checks it against the seed's password slot without opening the seed (only GET wallet/seed goes
     // out). A wrong password fails like the unlock (`slot-auth-failed`). The new wallets replace the old ones, which
-    // are wiped; the caller puts them into the open session.
+    // are wiped; the caller puts them into the open session. The imported seeds of the open session take the same key
+    // when they are missing (shareKeyWithImports), so the imports screen does not ask for the password again.
     passwordWallets: async (session: OpenPasskey, password: string): Promise<WalletManagement> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');
       const key = await session.password.slotKeyFromPassword(password);
       const { wallets } = walletManagement(session.token, session.accountId, () => key);
       if (!wallets) throw new Error('Further wallets are not available');
       session.wallets?.wipe();
+      shareKeyWithImports(session, key);
       return wallets;
     },
     // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
@@ -388,11 +411,14 @@ export function createWalletClient() {
     },
     // A password session opened from the device holds no password key: the password entered on the imports screen
     // brings it back into the session's password wallet. The ring this opens again is wiped at once; the session keeps
-    // its own. A wrong password fails like the unlock (`slot-auth-failed`).
+    // its own. A wrong password fails like the unlock (`slot-auth-failed`). Further wallets the session holds without the
+    // key take it as well (shareKeyWithWallets), so the wallets sheet does not ask for the password again.
     openImportsWithPassword: async (session: OpenPasskey, password: string): Promise<ImportedWallets> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');
       (await session.password.unlock(password)).wipe();
-      return importedWallets(session.token, accountIdOf(session), session.password.slotKey());
+      const key = session.password.slotKey();
+      if (key) shareKeyWithWallets(session, key);
+      return importedWallets(session.token, accountIdOf(session), key);
     },
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),

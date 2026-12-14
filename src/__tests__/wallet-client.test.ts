@@ -1111,6 +1111,117 @@ describe('createWalletClient', () => {
       });
     });
 
+    // A password session opened with the key this device kept: the password entered on the wallets sheet or on the
+    // imports screen brings the password key back for both, so the person enters it once.
+    describe('the password entered once for the further wallets and the imported seeds', () => {
+      const wipe = jest.fn();
+      const passwordKey = { kind: 'passphrase', walletAccountId: 'account-1' };
+      const open = {
+        token: 'wallet-token',
+        accountId: 'account-1',
+        bitcoinNetwork: 'regtest',
+        password: mockPasswordWallet,
+        wallets: { wipe },
+        walletsWithoutKey: true,
+      } as unknown as OpenPasskey;
+
+      beforeEach(() => {
+        wipe.mockClear();
+        mockPasswordWallet.slotKeyFromPassword.mockResolvedValue(passwordKey);
+        mockPasswordWallet.unlock.mockResolvedValue({ wipe: jest.fn() });
+        mockPasswordWallet.slotKey.mockReturnValue(passwordKey);
+      });
+
+      afterEach(() => {
+        mockManagementWipe = undefined;
+        setOpenPasskey(undefined);
+      });
+
+      it('gives the imported seeds the key the wallets sheet derived from the password', async () => {
+        setOpenPasskey(open);
+        await createWalletClient().passwordWallets(open, 'correct horse battery');
+        expect(mockImportsCreated).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'stg' }), {
+          token: 'wallet-token',
+          walletAccountId: 'account-1',
+          slotKey: passwordKey,
+        });
+        expect(getOpenPasskey()?.imports).toEqual({ imported: true });
+      });
+
+      it('keeps imported seeds the session already holds, and builds none with the switch off or for another session', async () => {
+        const held = { held: true } as unknown as NonNullable<OpenPasskey['imports']>;
+        const client = createWalletClient();
+        setOpenPasskey({ ...open, imports: held });
+        await client.passwordWallets(open, 'correct horse battery');
+        expect(getOpenPasskey()?.imports).toBe(held);
+
+        setOpenPasskey({ ...open, token: 'another-token' });
+        await client.passwordWallets(open, 'correct horse battery');
+        expect(getOpenPasskey()?.imports).toBeUndefined();
+
+        setOpenPasskey(undefined);
+        await client.passwordWallets(open, 'correct horse battery');
+        expect(getOpenPasskey()).toBeUndefined();
+
+        FeatureFlags.walletSeedImport = false;
+        setOpenPasskey(open);
+        await client.passwordWallets(open, 'correct horse battery');
+        expect(getOpenPasskey()?.imports).toBeUndefined();
+        expect(mockImportsCreated).not.toHaveBeenCalled();
+      });
+
+      it('gives the further wallets the key the imports screen brought back and drops the mark', async () => {
+        mockManagementWipe = jest.fn();
+        setOpenPasskey(open);
+        await expect(createWalletClient().openImportsWithPassword(open, 'correct horse battery')).resolves.toEqual({
+          imported: true,
+        });
+        expect(mockManagementCreated).toHaveBeenLastCalledWith(expect.objectContaining({ env: 'stg' }), {
+          token: 'wallet-token',
+          walletAccountId: 'account-1',
+          slotKey: passwordKey,
+        });
+        const now = getOpenPasskey() as OpenPasskey;
+        expect(now.wallets).toEqual({ management: true, wipe: mockManagementWipe });
+        expect(now.walletsWithoutKey).toBe(false);
+        // The wallets without the key are wiped; the new ones stay.
+        expect(wipe).toHaveBeenCalledTimes(1);
+        expect(mockManagementWipe).not.toHaveBeenCalled();
+      });
+
+      it('leaves further wallets alone that hold the key, sessions without them and sessions no longer open', async () => {
+        const client = createWalletClient();
+        for (const state of [
+          { ...open, walletsWithoutKey: false },
+          { ...open, wallets: undefined },
+          { ...open, token: 'another-token' },
+        ]) {
+          setOpenPasskey(state);
+          await client.openImportsWithPassword(open, 'correct horse battery');
+          expect(getOpenPasskey()).toBe(state);
+        }
+        setOpenPasskey(undefined);
+        await client.openImportsWithPassword(open, 'correct horse battery');
+        expect(getOpenPasskey()).toBeUndefined();
+        expect(mockManagementCreated).not.toHaveBeenCalled();
+        expect(wipe).not.toHaveBeenCalled();
+      });
+
+      it('shares no key the password wallet does not hold, and builds no further wallets once the switch is off', async () => {
+        const client = createWalletClient();
+        setOpenPasskey(open);
+        mockPasswordWallet.slotKey.mockReturnValueOnce(undefined);
+        await client.openImportsWithPassword(open, 'correct horse battery');
+        expect(getOpenPasskey()).toBe(open);
+
+        FeatureFlags.walletManagement = false;
+        await client.openImportsWithPassword(open, 'correct horse battery');
+        expect(getOpenPasskey()).toBe(open);
+        expect(mockManagementCreated).not.toHaveBeenCalled();
+        expect(wipe).not.toHaveBeenCalled();
+      });
+    });
+
     it('asks wallet-api for the balance of one wallet by its id', async () => {
       mockBitcoinAccount.mockResolvedValue({ balance: { total: 5 } });
       const client = createWalletClient();
