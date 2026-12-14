@@ -296,10 +296,11 @@ if (!STAFF_HARDWARE_KEY) {
       await expect(page.getByRole('link', { name: /^Hardware keys/ })).toHaveCount(0);
       await expect(page.getByRole('link', { name: /^Staff sign-in/ })).toHaveCount(0);
       await page.getByRole('button', { name: 'Open menu' }).click();
-      const menu = page.locator('#dfx-navigation-menu');
-      await expect(menu).toBeVisible();
-      await expect(menu.getByText('Hardware keys', { exact: true })).toHaveCount(0);
-      await expect(menu.getByText('Staff sign-in', { exact: true })).toHaveCount(0);
+      // the menu is open with its staff entries, and neither of the two
+      await expect(page.getByRole('button', { name: 'Close menu' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Compliance', exact: true })).toBeVisible();
+      await expect(page.getByText('Hardware keys', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('Staff sign-in', { exact: true })).toHaveCount(0);
     });
   });
 }

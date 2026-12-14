@@ -38,7 +38,15 @@ function collect(suite, titles, file, out) {
   const suiteTitles = suite.title && suite.title !== suiteFile ? [...titles, suite.title] : titles;
   for (const spec of suite.specs ?? []) {
     for (const t of spec.tests ?? []) {
-      const annotations = [...(t.annotations ?? []), ...(t.results ?? []).flatMap((r) => r.annotations ?? [])];
+      // Playwright lists an annotation added while the case runs on the case and on its result: each once.
+      const annotations = [
+        ...new Map(
+          [...(t.annotations ?? []), ...(t.results ?? []).flatMap((r) => r.annotations ?? [])].map((a) => [
+            `${a.type}\n${a.description ?? ''}`,
+            a,
+          ]),
+        ).values(),
+      ];
       out.push({
         file: spec.file ?? suiteFile,
         title: [...suiteTitles.filter((title) => !/\.ts$/.test(title)), spec.title].join(' › '),
@@ -79,7 +87,7 @@ for (const t of tests.filter((entry) => entry.status === 'skipped')) {
 const positions = new Map();
 for (const t of tests.filter((entry) => entry.status !== 'skipped')) {
   for (const a of t.annotations.filter((entry) => entry.type === 'switch')) {
-    const match = /^([\w:]+)=(on|off)$/.exec(a.description ?? '');
+    const match = /^((?:wallet-api:)?\w+)=(on|off)$/.exec(a.description ?? '');
     if (!match) {
       errors.push(`malformed switch annotation '${a.description}' on ${t.file} › ${t.title}`);
       continue;
