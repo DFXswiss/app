@@ -129,6 +129,27 @@ describe('PasskeyOutgoing with Cancel payment (walletBitcoinCancel)', () => {
     expect(OUTGOING_TITLES.replaced).toBe('Cancelled');
   });
 
+  it('keeps a payment while its cancellation waits for a block, and leaves it out once it is cancelled', () => {
+    const cancelling = { ...payment('p', 'broadcast'), cancellation: cancellation('pending') };
+    const replaced = { ...payment('x', 'replaced' as never), cancellation: cancellation('cancelled') };
+    // The cancellation is in a block but the sync has not marked the payment replaced yet.
+    const cancelledFirst = { ...payment('y', 'broadcast'), cancellation: cancellation('cancelled') };
+    const failed = { ...payment('f', 'broadcast'), cancellation: cancellation('failed') };
+    expect(shownOutgoing(undefined, [cancelling, replaced, cancelledFirst, failed]).map((row) => row.txid)).toEqual([
+      'p',
+      'f',
+    ]);
+    // The same for the unresolved payment of the account answer.
+    expect(shownOutgoing(replaced, [])).toEqual([]);
+    expect(shownOutgoing(cancelledFirst, [])).toEqual([]);
+    expect(shownOutgoing(cancelling, []).map((row) => row.txid)).toEqual(['p']);
+
+    render(<PasskeyOutgoing outgoing={[cancelling, replaced]} onOpen={jest.fn()} />);
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByRole('button')).toHaveTextContent(`«${CANCELLING_TITLE}»`);
+    expect(screen.queryByText('«Cancelled»')).not.toBeInTheDocument();
+  });
+
   it('offers Cancel payment where wallet-api says the payment can be cancelled, and only with the switch on', () => {
     flags.walletBitcoinCancel = true;
     const onOpen = jest.fn();

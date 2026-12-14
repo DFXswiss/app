@@ -147,10 +147,11 @@ expired. Nothing was sent. Cancel payment prepares a new one.**
 
 ![Abgelaufene Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-expired-chromium-linux.png)
 
-Auf der Startseite steht eine Zahlung, deren Stornierung läuft, als **Cancelling…**, eine stornierte als
-**Cancelled**; die Ersatz-Transaktion selbst steht nicht in der Liste.
+Auf der Startseite steht eine Zahlung, deren Stornierung läuft, als **Cancelling…** (deutsch: Stornierung läuft); eine
+stornierte Zahlung steht nicht mehr in der Liste, und die Ersatz-Transaktion selbst nie. Im Verlauf steht nur die
+Ersatz-Transaktion mit ihrer Gebühr, und der Kontostand ist der von wallet-api.
 
-![Startseite mit einer Zahlung, die storniert wird, und einer stornierten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
+![Startseite mit einer Zahlung, die storniert wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
 
 ![Startseite mit Cancel payment unter einer unbestätigten Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
 
@@ -163,10 +164,12 @@ be cancelled.**
 
 ![Abgelehnte Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-error-chromium-linux.png)
 
-Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet: die Stornierung wird gesendet oder wartet auf
-Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück (**Cancelled**), die Zahlung wurde zuerst
-bestätigt und ist deshalb nicht storniert, oder das Netzwerk hat die Stornierung abgelehnt; dann bietet die Seite
-**Cancel payment** erneut an.
+Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, in Titel und Status gleich: die Stornierung wird
+gesendet oder wartet auf Bestätigung (**Cancelling…**), die Zahlung ist storniert und der Betrag zurück
+(**Cancelled**), die Zahlung wurde zuerst bestätigt und ist deshalb nicht storniert (**Sent Bitcoin**, Status
+**Confirmed**), oder das Netzwerk hat die Stornierung abgelehnt (**Sent, waiting for confirmation**); dann bietet die
+Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Seite den Stand von wallet-api alle
+30 Sekunden neu.
 
 ![Stornierung wartet auf Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-pending-chromium-linux.png)
 

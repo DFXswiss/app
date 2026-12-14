@@ -31,14 +31,26 @@ export function offersCancel(row: WalletBitcoinOutgoing): boolean {
   return FeatureFlags.walletBitcoinCancel && row.cancellable === true;
 }
 
+// A payment whose cancelling replacement is in a block (wallet-api's status `replaced`, or its cancellation `cancelled`):
+// it never reaches the chain, and the history shows only the replacement with its fee.
+function cancelled(row: WalletBitcoinOutgoing): boolean {
+  return row.status === 'replaced' || row.cancellation?.state === 'cancelled';
+}
+
 // The payments wallet-api still sends, or that ended without reaching the chain in the last days. A confirmed payment
-// is in the history already and is left out here, and so is a cancelling replacement: its payment shows its state.
+// is in the history already and is left out here, and so is a cancelling replacement: its payment shows its state while
+// the cancellation waits for a block, and leaves the list once it is cancelled.
 export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const rows = outgoing.filter((row) => row.status !== 'confirmed' && !row.replacesTxid);
-  if (unresolved && !unresolved.replacesTxid && !rows.some((row) => row.txid === unresolved.txid)) {
+  const rows = outgoing.filter((row) => row.status !== 'confirmed' && !row.replacesTxid && !cancelled(row));
+  if (
+    unresolved &&
+    !unresolved.replacesTxid &&
+    !cancelled(unresolved) &&
+    !rows.some((row) => row.txid === unresolved.txid)
+  ) {
     rows.unshift(unresolved);
   }
   return rows;

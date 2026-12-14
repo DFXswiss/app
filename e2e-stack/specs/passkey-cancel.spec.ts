@@ -222,23 +222,33 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
         { timeout: 10_000 },
       );
     }).toPass({ timeout: 90_000 });
+    // One status: title and status line both say the cancellation is under way, never «Sent, waiting for
+    // confirmation» next to it.
+    const heading = page.getByRole('heading', { level: 1 });
+    const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
+    await expect(heading).toHaveText('Cancelling…');
+    await expect(status).toHaveText('Cancelling…');
 
-    // Once a block holds the replacement, the payment is replaced: Outgoing payments still lists it («Cancelled»), and
-    // its page says so with the refund.
+    // Once a block holds the replacement, the payment is replaced. The visitor stays on its page: it reads wallet-api
+    // again by itself while the cancellation waits, and says so in title and status, with the refund.
     await mineBlocks(1);
     await waitFor(
       'the payment to be replaced',
       () => outbox(accountId),
       (rows) => rows[0]?.status === 'replaced' && rows[1]?.status === 'confirmed',
     );
-    await expect(async () => {
-      await reopenPayment(page);
-      await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
-        timeout: 10_000,
-      });
-    }).toPass({ timeout: 90_000 });
+    await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+      timeout: 90_000,
+    });
+    await expect(heading).toHaveText('Cancelled');
+    await expect(status).toHaveText('Cancelled');
     expectPaymentLink(page, txid, opaque);
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+
+    // Back home, the cancelled payment is no outgoing payment any more: Outgoing payments does not list it.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
   });
 
   test('a tap on an unconfirmed payment opens its Bitcoin page, and its merged history row its entry', async ({

@@ -14,7 +14,7 @@ import {
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { useOnline } from './passkey-offline';
-import { CANCEL_PAYMENT, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import { CANCEL_PAYMENT, offersCancel, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -75,6 +75,36 @@ export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHisto
     fee: payment.fee,
     direction: 'outgoing',
     historyId: (payment as { historyId?: string }).historyId,
+  };
+}
+
+// The one status of a shown entry, from one wallet-api answer: the title, the status line (null: the confirmations of the
+// chain view, txStatus), whether it still waits for a block (shown as pending), and whether it is over (the page stops
+// reading wallet-api again). A cancellation that waits for a block or is done decides title and status of its payment
+// (outgoingTitle: «Cancelling…», then «Cancelled»), whether the chain view still lists the payment or not; so does the
+// outbox status of a payment the chain view does not list (`sending`). Otherwise the chain view decides: a cancellation
+// that failed, or lost against the payment (`confirmedFirst`), leaves the payment's own status.
+export interface EntryStatus {
+  title: string;
+  status: string | null;
+  waiting: boolean;
+  over: boolean;
+}
+
+export function entryStatus(
+  row: PasskeyBitcoinHistoryRow,
+  payment?: WalletBitcoinOutgoing,
+  sending?: WalletBitcoinOutgoing['status'],
+): EntryStatus {
+  const cancel = payment?.cancellation?.state;
+  const own = payment && (sending || cancel === 'pending' || cancel === 'cancelled') ? payment : undefined;
+  const title = own ? outgoingTitle(own) : HISTORY_TITLES[row.direction];
+  const cancelled = payment?.status === 'replaced' || cancel === 'cancelled';
+  return {
+    title,
+    status: own ? title : null,
+    waiting: !row.confirmed && !cancelled,
+    over: row.confirmed || cancelled || (payment !== undefined && FINAL_SENDING.includes(payment.status)),
   };
 }
 
@@ -198,9 +228,11 @@ export default function PasskeyTxDetail({
   // While the shown transaction waits for a block, the page reads wallet-api's answer again, so it shows the
   // confirmation (status, date, block height) and stops offering Cancel payment without a reload. It stops once the
   // transaction is in a block or will never be, while the review of Cancel payment is open (the review's own answer
-  // tells), while the browser is offline (nothing is sent then), and when the page is left.
-  const waiting =
-    view.status === 'found' && !view.row.confirmed && !(view.payment && FINAL_SENDING.includes(view.payment.status));
+  // tells), while the browser is offline (nothing is sent then), and when the page is left. A payment whose cancellation
+  // waits for a block is read again until the cancellation or the payment is in one.
+  const entry =
+    view.status === 'found' ? { row: view.row, ...entryStatus(view.row, view.payment, view.sending) } : undefined;
+  const waiting = entry !== undefined && !entry.over;
   useEffect(() => {
     if (!waiting || reviewing || !online) return;
     const timer = setInterval(refreshView, TX_REFRESH_MS);
@@ -247,12 +279,7 @@ export default function PasskeyTxDetail({
   const network = open?.bitcoinNetwork ?? 'mainnet';
   const button =
     'min-h-[44px] rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
-  const title =
-    view.status === 'found'
-      ? t(view.sending && view.payment ? outgoingTitle(view.payment) : HISTORY_TITLES[view.row.direction])
-      : view.status === 'missing'
-        ? t(TX_NOT_FOUND)
-        : t('Transaction');
+  const title = entry ? t(entry.title) : view.status === 'missing' ? t(TX_NOT_FOUND) : t('Transaction');
 
   return (
     <main className="mx-auto w-full max-w-[560px] pb-10 text-left text-dfxBlue-800">
@@ -286,10 +313,11 @@ export default function PasskeyTxDetail({
           </button>
         </div>
       )}
-      {view.status === 'found' && (
+      {entry && (
         <TxFacts
-          row={view.row}
-          sending={view.sending}
+          row={entry.row}
+          status={entry.status}
+          waiting={entry.waiting}
           network={network}
           locale={locale}
           t={t}
@@ -370,7 +398,8 @@ export function txStatus(row: PasskeyBitcoinHistoryRow, t: Translate): string {
 
 function TxFacts({
   row,
-  sending,
+  status,
+  waiting,
   network,
   locale,
   t,
@@ -379,7 +408,9 @@ function TxFacts({
   onCopy,
 }: {
   row: PasskeyBitcoinHistoryRow;
-  sending?: WalletBitcoinOutgoing['status'];
+  // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
+  status: string | null;
+  waiting: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
   t: Translate;
@@ -391,8 +422,8 @@ function TxFacts({
   const facts: Fact[] = [
     {
       label: t('Status'),
-      value: sending ? t(OUTGOING_TITLES[sending]) : txStatus(row, t),
-      pending: !row.confirmed && sending !== 'replaced',
+      value: status ? t(status) : txStatus(row, t),
+      pending: waiting,
     },
     {
       label: t('Date'),
@@ -414,11 +445,7 @@ function TxFacts({
     <>
       <p
         className={`mt-4 text-3xl font-bold ${
-          !row.confirmed && sending !== 'replaced'
-            ? 'text-[#8A5A00]'
-            : row.direction === 'incoming'
-              ? 'text-dfxGreen-300'
-              : ''
+          waiting ? 'text-[#8A5A00]' : row.direction === 'incoming' ? 'text-dfxGreen-300' : ''
         }`}
       >
         {formatSignedBtc(row.netAmount)}
