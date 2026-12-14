@@ -12,6 +12,7 @@
   "hardwareWallets": false,
   "walletCreateOnError": true,
   "walletReload": false,
+  "realunitCustomerExport": false,
   "walletTradePages": true,
   "walletFiatValues": false,
   "walletCustomFee": false,
@@ -24,5 +25,6 @@
   "walletPendingInvite": false,
   "staffHardwareKey": false,
   "optionalMails": false,
-  "complianceOrganizationEdit": false
+  "complianceOrganizationEdit": false,
+  "complianceCustomerBankData": false
 }

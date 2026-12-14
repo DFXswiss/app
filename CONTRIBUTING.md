@@ -251,8 +251,9 @@ This app meets points 1 and 2. It meets points 4 and 6 for the switches in the f
 that `stg.json` equals `prd.json` is guarded by the review, because a test of it would make switching one environment
 more than one line (see [Switching a feature on or off is a one-line
 change](#switching-a-feature-on-or-off-is-a-one-line-change)). It meets point 5 as follows. The
-one runtime override, `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`, read only outside production builds, for
-the handbook and the visual gate), can only switch `walletPortfolio` off, never on.
+two runtime overrides are read only outside production builds, for the handbook and the visual gate, and can only
+switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) switches `walletPortfolio` off, and
+`window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`) switches `realunitCustomerExport` off.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -322,6 +323,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
   `src/__tests__/app-shell-worker.test.ts` test both positions.
+- `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
+  request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
+  renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
+  `stg` and `prd` environments: with the app switch on and that process off, the panel shows and the API refuses every
+  download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
+  pauses the process on purpose). The handbook and the visual gate switch the panel off with
+  `window.__dfxHandbookCustomerExportOff`.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
@@ -434,6 +442,10 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   only: no "Edit organization data" entry point, the form cannot open and no request goes to
   `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
   `src/__tests__/user-data-panel.test.tsx` tests both positions.
+- `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
+  in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
+  no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
+  own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
