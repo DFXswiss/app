@@ -5,7 +5,7 @@
   "walletBusinessHistory": true,
   "debugQuery": true,
   "walletInvitation": true,
-  "pwaAppShell": false,
+  "pwaAppShell": true,
   "ultra": false,
   "walletPortfolio": true,
   "walletExit": true,
