@@ -1,0 +1,4 @@
+{
+  "description": "High and critical npm audit advisories accepted as exceptions. The PR review bot excludes them from its count and lists them. One entry per package and advisory, with the install paths it is accepted for, whether it is accepted in the dependencies tree, the reason it is acceptable and who decided it when. See CONTRIBUTING.md, npm audit findings.",
+  "exceptions": []
+}

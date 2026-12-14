@@ -12,6 +12,7 @@
   "hardwareWallets": true,
   "walletCreateOnError": true,
   "walletReload": true,
+  "realunitCustomerExport": true,
   "walletTradePages": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
@@ -25,5 +26,6 @@
   "walletSeedImport": true,
   "staffHardwareKey": true,
   "optionalMails": true,
-  "complianceOrganizationEdit": true
+  "complianceOrganizationEdit": true,
+  "complianceCustomerBankData": true
 }
