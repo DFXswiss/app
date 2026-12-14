@@ -251,18 +251,23 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
 /**
  * The requests of a switched-off feature never leave the page (CONTRIBUTING.md, point 5 of the feature configuration
  * model): no wallet list (`/v1/wallet/wallets`) while walletManagement is off, no imported seed
- * (`/v1/wallet/imported-seeds`) while walletSeedImport is off, no Ultra route while ultra is off. `allowImportedSeedRead`
- * admits the one known exception of point 5: a password change reads `GET /v1/wallet/imported-seeds` whatever the switch.
+ * (`/v1/wallet/imported-seeds`) while walletSeedImport is off, no Ultra route while ultra is off. `passwordChange`
+ * admits the two reads a password change makes whatever the switches (`PasswordWallet.changePassword` of
+ * `@dfx.swiss/wallet` collects every passphrase slot of the account and has no option to leave them out): `GET
+ * /v1/wallet/imported-seeds` (named in CONTRIBUTING.md under walletSeedImport) and `GET /v1/wallet/wallets` (the private
+ * keys of wallet management; wallet-api answers it 403 where its own switch is off, and the package skips that). No
+ * write of either feature is admitted.
  */
-export function expectNoRequestOfExcludedFeatures(requests: string[], allowImportedSeedRead = false): void {
+export function expectNoRequestOfExcludedFeatures(requests: string[], passwordChange = false): void {
   if (!switchOn('walletManagement')) {
-    expect(requests.filter((request) => request.includes('/v1/wallet/wallets'))).toEqual([]);
+    const wallets = requests.filter((request) => request.includes('/v1/wallet/wallets'));
+    expect(passwordChange ? wallets.filter((request) => request !== 'GET /v1/wallet/wallets') : wallets).toEqual([]);
   }
   if (!switchOn('walletSeedImport')) {
     const imports = requests.filter((request) => request.includes('/v1/wallet/imported-seeds'));
-    expect(
-      allowImportedSeedRead ? imports.filter((request) => request !== 'GET /v1/wallet/imported-seeds') : imports,
-    ).toEqual([]);
+    expect(passwordChange ? imports.filter((request) => request !== 'GET /v1/wallet/imported-seeds') : imports).toEqual(
+      [],
+    );
   }
   if (!switchOn('ultra')) {
     expect(requests.filter((request) => request.includes('/v1/wallet/ultra'))).toEqual([]);

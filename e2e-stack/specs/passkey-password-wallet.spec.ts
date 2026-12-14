@@ -31,16 +31,23 @@
  * no way to add one yet, open decision E-27; passkey-wallet-block.spec.ts does the same). Everything else runs through
  * the screens; outcomes are checked on the screen first, then in wallet-api's tables and the browser's storage.
  *
- * Not covered here: PW-PW-013 (an app with the switch on against a wallet-api with `passwordWallet` off) needs a
- * wallet-api environment with that switch off that the DEV build can call; the loc app's wallet-api has it off but the
- * loc app registers no password account there (the registration is refused with the sentence of a passkey without PRF,
- * which the unit tests of connect-passkey.tsx cover).
+ * PW-PW-013 (the app with its switch on against a wallet-api with `passwordWallet` off) runs on the STG build
+ * (http://localhost:3002) against wallet-api in STG, whose environment keeps that switch off: a passkey without PRF is
+ * refused at the registration with the sentence of such a passkey, and wallet-api keeps no account of it. Its login
+ * variant ("This passkey did not unlock the wallet") needs a password account in a wallet-api that has the switch off,
+ * which no wallet-api of the harness can hold; the unit tests of connect-passkey.tsx cover it.
  */
 
 import type { Browser, Page } from '@playwright/test';
 import { expect, isolateFromExternalHosts, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
-import { allowHostedNames, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import {
+  allowHostedNames,
+  ceremonyAnswers,
+  ensureLocalBuildPage,
+  HOSTED_RESOLVER_ARGS,
+  recordCeremonies,
+} from './fixtures/hosted-wallet';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -83,6 +90,9 @@ import { setPriceMockMode, setWalletApiReachable, walletApiGet, walletDb } from 
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** wallet-api in STG itself (compose.yml), whose environment keeps the password wallet off. */
+const WALLET_API_STG_URL = process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000';
 
 /** The words of the open wallet through Settings › Export recovery phrase, with the password the sheet asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {
@@ -260,10 +270,11 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(900_000);
+    // Every read of this account counts, the one of the password's setup included.
+    const answers = recordSeedAnswers(page);
     const { accountId } = await registerPasswordWallet(page, 'E2E password budget', { keepUnlocked: false });
     await signOut(page);
     await waitForLiveSessions(accountId, 0);
-    const answers = recordSeedAnswers(page);
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
     const step = passwordStep(page, 'unlock');
@@ -286,9 +297,10 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       await expect(step.getByText(WRONG_PASSWORD)).toBeVisible();
       expect(attempt, 'wallet-api still reads the seed after 30 reads in the hour').toBeLessThan(31);
     }
-    // 30 reads were answered (the sign-in's seed state and the tries), the next one was refused.
+    // 30 reads of the account were answered in the hour (the setup, the sign-in's seed state and the tries), and the
+    // next one was refused.
     const reads = answers.filter((answer) => answer.method === 'GET');
-    expect(reads.filter((answer) => answer.status === 200)).toHaveLength(30);
+    expect(reads.slice(0, -1).map((answer) => answer.status)).toEqual(Array(30).fill(200));
     expect(reads.at(-1)?.status).toBe(429);
     // Even the right password waits for the budget now.
     await submitPassword(page, PASSWORD);
@@ -388,7 +400,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(after.seeds[0].slots).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await expect(sheet).toBeHidden();
-    // A password change reads the imported seeds whatever walletSeedImport says (the known exception of point 5).
+    // A password change reads the imported seeds and the wallet list whatever walletSeedImport and walletManagement say
+    // (the package collects every passphrase slot of the account); nothing else of either feature is sent.
     expectNoRequestOfExcludedFeatures(requests, true);
 
     // The old password opens it no more, the new one opens the same wallet.
@@ -523,6 +536,37 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       PASSWORD_ENV,
     );
     expect(active.map((row) => row.credential_id)).toEqual([second]);
+  });
+
+  test('against a wallet-api with the password wallet off, a passkey without PRF is refused at the registration and no account is kept', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    // wallet-api in STG, past front-api-stg: its environment keeps the password wallet off.
+    const config = (await (await fetch(`${WALLET_API_STG_URL}/v1/wallet/config`)).json()) as {
+      features?: Record<string, boolean>;
+    };
+    expect(config.features?.passwordWallet).toBe(false);
+    await allowHostedNames(page);
+    await installPrfAuthenticator(page, { prf: false });
+    const answers = recordCeremonies(page);
+    const origin = await ensureLocalBuildPage('stg');
+    await page.goto(`${origin}/wallet?lang=en`);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    const requests = recordWalletRequests(page);
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await page.getByLabel('Wallet name').fill('E2E password switched off');
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(page.getByText('This passkey cannot hold a wallet on this device.')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: SET_HEADING })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(requests.filter((request) => request.includes('/v1/wallet/seed'))).toEqual([]);
+    // wallet-api in STG refused the registration of the passkey without PRF with its switch's own code.
+    const [finish] = await ceremonyAnswers(answers, 'register/finish');
+    expect(finish.status).toBe(403);
+    expect((finish.body as { code?: string }).code).toBe('WalletFeatureDisabled');
   });
 
   test('the error card of a failed login creates a password wallet once wallet-api is back', async ({ page }) => {
