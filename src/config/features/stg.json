@@ -15,7 +15,7 @@
   "realunitCustomerExport": false,
   "walletTradePages": true,
   "walletFiatValues": false,
-  "walletCustomFee": false,
+  "walletCustomFee": true,
   "walletBtcAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
