@@ -394,7 +394,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
     await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // walletFiatAmount (test.json): where wallet-api answers a price of one bitcoin, the chip offers the currencies
+    // before BTC again; the way back gives the same sats.
+    const chip = amount.locator('.passkey-amount-unit');
+    for (let step = 0; step < 4 && !(await chip.getAttribute('aria-label'))?.startsWith('BTC,'); step += 1) {
+      await chip.click();
+    }
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');

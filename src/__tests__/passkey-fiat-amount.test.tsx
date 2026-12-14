@@ -1,0 +1,382 @@
+// The send amount in the display currency (switch walletFiatAmount, with walletBtcAmount and walletFiatValues). The
+// panel turns a fiat amount into whole sats at wallet-api's price of one bitcoin (the value route the send page already
+// reads); wallet-api receives and judges only those sats.
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en-US',
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+  }),
+}));
+jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.fn(), isCopying: false }) }));
+jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
+jest.mock('@dfx.swiss/wallet', () => ({
+  RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+}));
+
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import {
+  entrySats,
+  entryUnits,
+  exceedsBalance,
+  fiatToSats,
+  nextEntryUnit,
+  parseFiat,
+  SATS_PER_BTC,
+  satsToFiat,
+  switchEntryUnit,
+  usablePrice,
+} from '../components/home/wallet/passkey-fiat-amount';
+import type { FiatValueAnswer, SendFiat } from '../components/home/wallet/passkey-fiat-value';
+import type { WalletCurrency } from '../components/home/wallet/passkey-price';
+import { PasskeySendPanel, type SendPayment, type SendReview } from '../components/home/wallet/passkey-transfer';
+import { FeatureFlags } from '../config/feature-flags';
+
+const ADDR = `bcrt1q${'q'.repeat(38)}`;
+const FEES = { rates: { fast: 9, normal: 4, slow: 1 } };
+// Prices of one bitcoin, as wallet-api's value route answers them for SATS_PER_BTC.
+const PRICES: Record<WalletCurrency, string> = { CHF: '80000', EUR: '74000', USD: '90000' };
+const prices = (currency: WalletCurrency): string | undefined => PRICES[currency];
+
+describe('the conversion of a fiat amount', () => {
+  it('reads fiat with at most 2 decimals and the separators of the language', () => {
+    expect(parseFiat('12')).toBe('12');
+    expect(parseFiat(' 12.5 ')).toBe('12.5');
+    expect(parseFiat('12.05')).toBe('12.05');
+    expect(parseFiat('.5')).toBe('0.5');
+    expect(parseFiat('5.')).toBe('5');
+    expect(parseFiat('12,5', ',')).toBe('12.5');
+    expect(parseFiat('12.5', ',')).toBe('12.5');
+    for (const text of ['', '.', '12,5', '1.234', '-1', '1e2', '1,000.00', 'ten', '0.0.1']) {
+      expect(parseFiat(text)).toBeUndefined();
+    }
+  });
+
+  it('turns fiat into whole sats, rounded half up', () => {
+    expect(fiatToSats('12', '80000')).toBe('15000');
+    expect(fiatToSats('12.00', '80000')).toBe('15000');
+    // 12512.5 sats: half a sat rounds up.
+    expect(fiatToSats('10.01', '80000')).toBe('12513');
+    // 12.5 sats.
+    expect(fiatToSats('0.01', '80000')).toBe('13');
+    // 12.4875 sats.
+    expect(fiatToSats('0.01', '80080')).toBe('12');
+    expect(fiatToSats('0', '80000')).toBe('0');
+    expect(fiatToSats('9,88', '80000', ',')).toBe('12350');
+  });
+
+  it('turns whole sats into fiat with 2 decimals, rounded half up', () => {
+    expect(satsToFiat('15000', '80000')).toBe('12.00');
+    expect(satsToFiat('12345', '80000')).toBe('9.88');
+    // 0.005: half a cent rounds up.
+    expect(satsToFiat('5', '100000')).toBe('0.01');
+    expect(satsToFiat('4', '100000')).toBe('0.00');
+    expect(satsToFiat('1', '80000')).toBe('0.00');
+    expect(satsToFiat('15000', '80000', ',')).toBe('12,00');
+    expect(satsToFiat('0.5', '80000')).toBeUndefined();
+    expect(satsToFiat('max', '80000')).toBeUndefined();
+  });
+
+  it('converts nothing without a usable price', () => {
+    for (const price of [undefined, '0', '0.00', '-80000', 'NaN', 'abc', 'Infinity']) {
+      expect(usablePrice(price)).toBeUndefined();
+      expect(fiatToSats('12', price)).toBeUndefined();
+      expect(satsToFiat('15000', price)).toBeUndefined();
+    }
+    expect(usablePrice('80000.5')?.toFixed()).toBe('80000.5');
+  });
+
+  it('reads the sats of a text in any unit', () => {
+    expect(entrySats('0.00015', 'btc', undefined)).toBe('15000');
+    expect(entrySats('15000', 'sats', undefined)).toBe('15000');
+    expect(entrySats('12', 'CHF', '80000')).toBe('15000');
+    expect(entrySats('12', 'CHF', undefined)).toBeUndefined();
+  });
+
+  it('offers BTC, sats and the display currency first, only currencies with a price', () => {
+    expect(entryUnits('CHF', () => true)).toEqual(['btc', 'sats', 'CHF', 'EUR', 'USD']);
+    expect(entryUnits('EUR', () => true)).toEqual(['btc', 'sats', 'EUR', 'CHF', 'USD']);
+    expect(entryUnits('USD', (currency) => currency !== 'CHF')).toEqual(['btc', 'sats', 'USD', 'EUR']);
+    expect(entryUnits('CHF', () => false)).toEqual(['btc', 'sats']);
+    const units = entryUnits('CHF', () => true);
+    expect(nextEntryUnit('btc', units)).toBe('sats');
+    expect(nextEntryUnit('sats', units)).toBe('CHF');
+    expect(nextEntryUnit('USD', units)).toBe('btc');
+    expect(nextEntryUnit('EUR', ['btc', 'sats'])).toBe('btc');
+  });
+
+  it('switches the unit with the sats of the last switch, so a round trip gives back the typed amount', () => {
+    const toChf = switchEntryUnit('0.00012345', 'btc', 'CHF', prices);
+    expect(toChf).toEqual({ text: '9.88', sats: '12345' });
+    const toEur = switchEntryUnit(toChf.text, 'CHF', 'EUR', prices, '.', '.', toChf.sats);
+    expect(toEur).toEqual({ text: '9.14', sats: '12345' });
+    expect(switchEntryUnit(toEur.text, 'EUR', 'btc', prices, '.', '.', toEur.sats)).toEqual({
+      text: '0.00012345',
+      sats: '12345',
+    });
+    // Without the kept sats (the user typed the fiat) the text itself is converted.
+    expect(switchEntryUnit('9.88', 'CHF', 'sats', prices)).toEqual({ text: '12350', sats: '12350' });
+  });
+
+  it('clears the field for a text that is no amount or a currency without a price', () => {
+    expect(switchEntryUnit('', 'btc', 'CHF', prices)).toEqual({ text: '' });
+    expect(switchEntryUnit('abc', 'btc', 'CHF', prices)).toEqual({ text: '' });
+    expect(switchEntryUnit('1.234', 'CHF', 'btc', prices)).toEqual({ text: '' });
+    expect(switchEntryUnit('0.00015', 'btc', 'CHF', () => undefined)).toEqual({ text: '' });
+    expect(switchEntryUnit('12', 'CHF', 'btc', () => undefined)).toEqual({ text: '' });
+  });
+
+  it('checks the balance in whole sats; Send everything and an unknown balance pass', () => {
+    expect(exceedsBalance('150001', '150000')).toBe(true);
+    expect(exceedsBalance('150000', '150000')).toBe(false);
+    expect(exceedsBalance('max', '150000')).toBe(false);
+    expect(exceedsBalance(undefined, '150000')).toBe(false);
+    expect(exceedsBalance('150001', undefined)).toBe(false);
+    expect(exceedsBalance('150001', '')).toBe(false);
+  });
+});
+
+describe('the send amount in fiat', () => {
+  const switches = {
+    btc: FeatureFlags.walletBtcAmount,
+    fiatValues: FeatureFlags.walletFiatValues,
+    fiatAmount: FeatureFlags.walletFiatAmount,
+    custom: FeatureFlags.walletCustomFee,
+  };
+
+  beforeEach(() => {
+    FeatureFlags.walletBtcAmount = true;
+    FeatureFlags.walletFiatValues = true;
+    FeatureFlags.walletFiatAmount = true;
+    FeatureFlags.walletCustomFee = false;
+  });
+
+  afterEach(() => {
+    FeatureFlags.walletBtcAmount = switches.btc;
+    FeatureFlags.walletFiatValues = switches.fiatValues;
+    FeatureFlags.walletFiatAmount = switches.fiatAmount;
+    FeatureFlags.walletCustomFee = switches.custom;
+  });
+
+  const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
+
+  // The value route: the price for one bitcoin, a placeholder value for any other amount. `refuse` names currencies
+  // whose price wallet-api does not answer.
+  function valueRoute(refuse: string[] = [], testValue = false) {
+    return jest.fn(async (sats: string, currency: string): Promise<FiatValueAnswer> => {
+      if (sats !== SATS_PER_BTC) return { value: '1.00', testValue };
+      if (refuse.includes(currency)) throw new Error('PricesNotSynced');
+      return { value: PRICES[currency.toUpperCase() as WalletCurrency], testValue };
+    });
+  }
+
+  function reviewingSend(review: SendReview = REVIEW) {
+    return jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+      const accepted = await confirm({ ...review, amount: input.amount === 'max' ? 150000 : input.amount });
+      if (!accepted) throw new Error('declined');
+      return { txid: 'a'.repeat(64) };
+    });
+  }
+
+  async function renderPanel(fiat: SendFiat | undefined, send: SendPayment = jest.fn()): Promise<void> {
+    render(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={send}
+        onDone={jest.fn()}
+        network="regtest"
+        availableSats="150000"
+        fiat={fiat}
+      />,
+    );
+    await act(async () => undefined);
+  }
+
+  async function openAmount(): Promise<void> {
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), { target: { value: ADDR } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await act(async () => undefined);
+  }
+
+  const field = (name: string) => screen.getByLabelText(name) as HTMLInputElement;
+  const type = (name: string, text: string) => fireEvent.change(field(name), { target: { value: text } });
+  const chip = (name: string) => screen.getByRole('button', { name });
+  const continueButton = () => screen.getByRole('button', { name: 'Continue' });
+
+  it('with the switch off offers BTC and sats only and asks for no price', async () => {
+    FeatureFlags.walletFiatAmount = false;
+    const load = valueRoute();
+    await renderPanel({ currency: 'CHF', load, blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to BTC'));
+    expect(chip('BTC, switch to sats')).toBeInTheDocument();
+    expect(load).not.toHaveBeenCalledWith(SATS_PER_BTC, expect.anything(), expect.anything());
+    expect(screen.queryByTestId('passkey-amount-btc')).not.toBeInTheDocument();
+  });
+
+  it('without the fiat values of walletFiatValues offers BTC and sats only', async () => {
+    await renderPanel(undefined);
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    expect(chip('sats, switch to BTC')).toBeInTheDocument();
+  });
+
+  it('asks the price of one bitcoin once per currency and cycles BTC, sats, the display currency and the others', async () => {
+    const load = valueRoute();
+    await renderPanel({ currency: 'EUR', load, blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    expect(load).toHaveBeenCalledWith(SATS_PER_BTC, 'chf', 'BitcoinRegtest');
+    expect(load).toHaveBeenCalledWith(SATS_PER_BTC, 'eur', 'BitcoinRegtest');
+    expect(load).toHaveBeenCalledWith(SATS_PER_BTC, 'usd', 'BitcoinRegtest');
+    expect(load.mock.calls.filter(([sats]) => sats === SATS_PER_BTC)).toHaveLength(3);
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to EUR'));
+    expect(chip('EUR, switch to CHF')).toHaveTextContent(/^EUR$/);
+    expect(field('Amount (EUR)')).toHaveAttribute('inputmode', 'decimal');
+    fireEvent.click(chip('EUR, switch to CHF'));
+    fireEvent.click(chip('CHF, switch to USD'));
+    fireEvent.click(chip('USD, switch to BTC'));
+    expect(chip('BTC, switch to sats')).toBeInTheDocument();
+    expect(load.mock.calls.filter(([sats]) => sats === SATS_PER_BTC)).toHaveLength(3);
+  });
+
+  it('leaves out a currency without a price, and fiat altogether without any', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(['usd']), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    fireEvent.click(chip('CHF, switch to EUR'));
+    expect(chip('EUR, switch to BTC')).toBeInTheDocument();
+  });
+
+  it('offers no fiat while wallet-api answers no price', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(['chf', 'eur', 'usd']), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    expect(chip('sats, switch to BTC')).toBeInTheDocument();
+  });
+
+  it('shows the BTC of a fiat amount and sends those whole sats, fixed at Continue, shown in BTC on the review', async () => {
+    const send = reviewingSend();
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' }, send);
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    type('Amount (CHF)', '10.01');
+    // 12512.5 sats at CHF 80 000: whole sats, half up.
+    expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent(/^0\.00012513 BTC$/);
+    // No value of wallet-api below a fiat entry: the field is the value.
+    expect(screen.queryByTestId('passkey-amount-fiat')).not.toBeInTheDocument();
+    expect(screen.getByText('Available ≈ CHF 120.00')).toBeInTheDocument();
+    fireEvent.click(continueButton());
+    const review = await screen.findByTestId('passkey-send-review');
+    expect(send).toHaveBeenCalledWith(
+      { destination: ADDR, amount: '12513', feeRate: 'normal', unit: 'btc' },
+      expect.any(Function),
+    );
+    expect(within(review).getByText('0.00012513 BTC')).toHaveClass('passkey-review-value');
+    // A change of the fee prepares the same sats again, never a new conversion.
+    fireEvent.click(within(review).getByRole('button', { name: /^Fast/ }));
+    await act(async () => undefined);
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '12513', feeRate: 'fast', unit: 'btc' },
+      expect.any(Function),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm and send' }));
+    const done = await screen.findByTestId('passkey-send-done');
+    expect(within(done).getByText('0.00012513 BTC')).toBeInTheDocument();
+  });
+
+  it('keeps the typed BTC through a round trip over the currencies', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    type('Amount (BTC)', '0.00012345');
+    fireEvent.click(chip('BTC, switch to sats'));
+    expect(field('Amount (sats)')).toHaveValue('12345');
+    fireEvent.click(chip('sats, switch to CHF'));
+    expect(field('Amount (CHF)')).toHaveValue('9.88');
+    expect(screen.getByTestId('passkey-amount-btc')).toHaveTextContent(/^0\.00012345 BTC$/);
+    fireEvent.click(chip('CHF, switch to EUR'));
+    expect(field('Amount (EUR)')).toHaveValue('9.14');
+    fireEvent.click(chip('EUR, switch to USD'));
+    expect(field('Amount (USD)')).toHaveValue('11.11');
+    fireEvent.click(chip('USD, switch to BTC'));
+    expect(field('Amount (BTC)')).toHaveValue('0.00012345');
+  });
+
+  it('a typed fiat amount converts at its own text', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    type('Amount (CHF)', '12');
+    fireEvent.click(chip('CHF, switch to EUR'));
+    expect(field('Amount (EUR)')).toHaveValue('11.10');
+    fireEvent.click(chip('EUR, switch to USD'));
+    fireEvent.click(chip('USD, switch to BTC'));
+    expect(field('Amount (BTC)')).toHaveValue('0.00015');
+  });
+
+  it('keeps Continue disabled for a fiat text that is no amount', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    for (const text of ['12.345', '-1', '1e2', 'ten']) {
+      type('Amount (CHF)', text);
+      expect(continueButton()).toBeDisabled();
+      expect(screen.queryByTestId('passkey-amount-btc')).not.toBeInTheDocument();
+    }
+  });
+
+  it('refuses more than the balance in fiat and in BTC', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    type('Amount (BTC)', '0.00150001');
+    const alert = screen.getByTestId('passkey-amount-over-balance');
+    expect(alert).toHaveAttribute('role', 'alert');
+    expect(alert).toHaveTextContent(
+      'Your balance is not enough for this (including the network fee).',
+    );
+    expect(continueButton()).toBeDisabled();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    // CHF 120.01 is 150 012.5 sats, more than the 150 000 of the balance.
+    type('Amount (CHF)', '120.01');
+    expect(screen.getByTestId('passkey-amount-over-balance')).toBeInTheDocument();
+    expect(continueButton()).toBeDisabled();
+    type('Amount (CHF)', '120');
+    expect(screen.queryByTestId('passkey-amount-over-balance')).not.toBeInTheDocument();
+    expect(continueButton()).toBeEnabled();
+  });
+
+  it('sends everything in fiat as in BTC', async () => {
+    const send = reviewingSend();
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' }, send);
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    type('Amount (CHF)', '500');
+    fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
+    expect(screen.getByText('The network fee is taken from the amount.')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-amount-over-balance')).not.toBeInTheDocument();
+    fireEvent.click(continueButton());
+    await screen.findByTestId('passkey-send-review');
+    expect(send).toHaveBeenCalledWith(
+      { destination: ADDR, amount: 'max', feeRate: 'normal', unit: 'btc' },
+      expect.any(Function),
+    );
+  });
+
+  it("marks the BTC of a fiat amount at a test network's price as a test value", async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute([], true), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    type('Amount (CHF)', '12');
+    expect(screen.getByTestId('passkey-amount-btc-test')).toHaveTextContent('Test value at the Bitcoin price');
+  });
+});
