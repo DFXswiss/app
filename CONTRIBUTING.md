@@ -157,10 +157,8 @@ Every file sets every switch to `true` or `false`, and nothing else. The switche
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
-written twice in one file and an unknown environment name. That Staging equals Production is guarded by the review,
-not by a test: a test that compares `stg.json` with `prd.json` would turn the switch of one environment, which the
-workflow allows during an ordered release, into a change of more than one line. A build whose environment has no file
-stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly.
+written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
+is excluded); the two always switch together, one line in each. A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of `src/config/feature-flags.ts`, never a file directly.
 Secrets and connection settings (for example the API address) are not feature switches: they stay in the build
 environment. No test pins the value of a switch (see [Switch pull requests](#switch-pull-requests)). The following is
 an inventory of the heavy-suite tests that still depend on the contents of the file their build uses, a known bug that
@@ -193,8 +191,8 @@ Owner order of 2026-12-14, binding for every switch of this repository:
   its own.
 
 Every unit test that depends on a switch sets it itself, so the Jest suite passes whatever the files in
-`src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure and how the build picks
-one. The end-to-end, visual and full-stack suites still depend on the files they build with (the inventory in
+`src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure, that `stg.json` equals
+`prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The end-to-end, visual and full-stack suites still depend on the files they build with (the inventory in
 [Feature configuration](#feature-configuration)); that is a known bug of this rule, fixed in pull requests of their own.
 
 #### Switch pull requests
@@ -212,10 +210,9 @@ value per environment.
   not depend on the value of a switch, for example: one file per environment, every switch in every file, only `true`
   or `false`, an unknown or duplicate switch refused (`FEATURE_FLAG_NAMES`, `Record<Feature, boolean>`), an unknown
   environment refused, the mapping of each environment to its file including the build fallback, and dependencies
-  between switches within one file. A check that compares the values of two files (for example `stg.json` with
-  `prd.json`) makes switching one environment a change of more than one line and is not allowed. Where a value or the
-  equality of two files must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it
-  needs itself and never relies on the value `loc.json` gives Jest.
+  between switches or files (for example `stg.json` equals `prd.json`, which switch together, one line in each). Where
+  a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
+  never relies on the value `loc.json` gives Jest.
 - End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
   themselves, or test the behaviour in the state the file has without asserting that environment's position, so a
   switch pull request never needs to change one of them (see the known bug below).
@@ -247,10 +244,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 7. New features are on in `dev` and off in `stg` and `prd`; `stg` equals `prd` (the `loc` file is excluded from both),
    and a test checks it.
 
-This app meets points 1 and 2. It meets points 4 and 6 for the switches in the files, and point 7 except its test:
-that `stg.json` equals `prd.json` is guarded by the review, because a test of it would make switching one environment
-more than one line (see [Switching a feature on or off is a one-line
-change](#switching-a-feature-on-or-off-is-a-one-line-change)). It meets point 5 as follows. The
+This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
 two runtime overrides are read only outside production builds, for the handbook and the visual gate, and can only
 switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) switches `walletPortfolio` off, and
 `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`) switches `realunitCustomerExport` off.
