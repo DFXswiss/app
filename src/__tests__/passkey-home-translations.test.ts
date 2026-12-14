@@ -104,6 +104,7 @@ const addedHomeKeys = [
   'Check passkey status',
   'Record a diagnostic',
   'You will sign in again',
+  'Advanced',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',

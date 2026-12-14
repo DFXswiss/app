@@ -669,7 +669,12 @@ Wer die Wörter kennt, kann über das Guthaben verfügen.
 
 ![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-darwin.png)
 
-Unter **Danger zone** kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
+Unter **Advanced**, nach **Help**, liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet
+in einer Standard-Wallet oder nur zum Ansehen öffnest. **Advanced** ist beim Öffnen der Einstellungen geschlossen;
+tippe darauf, um den Eintrag zu zeigen. Ohne diesen Eintrag (Schalter `walletExit` aus) fehlt **Advanced** ganz.
+
+Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
+Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige
 das Kontrollkästchen und wähle **Block**. Dafür bestätigst du ein letztes Mal mit deinem Passkey. Danach steht
 wieder die Passkey-Anmeldung mit **The passkey wallet was revoked.**
 Erscheint eine Fehlermeldung, bleibt sie zusammen mit den Aktionen im Dialog sichtbar.

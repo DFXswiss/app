@@ -2446,6 +2446,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeEnabled();
     await click('Settings');
     const settingsAfterSend = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', settingsAfterSend);
     expect(within(settingsAfterSend).getByRole('button', { name: 'Use another passkey' })).toBeEnabled();
     expect(within(settingsAfterSend).getByRole('button', { name: 'Block passkey' })).toBeEnabled();
 
@@ -3584,6 +3585,7 @@ describe('PasskeyDesk', () => {
     mockClient.revoke.mockResolvedValue(undefined);
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -3603,6 +3605,7 @@ describe('PasskeyDesk', () => {
     mockClient.forgetOnDevice.mockRejectedValueOnce(new Error('blocked'));
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -3629,6 +3632,8 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Imported wallets' })).not.toBeInTheDocument());
 
     await click('Settings');
+
+    await click('Danger zone');
     await click('Block passkey');
     expect(await screen.findByRole('note')).toHaveTextContent(
       'After this, DFX can no longer open these imported wallets: Old wallet.',
@@ -3647,6 +3652,7 @@ describe('PasskeyDesk', () => {
     open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     expect(screen.getByText('Checking imported wallets…')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
@@ -3658,6 +3664,7 @@ describe('PasskeyDesk', () => {
 
     imports.onlySlotOf.mockImplementation(() => Promise.reject(new Error('offline')));
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     expect(await screen.findByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
   });
@@ -3683,6 +3690,8 @@ describe('PasskeyDesk', () => {
     await start();
     await click('Settings');
     const settings = screen.getByRole('dialog', { name: 'Settings' });
+    // The danger zone opens while the wallet is busy; its row stays disabled.
+    await click('Danger zone', settings);
     expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeDisabled();
     expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeDisabled();
     await end();
@@ -3724,6 +3733,7 @@ describe('PasskeyDesk', () => {
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
 
       // The block sheet is the one of before: no check, no note about imported wallets.
+      await click('Danger zone');
       await click('Block passkey');
       expect(screen.queryByText('Checking imported wallets…')).not.toBeInTheDocument();
       expect(screen.queryByRole('note')).not.toBeInTheDocument();
@@ -3752,6 +3762,7 @@ describe('PasskeyDesk', () => {
     async function openBlockSheet(): Promise<HTMLElement> {
       await renderDesk();
       await click('Settings');
+      await click('Danger zone');
       await click('Block passkey');
       return screen.getByRole('dialog', { name: 'Block passkey' });
     }
@@ -3938,6 +3949,7 @@ describe('PasskeyDesk', () => {
       await click('Cancel');
       mockClient.credentials.mockReturnValueOnce(new Promise(() => undefined));
       await click('Settings');
+      await click('Danger zone');
       await click('Block passkey');
       await act(async () =>
         answer([
@@ -3959,6 +3971,7 @@ describe('PasskeyDesk', () => {
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
       await click('Done');
       await click('Settings');
+      await click('Danger zone');
       await click('Block passkey');
       expect(screen.getByLabelText('I understand that this cannot be undone.')).not.toBeChecked();
       expect(mockClient.revoke).not.toHaveBeenCalled();
@@ -4056,6 +4069,7 @@ describe('PasskeyDesk', () => {
     mockClient.revoke.mockResolvedValue(undefined);
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -4070,6 +4084,7 @@ describe('PasskeyDesk', () => {
     mockClient.revoke.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -4092,6 +4107,7 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       await click('Settings');
+      await click('Advanced');
       await click(/Open your wallet outside DFX/);
       const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
@@ -4133,6 +4149,7 @@ describe('PasskeyDesk', () => {
     open(keys);
     await renderDesk();
     await click('Settings');
+    await click('Advanced');
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
@@ -4147,6 +4164,7 @@ describe('PasskeyDesk', () => {
     open();
     const first = await renderDesk();
     await click('Settings');
+    await click('Advanced');
     await click(/Open your wallet outside DFX/);
     const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
@@ -4159,6 +4177,7 @@ describe('PasskeyDesk', () => {
     open(undefined, { keys: undefined });
     await renderDesk();
     await click('Settings');
+    await click('Advanced');
     await click(/Open your wallet outside DFX/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
@@ -4174,10 +4193,34 @@ describe('PasskeyDesk', () => {
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).getByRole('button', { name: /Export recovery phrase/ })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+      // Advanced holds only that entry, so it is not shown either.
+      expect(within(settings).queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
     } finally {
       FeatureFlags.walletExit = original;
     }
+  });
+
+  it('closes Advanced and the danger zone again each time the settings open', async () => {
+    open();
+    await renderDesk();
+    await click('Settings');
+    let settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
+    await click('Advanced', settings);
+    await click('Danger zone', settings);
+    expect(within(settings).getByRole('button', { name: /Open your wallet outside DFX/ })).toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    await click('Settings');
+    settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(settings).getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
   });
 
   it('copies an address, reports a missing clipboard and hides the toast after four seconds', async () => {
@@ -4324,6 +4367,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', dialog);
 
     // All three clicks land before the busy state renders, so their buttons are still enabled; only
     // the first one starts.
@@ -4435,6 +4479,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     const settings = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', settings);
     const session = getOpenPasskey() as OpenPasskey;
     const operation = new Promise(() => undefined);
     // The clicks share this turn with the reservation, before the disabled state is painted.
@@ -4481,6 +4526,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     const settings = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', settings);
     const sellOperation = new Promise(() => undefined);
 
     await act(async () => {
@@ -4530,6 +4576,7 @@ describe('PasskeyDesk', () => {
     open(keys);
     const view = await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
