@@ -19,7 +19,7 @@ import {
   type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -71,13 +71,21 @@ export function customFeeEntry(typed: string): string {
   return /^\d+$/.test(typed) ? typed.replace(/^0+(?=\d)/, '') : typed;
 }
 
+// The highest custom rate @dfx.swiss/wallet takes; wallet-api's own bounds are narrower and come with the fees.
+export const CUSTOM_FEE_RATE_MAX = 1000;
+
 // The rate Apply sends for the text of the Custom field: the whole number of ASCII digits it names (spaces around it
-// allowed), or NaN for any other text (a fraction, an exponent, a sign, letters, other digits). @dfx.swiss/wallet
-// refuses NaN, 0 and every rate that is no safe whole number from 1 to 1000 before wallet-api is asked
-// (`invalid-fee-rate`), with the words of wallet-api's own refusal (FeeRateOutOfRange).
-export function customFeeRate(entry: string): number {
+// allowed) from 1 to CUSTOM_FEE_RATE_MAX, or undefined for any other text (a fraction, an exponent, a sign, letters,
+// other digits, 0, a number above the maximum). Apply refuses undefined on the device and asks wallet-api nothing.
+export function customFeeRate(entry: string): number | undefined {
   const trimmed = entry.trim();
-  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const rate = Number(trimmed);
+  return isAllowedCustomFeeRate(rate) ? rate : undefined;
+}
+
+export function isAllowedCustomFeeRate(rate: number): boolean {
+  return Number.isSafeInteger(rate) && rate >= 1 && rate <= CUSTOM_FEE_RATE_MAX;
 }
 
 // Whether the Custom field holds anything to apply.
@@ -1118,6 +1126,16 @@ export function PasskeySendPanel({
     confirmedRef.current = false;
     setSendError(undefined);
     setSubmitFailure(undefined);
+    // A custom rate that is no whole number from 1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
+    // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
+    if (isCustomFeeRate(choice) && !isAllowedCustomFeeRate(choice.custom)) {
+      setRefreshingReview(false);
+      setReview(undefined);
+      setSendError(PASSKEY_ERROR_FEE_RATE);
+      setPrepareFinal(true);
+      setStage('review-error');
+      return;
+    }
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
@@ -1217,11 +1235,12 @@ export function PasskeySendPanel({
     setCustomOpen(true);
   }
 
-  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Its bounds are
-  // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
+  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Any other text names no
+  // rate (NaN) and is refused by prepareSend without a request; a whole rate outside wallet-api's bounds comes back as
+  // its refusal with its sentence.
   function applyCustom(): void {
     if (!hasCustomFeeEntry(customEntry)) return;
-    changeFee({ custom: customFeeRate(customEntry) });
+    changeFee({ custom: customFeeRate(customEntry) ?? Number.NaN });
   }
 
   function selectDestination(value: string): void {

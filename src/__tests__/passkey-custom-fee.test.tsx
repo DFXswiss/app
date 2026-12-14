@@ -118,62 +118,63 @@ describe('the custom fee rate on "Check the payment"', () => {
   });
 
   // Every form a visitor can type or paste into the Custom field: the text the field keeps, and the rate Apply sends
-  // (NaN: no rate, which @dfx.swiss/wallet refuses; undefined: Apply is disabled). No text turns into another number.
-  const ENTRY_FORMS: { typed: string; shown: string; rate: number | undefined }[] = [
+  // (a number: that rate; 'refused': no rate, refused on the device without a prepare request; 'empty': Apply is
+  // disabled). No text turns into another number.
+  const ENTRY_FORMS: { typed: string; shown: string; rate: number | 'refused' | 'empty' }[] = [
     { typed: '7', shown: '7', rate: 7 },
     { typed: '012', shown: '12', rate: 12 },
-    { typed: '000', shown: '0', rate: 0 },
-    { typed: '0', shown: '0', rate: 0 },
-    { typed: '1.5', shown: '1.5', rate: Number.NaN },
-    { typed: '2.5', shown: '2.5', rate: Number.NaN },
-    { typed: '2,5', shown: '2,5', rate: Number.NaN },
-    { typed: '12.', shown: '12.', rate: Number.NaN },
-    { typed: '.', shown: '.', rate: Number.NaN },
-    { typed: '1e2', shown: '1e2', rate: Number.NaN },
+    { typed: '1', shown: '1', rate: 1 },
+    { typed: '1000', shown: '1000', rate: 1000 },
+    { typed: '000', shown: '0', rate: 'refused' },
+    { typed: '0', shown: '0', rate: 'refused' },
+    { typed: '1001', shown: '1001', rate: 'refused' },
+    { typed: '1.5', shown: '1.5', rate: 'refused' },
+    { typed: '2.5', shown: '2.5', rate: 'refused' },
+    { typed: '2,5', shown: '2,5', rate: 'refused' },
+    { typed: '1.0', shown: '1.0', rate: 'refused' },
+    { typed: '12.', shown: '12.', rate: 'refused' },
+    { typed: '.', shown: '.', rate: 'refused' },
+    { typed: ',', shown: ',', rate: 'refused' },
+    { typed: '1e2', shown: '1e2', rate: 'refused' },
     { typed: ' 7', shown: ' 7', rate: 7 },
     { typed: '7 ', shown: '7 ', rate: 7 },
     { typed: ' 7 ', shown: ' 7 ', rate: 7 },
-    { typed: '', shown: '', rate: undefined },
-    { typed: '   ', shown: '   ', rate: undefined },
-    { typed: '-5', shown: '-5', rate: Number.NaN },
-    { typed: '+5', shown: '+5', rate: Number.NaN },
-    { typed: '12345678901234567890', shown: '12345678901234567890', rate: Number('12345678901234567890') },
-    { typed: 'rate 12 sat/vB', shown: 'rate 12 sat/vB', rate: Number.NaN },
-    { typed: '1a2', shown: '1a2', rate: Number.NaN },
-    { typed: 'abc', shown: 'abc', rate: Number.NaN },
-    { typed: '１５', shown: '１５', rate: Number.NaN },
-    { typed: '١٥', shown: '١٥', rate: Number.NaN },
-    { typed: '1 5', shown: '1 5', rate: Number.NaN },
+    { typed: '', shown: '', rate: 'empty' },
+    { typed: '   ', shown: '   ', rate: 'empty' },
+    { typed: '-5', shown: '-5', rate: 'refused' },
+    { typed: '+5', shown: '+5', rate: 'refused' },
+    { typed: '12345678901234567890', shown: '12345678901234567890', rate: 'refused' },
+    { typed: '9'.repeat(400), shown: '9'.repeat(400), rate: 'refused' },
+    { typed: 'rate 12 sat/vB', shown: 'rate 12 sat/vB', rate: 'refused' },
+    { typed: '1a2', shown: '1a2', rate: 'refused' },
+    { typed: 'abc', shown: 'abc', rate: 'refused' },
+    { typed: '１５', shown: '１５', rate: 'refused' },
+    { typed: '١٥', shown: '١٥', rate: 'refused' },
+    { typed: '1 5', shown: '1 5', rate: 'refused' },
+    { typed: '0x10', shown: '0x10', rate: 'refused' },
+    { typed: 'Infinity', shown: 'Infinity', rate: 'refused' },
   ];
 
   it.each(ENTRY_FORMS)('keeps $typed as $shown and names the rate $rate', ({ typed, shown, rate }) => {
     expect(customFeeEntry(typed)).toBe(shown);
-    expect(hasCustomFeeEntry(shown)).toBe(rate !== undefined);
-    if (rate !== undefined) expect(customFeeRate(shown)).toBe(rate);
+    expect(hasCustomFeeEntry(shown)).toBe(rate !== 'empty');
+    expect(customFeeRate(shown)).toBe(typeof rate === 'number' ? rate : undefined);
   });
 
-  it('applies every form as the rate it names, never as its digits run together', async () => {
+  it('applies only a whole rate from 1 to 1000 and refuses every other form on the device, without a prepare', async () => {
     FeatureFlags.walletCustomFee = true;
-    // @dfx.swiss/wallet refuses NaN, 0 and a rate above 1000 (invalid-fee-rate); the mock answers each such Apply so,
-    // and prepares a whole rate from 1 to 1000.
-    const valid = (rate: number | undefined) =>
-      Number.isSafeInteger(rate) && (rate as number) >= 1 && (rate as number) <= 1000;
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
       const rate = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
-      if (typeof input.feeRate === 'object' && !valid(rate)) {
-        throw Object.assign(new Error('Invalid fee rate'), { code: 'invalid-fee-rate' });
-      }
       await confirm({ ...REVIEW, feeRate: rate ?? REVIEW.feeRate });
       return new Promise(() => undefined);
     });
-    const forms = ENTRY_FORMS.filter((form) => form.rate !== undefined);
     await renderSend(send);
     await toReview();
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     const field = screen.getByLabelText('Fee rate (sat/vB)');
     const apply = () => screen.getByRole('button', { name: 'Apply' });
 
-    for (const { typed, shown } of ENTRY_FORMS.filter((form) => form.rate === undefined)) {
+    for (const { typed, shown } of ENTRY_FORMS.filter((form) => form.rate === 'empty')) {
       fireEvent.change(field, { target: { value: typed } });
       expect(field).toHaveValue(shown);
       expect(apply()).toBeDisabled();
@@ -183,10 +184,23 @@ describe('the custom fee rate on "Check the payment"', () => {
 
     let calls = 1;
     let last: number | undefined;
-    for (const { typed, shown, rate } of forms) {
+    for (const { typed, shown, rate } of ENTRY_FORMS.filter((form) => form.rate !== 'empty')) {
       fireEvent.change(field, { target: { value: typed } });
       expect(field).toHaveValue(shown);
+      // While the field holds anything but the applied rate, the payment on the review cannot be confirmed.
+      const confirmShown = screen.queryByRole('button', { name: 'Confirm and send' });
+      if (confirmShown && customFeeRate(shown) !== last) expect(confirmShown).toBeDisabled();
       fireEvent.click(apply());
+      if (rate === 'refused') {
+        // Refused on the device in wallet-api's words: no prepare, the text stays, nothing can be confirmed.
+        expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+        expect(send).toHaveBeenCalledTimes(calls);
+        expect(field).toHaveValue(shown);
+        expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        last = undefined;
+        continue;
+      }
       // The same whole rate twice in a row prepares nothing again.
       if (rate === last) continue;
       calls += 1;
@@ -195,23 +209,42 @@ describe('the custom fee rate on "Check the payment"', () => {
         { destination: ADDR, amount: '15000', feeRate: { custom: rate } },
         expect.any(Function),
       );
-      last = Number.isNaN(rate) ? undefined : rate;
-      if (!valid(rate)) {
-        // Refused in wallet-api's words; the text stays in the field, nothing can be confirmed.
-        expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
-        expect(field).toHaveValue(shown);
-        expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
-      } else {
-        await waitFor(() =>
-          expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(`Custom${rate} sat/vB`),
-        );
-      }
+      last = rate;
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(`Custom${rate} sat/vB`),
+      );
+      expect(screen.queryByText(PASSKEY_ERROR_FEE_RATE)).not.toBeInTheDocument();
+      expect(confirmButton()).toBeEnabled();
     }
-    // No digits run together: 1.5 is never 15, 2.5 or 2,5 never 25, 1e2 never 100, -5 or +5 never 5, １５ never 15.
-    const sent = send.mock.calls.map(([input]) => input.feeRate);
-    for (const wrong of [15, 25, 100, 5, 1]) {
-      expect(sent).not.toContainEqual({ custom: wrong });
-    }
+    // Only whole rates from 1 to 1000 reached the wallet package: never NaN, 0 or the digits of a refused text run
+    // together (1.5 is never 15, 2,5 never 25, 1e2 never 12 or 100, -5 never 5, １５ never 15).
+    const sent = send.mock.calls.slice(1).map(([input]) => input.feeRate);
+    expect(sent).toEqual([7, 12, 1, 1000, 7].map((custom) => ({ custom })));
+  });
+
+  it('refuses a fraction applied with Enter without a prepare, and a whole rate after it prepares again', async () => {
+    FeatureFlags.walletCustomFee = true;
+    const { send } = reviewingSend([REVIEW, CUSTOM_REVIEW]);
+    await renderSend(send);
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    const field = screen.getByLabelText('Fee rate (sat/vB)');
+    fireEvent.change(field, { target: { value: '1.5' } });
+    expect(field).toHaveValue('1.5');
+    expect(confirmButton()).toBeDisabled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(/^Custom$/);
+    fireEvent.change(field, { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '15000', feeRate: { custom: 12 } },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    expect(screen.queryByText(PASSKEY_ERROR_FEE_RATE)).not.toBeInTheDocument();
   });
 
   it('shows exactly the three choices of today with the switch off', async () => {
