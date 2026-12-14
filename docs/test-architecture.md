@@ -435,7 +435,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   login works, that the server filters to RealUnit wallets, that `PUT …/insider` persists `realUnitInsider`, or what
   the customer export holds. The export panel while a download runs (the button shows `…`) has no baseline: the
   state lasts only until the API answers, and the panel test (`src/__tests__/realunit-customer-export-panel.test.tsx`)
-  proves the disabled button during it.
+  proves the disabled button during it. The export panel showing the translated fallback `Unknown error` for a
+  refusal without a message has no baseline either: it is the same error hint as the refusal baseline with another
+  text, and the panel test proves the fallback for a refusal without a message and with an empty one.
 - **The Log Validity visual spec answers the app shell itself.**
   `e2e/dashboard-financial-log-validity.spec.ts` uses a synthetic unsigned Admin JWT and fulfils
   `/v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount`, `/v1/country`,

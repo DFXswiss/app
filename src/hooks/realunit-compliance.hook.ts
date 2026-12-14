@@ -57,7 +57,9 @@ export function useRealunitCompliance() {
       responseType: ResponseType.BLOB,
     });
 
-    saveFile(data, headers, `RealUnit_customers_${from}_${to}.csv`);
+    // the API names the file (Content-Disposition, exposed to the browser); the fixed name only stands in when a
+    // response carries none
+    saveFile(data, headers, 'RealUnit_customers.csv');
   }
 
   async function screenCustomer(id: number): Promise<RealUnitNameCheckResultDto> {

@@ -891,6 +891,8 @@ test.describe('RealUnit area', () => {
 
     expect((await answered).status(), 'GET compliance/customers/export answered 200').toBe(200);
     const file = await download;
+    // the name of the API's Content-Disposition, which reaches the browser through front-api; the app's own fallback
+    // name is RealUnit_customers.csv
     expect(file.suggestedFilename()).toBe('RealUnit_customers_2001-02-01_2001-02-28.csv');
     const lines = (await readFile(required(await file.path(), 'download path'), 'utf8')).split('\r\n');
     expect(lines[0]).toBe(

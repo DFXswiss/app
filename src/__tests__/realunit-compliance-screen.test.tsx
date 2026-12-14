@@ -135,7 +135,7 @@ describe('RealunitComplianceScreen customer export switch', () => {
     expect(mockExportCustomers).not.toHaveBeenCalled();
   });
 
-  it('hides the panel for the handbook flag outside production, but never shows it with the switch off', async () => {
+  it('hides the panel for the handbook flag outside production, but not in a production build', async () => {
     window.__dfxHandbookCustomerExportOff = true;
     try {
       FeatureFlags.realunitCustomerExport = true;
@@ -157,6 +157,21 @@ describe('RealunitComplianceScreen customer export switch', () => {
       delete window.__dfxHandbookCustomerExportOff;
     }
   });
+
+  it.each([true, false])(
+    'never shows the panel with the switch off, with the handbook flag %s',
+    async (handbookOff) => {
+      window.__dfxHandbookCustomerExportOff = handbookOff;
+      try {
+        FeatureFlags.realunitCustomerExport = false;
+        render(<RealunitComplianceScreen />);
+        await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
+        expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(0);
+      } finally {
+        delete window.__dfxHandbookCustomerExportOff;
+      }
+    },
+  );
 });
 
 describe('RealunitComplianceScreen on-demand load and filters', () => {
@@ -941,12 +956,15 @@ describe('RealunitComplianceScreen name-check', () => {
     expect(mockSearchCustomers).toHaveBeenCalledTimes(1);
   });
 
-  it('shows Unknown error when polling fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when polling fails %s', async (_case, message) => {
     jest.useFakeTimers();
     mockSearchCustomers.mockResolvedValue([FULL]);
     mockGetNameCheckBatch
       .mockResolvedValueOnce({ status: 'Running', total: 1, done: 0, failed: 0, skipped: 0 })
-      .mockRejectedValue({});
+      .mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Screening {{done}} / {{total}}' })).toBeDisabled();
@@ -958,18 +976,24 @@ describe('RealunitComplianceScreen name-check', () => {
     jest.useRealTimers();
   });
 
-  it('shows Unknown error when the batch status fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when the batch status fails %s', async (_case, message) => {
     mockSearchCustomers.mockResolvedValue([FULL]);
-    mockGetNameCheckBatch.mockRejectedValue({});
+    mockGetNameCheckBatch.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
       expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
-  it('shows Unknown error when a row screen fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when a row screen fails %s', async (_case, message) => {
     mockSearchCustomers.mockResolvedValue([FULL]);
-    mockScreenCustomer.mockRejectedValue({});
+    mockScreenCustomer.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await loadAll();
     fireEvent.click(screen.getByRole('button', { name: /^Screen$/ }));
@@ -979,9 +1003,12 @@ describe('RealunitComplianceScreen name-check', () => {
     });
   });
 
-  it('shows Unknown error when Screen all fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when Screen all fails %s', async (_case, message) => {
     mockSearchCustomers.mockResolvedValue([FULL]);
-    mockStartNameCheckBatch.mockRejectedValue({});
+    mockStartNameCheckBatch.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await loadAll();
     fireEvent.click(screen.getByRole('button', { name: 'Screen all' }));
@@ -1161,12 +1188,15 @@ describe('RealunitComplianceScreen name-check', () => {
     rejectBatch(new Error('late batch'));
   });
 
-  it('shows Unknown error when a failed poll status has no error', async () => {
+  it.each([
+    ['no error', undefined],
+    ['an empty error', ''],
+  ])('shows Unknown error when a failed poll status has %s', async (_case, error) => {
     jest.useFakeTimers();
     mockSearchCustomers.mockResolvedValue([FULL]);
     mockGetNameCheckBatch
       .mockResolvedValueOnce({ status: 'Running', total: 1, done: 0, failed: 0, skipped: 0 })
-      .mockResolvedValue({ status: 'Failed', total: 1, done: 0, failed: 1, skipped: 0 });
+      .mockResolvedValue({ status: 'Failed', total: 1, done: 0, failed: 1, skipped: 0, error });
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Screening {{done}} / {{total}}' })).toBeDisabled();

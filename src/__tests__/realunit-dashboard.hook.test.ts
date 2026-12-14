@@ -191,8 +191,8 @@ describe('useRealunitCompliance', () => {
       method: 'GET',
       responseType: ResponseType.BLOB,
     });
-    // the file goes to the download with the API's headers, and the period as the name when they carry none
-    expect(downloadFile).toHaveBeenCalledWith(data, headers, 'RealUnit_customers_2026-12-01_2026-12-31.csv');
+    // the file goes to the download with the API's headers, and a fixed name when they carry none
+    expect(downloadFile).toHaveBeenCalledWith(data, headers, 'RealUnit_customers.csv');
   });
 
   it('posts a per-customer Dilisense name-check', async () => {
