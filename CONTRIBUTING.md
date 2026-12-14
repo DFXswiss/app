@@ -55,16 +55,16 @@ tests:
   "The provider is switched off in the test environment" is not a mock; a
   disabled provider leaves the function untested.
 
-  Owner decision of 2026-12-14, in the owner's words: "Externe Anbieter wie
-  Banken und Mails müssen mittels Mocks abgedeckt werden, so dass man alles
-  vollständig simulieren kann." and "Das sollte klar als Regel definiert sein,
-  dass es auf Staging und Develop mit Mocks abgedeckt wird. Alles, was wir mit
-  Tests abdecken können, wird mit Tests abgedeckt. Externe Anbieter wie Banken,
-  die werden mit Mocks abgedeckt." (external providers such as banks and mail
-  must be covered by mocks, so that everything can be simulated completely; it
-  should be defined clearly as a rule that Staging and Develop are covered with
-  mocks; whatever can be covered by tests is covered by tests; external
-  providers such as banks are covered with mocks). So on Staging and Develop,
+  Owner decision of 2026-12-14, in the owner's words: "[...] Externe Anbieter
+  wie Banken und Mails müssen mittels Mocks abgedeckt werden, so dass man alles
+  vollständig simulieren kann." and "[...] Das sollte klar als Regel definiert
+  sein, dass es auf Staging und Develop mit Mocks abgedeckt wird. Alles, was
+  wir mit Tests abdecken können, wird mit Tests abgedeckt. Externe Anbieter wie
+  Banken, die werden mit Mocks abgedeckt." (external providers such as banks
+  and mail must be covered by mocks, so that everything can be simulated
+  completely; it should be defined clearly as a rule that it is covered with
+  mocks on Staging and Develop; whatever can be covered by tests is covered by
+  tests; external providers such as banks are covered with mocks). So on Staging and Develop,
   too, external providers are covered by mocks, so that everything can be
   simulated completely, and whatever can be covered by tests is covered by
   tests.
@@ -117,9 +117,10 @@ person can see needs the owner's order:
   sandbox is set by that API.
 - Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map tiles
   (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
-  from the real services in every build whenever a payment page shows the map.
+  from the real services in the Develop and Staging builds too, whenever a
+  payment page shows the map.
 - Geolocation: wherever the KYC screen uses `src/hooks/geo-location.hook.ts`,
-  it asks the real geolocation service, in every build.
+  it asks the real geolocation service, in the Develop and Staging builds too.
 - Tests: Jest and the full-stack harness mock their providers; whether every
   visual and full-stack case blocks every third-party host of the browser has
   not been checked.
