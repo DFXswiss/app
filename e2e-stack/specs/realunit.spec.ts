@@ -877,7 +877,8 @@ test.describe('RealUnit area', () => {
    */
   async function customerExportOn(page: Page, exportRequests: string[]): Promise<boolean> {
     if (followSwitch('realunitCustomerExport')) return true;
-    await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible({ timeout: 30_000 });
+    // The compliance page itself is open: its customer search shows.
+    await expect(page.getByPlaceholder('Search by ID, email, phone or name...')).toBeVisible({ timeout: 30_000 });
     await page.waitForLoadState('networkidle');
     await expect(page.getByRole('button', { name: 'Download CSV' })).toHaveCount(0);
     await expect(page.getByLabel('From')).toHaveCount(0);

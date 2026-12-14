@@ -5,7 +5,7 @@
  * once a block holds the replacement the payment is gone and the coins are back. The device is a Chromium virtual
  * authenticator with the PRF extension; the chain is the regtest chain of the harness (Bitcoin Core with full RBF).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
  * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
  * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any

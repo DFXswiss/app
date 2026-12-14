@@ -5,7 +5,7 @@
  * «Check the payment» from `fiat` of wallet-api's prepare answer, and the value on «Payment sent». The device is a
  * Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *
- * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
  * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
  * `fiatValues` on; its loc environment, which the loc app of this stack uses, keeps it off and has no switch to turn it
  * on. The amount is typed in BTC, the unit of walletBtcAmount in test.json; the value is the same in sats.

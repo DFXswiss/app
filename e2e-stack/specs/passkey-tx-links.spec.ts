@@ -5,7 +5,7 @@
  * old /wallet/tx/<txid> link opens no transaction page but the wallet home (the merged history answers
  * HistoryEntryNotFound for it, and the Bitcoin page does not look it up).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
  * http://localhost:3003 against wallet-api in its
  * `dev` environment (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev), because
  * wallet-api's `loc` environment keeps `opaqueHistoryIds` off and has no way to switch it on. The first case checks

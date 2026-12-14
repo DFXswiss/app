@@ -4,7 +4,7 @@
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
  * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
  * relying parties"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
  * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)

@@ -9,7 +9,7 @@
  * read-only with "Last synchronized on", the next load once wallet-api answers opens the wallet, and signing out (also
  * from the offline view) removes the entry and the copy.
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
  * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
  * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps its switch
  * `sessionReloadSecret` off and has no way to switch it on, while its `dev` environment has it on. There the loc app

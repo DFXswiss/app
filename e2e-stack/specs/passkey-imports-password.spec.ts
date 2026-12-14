@@ -5,7 +5,7 @@
  * `prf: false`), so the app opens the wallet as a password account and the password key (a `passphrase` slot) takes
  * the role the passkey's PRF slot key has for an account with PRF.
  *
- * The case runs on the DEV build of the app (API and public URL of scripts/build.sh dev, test.json; it depends on the
+ * The case runs on the DEV build of the app (API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair; it depends on the
  * switches `passwordWallet` and `walletSeedImport`) on http://localhost:3003 against wallet-api in DEV behind
  * front-api-dev (compose.yml, "The hosted relying parties"), as passkey-wallets.spec.ts does, because it needs wallet-api's switch `passwordWallet`,
  * which its environment files set (src/config/environments/ of wallet-api). The first case checks that it is on there.
@@ -179,12 +179,12 @@ test.describe('Imported wallets of a password account', () => {
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
     await page.getByLabel('Wallet name').fill('E2E password imports');
     await page.getByRole('button', { name: 'Create wallet' }).click();
-    // Switch passwordWallet off: a passkey without PRF opens no wallet. The app gives the old answer, shows no password
-    // step, asks wallet-api for no password account, and wallet-api refuses the seed where its own switch is off.
+    // Switch passwordWallet off: a passkey without PRF holds no wallet. The registration ends on the old answer, shows no
+    // password step, asks wallet-api for no password account, and wallet-api refuses the seed where its own switch is off.
     if (!followSwitch('passwordWallet')) {
-      await expect(
-        page.getByText('This passkey did not unlock the wallet. Please try again with the passkey of this wallet.'),
-      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
+        timeout: 30_000,
+      });
       await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       expect(seedRequests, 'requests to the seed route').toEqual([]);
