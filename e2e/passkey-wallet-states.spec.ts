@@ -631,6 +631,7 @@ test.describe('Passkey sheet states', () => {
   test('shows the block sheet confirmed and while it runs', async ({ page }) => {
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await page.getByLabel('I understand that this cannot be undone.').check();
     await expect(page.getByRole('button', { name: 'Block', exact: true })).toBeEnabled();

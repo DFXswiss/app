@@ -312,8 +312,8 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
-- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
-  cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
+  the group "Advanced", which then holds no entry and is not shown either) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
