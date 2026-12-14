@@ -1741,7 +1741,9 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
   kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
   An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
-  split file no page loaded yet fails to open until the network is back. The next start
+  split file no page loaded yet fails to open until the network is back. Offline, the start page does not wait for
+  the languages of the DFX API, and the app's own loads of the start (languages, countries, info banner,
+  `src/hooks/retried-load.hook.ts`) run again by themselves once the browser is online, without a reload. The next start
   after a deploy runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
