@@ -1296,15 +1296,40 @@ test.describe('Passkey cancel payment', () => {
     await expect(card).toBeInViewport({ ratio: 1 });
   }
 
-  test('offers Cancel payment for a payment wallet-api can cancel, on the home page', async ({ page }) => {
-    await openLoadedWallet(page, { account: { outgoing: [sent()] } });
+  test('offers Cancel payment on the transaction page of a payment wallet-api can cancel, not on the home page', async ({
+    page,
+  }) => {
+    // The payment is in Outgoing payments and, unconfirmed, in the Bitcoin history.
+    const pending: typeof DESK_RECEIVED = {
+      txid: TXID,
+      confirmed: false,
+      netAmount: -50282,
+      fee: 282,
+      direction: 'outgoing',
+    };
+    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] } });
     const list = page.getByTestId('passkey-outgoing');
-    const cancel = list.getByRole('button', { name: 'Cancel payment' });
-    await expect(cancel).toBeVisible();
+    const row = list.getByRole('button', { name: /Sent, waiting for confirmation/ });
+    await expect(row).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     // The page scrolls inside its container: the state is in the picture only once it is scrolled into view.
-    await cancel.scrollIntoViewIfNeeded();
-    await expect(cancel).toBeInViewport();
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancel.png');
+
+    // A tap on the payment opens its transaction page, the only place of Cancel payment.
+    await row.click();
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+    // Its pending row in the history opens the same page.
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+    await page.getByRole('button', { name: /Sent Bitcoin/ }).click();
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
   });
 
   test('shows the review of the cancellation with the new fee and the refund, and the sent cancellation', async ({

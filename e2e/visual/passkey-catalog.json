@@ -1830,7 +1830,7 @@
       "id": "home-outgoing-cancel",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel",
-      "description": "Cancel payment under a payment wallet-api can cancel, on the home page (walletBitcoinCancel)"
+      "description": "A payment wallet-api can cancel, on the home page without Cancel payment: its row opens the transaction page that offers it (walletBitcoinCancel)"
     },
     {
       "id": "tx-cancel-review",

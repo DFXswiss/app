@@ -884,31 +884,109 @@ describe('PasskeyDesk', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1', { state: { payment: true } });
     });
 
-    it('opens Cancel payment by the historyId, and offers none for a payment without one', async () => {
+    it('opens a cancellable payment by the historyId, from its row and from its pending history row', async () => {
       const cancelDefault = FeatureFlags.walletBitcoinCancel;
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
       try {
-        withRows([], [{ ...sending('p1', SENDING_ID), cancellable: true }]);
+        // The payment's unconfirmed row of the Bitcoin history carries the same historyId as its outgoing row.
+        withRows(
+          [
+            {
+              txid: 'p1',
+              historyId: SENDING_ID,
+              confirmed: false,
+              time: null,
+              netAmount: -5141,
+              direction: 'outgoing',
+            },
+          ],
+          [{ ...sending('p1', SENDING_ID), cancellable: true }],
+        );
         open();
         const first = await renderDesk();
+        const list = await screen.findByTestId('passkey-outgoing');
+        // The home page offers no Cancel payment: it is on the payment's transaction page only.
+        expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
         mockNavigate.mockClear();
-        fireEvent.click(
-          within(await screen.findByTestId('passkey-outgoing')).getByRole('button', { name: 'Cancel payment' }),
-        );
-        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { cancel: true } });
+        fireEvent.click(within(list).getByRole('button'));
+        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
+        mockNavigate.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: /Sent Bitcoin/ }));
+        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
+        expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/p1/);
         first.unmount();
 
         withRows([], [{ ...sending('p1'), cancellable: true }]);
         await renderDesk();
-        const list = await screen.findByTestId('passkey-outgoing');
-        expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+        const without = await screen.findByTestId('passkey-outgoing');
+        expect(within(without).queryByRole('button')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
       } finally {
         (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = cancelDefault;
       }
     });
   });
 
-  it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {
+  it('opens a pending payment of the merged history on its Bitcoin page, and every other entry on its own', async () => {
+    const original = FeatureFlags.walletBitcoinCancel;
+    (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+    try {
+      const sent = {
+        txid: 'c1',
+        prepareId: 'prep-c1',
+        status: 'broadcast',
+        amount: 5000,
+        fee: 141,
+        destination: PAY,
+        createdAt: '2026-12-08T00:00:00.000Z',
+        broadcastAt: '2026-12-08T00:00:01.000Z',
+        confirmedAt: null,
+        blockHeight: null,
+        attempts: 1,
+        reason: null,
+        replacesTxid: null,
+        cancellable: true,
+        cancellation: null,
+      };
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        outgoing: [sent],
+      }));
+      const entry = (id: string, state: string, txId: string) => ({
+        id,
+        kind: 'send',
+        state,
+        time: '2026-12-08T00:00:01.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.00005', direction: 'out' }],
+        chainTxIds: [{ networkId: 'bitcoin', txId }],
+      });
+      withBusinessHistory(
+        jest.fn().mockResolvedValue({
+          entries: [entry('c-bitcoin-c1', 'pending', 'c1'), entry('c-bitcoin-old', 'completed', 'old')],
+          nextCursor: null,
+        }),
+      );
+      open();
+      await renderDesk();
+      await screen.findByTestId('passkey-outgoing');
+      expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+      // The history rows ("Sent"), not the row of Outgoing payments ("Sent, waiting for confirmation").
+      const rows = await screen.findAllByRole('button', { name: /^Sent(?!,)/ });
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toHaveTextContent('Pending');
+      mockNavigate.mockClear();
+      // The pending entry is the payment of Outgoing payments: its Bitcoin page, the only place of Cancel payment.
+      fireEvent.click(rows[0]);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { payment: true } });
+      mockNavigate.mockClear();
+      fireEvent.click(rows[1]);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-old');
+    } finally {
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+    }
+  });
+
+  it('opens a payment wallet-api calls cancellable on its transaction page, with no Cancel payment at home', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
     (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
     try {
@@ -936,9 +1014,11 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       const list = await screen.findByTestId('passkey-outgoing');
+      expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+      expect(within(list).getAllByRole('button')).toHaveLength(1);
       mockNavigate.mockClear();
-      fireEvent.click(within(list).getByRole('button', { name: 'Cancel payment' }));
-      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { cancel: true } });
+      fireEvent.click(within(list).getByRole('button'));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { payment: true } });
     } finally {
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
     }
