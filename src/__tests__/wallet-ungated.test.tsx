@@ -133,7 +133,14 @@ afterAll(() => {
   Object.defineProperty(window, 'location', { writable: true, configurable: true, value: originalLocation });
 });
 
-describe('the passkey wallet route without ?feature=Passkey', () => {
+describe.each([
+  ['off', false],
+  ['on', true],
+])('the passkey wallet route without ?feature=Passkey, switch walletEntryPoints %s', (_position, on) => {
+  beforeEach(() => {
+    FeatureFlags.walletEntryPoints = on;
+  });
+
   it('covers every wallet route, including the transaction page', () => {
     expect(walletPaths).toContain('/wallet');
     expect(walletPaths).toContain('/wallet/receive');

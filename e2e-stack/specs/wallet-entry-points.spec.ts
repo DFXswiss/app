@@ -1,15 +1,17 @@
 /**
- * The entry points of the passkey wallet in the main app (switch `walletEntryPoints`): the home Wallet tile, the menu
- * entry Wallet, the passkey login tile of /login and the DFX Wallet tile of the wallet selection. With the switch on
- * they show to every visitor of the standalone app without `?feature=Passkey`; with it off only with that flag.
+ * The entry points of the passkey wallet in the main app (switch `walletEntryPoints`, which gates these four entries and
+ * nothing else): the home Wallet tile, the menu entry Wallet, the passkey login tile of /login and the DFX Wallet tile
+ * of the wallet selection. With the switch on they show to every visitor of the standalone app without
+ * `?feature=Passkey`. With it off the app behaves as before the switch: a normal visitor sees no entry, the internal
+ * way stays (a direct link to /wallet, and the entries with `?feature=Passkey`).
  *
- * Real tests: the real frontend (built with the test switch set test.json, where the switch is on), front-api,
- * wallet-api with its own Postgres and a Chromium virtual authenticator with the PRF extension
- * (fixtures/passkey-wallet.ts). Each case starts where a visitor starts, uses the entry point and creates a wallet
- * from there with a real WebAuthn ceremony; the outcome is checked on the screen and in wallet-api's table of
- * passkeys. The cases with the switch off switch it off themselves with the runtime override
- * `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test switch set read
- * (src/hooks/feature-flag.hook.ts), and check that the entry points are gone without the flag and back with it.
+ * Every case runs in both positions of the switch. Real tests: the real frontend (built with the test switch set
+ * test.json, where the switch is on), front-api, wallet-api with its own Postgres and a Chromium virtual authenticator
+ * with the PRF extension (fixtures/passkey-wallet.ts). Each case starts where a visitor starts, uses the entry point
+ * the visitor has in that position and creates a wallet from there with a real WebAuthn ceremony; the outcome is
+ * checked on the screen and in wallet-api's table of passkeys. The position off is switched off by each case itself
+ * with the runtime override `window.__dfxWalletEntryPointsOff`, which only a development build and a build of the test
+ * switch set read (src/hooks/feature-flag.hook.ts).
  *
  * Owns no route: /, /login, /login/wallet and /wallet are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -34,8 +36,20 @@ const WIDTHS = [
   { name: 'mobile', width: 390, height: 844 },
 ] as const;
 
-/** Switches `walletEntryPoints` off for every document of this page, as a build with the switch off has it. */
-async function switchEntryPointsOff(page: Page): Promise<void> {
+type Position = { name: 'on' | 'off'; on: boolean };
+const POSITIONS: Position[] = [
+  { name: 'on', on: true },
+  { name: 'off', on: false },
+];
+
+/** The query a visitor of that position comes with: none with the switch on, the internal flag with it off. */
+function entryQuery(position: Position, lang = 'en'): string {
+  return position.on ? `?lang=${lang}` : `?feature=Passkey&lang=${lang}`;
+}
+
+/** Sets the switch for every document of this page: off with the runtime override, on as test.json holds it. */
+async function setPosition(page: Page, position: Position): Promise<void> {
+  if (position.on) return;
   await page.addInitScript(() => {
     (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
   });
@@ -63,7 +77,7 @@ async function createWalletHere(
 
 test.describe('Passkey wallet entry points', () => {
   test.beforeAll(() => {
-    // The harness builds with test.json; these cases need the switch there as the file holds it.
+    // The harness builds with test.json; the position on needs the switch there as the file holds it.
     expect(testSwitch('walletEntryPoints'), 'test.json sets walletEntryPoints on').toBe(true);
   });
 
@@ -71,127 +85,125 @@ test.describe('Passkey wallet entry points', () => {
     await ensurePasskeyPage();
   });
 
-  for (const size of WIDTHS) {
-    test(`the home Wallet tile opens /wallet without the flag and a wallet is created there (${size.name})`, async ({
-      page,
-    }) => {
-      test.setTimeout(120000);
-      await page.setViewportSize({ width: size.width, height: size.height });
-      const device = await installPrfAuthenticator(page);
+  for (const position of POSITIONS) {
+    test.describe(`switch walletEntryPoints ${position.name}`, () => {
+      test('a direct link to /wallet opens the passkey wallet and a wallet is created there', async ({ page }) => {
+        test.setTimeout(120000);
+        await setPosition(page, position);
+        const device = await installPrfAuthenticator(page);
 
-      await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
-      const tile = page.getByAltText('Wallet', { exact: true });
-      await expect(tile).toBeVisible({ timeout: 20000 });
-      await tile.click();
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+        expect(normPath(new URL(page.url()).pathname)).toBe('/wallet');
+        await createWalletHere(page, device);
+      });
 
-      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-      expect(new URL(page.url()).searchParams.get('feature')).toBeNull();
-      await createWalletHere(page, device);
-    });
+      for (const size of WIDTHS) {
+        test(`the home Wallet tile opens /wallet and a wallet is created there (${size.name})`, async ({ page }) => {
+          test.setTimeout(120000);
+          await setPosition(page, position);
+          await page.setViewportSize({ width: size.width, height: size.height });
+          const device = await installPrfAuthenticator(page);
 
-    test(`the menu entry Wallet opens /wallet without the flag and a wallet is created there (${size.name})`, async ({
-      page,
-    }) => {
-      test.setTimeout(120000);
-      await page.setViewportSize({ width: size.width, height: size.height });
-      const device = await installPrfAuthenticator(page);
+          await page.goto(`${PASSKEY_PAGE_ORIGIN}/${entryQuery(position)}`);
+          const tile = page.getByAltText('Wallet', { exact: true });
+          await expect(tile).toBeVisible({ timeout: 20000 });
+          await tile.click();
 
-      await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
-      await expect(page.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
-      const menu = await openMenu(page);
-      await menu.getByText('Wallet', { exact: true }).click();
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+          // The tile keeps the query: the internal flag stays with it off, no flag is added with it on.
+          expect(new URL(page.url()).searchParams.get('feature')).toBe(position.on ? null : 'Passkey');
+          await createWalletHere(page, device);
+        });
 
-      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-      await expect(page.getByRole('navigation')).toHaveCount(0);
-      await createWalletHere(page, device);
+        test(`the menu entry Wallet opens /wallet and a wallet is created there (${size.name})`, async ({ page }) => {
+          test.setTimeout(120000);
+          await setPosition(page, position);
+          await page.setViewportSize({ width: size.width, height: size.height });
+          const device = await installPrfAuthenticator(page);
+
+          await page.goto(`${PASSKEY_PAGE_ORIGIN}/${entryQuery(position)}`);
+          await expect(page.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
+          const menu = await openMenu(page);
+          await menu.getByText('Wallet', { exact: true }).click();
+
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+          await expect(page.getByRole('navigation')).toHaveCount(0);
+          await createWalletHere(page, device);
+        });
+      }
+
+      test('the passkey login tile of /login opens the passkey sign-in and a wallet is created there', async ({
+        page,
+      }) => {
+        test.setTimeout(120000);
+        await setPosition(page, position);
+        const device = await installPrfAuthenticator(page);
+
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+        await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
+        const tile = page.locator('[data-dfx-tile="login-with-passkey"]');
+        await expect(tile).toBeVisible();
+        await tile.click();
+
+        await createWalletHere(page, device);
+      });
+
+      test('the DFX Wallet tile of the wallet selection opens /wallet and a wallet is created there', async ({
+        page,
+      }) => {
+        test.setTimeout(120000);
+        await setPosition(page, position);
+        const device = await installPrfAuthenticator(page);
+
+        // /login -> "crypto wallet" -> the wallet selection, as a visitor gets there.
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}`);
+        await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+        const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
+        await expect(dfxWallet).toBeVisible({ timeout: 15000 });
+        await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
+        await dfxWallet.click();
+
+        await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+        await createWalletHere(page, device);
+      });
+
+      for (const { lang, label } of [
+        { lang: 'en', label: 'DFX Bitcoin Wallet' },
+        { lang: 'de', label: 'DFX Bitcoin Wallet' },
+        { lang: 'fr', label: 'Portefeuille Bitcoin DFX' },
+        { lang: 'it', label: 'Portafoglio Bitcoin DFX' },
+      ]) {
+        test(`on a production-like host the wallet selection offers the DFX Wallet first and it opens /wallet (${lang})`, async ({
+          page,
+        }) => {
+          await setPosition(page, position);
+          await page.goto(`${FRONTEND}/login/wallet${entryQuery(position, lang)}`);
+          const dfxWallet = page.getByRole('button', { name: label, exact: true });
+          await expect(dfxWallet).toBeVisible({ timeout: 20000 });
+          await expect(page.locator('[data-dfx-tile]').first()).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
+
+          await dfxWallet.click();
+          await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
+        });
+      }
     });
   }
 
-  test('the passkey login tile of /login opens the passkey sign-in without the flag and a wallet is created there', async ({
-    page,
-  }) => {
-    test.setTimeout(120000);
-    const device = await installPrfAuthenticator(page);
-
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 20000 });
-    const tile = page.locator('[data-dfx-tile="login-with-passkey"]');
-    await expect(tile).toBeVisible();
-    await tile.click();
-
-    await createWalletHere(page, device);
-  });
-
-  test('the DFX Wallet tile of the wallet selection opens /wallet without the flag and a wallet is created there', async ({
-    page,
-  }) => {
-    test.setTimeout(120000);
-    const device = await installPrfAuthenticator(page);
-
-    // /login -> "crypto wallet" -> the wallet selection, as a visitor gets there.
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
-    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
-    const dfxWallet = page.getByRole('button', { name: 'DFX Bitcoin Wallet', exact: true });
-    await expect(dfxWallet).toBeVisible({ timeout: 15000 });
-    await expect(dfxWallet).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
-    await dfxWallet.click();
-
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-    await createWalletHere(page, device);
-  });
-
-  for (const { lang, label } of [
-    { lang: 'en', label: 'DFX Bitcoin Wallet' },
-    { lang: 'de', label: 'DFX Bitcoin Wallet' },
-    { lang: 'fr', label: 'Portefeuille Bitcoin DFX' },
-    { lang: 'it', label: 'Portafoglio Bitcoin DFX' },
-  ]) {
-    test(`on a production-like host the wallet selection offers the DFX Wallet first without the flag (${lang})`, async ({
-      page,
-    }) => {
-      await page.goto(`${FRONTEND}/login/wallet?lang=${lang}`);
-      const dfxWallet = page.getByRole('button', { name: label, exact: true });
-      await expect(dfxWallet).toBeVisible({ timeout: 20000 });
-      await expect(page.locator('[data-dfx-tile]').first()).toHaveAttribute('data-dfx-tile', 'dfx-passkey-wallet');
-
-      await dfxWallet.click();
-      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/wallet');
-    });
-  }
-
-  test('with the switch off the home tile, the menu entry and the login tile are gone and come back with the flag', async ({
-    page,
-  }) => {
-    test.setTimeout(120000);
-    await switchEntryPointsOff(page);
+  test('with the switch off a normal visitor sees no entry point', async ({ page }) => {
+    await setPosition(page, POSITIONS[1]);
 
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/?lang=en`);
     await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeAttached({ timeout: 20000 });
     await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
-    let menu = await openMenu(page);
+    const menu = await openMenu(page);
     await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
 
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?lang=en`);
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
 
-    // The URL flag still shows them while the switch is off, as before the switch.
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/?feature=Passkey&lang=en`);
-    await expect(page.getByAltText('Wallet', { exact: true })).toBeVisible({ timeout: 20000 });
-    menu = await openMenu(page);
-    await expect(menu.getByText('Wallet', { exact: true })).toBeVisible();
-    await page.goto(`${PASSKEY_PAGE_ORIGIN}/login?feature=Passkey&lang=en`);
-    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toBeVisible({ timeout: 20000 });
-  });
-
-  test('with the switch off a production-like host offers the DFX Wallet tile only with the flag', async ({ page }) => {
-    await switchEntryPointsOff(page);
-
     await page.goto(`${FRONTEND}/login/wallet?lang=en`);
     await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 20000 });
     await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
-
-    await page.goto(`${FRONTEND}/login/wallet?feature=Passkey&lang=en`);
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toBeVisible({ timeout: 20000 });
   });
 });

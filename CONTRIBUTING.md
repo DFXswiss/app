@@ -462,8 +462,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and the React library they never show, in either position. It has no route and no backend request of its own: the
   entries open `/wallet` (the login tile the passkey sign-in), which every position opens, and what the wallet offers
   there follows its own switches. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
-  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` uses
-  each entry point and creates a wallet from it, and switches it off itself with `window.__dfxWalletEntryPointsOff`.
+  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
+  in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
+  entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
+  from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
+  entries and nothing else.
 
 Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
 release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
