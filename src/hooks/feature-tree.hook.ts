@@ -16,7 +16,7 @@ export interface Page {
   description?: string;
   bottomImage?: string;
   /** Service ('buy', 'sell' or 'swap') a sign-in on this page continues to when no screen asked to be returned to */
-  service?: string;
+  service?: 'buy' | 'sell' | 'swap';
   tiles: Tile[];
 }
 
