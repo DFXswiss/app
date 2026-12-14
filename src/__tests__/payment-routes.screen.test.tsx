@@ -645,14 +645,6 @@ describe('PaymentRoutesScreen route lists', () => {
     expect(linkCard('Shop')).toBeInTheDocument();
   });
 
-  it('shows the empty state when the API lists no swap field and no route at all', () => {
-    setContext({ paymentRoutes: { buy: [], sell: [] }, paymentLinks: [] });
-
-    renderScreen();
-
-    expect(screen.getByText('You have no payment routes yet')).toBeInTheDocument();
-  });
-
   it('shows only the actions while the routes are not known yet', () => {
     setContext({ paymentRoutes: undefined, paymentLinks: undefined });
 

@@ -270,7 +270,7 @@ export default function PaymentRoutesScreen(): JSX.Element {
   const hasRoutes =
     paymentRoutes &&
     Boolean(
-      paymentRoutes?.buy.length || paymentRoutes?.sell.length || paymentRoutes?.swap?.length || paymentLinks?.length,
+      paymentRoutes?.buy.length || paymentRoutes?.sell.length || paymentRoutes?.swap.length || paymentLinks?.length,
     );
 
   const title = updateGlobalConfig
