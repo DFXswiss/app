@@ -70,7 +70,7 @@ tests:
   - The app on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` talks to the API of
     the same environment (`scripts/build.sh dev` and `stg`). That API is an
     internal service of the environment, not an external provider; the
-    providers behind it are mocked there by the API under the same rule.
+    providers behind it must be covered there by the API under the same rule.
   - The external providers of this repository are the third-party services the
     browser reaches directly: wallet connectors and their relays (WalletConnect,
     browser, mobile and hardware wallets), the chain RPC endpoints the app
@@ -81,11 +81,37 @@ tests:
     [The DFX feature configuration model](#the-dfx-feature-configuration-model)
     describes them, with the owner's decision still open there; this rule does
     not decide it.
-  - Because the providers are mocked on Develop and Staging, no feature switch
-    needs to differ between `stg.json` and `prd.json` for want of a provider
-    (see
+  - Once every external provider is mocked on Develop and Staging, no feature
+    switch needs to differ between `stg.json` and `prd.json` for want of a
+    provider (see
     [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
-    and its test in `src/__tests__/feature-flags.test.ts`).
+    and its test in `src/__tests__/feature-flags.test.ts`); Staging must reach
+    the mock where Production reaches the real provider.
+
+The Develop and Staging part of this rule is not met yet. The deviations below
+are open; each is fixed in a pull request of its own, and changing what a
+person can see needs the owner's order:
+
+- The same mainnets in every build: `src/wagmi.config.ts` and
+  `src/hooks/web3.hook.ts` name the same chains and RPC endpoints for every
+  environment, so nothing keeps the builds of Develop and Staging off mainnet
+  RPCs. Recommendation: per-environment chain lists, once the owner has decided
+  on the test networks.
+- WalletConnect: one project ID for every build, and the wallet list comes from
+  the real WalletConnect explorer API
+  (`src/hooks/wallets/wallet-connect.hook.ts`); there is no mock of the relay
+  for Develop and Staging.
+- KYC SDK: the SumSub WebSDK (`src/screens/kyc.screen.tsx`) runs with the token
+  the API of the environment hands out; whether Develop and Staging get a
+  sandbox is set by that API.
+- Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map tiles
+  (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
+  from the real services in every build.
+- Geolocation: the KYC screen asks the real geolocation service
+  (`src/hooks/geo-location.hook.ts`) in every build.
+- Tests: Jest and the full-stack harness mock their providers; whether every
+  visual and full-stack case blocks every third-party host of the browser has
+  not been checked.
 
 ### Mocks cover every known provider response
 
