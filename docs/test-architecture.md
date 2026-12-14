@@ -255,15 +255,18 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit customer export has full-stack cases with data.** The download case
-  (`/realunit/compliance downloads the customer export of a period`) writes two RealUnit customers by SQL as its
-  starting state, each with one completed REALU buy, one inside and one after the period, and downloads the CSV of
-  the period for Compliance from the real API: a green run proves the route, the role, the column names, that the
-  customer of the period is in the file with the day of the first purchase and the other is not, and the `requested`
-  and `accepted` support log rows of the export with its period and the clerk's verified name. The export also needs
-  the API's process `RealUnitCustomerExport`, which the harness enables. It does not prove which purchases the
-  API counts beyond a completed buy without a payment to DFX (DFXswiss/backend
-  `realunit-customer-export.projection.spec.ts` proves payments to DFX, orders that are confirmed but not completed,
-  and promo codes against a real database). A second case shows the API's refusal of a period that ends before it starts. A third pauses the
+  (`/realunit/compliance downloads the customer export of a period`) writes three customers by SQL as its starting
+  state, each with one completed REALU buy: two RealUnit customers (the `RealUnit` service provider on the account),
+  one inside and one after the period, and a customer without the `RealUnit` service provider inside the period. It
+  downloads the CSV of the period for Compliance from the real API: a green run proves the route, the role, the column
+  names, that the RealUnit customer of the period is in the file with the day of the first purchase, that the one
+  after the period is not, that a customer without the `RealUnit` service provider is not in the file although the
+  purchase falls in the period (RealUnit customers only), and the `requested` and `accepted` support log rows of the
+  export with its period and the clerk's verified name. The export also needs the API's process
+  `RealUnitCustomerExport`, which the harness enables. It does not prove which purchases the API counts beyond a
+  completed buy without a payment to DFX: DFXswiss/backend `realunit-customer-export.projection.spec.ts` proves the
+  scope of the export (RealUnit customers only), payments to DFX, orders that are confirmed but not completed, and
+  promo codes against a real database. A second case shows the API's refusal of a period that ends before it starts. A third pauses the
   export on purpose: it writes `["RealUnitCustomerExport"]` into the `disabledProcess` setting row, waits until the API
   answers the export with HTTP 503, and checks that the panel shows the paused message of `TRANSACTIONS_PAUSED` and
   offers the button again; it restores the row in a `finally` and waits until the export answers 200. A green run

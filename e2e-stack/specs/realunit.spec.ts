@@ -841,13 +841,16 @@ test.describe('RealUnit area', () => {
   });
 
   /**
-   * SQL seed: a RealUnit customer (the `RealUnit` service provider on the account, which is the API's export scope)
-   * with one completed REALU buy that RealUnit completed at `completedAt`. Not a buy through the app: the settlement
-   * that completes it runs outside this stack (see e2e-stack/docs/test-data.md).
+   * SQL seed: a customer with one completed REALU buy that RealUnit completed at `completedAt`; by default a RealUnit
+   * customer (the `RealUnit` service provider on the account, which is the API's export scope), with `realUnit` false
+   * a customer without it. Not a buy through the app: the settlement that completes it runs outside this stack (see
+   * e2e-stack/docs/test-data.md).
    */
-  async function seedRealUnitBuyer(tag: string, completedAt: string): Promise<{ mail: string }> {
+  async function seedRealUnitBuyer(tag: string, completedAt: string, realUnit = true): Promise<{ mail: string }> {
     const customer = await createUser({ tag });
-    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    if (realUnit) {
+      await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    }
     const realu = await queryOne<{ id: number }>(
       `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
     );
@@ -866,11 +869,13 @@ test.describe('RealUnit area', () => {
   }
 
   // The customer export against the real API: Compliance downloads the CSV of a period. A RealUnit customer whose
-  // first REALU purchase falls in the period is in the file with that day, one whose purchase is after it is not, and
-  // the API records the export with its period and the clerk.
+  // first REALU purchase falls in the period is in the file with that day, one whose purchase is after it is not, a
+  // customer without the RealUnit service provider is not although the purchase falls in the period, and the API
+  // records the export with its period and the clerk.
   test('/realunit/compliance downloads the customer export of a period', async ({ page }) => {
     const inside = await seedRealUnitBuyer('ru-export-in', '2001-02-03T10:00:00Z');
     const outside = await seedRealUnitBuyer('ru-export-out', '2001-03-01T10:00:00Z');
+    const notRealUnit = await seedRealUnitBuyer('ru-export-other', '2001-02-04T10:00:00Z', false);
     const { jwt } = await loginAs('Compliance');
     const { pageErrors, consoleErrors } = attachErrorListeners(page);
 
@@ -895,6 +900,10 @@ test.describe('RealUnit area', () => {
     const row = lines.find((line) => line.startsWith(`${inside.mail},`));
     expect(row?.split(',')[8], 'the first purchase day of the customer in the period').toBe('2001-02-03');
     expect(lines.some((line) => line.startsWith(`${outside.mail},`))).toBe(false);
+    expect(
+      lines.some((line) => line.startsWith(`${notRealUnit.mail},`)),
+      'a customer without the RealUnit service provider is not in the export',
+    ).toBe(false);
     await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
 
     // the staff audit rows of the export (RealUnitStaffAuditService.run): no customer, the period, the clerk
