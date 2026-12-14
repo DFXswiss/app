@@ -399,9 +399,10 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
   route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
   on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
-- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): when it is off,
-  neither Outgoing payments on the home screen nor the transaction page shows Cancel payment, also for a row wallet-api
-  answers `cancellable`, a link from the home screen opens no review, and no request goes to
+- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
+  is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
+  row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
+  payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
@@ -447,15 +448,16 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
-  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments (also their Cancel payment)
-  and the transaction page, which then finds its row only by that id. A row or payment without a `historyId` is shown
-  without a page link and without Cancel payment, so no URL holds its txid; the cancel request itself still names the
+  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments and the transaction page,
+  which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so its
+  transaction page with Cancel payment is not reachable from it and no URL holds its txid; the cancel request itself still names the
   txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
   replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
   switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
   (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
-  while a tap on a payment of Outgoing payments (or its Cancel payment) opens the payment's Bitcoin page under the same
-  id; the tab forgets that tap once the page is left, so the payment's history row opens its merged entry again. It has
+  while a tap on a payment of Outgoing payments, or on the pending history row of such a payment, opens the payment's
+  Bitcoin page (with Cancel payment) under the same id; the tab forgets that tap once the page is left, and a
+  history row of a payment that left Outgoing payments opens its merged entry. It has
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
