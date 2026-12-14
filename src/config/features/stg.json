@@ -18,7 +18,7 @@
   "walletCustomFee": false,
   "walletBtcAmount": false,
   "languageFromAccount": false,
-  "walletBitcoinCancel": false,
+  "walletBitcoinCancel": true,
   "walletOfflineView": false,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": false,
