@@ -44,9 +44,11 @@ on:
 permissions:
   contents: read
 
-# One update per branch at a time; a newer one replaces it.
+# One run per branch: a newer run of the same branch cancels the older one, and heavy-cancel-visual-update.yml
+# cancels it without a runner on a push of that branch or when its pull request is closed
+# (CONTRIBUTING.md, "CI start rule").
 concurrency:
-  group: visual-update-${{ github.ref_name }}
+  group: heavy:visual-update:${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:

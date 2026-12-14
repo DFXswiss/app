@@ -9,6 +9,14 @@ function gateApiUrl(): { REACT_APP_API_URL?: string } {
   return process.env.CI ? { REACT_APP_API_URL: 'http://127.0.0.1:9' } : {};
 }
 
+// The app's own address: REACT_APP_PUBLIC_URL when set, the dev server in CI (as in .env.sample), else .env decides.
+// url() of src/util/utils.ts builds the app's links on it, among them the QR code of a payment link with a quote,
+// which cannot render without it.
+function gatePublicUrl(): { REACT_APP_PUBLIC_URL?: string } {
+  if (process.env.REACT_APP_PUBLIC_URL) return { REACT_APP_PUBLIC_URL: process.env.REACT_APP_PUBLIC_URL };
+  return process.env.CI ? { REACT_APP_PUBLIC_URL: 'http://localhost:3001' } : {};
+}
+
 // Visual regression suite (see CONTRIBUTING.md, "Visual regression tests (Playwright)").
 //
 // Project `chromium` is the CI gate: every spec that renders against mocked network answers. Its
@@ -107,11 +115,15 @@ export default defineConfig({
     // for this app. In CI (the gate) the API address is a closed local port: the specs answer every API
     // call themselves (`page.route('**/v1/**')` matches any host), and a call they do not answer fails at
     // once. A run by hand keeps the API address of REACT_APP_API_URL or of .env (project `local`).
+    // The feature switches are the tests' own set (src/config/features/test.json, every switch on), never the file
+    // of an environment, so switching a feature in dev.json, stg.json, prd.json or loc.json changes no shot.
     env: {
+      REACT_APP_FEATURE_ENV: 'test',
       PORT: '3001',
       BROWSER: 'none',
       NODE_OPTIONS: '--max-old-space-size=6144',
       ...gateApiUrl(),
+      ...gatePublicUrl(),
     },
   },
 });

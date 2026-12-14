@@ -40,7 +40,7 @@ import {
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
 import copy from 'copy-to-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { LazyLoadImage } from 'react-lazy-load-image-component';
 import 'react-lazy-load-image-component/src/effects/opacity.css';
@@ -57,6 +57,7 @@ import {
   NoPaymentLinkPaymentStatus,
   PaymentLinkPayRequest,
   PaymentLinkPayTerminal,
+  PaymentLinkWalletPaymentState,
   PaymentStandard,
   WalletInfo,
 } from 'src/dto/payment-link.dto';
@@ -96,9 +97,10 @@ export default function PaymentLinkScreen(): JSX.Element {
     isLoadingPaymentIdentifier,
     paymentStatus,
     isLoadingMetaMask,
-    metaMaskInfo,
+    metaMaskPayment,
     metaMaskError,
     isMetaMaskPaying,
+    isMetaMaskReportHeld,
     isMerchantMode,
     showAssets,
     showMap,
@@ -108,6 +110,7 @@ export default function PaymentLinkScreen(): JSX.Element {
     fetchPayRequest,
     fetchPaymentIdentifier,
     payWithMetaMask,
+    reportMetaMaskPaymentAgain,
   } = usePaymentLinkContext();
 
   const {
@@ -347,7 +350,7 @@ export default function PaymentLinkScreen(): JSX.Element {
                       paymentHasQuote(payRequest) &&
                       paymentStandards &&
                       paymentStandards.length > 0 &&
-                      !(metaMaskInfo || metaMaskError) && (
+                      !(metaMaskPayment || metaMaskError) && (
                         <Form control={control} errors={errors}>
                           <StyledVerticalStack full gap={4} center>
                             <StyledDropdown<PaymentStandard>
@@ -611,21 +614,31 @@ export default function PaymentLinkScreen(): JSX.Element {
                   />
                 </StyledCollapsible>
               )}
-              {metaMaskError ? (
-                <>
-                  <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
-                </>
-              ) : metaMaskInfo ? (
+              {metaMaskError && (
+                <p className="text-dfxRed-100 font-bold my-6">{translate('screens/payment', metaMaskError)}</p>
+              )}
+              {/* the API decides whether the wallet can pay; a failed payment attempt keeps its Pay button, a sent
+                  transfer whose report did not reach the API is reported again instead */}
+              {isMetaMaskReportHeld ? (
+                <StyledButton
+                  label={translate('screens/payment', 'Report the payment again')}
+                  onClick={reportMetaMaskPaymentAgain}
+                  color={StyledButtonColor.RED}
+                  className="mb-5"
+                  isLoading={isMetaMaskPaying}
+                />
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.PAYABLE ? (
                 <>
                   <p className="text-base pt-3 text-dfxGray-700">
                     {translate(
                       'screens/payment',
                       'Complete this payment using {{amount}} {{asset}} on {{blockchain}}.',
+                      // the API names all three for a payable wallet
                       {
-                        amount: metaMaskInfo.transferAmount,
-                        asset: metaMaskInfo.transferAsset.name,
-                        blockchain: metaMaskInfo.transferAsset.blockchain,
-                      },
+                        amount: metaMaskPayment.amount,
+                        asset: metaMaskPayment.asset,
+                        blockchain: metaMaskPayment.blockchain,
+                      } as Record<string, string | number>,
                     )}
                   </p>
                   <StyledButton
@@ -636,7 +649,23 @@ export default function PaymentLinkScreen(): JSX.Element {
                     isLoading={isMetaMaskPaying}
                   />
                 </>
-              ) : (
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.SENT ? (
+                <p className="text-base pt-3 pb-5 text-dfxGray-700">
+                  {translate('screens/payment', 'Payment sent, waiting for its confirmation.')}
+                </p>
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.UNSUPPORTED_BLOCKCHAIN ? (
+                <p className="text-dfxRed-100 font-bold my-6">
+                  {translate('screens/payment', 'Selected blockchain is not supported')}
+                </p>
+              ) : metaMaskPayment?.state === PaymentLinkWalletPaymentState.INSUFFICIENT_BALANCE ? (
+                <p className="text-dfxRed-100 font-bold my-6">
+                  {translate(
+                    'screens/payment',
+                    'Your wallet does not hold enough funds for this payment on its current network.',
+                  )}
+                </p>
+              ) : metaMaskPayment ? null /* a state the page does not know: no Pay and no text */ : (
+                !metaMaskError &&
                 (!selectedPaymentStandard ||
                   PaymentStandardType.OPEN_CRYPTO_PAY === (selectedPaymentStandard.id as PaymentStandardType)) && (
                   <StyledVerticalStack full gap={8} center>

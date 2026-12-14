@@ -351,10 +351,30 @@ describe('ChatScreen files', () => {
     fireEvent.click(screen.getByAltText('photo.png'));
     expect(screen.getAllByAltText('photo.png')).toHaveLength(2);
 
-    const overlay = screen.getAllByAltText('photo.png')[1].closest('.fixed') as HTMLElement;
-    fireEvent.click(overlay);
+    const overlay = screen.getByRole('dialog', { name: 'photo.png' });
+    // A click on the image keeps the viewer open.
+    fireEvent.click(screen.getAllByAltText('photo.png')[1]);
+    expect(screen.getAllByAltText('photo.png')).toHaveLength(2);
     fireEvent.click(overlay.querySelector('button') as HTMLButtonElement);
     expect(screen.getAllByAltText('photo.png')).toHaveLength(1);
+  });
+
+  it('closes the image preview with Escape and with a click beside the image', () => {
+    mockState.supportIssue = issue([
+      message({ fileName: 'photo.png', file: { url: 'blob:photo', type: 'image/png', size: 10 } }),
+    ]);
+
+    render(<ChatScreen />);
+
+    fireEvent.click(screen.getByAltText('photo.png'));
+    fireEvent.keyDown(document, { key: 'Enter' });
+    expect(screen.getByRole('dialog', { name: 'photo.png' })).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByAltText('photo.png'));
+    fireEvent.click(screen.getByRole('dialog', { name: 'photo.png' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 

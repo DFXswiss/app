@@ -40,8 +40,15 @@ jest.mock('src/components/confirm-dialog', () => ({
 jest.mock('src/hooks/guard.hook', () => ({
   useRealunitGuard: () => undefined,
 }));
+// the fallback error and the insider answer are translated: the mock answers them in German under their namespace,
+// every other key as itself
+const mockGerman: Record<string, string> = {
+  'screens/compliance:Unknown error': 'Unbekannter Fehler',
+  'general/actions:Yes': 'Ja',
+  'general/actions:No': 'Nein',
+};
 jest.mock('src/contexts/settings.context', () => ({
-  useSettingsContext: () => ({ translate: (_ns: string, key: string) => key }),
+  useSettingsContext: () => ({ translate: (ns: string, key: string) => mockGerman[`${ns}:${key}`] ?? key }),
 }));
 jest.mock('src/hooks/layout-config.hook', () => ({
   useLayoutOptions: () => undefined,
@@ -52,12 +59,14 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
+const mockExportCustomers = jest.fn();
 const mockSearchCustomers = jest.fn();
 const mockScreenCustomer = jest.fn();
 const mockStartNameCheckBatch = jest.fn();
 const mockGetNameCheckBatch = jest.fn();
 jest.mock('src/hooks/realunit-compliance.hook', () => ({
   useRealunitCompliance: () => ({
+    exportCustomers: mockExportCustomers,
     searchCustomers: mockSearchCustomers,
     screenCustomer: mockScreenCustomer,
     startNameCheckBatch: mockStartNameCheckBatch,
@@ -67,6 +76,7 @@ jest.mock('src/hooks/realunit-compliance.hook', () => ({
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RealUnitNameCheckBatchDto } from 'src/dto/realunit-compliance.dto';
+import { FeatureFlags } from 'src/config/feature-flags';
 import RealunitComplianceScreen from 'src/screens/realunit-compliance.screen';
 import { formatDate } from 'src/util/compliance-helpers';
 
@@ -101,6 +111,69 @@ async function loadAll(): Promise<void> {
   });
 }
 
+describe('RealunitComplianceScreen customer export switch', () => {
+  const original = FeatureFlags.realunitCustomerExport;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetNameCheckBatch.mockResolvedValue(IDLE_BATCH);
+  });
+
+  afterEach(() => {
+    FeatureFlags.realunitCustomerExport = original;
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('shows the export panel when the switch is %s', async (on, count) => {
+    FeatureFlags.realunitCustomerExport = on;
+    render(<RealunitComplianceScreen />);
+    await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
+    expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(count);
+    // the screen itself never requests the export; only the panel does, on a click
+    expect(mockExportCustomers).not.toHaveBeenCalled();
+  });
+
+  it('hides the panel for the handbook flag outside production, but not in a production build', async () => {
+    window.__dfxHandbookCustomerExportOff = true;
+    try {
+      FeatureFlags.realunitCustomerExport = true;
+      const { unmount } = render(<RealunitComplianceScreen />);
+      await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
+      expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(0);
+      unmount();
+
+      // in a production build the flag is ignored
+      const env = process.env;
+      process.env = { ...env, NODE_ENV: 'production' };
+      try {
+        render(<RealunitComplianceScreen />);
+        await waitFor(() => expect(screen.getAllByRole('button', { name: 'Download CSV' })).toHaveLength(1));
+      } finally {
+        process.env = env;
+      }
+    } finally {
+      delete window.__dfxHandbookCustomerExportOff;
+    }
+  });
+
+  it.each([true, false])(
+    'never shows the panel with the switch off, with the handbook flag %s',
+    async (handbookOff) => {
+      window.__dfxHandbookCustomerExportOff = handbookOff;
+      try {
+        FeatureFlags.realunitCustomerExport = false;
+        render(<RealunitComplianceScreen />);
+        await waitFor(() => expect(mockGetNameCheckBatch).toHaveBeenCalled());
+        expect(screen.queryAllByRole('button', { name: 'Download CSV' })).toHaveLength(0);
+      } finally {
+        delete window.__dfxHandbookCustomerExportOff;
+      }
+    },
+  );
+});
+
 describe('RealunitComplianceScreen on-demand load and filters', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -119,9 +192,7 @@ describe('RealunitComplianceScreen on-demand load and filters', () => {
   it('shows empty list copy on mount', async () => {
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
-      expect(
-        screen.getByText('No customers loaded. Search for a name or load all customers.'),
-      ).toBeInTheDocument();
+      expect(screen.getByText('No customers loaded. Search for a name or load all customers.')).toBeInTheDocument();
     });
     expect(mockSearchCustomers).not.toHaveBeenCalled();
   });
@@ -143,9 +214,7 @@ describe('RealunitComplianceScreen on-demand load and filters', () => {
     await waitFor(() => {
       expect(screen.getByText('No entries found')).toBeInTheDocument();
     });
-    expect(
-      screen.queryByText('No customers loaded. Search for a name or load all customers.'),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText('No customers loaded. Search for a name or load all customers.')).not.toBeInTheDocument();
   });
 
   it('loads the complete list only after Load all customers', async () => {
@@ -155,11 +224,11 @@ describe('RealunitComplianceScreen on-demand load and filters', () => {
     expect(mockSearchCustomers).toHaveBeenCalledWith(undefined);
     expect(screen.getByText('Alice Muster')).toBeInTheDocument();
     expect(
-      within(screen.getByRole('row', { name: /Alice Muster/ })).getByRole('cell', { name: 'No', exact: true }),
+      within(screen.getByRole('row', { name: /Alice Muster/ })).getByRole('cell', { name: 'Nein', exact: true }),
     ).toBeInTheDocument();
     const emptyRow = screen.getByRole('cell', { name: '2' }).closest('tr');
     if (emptyRow == null) throw new Error('expected empty-account row');
-    expect(within(emptyRow).getByRole('cell', { name: 'Yes', exact: true })).toBeInTheDocument();
+    expect(within(emptyRow).getByRole('cell', { name: 'Ja', exact: true })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: '2' })).toBeInTheDocument();
   });
 
@@ -683,13 +752,16 @@ describe('RealunitComplianceScreen name-check', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('shows Unknown error when a list load fails without a message', async () => {
-    mockSearchCustomers.mockRejectedValue({ message: undefined });
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when a list load fails %s', async (_case, message) => {
+    mockSearchCustomers.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     fireEvent.click(screen.getByRole('button', { name: 'Load all customers' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
@@ -884,53 +956,65 @@ describe('RealunitComplianceScreen name-check', () => {
     expect(mockSearchCustomers).toHaveBeenCalledTimes(1);
   });
 
-  it('shows Unknown error when polling fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when polling fails %s', async (_case, message) => {
     jest.useFakeTimers();
     mockSearchCustomers.mockResolvedValue([FULL]);
     mockGetNameCheckBatch
       .mockResolvedValueOnce({ status: 'Running', total: 1, done: 0, failed: 0, skipped: 0 })
-      .mockRejectedValue({});
+      .mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Screening {{done}} / {{total}}' })).toBeDisabled();
     });
     jest.advanceTimersByTime(2000);
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
     jest.useRealTimers();
   });
 
-  it('shows Unknown error when the batch status fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when the batch status fails %s', async (_case, message) => {
     mockSearchCustomers.mockResolvedValue([FULL]);
-    mockGetNameCheckBatch.mockRejectedValue({});
+    mockGetNameCheckBatch.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
-  it('shows Unknown error when a row screen fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when a row screen fails %s', async (_case, message) => {
     mockSearchCustomers.mockResolvedValue([FULL]);
-    mockScreenCustomer.mockRejectedValue({});
+    mockScreenCustomer.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await loadAll();
     fireEvent.click(screen.getByRole('button', { name: /^Screen$/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
-  it('shows Unknown error when Screen all fails without a message', async () => {
+  it.each([
+    ['without a message', undefined],
+    ['with an empty message', ''],
+  ])('shows Unknown error when Screen all fails %s', async (_case, message) => {
     mockSearchCustomers.mockResolvedValue([FULL]);
-    mockStartNameCheckBatch.mockRejectedValue({});
+    mockStartNameCheckBatch.mockRejectedValue({ message });
     render(<RealunitComplianceScreen />);
     await loadAll();
     fireEvent.click(screen.getByRole('button', { name: 'Screen all' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
   });
 
@@ -1104,19 +1188,22 @@ describe('RealunitComplianceScreen name-check', () => {
     rejectBatch(new Error('late batch'));
   });
 
-  it('shows Unknown error when a failed poll status has no error', async () => {
+  it.each([
+    ['no error', undefined],
+    ['an empty error', ''],
+  ])('shows Unknown error when a failed poll status has %s', async (_case, error) => {
     jest.useFakeTimers();
     mockSearchCustomers.mockResolvedValue([FULL]);
     mockGetNameCheckBatch
       .mockResolvedValueOnce({ status: 'Running', total: 1, done: 0, failed: 0, skipped: 0 })
-      .mockResolvedValue({ status: 'Failed', total: 1, done: 0, failed: 1, skipped: 0 });
+      .mockResolvedValue({ status: 'Failed', total: 1, done: 0, failed: 1, skipped: 0, error });
     render(<RealunitComplianceScreen />);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Screening {{done}} / {{total}}' })).toBeDisabled();
     });
     jest.advanceTimersByTime(2000);
     await waitFor(() => {
-      expect(screen.getByText('Unknown error')).toBeInTheDocument();
+      expect(screen.getByText('Unbekannter Fehler')).toBeInTheDocument();
     });
     jest.useRealTimers();
   });

@@ -73,8 +73,10 @@ function sshSignature(privateKey: KeyObject, publicBlob: Buffer, message: string
 }
 
 /**
- * Plants a key of the account as the starting state of a case (columns of the backend's hardware_key table). The
- * attestation columns hold placeholders: the attestation is checked at registration, which this row skips.
+ * Plants a PIV key of the helper (method PivSshSignature, firmware and serial set) as the starting state of a case
+ * (columns of the backend's hardware_key table). The attestation columns hold placeholders: the attestation is checked
+ * at registration, which this row skips. A WebAuthn credential is planted by plantWebAuthnKey
+ * (hardware-key-webauthn.ts), with the real public key of its stand-in YubiKey.
  */
 export async function plantHardwareKey(
   userDataId: number,
@@ -94,6 +96,7 @@ interface Claims {
   role?: string;
   account?: number;
   hardwareKeyUser?: number;
+  hardwareKey?: number; // the proven key: set only in a token the hardware-key proof minted
   exp?: number;
 }
 

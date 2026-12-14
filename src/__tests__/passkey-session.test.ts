@@ -1,8 +1,12 @@
 import {
   clearDeskSendProgress,
+  dropKeptSellPayment,
   getDeskSend,
+  keepSellPayment,
+  keptSellPayment,
   getOpenPasskey,
   installHandbookSessionHook,
+  keepReplacedImports,
   reserveDeskSend,
   reserveSellPayment,
   sameSession,
@@ -12,6 +16,7 @@ import {
   subscribeDeskSend,
   subscribeOpenPasskey,
   updateOpenPasskey,
+  wipeImports,
   withDeskRevocation,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
@@ -40,18 +45,78 @@ it('compares sessions without a credential id by wallet token alone', () => {
   expect(sameSession(session, withoutId)).toBe(false);
 });
 
+it('keeps a failed sell payment for its own session only, until it is dropped', () => {
+  const own: OpenPasskey = { token: 'kept-a', bitcoinNetwork: 'regtest' };
+  const other: OpenPasskey = { token: 'kept-b', bitcoinNetwork: 'regtest' };
+  const kept = { failure: { code: 'submit-unknown' } };
+  expect(keptSellPayment(undefined)).toBeUndefined();
+  keepSellPayment(own, kept);
+  expect(keptSellPayment({ ...own })).toBe(kept);
+  expect(keptSellPayment(other)).toBeUndefined();
+  expect(keptSellPayment(undefined)).toBeUndefined();
+  // Another session or none drops nothing.
+  dropKeptSellPayment(other);
+  dropKeptSellPayment(undefined);
+  expect(keptSellPayment(own)).toBe(kept);
+  dropKeptSellPayment(own);
+  expect(keptSellPayment(own)).toBeUndefined();
+  dropKeptSellPayment(own);
+  expect(keptSellPayment(own)).toBeUndefined();
+});
+
+describe('replaced imported seeds', () => {
+  it('wipes replaced imports with the ones that replaced them, or on their release, and only once', () => {
+    const first = { wipe: jest.fn() };
+    const second = { wipe: jest.fn() };
+    const third = { wipe: jest.fn() };
+    // A second password change during the same payment: first goes with second, second with third.
+    keepReplacedImports(second, first);
+    keepReplacedImports(third, second);
+    wipeImports(third);
+    expect(third.wipe).toHaveBeenCalledTimes(1);
+    expect(second.wipe).toHaveBeenCalledTimes(1);
+    expect(first.wipe).toHaveBeenCalledTimes(1);
+    // Nothing is held any more: a later wipe of the newest set wipes only that one.
+    wipeImports(third);
+    expect(second.wipe).toHaveBeenCalledTimes(1);
+
+    const next = { wipe: jest.fn() };
+    const previous = { wipe: jest.fn() };
+    const release = keepReplacedImports(next, previous);
+    keepReplacedImports(next, { wipe: jest.fn() });
+    release();
+    expect(previous.wipe).toHaveBeenCalledTimes(1);
+    // Released already: the lock afterwards does not wipe it again; a second release does nothing.
+    wipeImports(next);
+    release();
+    expect(previous.wipe).toHaveBeenCalledTimes(1);
+    expect(next.wipe).toHaveBeenCalledTimes(1);
+
+    // A release after the lock wiped everything wipes nothing twice.
+    const later = { wipe: jest.fn() };
+    const held = { wipe: jest.fn() };
+    const releaseHeld = keepReplacedImports(later, held);
+    wipeImports(later);
+    releaseHeld();
+    expect(held.wipe).toHaveBeenCalledTimes(1);
+    expect(() => wipeImports(undefined)).not.toThrow();
+  });
+});
+
 describe('installHandbookSessionHook', () => {
   it('skips production and a missing window', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'production');
     expect('__dfxSetOpenPasskey' in target).toBe(false);
+    expect('__dfxGetOpenPasskey' in target).toBe(false);
     expect(() => installHandbookSessionHook(undefined, 'test')).not.toThrow();
   });
 
-  it('installs setOpenPasskey when env is test', () => {
+  it('installs setOpenPasskey and getOpenPasskey when env is test', () => {
     const target = {} as Window;
     installHandbookSessionHook(target, 'test');
     expect(target.__dfxSetOpenPasskey).toBe(setOpenPasskey);
+    expect(target.__dfxGetOpenPasskey).toBe(getOpenPasskey);
   });
 
   it('skips the hook when the bundle is a production build', () => {

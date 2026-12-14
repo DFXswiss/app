@@ -13,20 +13,16 @@ const mockWaitPolling = { init: jest.fn(), stop: jest.fn() };
 const mockMetaMask = {
   isInstalled: jest.fn(),
   getWalletType: jest.fn(),
+  onWalletChange: jest.fn(),
   requestAccount: jest.fn(),
-  requestBlockchain: jest.fn(),
-  createTransaction: jest.fn(),
-  readBalance: jest.fn(),
+  requestChainId: jest.fn(),
+  sendTransaction: jest.fn(),
 };
 const mockLnurlDecode = jest.fn();
-const mockEvmDecodeUri = jest.fn();
 let mockSearchParams = new URLSearchParams();
 let mockRedirectUri: string | undefined;
-let mockAssets = new Map<string, unknown[]>();
-let mockAssetsLoading = false;
 
 jest.mock('@dfx.swiss/react', () => ({
-  AssetType: { COIN: 'Coin', TOKEN: 'Token' },
   Blockchain: { ETHEREUM: 'Ethereum', POLYGON: 'Polygon', LIGHTNING: 'Lightning' },
   PaymentLinkPaymentStatus: {
     PENDING: 'Pending',
@@ -39,7 +35,6 @@ jest.mock('@dfx.swiss/react', () => ({
     LIGHTNING_BOLT11: 'LightningBolt11',
     PAY_TO_ADDRESS: 'PayToAddress',
   },
-  useAssetContext: () => ({ assets: mockAssets, assetsLoading: mockAssetsLoading }),
   usePaymentRoutes: () => ({
     assignPaymentLink: mockAssignPaymentLink,
     getPaymentMerchantInfo: mockGetPaymentMerchantInfo,
@@ -62,9 +57,18 @@ jest.mock('src/hooks/polling', () => ({
     timeInterval ? mockWaitPolling : mockPaymentPolling,
 }));
 
+// the held report of the in-app wallet, kept like sessionStorage keeps it
+let mockStoredReport: string | undefined;
+const mockReportStore = {
+  get: () => mockStoredReport,
+  set: (value: string) => (mockStoredReport = value),
+  remove: () => (mockStoredReport = undefined),
+};
+
 jest.mock('src/hooks/session-store.hook', () => ({
   useSessionStore: () => ({
     paymentLinkApiUrlStore: { get: mockStoreGet, set: mockStoreSet, remove: mockStoreRemove },
+    paymentLinkReportStore: mockReportStore,
   }),
 }));
 
@@ -80,8 +84,6 @@ jest.mock('src/hooks/wallets/metamask.hook', () => ({
   WalletType: { IN_APP_BROWSER: 'InAppBrowser', META_MASK: 'MetaMask' },
   useMetaMask: () => mockMetaMask,
 }));
-
-jest.mock('src/util/evm', () => ({ Evm: { decodeUri: (uri: string) => mockEvmDecodeUri(uri) } }));
 
 jest.mock('src/util/lnurl', () => ({
   Lnurl: {
@@ -117,11 +119,6 @@ const merchantInfo = {
 
 const ocpStandard = { id: 'OpenCryptoPay', label: 'OCP', description: 'ocp' };
 const p2aStandard = { id: 'PayToAddress', label: 'P2A', description: 'p2a' };
-
-const ethAsset = { name: 'ETH', blockchain: 'Ethereum', type: 'Coin' };
-const usdtAsset = { name: 'USDT', blockchain: 'Ethereum', type: 'Token' };
-const deuroAsset = { name: 'dEURO', blockchain: 'Ethereum', type: 'Token' };
-const zchfAsset = { name: 'ZCHF', blockchain: 'Ethereum', type: 'Token' };
 
 function quoted(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -215,8 +212,7 @@ describe('PaymentLinkProvider', () => {
     requestedUrls = [];
     mockSearchParams = new URLSearchParams();
     mockRedirectUri = undefined;
-    mockAssets = new Map();
-    mockAssetsLoading = false;
+    mockStoredReport = undefined;
     mockStoreGet.mockReturnValue(undefined);
     mockMetaMask.isInstalled.mockReturnValue(false);
     mockMetaMask.getWalletType.mockReturnValue(undefined);
@@ -718,219 +714,782 @@ describe('PaymentLinkProvider', () => {
   });
 
   describe('MetaMask in-app browser', () => {
-    function inAppBrowser(blockchain = 'Ethereum'): void {
+    const WALLET_REQUEST = 'https://api.example.com/v1/lnurlp/wallet/pl_1/?quote=quote-1&account=0xabc&chain=1';
+    const REPORT = 'https://api.example.com/v1/lnurlp/tx/pl_1/?quote=quote-1&method=Ethereum&tx=0xtx&account=0xabc';
+    const transaction = {
+      chainId: '0x1',
+      from: '0xabc',
+      to: '0xdeuro',
+      data: '0xa9059cbb',
+      value: '0x0',
+    };
+    const payable = { state: 'Payable', blockchain: 'Ethereum', asset: 'dEURO', amount: 3 };
+    const sent = { state: 'Sent', txId: '0xtx' };
+    const unsupported = { state: 'UnsupportedBlockchain' };
+    const insufficient = { state: 'InsufficientBalance', blockchain: 'Ethereum' };
+    const quote2 = { id: 'quote-2', expiration: new Date(Date.now() + 600000).toISOString(), payment: 'pay-2' };
+
+    // the API's answers: to the wallet check (without send), to the tap on Pay (send=true) and to the report; a function
+    // answers when it is called (a deferred answer or a thrown error)
+    let checkAnswer: unknown;
+    let sendAnswer: unknown;
+    let reportAnswer: unknown;
+    const answer = (value: unknown) => (typeof value === 'function' ? value() : value);
+    const walletRoutes: Route[] = [
+      ['/lnurlp/wallet/', (target: string) => answer(target.includes('send=true') ? sendAnswer : checkAnswer)],
+      ['/lnurlp/tx/', () => answer(reportAnswer)],
+    ];
+
+    let walletListener: () => void;
+    let unsubscribe: jest.Mock;
+
+    function inAppBrowser(): void {
       mockMetaMask.isInstalled.mockReturnValue(true);
       mockMetaMask.getWalletType.mockReturnValue('InAppBrowser');
       mockMetaMask.requestAccount.mockResolvedValue('0xabc');
-      mockMetaMask.requestBlockchain.mockResolvedValue(blockchain);
+      mockMetaMask.requestChainId.mockResolvedValue(1);
+      unsubscribe = jest.fn();
+      mockMetaMask.onWalletChange.mockImplementation((listener: () => void) => {
+        walletListener = listener;
+        return unsubscribe;
+      });
     }
 
-    const ethereumAmounts = [
-      {
-        method: 'Ethereum',
-        minFee: 7,
-        assets: [
-          { asset: 'ZCHF' },
-          { asset: 'dEURO', amount: 3 },
-          { asset: 'USDT', amount: 5 },
-          { asset: 'XYZ', amount: 1 },
-        ],
-      },
-    ];
+    function walletRequests(): string[] {
+      return fetchJsonUrls().filter((target) => target.includes('/lnurlp/wallet/'));
+    }
+
+    function reports(): string[] {
+      return fetchJsonUrls().filter((target) => target.includes('/lnurlp/tx/'));
+    }
+
+    // the page loads the payment request `payRequest`, the wallet routes stay as they are
+    async function showPayRequest(context: { current: () => ContextValue }, payRequest: Record<string, unknown>) {
+      routeFetchJson([['/paymentLink/payment', payRequest], ...walletRoutes]);
+      await act(async () => context.current().fetchPayRequest(STORED_URL));
+    }
+
+    beforeEach(() => {
+      checkAnswer = payable;
+      sendAnswer = { ...payable, transaction };
+      reportAnswer = {};
+    });
 
     it.each([
       ['not installed', () => mockMetaMask.isInstalled.mockReturnValue(false)],
       ['another wallet type', () => mockMetaMask.getWalletType.mockReturnValue('MetaMask')],
-      ['assets still loading', () => (mockAssetsLoading = true)],
-    ])('does not load MetaMask info when %s', async (_case, setup) => {
+    ])('asks the wallet and the API nothing when %s', async (_case, setup) => {
       inAppBrowser();
       setup();
 
-      const context = await renderWithPayRequest(quoted());
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
 
       expect(mockMetaMask.requestAccount).not.toHaveBeenCalled();
-      expect(context.current().metaMaskInfo).toBeUndefined();
+      expect(mockMetaMask.onWalletChange).not.toHaveBeenCalled();
+      expect(walletRequests()).toEqual([]);
+      expect(context.current().metaMaskPayment).toBeUndefined();
     });
 
-    it('picks the first asset with enough balance, dEURO first', async () => {
+    it('asks the wallet and the API nothing for a request without a quote', async () => {
       inAppBrowser();
-      mockAssets = new Map([['Ethereum', [usdtAsset, deuroAsset, zchfAsset]]]);
-      mockMetaMask.readBalance.mockImplementation(async (asset: { name: string }) => ({
-        amount: asset.name === 'USDT' ? 10 : 1,
-      }));
 
-      const context = await renderWithPayRequest(quoted({ transferAmounts: ethereumAmounts }));
+      const context = await renderWithPayRequest({ id: 'pl-1' }, walletRoutes);
 
-      await waitFor(() =>
-        expect(context.current().metaMaskInfo).toEqual({
-          accountAddress: '0xabc',
-          transferAsset: usdtAsset,
-          transferAmount: 5,
-          minFee: 7,
-        }),
-      );
-      expect(mockMetaMask.readBalance.mock.calls.map(([asset]) => asset.name)).toEqual(['dEURO', 'ZCHF', 'USDT']);
+      expect(mockMetaMask.requestAccount).not.toHaveBeenCalled();
+      expect(context.current().metaMaskPayment).toBeUndefined();
+      expect(context.current().metaMaskError).toBeUndefined();
+    });
+
+    it("asks the API with the wallet's account and chain, without send, and keeps its answer", async () => {
+      inAppBrowser();
+      const check = deferred<unknown>();
+      checkAnswer = () => check.promise;
+
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(walletRequests()).toEqual([WALLET_REQUEST]));
+      expect(context.current().isLoadingMetaMask).toBe(true);
+      expect(context.current().metaMaskPayment).toBeUndefined();
+
+      await act(async () => check.resolve(payable));
+
+      expect(context.current().metaMaskPayment).toEqual(payable);
+      expect(context.current().metaMaskError).toBeUndefined();
       expect(context.current().isLoadingMetaMask).toBe(false);
     });
 
-    it('keeps dEURO first when it is already listed first', async () => {
+    it.each([
+      ['Sent', sent],
+      ['UnsupportedBlockchain', unsupported],
+      ['InsufficientBalance', insufficient],
+    ])('keeps the answer %s', async (_case, state) => {
       inAppBrowser();
-      mockAssets = new Map([['Ethereum', [usdtAsset, deuroAsset]]]);
-      mockMetaMask.readBalance.mockResolvedValue({ amount: 10 });
+      checkAnswer = state;
 
-      const context = await renderWithPayRequest(
-        quoted({
-          transferAmounts: [
-            {
-              method: 'Ethereum',
-              minFee: 7,
-              assets: [
-                { asset: 'dEURO', amount: 3 },
-                { asset: 'USDT', amount: 5 },
-              ],
-            },
-          ],
-        }),
-      );
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
 
-      await waitFor(() =>
-        expect(context.current().metaMaskInfo).toEqual({
-          accountAddress: '0xabc',
-          transferAsset: deuroAsset,
-          transferAmount: 3,
-          minFee: 7,
-        }),
-      );
-      expect(mockMetaMask.readBalance.mock.calls.map(([asset]) => asset.name)).toEqual(['dEURO']);
+      await waitFor(() => expect(context.current().metaMaskPayment).toEqual(state));
+      expect(context.current().metaMaskError).toBeUndefined();
     });
 
     it.each([
-      ['no account', () => mockMetaMask.requestAccount.mockResolvedValue(undefined), 'Failed to get account'],
-      ['no blockchain', () => mockMetaMask.requestBlockchain.mockResolvedValue(undefined), 'Failed to get account'],
-      [
-        'a blockchain the request does not offer',
-        () => mockMetaMask.requestBlockchain.mockResolvedValue('Base'),
-        'Selected blockchain is not supported',
-      ],
-    ])('reports %s', async (_case, setup, message) => {
+      ['its message', { statusCode: 404, message: 'No pending payment found' }, 'No pending payment found'],
+      ['a generic message without one', { statusCode: 503 }, 'Failed to get payment information'],
+    ])('shows an error answer of the API with %s', async (_case, error, message) => {
       inAppBrowser();
-      setup();
+      checkAnswer = error;
 
-      const context = await renderWithPayRequest(quoted());
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
 
       await waitFor(() => expect(context.current().metaMaskError).toBe(message));
-      expect(context.current().metaMaskInfo).toBeUndefined();
+      expect(context.current().metaMaskPayment).toBeUndefined();
+      expect(context.current().isLoadingMetaMask).toBe(false);
     });
 
-    it('rejects Ethereum when the quote expires within a minute', async () => {
+    it('shows that the wallet has no account and asks the API nothing', async () => {
       inAppBrowser();
-      const quote = { id: 'quote-1', expiration: new Date(Date.now() + 30 * 1000).toISOString(), payment: 'pay-1' };
+      mockMetaMask.requestAccount.mockResolvedValue(undefined);
 
-      const context = await renderWithPayRequest(quoted({ quote }));
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
 
-      await waitFor(() => expect(context.current().metaMaskError).toBe('Selected blockchain is not supported'));
+      await waitFor(() => expect(context.current().metaMaskError).toBe('Failed to get account'));
+      expect(mockMetaMask.requestChainId).not.toHaveBeenCalled();
+      expect(walletRequests()).toEqual([]);
     });
 
-    it('reports that no asset has enough balance', async () => {
-      inAppBrowser('Polygon');
-      mockAssets = new Map([['Ethereum', [usdtAsset]]]);
+    it('asks again for the new quote when the pay request changes and stops listening to the wallet for the old one', async () => {
+      inAppBrowser();
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+      checkAnswer = { ...payable, amount: 4 };
 
-      const context = await renderWithPayRequest(
-        quoted({
-          transferAmounts: [
-            {
-              method: 'Polygon',
-              minFee: 0,
-              assets: [
-                { asset: 'USDT', amount: 5 },
-                { asset: 'XYZ', amount: 1 },
-              ],
-            },
-          ],
-        }),
-      );
+      await showPayRequest(context, quoted({ quote: { ...quote2, payment: 'pay-1' } }));
 
-      await waitFor(() =>
-        expect(context.current().metaMaskError).toBe(
-          'InApp Browser Payment is not yet activated. This function is still under development.',
-        ),
-      );
-      expect(mockMetaMask.readBalance).not.toHaveBeenCalled();
+      await waitFor(() => expect(context.current().metaMaskPayment).toEqual({ ...payable, amount: 4 }));
+      expect(walletRequests()).toEqual([WALLET_REQUEST, WALLET_REQUEST.replace('quote-1', 'quote-2')]);
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(mockMetaMask.onWalletChange).toHaveBeenCalledTimes(2);
+    });
+
+    it('asks again with the new chain when the wallet switches its network, and stops listening on unmount', async () => {
+      inAppBrowser();
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+      mockMetaMask.requestChainId.mockResolvedValue(137);
+      checkAnswer = unsupported;
+
+      await act(async () => walletListener());
+
+      expect(walletRequests()).toEqual([WALLET_REQUEST, WALLET_REQUEST.replace('chain=1', 'chain=137')]);
+      expect(context.current().metaMaskPayment).toEqual(unsupported);
+
+      context.unmount();
+      expect(unsubscribe).toHaveBeenCalled();
+    });
+
+    it('drops the error of an earlier wallet check once a later check answers', async () => {
+      inAppBrowser();
+      checkAnswer = { statusCode: 503, message: 'Paused' };
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(context.current().metaMaskError).toBe('Paused'));
+
+      checkAnswer = payable;
+      await act(async () => walletListener());
+
+      expect(context.current().metaMaskError).toBeUndefined();
+      expect(context.current().metaMaskPayment).toEqual(payable);
+    });
+
+    it('offers no Pay with the answer of an earlier wallet check once a later check fails', async () => {
+      inAppBrowser();
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+
+      checkAnswer = () => {
+        throw new Error('Failed to fetch');
+      };
+      await act(async () => walletListener());
+
+      expect(context.current().metaMaskPayment).toBeUndefined();
+      expect(context.current().metaMaskError).toBe('Failed to fetch');
+    });
+
+    it.each([
+      ['the newer one answers first', true],
+      ['the older one answers first', false],
+    ])('applies only the answer of the newest of two wallet checks in flight when %s', async (_case, newerFirst) => {
+      inAppBrowser();
+      const older = deferred<unknown>();
+      const newer = deferred<unknown>();
+      checkAnswer = () => older.promise;
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(walletRequests()).toHaveLength(1));
+
+      checkAnswer = () => newer.promise;
+      await act(async () => walletListener());
+      expect(walletRequests()).toHaveLength(2);
+
+      if (newerFirst) {
+        await act(async () => newer.resolve(unsupported));
+        expect(context.current().isLoadingMetaMask).toBe(false);
+        await act(async () => older.resolve(payable));
+      } else {
+        await act(async () => older.resolve(payable));
+        expect(context.current().isLoadingMetaMask).toBe(true);
+        expect(context.current().metaMaskPayment).toBeUndefined();
+        await act(async () => newer.resolve(unsupported));
+      }
+
+      expect(context.current().metaMaskPayment).toEqual(unsupported);
+      expect(context.current().isLoadingMetaMask).toBe(false);
+    });
+
+    it('drops the answer of a wallet check that arrives once the page shows no payment', async () => {
+      inAppBrowser();
+      const check = deferred<unknown>();
+      checkAnswer = () => check.promise;
+      const context = await renderWithPayRequest(quoted(), walletRoutes);
+      await waitFor(() => expect(walletRequests()).toHaveLength(1));
+      await showPayRequest(context, { id: 'pl-1', message: 'Payment complete' });
+
+      await act(async () => check.resolve(payable));
+
+      expect(context.current().metaMaskPayment).toBeUndefined();
+      expect(context.current().isLoadingMetaMask).toBe(false);
     });
 
     describe('payWithMetaMask', () => {
-      async function readyToPay(asset: { name: string }, callbackAnswer: unknown) {
+      async function readyToPay() {
         inAppBrowser();
-        mockAssets = new Map([['Ethereum', [asset]]]);
-        mockMetaMask.readBalance.mockResolvedValue({ amount: 100 });
-        const context = await renderWithPayRequest(
-          quoted({ transferAmounts: [{ method: 'Ethereum', minFee: 7, assets: [{ asset: asset.name, amount: 2 }] }] }),
-          [
-            ['/lnurlp/cb/', callbackAnswer],
-            ['/lnurlp/tx/', {}],
-          ],
-        );
-        await waitFor(() => expect(context.current().metaMaskInfo).toBeDefined());
+        const context = await renderWithPayRequest(quoted(), walletRoutes);
+        await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
         return context;
       }
 
-      it('does nothing without MetaMask info', async () => {
-        const context = await renderWithPayRequest(quoted());
-
-        await act(async () => context.current().payWithMetaMask());
-
-        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
-      });
+      // taps Pay while the wallet holds its answer back; returns the end of the payment attempt
+      async function tapPayWithOpenWallet(context: { current: () => ContextValue }) {
+        const wallet = deferred<string>();
+        mockMetaMask.sendTransaction.mockReturnValue(wallet.promise);
+        let paying = Promise.resolve();
+        act(() => {
+          paying = context.current().payWithMetaMask();
+        });
+        await waitFor(() => expect(mockMetaMask.sendTransaction).toHaveBeenCalledWith(transaction));
+        return { wallet, paying: () => paying };
+      }
 
       it('does nothing without a quote', async () => {
-        const context = await renderWithPayRequest({ id: 'pl-1' });
+        inAppBrowser();
+        const context = await renderWithPayRequest({ id: 'pl-1' }, walletRoutes);
 
         await act(async () => context.current().payWithMetaMask());
 
-        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
+        expect(mockMetaMask.requestAccount).not.toHaveBeenCalled();
+        expect(mockMetaMask.sendTransaction).not.toHaveBeenCalled();
       });
 
-      it('sends a coin to the address of the payment URI and reports the transaction', async () => {
-        const context = await readyToPay(ethAsset, { uri: 'ethereum:coin' });
-        mockEvmDecodeUri.mockReturnValue({ address: '0xshop', amount: '2000' });
-        mockMetaMask.createTransaction.mockResolvedValue('0xtx');
+      it('sends the transaction of the API unchanged, reports its hash with the account, then shows the answer after it', async () => {
+        const context = await readyToPay();
+        checkAnswer = sent;
 
-        await act(async () => context.current().payWithMetaMask());
+        const { wallet, paying } = await tapPayWithOpenWallet(context);
+        expect(context.current().isMetaMaskPaying).toBe(true);
+        expect(walletRequests()).toEqual([WALLET_REQUEST, `${WALLET_REQUEST}&send=true`]);
+        expect(reports()).toEqual([]);
 
-        const [amount, asset, from, to, options] = mockMetaMask.createTransaction.mock.calls[0];
-        expect(amount.toString()).toBe('2000');
-        expect([asset, from, to, options]).toEqual([ethAsset, '0xabc', '0xshop', { isWeiAmount: true, gasPrice: 7 }]);
-        expect(mockEvmDecodeUri).toHaveBeenCalledWith('ethereum:coin');
-        expect(fetchJsonUrls()).toContain(
-          'https://api.example.com/v1/lnurlp/tx/pl_1/?quote=quote-1&method=Ethereum&tx=0xtx',
-        );
-        expect(context.current().isMetaMaskPaying).toBe(false);
+        await act(async () => {
+          wallet.resolve('0xtx');
+          await paying();
+        });
+
+        expect(reports()).toEqual([REPORT]);
+        // the answer after the report
+        expect(fetchJsonUrls().slice(-2)).toEqual([REPORT, WALLET_REQUEST]);
+        expect(context.current().metaMaskPayment).toEqual(sent);
         expect(context.current().metaMaskError).toBeUndefined();
-      });
-
-      it('sends a token to its contract address', async () => {
-        const context = await readyToPay(usdtAsset, { uri: 'ethereum:token' });
-        mockEvmDecodeUri.mockReturnValue({ address: '0xshop', tokenContractAddress: '0xusdt', amount: '5' });
-        mockMetaMask.createTransaction.mockResolvedValue('0xtx');
-
-        await act(async () => context.current().payWithMetaMask());
-
-        expect(mockMetaMask.createTransaction.mock.calls[0][3]).toBe('0xusdt');
+        expect(context.current().isMetaMaskPaying).toBe(false);
       });
 
       it.each([
-        ['no payment URI', { statusCode: 409 }, undefined],
-        ['an undecodable payment URI', { uri: 'ethereum:bad' }, undefined],
-        ['a payment URI without amount', { uri: 'ethereum:bad' }, { address: '0xshop' }],
-      ])('reports %s', async (_case, callbackAnswer, decoded) => {
-        const context = await readyToPay(ethAsset, callbackAnswer);
-        mockEvmDecodeUri.mockReturnValue(decoded);
+        ['Sent', sent],
+        ['UnsupportedBlockchain', unsupported],
+        ['InsufficientBalance', insufficient],
+      ])('shows the answer %s of the tap and sends nothing', async (_case, state) => {
+        const context = await readyToPay();
+        sendAnswer = state;
 
         await act(async () => context.current().payWithMetaMask());
 
-        expect(context.current().metaMaskError).toBe('Failed to get payment information');
-        expect(mockMetaMask.createTransaction).not.toHaveBeenCalled();
+        expect(mockMetaMask.sendTransaction).not.toHaveBeenCalled();
+        expect(reports()).toEqual([]);
+        expect(context.current().metaMaskPayment).toEqual(state);
+        expect(context.current().metaMaskError).toBeUndefined();
         expect(context.current().isMetaMaskPaying).toBe(false);
+      });
+
+      it('sends nothing for a payable answer without a transaction', async () => {
+        const context = await readyToPay();
+        sendAnswer = payable;
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(mockMetaMask.sendTransaction).not.toHaveBeenCalled();
+        expect(context.current().metaMaskError).toBe('Failed to get payment information');
+        expect(context.current().metaMaskPayment).toEqual(payable);
+      });
+
+      it('shows an error answer of the tap and sends nothing', async () => {
+        const context = await readyToPay();
+        sendAnswer = { statusCode: 404, message: 'No actual quote found' };
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(mockMetaMask.sendTransaction).not.toHaveBeenCalled();
+        expect(context.current().metaMaskError).toBe('No actual quote found');
+        expect(context.current().isMetaMaskPaying).toBe(false);
+      });
+
+      it('ends a cancel in the wallet without an error, without a report and without asking again', async () => {
+        const context = await readyToPay();
+        mockMetaMask.sendTransaction.mockRejectedValue({ code: 4001, message: 'User denied transaction signature.' });
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(reports()).toEqual([]);
+        expect(walletRequests()).toEqual([WALLET_REQUEST, `${WALLET_REQUEST}&send=true`]);
+        expect(context.current().metaMaskPayment).toEqual(payable);
+        expect(context.current().isMetaMaskPaying).toBe(false);
+      });
+
+      it('shows another wallet error with Pay, for its payment only', async () => {
+        const context = await readyToPay();
+        mockMetaMask.sendTransaction.mockRejectedValue(new Error('insufficient funds for gas'));
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBe('insufficient funds for gas');
+        expect(context.current().metaMaskPayment).toEqual(payable);
+        expect(reports()).toEqual([]);
+
+        // the link's next payment
+        await showPayRequest(context, quoted({ quote: quote2 }));
+
+        await waitFor(() => expect(walletRequests()).toHaveLength(3));
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(context.current().metaMaskPayment).toEqual(payable);
+      });
+
+      it('shows the message of a refused report with the answer after it, and drops it on the next tap', async () => {
+        const context = await readyToPay();
+        mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+        reportAnswer = { statusCode: 400, message: 'Invalid transaction id' };
+
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(reports()).toEqual([REPORT]);
+        expect(walletRequests()).toHaveLength(3);
+        expect(context.current().metaMaskError).toBe('Invalid transaction id');
+        expect(context.current().metaMaskPayment).toEqual(payable);
+        expect(context.current().isMetaMaskReportHeld).toBe(false);
+
+        // the next tap, cancelled in the wallet
+        mockMetaMask.sendTransaction.mockRejectedValue({ code: 4001, message: 'User denied transaction signature.' });
+        await act(async () => context.current().payWithMetaMask());
+
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(reports()).toHaveLength(1);
+      });
+
+      it('shows nothing of a payment the page no longer shows, and asks for the payment it shows', async () => {
+        const context = await readyToPay();
+        const { wallet, paying } = await tapPayWithOpenWallet(context);
+
+        // the merchant cancelled the payment, and the link has its next one, with its own answer
+        checkAnswer = { ...payable, amount: 4 };
+        await showPayRequest(context, quoted({ quote: quote2 }));
+        await waitFor(() => expect(context.current().metaMaskPayment).toEqual({ ...payable, amount: 4 }));
+
+        // the wallet sends the transfer of the cancelled payment, which the API refuses
+        reportAnswer = { statusCode: 404, message: 'No pending payment found' };
+        await act(async () => {
+          wallet.resolve('0xtx');
+          await paying();
+        });
+
+        expect(reports()).toEqual([REPORT]);
+        expect(walletRequests().slice(-1)[0]).toBe(WALLET_REQUEST.replace('quote-1', 'quote-2'));
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(context.current().metaMaskPayment).toEqual({ ...payable, amount: 4 });
+        expect(context.current().isMetaMaskPaying).toBe(false);
+      });
+
+      it('shows no wallet error that arrives after the page moved on to another payment', async () => {
+        const context = await readyToPay();
+        const { wallet, paying } = await tapPayWithOpenWallet(context);
+        await showPayRequest(context, quoted({ quote: quote2 }));
+        await waitFor(() => expect(walletRequests()).toHaveLength(3));
+
+        await act(async () => {
+          wallet.reject(new Error('insufficient funds for gas'));
+          await paying();
+        });
+
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(context.current().metaMaskPayment).toEqual(payable);
+        expect(reports()).toEqual([]);
+      });
+
+      it('asks nothing after the report once the page shows no payment', async () => {
+        const context = await readyToPay();
+        const { wallet, paying } = await tapPayWithOpenWallet(context);
+        await showPayRequest(context, { id: 'pl-1', message: 'Payment complete' });
+
+        await act(async () => {
+          wallet.resolve('0xtx');
+          await paying();
+        });
+
+        expect(reports()).toEqual([REPORT]);
+        expect(walletRequests()).toEqual([WALLET_REQUEST, `${WALLET_REQUEST}&send=true`]);
+        expect(context.current().metaMaskPayment).toBeUndefined();
+        expect(context.current().isMetaMaskPaying).toBe(false);
+      });
+
+      it('shows the answer of a wallet check that started after the tap, not the later answer of the tap', async () => {
+        const context = await readyToPay();
+        const tap = deferred<unknown>();
+        sendAnswer = () => tap.promise;
+        let paying = Promise.resolve();
+        act(() => {
+          paying = context.current().payWithMetaMask();
+        });
+        await waitFor(() => expect(walletRequests()).toHaveLength(2));
+
+        checkAnswer = insufficient;
+        await act(async () => walletListener());
+        expect(context.current().metaMaskPayment).toEqual(insufficient);
+
+        await act(async () => {
+          tap.resolve(unsupported);
+          await paying;
+        });
+
+        expect(context.current().metaMaskPayment).toEqual(insufficient);
+        expect(mockMetaMask.sendTransaction).not.toHaveBeenCalled();
+        expect(context.current().isMetaMaskPaying).toBe(false);
+      });
+
+      it('drops the error of a failed tap when the wallet switches its account or network', async () => {
+        const context = await readyToPay();
+        mockMetaMask.sendTransaction.mockRejectedValue(new Error('insufficient funds for gas'));
+        await act(async () => context.current().payWithMetaMask());
+        expect(context.current().metaMaskError).toBe('insufficient funds for gas');
+
+        await act(async () => walletListener());
+
+        expect(context.current().metaMaskError).toBeUndefined();
+        expect(context.current().metaMaskPayment).toEqual(payable);
+      });
+
+      it('drops the answer of a wallet check started before the report that arrives after the check that followed it', async () => {
+        const context = await readyToPay();
+        const before = deferred<unknown>();
+        checkAnswer = () => before.promise;
+        act(() => walletListener());
+        await waitFor(() => expect(walletRequests()).toHaveLength(2));
+        expect(context.current().isLoadingMetaMask).toBe(true);
+
+        checkAnswer = sent;
+        mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+        await act(async () => context.current().payWithMetaMask());
+        expect(context.current().metaMaskPayment).toEqual(sent);
+        expect(context.current().isLoadingMetaMask).toBe(false);
+
+        await act(async () => before.resolve(payable));
+
+        expect(context.current().metaMaskPayment).toEqual(sent);
+        expect(context.current().isLoadingMetaMask).toBe(false);
+      });
+
+      describe('a report that does not reach the API', () => {
+        it.each([
+          [
+            'a network error',
+            () => {
+              throw new TypeError('Failed to fetch');
+            },
+            'Failed to fetch',
+          ],
+          ['503', { statusCode: 503, message: 'Service Unavailable' }, 'Service Unavailable'],
+          ['429', { statusCode: 429, message: 'Too Many Requests' }, 'Too Many Requests'],
+        ])(
+          'holds the hash after %s while the API answers Payable, sends nothing more and reports it again',
+          async (_case, failure, message) => {
+            const context = await readyToPay();
+            mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+            reportAnswer = failure;
+
+            await act(async () => context.current().payWithMetaMask());
+
+            expect(reports()).toEqual([REPORT]);
+            expect(context.current().isMetaMaskReportHeld).toBe(true);
+            expect(context.current().metaMaskError).toBe(message);
+            expect(context.current().metaMaskPayment).toEqual(payable);
+
+            // no second transfer while the hash is held
+            await act(async () => context.current().payWithMetaMask());
+            expect(mockMetaMask.sendTransaction).toHaveBeenCalledTimes(1);
+            expect(walletRequests()).toHaveLength(3);
+
+            // the same report again, then the API's answer
+            reportAnswer = {};
+            checkAnswer = sent;
+            await act(async () => context.current().reportMetaMaskPaymentAgain());
+
+            expect(reports()).toEqual([REPORT, REPORT]);
+            expect(context.current().isMetaMaskReportHeld).toBe(false);
+            expect(context.current().metaMaskError).toBeUndefined();
+            expect(context.current().metaMaskPayment).toEqual(sent);
+            expect(context.current().isMetaMaskPaying).toBe(false);
+            expect(mockMetaMask.sendTransaction).toHaveBeenCalledTimes(1);
+          },
+        );
+
+        it('drops the hash after a report the API answered with an error, and shows its message with Pay', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          reportAnswer = { statusCode: 404, message: 'No pending payment found' };
+
+          await act(async () => context.current().payWithMetaMask());
+
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(mockStoredReport).toBeUndefined();
+          expect(context.current().metaMaskError).toBe('No pending payment found');
+          expect(context.current().metaMaskPayment).toEqual(payable);
+        });
+
+        it('keeps the hash held through an error answer of the pay request', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          reportAnswer = { statusCode: 503, message: 'Service Unavailable' };
+          await act(async () => context.current().payWithMetaMask());
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+
+          await showPayRequest(context, { statusCode: 503, message: 'Service Unavailable' });
+          expect(mockStoredReport).toBeDefined();
+
+          await showPayRequest(context, quoted());
+          await waitFor(() => expect(context.current().isMetaMaskReportHeld).toBe(true));
+
+          await act(async () => context.current().payWithMetaMask());
+          expect(mockMetaMask.sendTransaction).toHaveBeenCalledTimes(1);
+          expect(reports()).toEqual([REPORT]);
+        });
+
+        it.each([
+          ['404', { statusCode: 404, message: 'No actual quote found' }],
+          ['200', {}],
+        ])(
+          'holds the hash no more after a report the API answered with %s, also when the check after it fails, and lets the next check decide',
+          async (_case, report) => {
+            const context = await readyToPay();
+            mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+            reportAnswer = report;
+            checkAnswer = { statusCode: 503, message: 'Paused' };
+
+            await act(async () => context.current().payWithMetaMask());
+
+            // the failed check's error, no Pay (no answer), nothing held
+            expect(context.current().isMetaMaskReportHeld).toBe(false);
+            expect(mockStoredReport).toBeUndefined();
+            expect(context.current().metaMaskError).toBe('Paused');
+            expect(context.current().metaMaskPayment).toBeUndefined();
+
+            // the next check decides
+            checkAnswer = sent;
+            await act(async () => walletListener());
+            expect(context.current().metaMaskPayment).toEqual(sent);
+            expect(context.current().metaMaskError).toBeUndefined();
+          },
+        );
+
+        it('shows Sent without an error when the API answers Sent after a failed report', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          reportAnswer = { statusCode: 404, message: 'No actual quote found' };
+          checkAnswer = sent;
+
+          await act(async () => context.current().payWithMetaMask());
+
+          // the quote expired while the wallet sent: 404, although the API recorded the report
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(mockStoredReport).toBeUndefined();
+          expect(context.current().metaMaskError).toBeUndefined();
+          expect(context.current().metaMaskPayment).toEqual(sent);
+        });
+
+        it('holds the hash when the API cannot be asked after the failed report either', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          reportAnswer = { statusCode: 503, message: 'Service Unavailable' };
+          checkAnswer = { statusCode: 503, message: 'Paused' };
+
+          await act(async () => context.current().payWithMetaMask());
+
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+          expect(context.current().metaMaskError).toBe('Service Unavailable');
+          expect(context.current().metaMaskPayment).toBeUndefined();
+        });
+
+        it('keeps holding the hash while the report again does not reach the API', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          reportAnswer = { statusCode: 503, message: 'Service Unavailable' };
+          await act(async () => context.current().payWithMetaMask());
+
+          reportAnswer = { statusCode: 502, message: 'Bad Gateway' };
+          await act(async () => context.current().reportMetaMaskPaymentAgain());
+
+          expect(reports()).toEqual([REPORT, REPORT]);
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+          expect(context.current().metaMaskError).toBe('Bad Gateway');
+        });
+
+        it.each([
+          ['another payment', quoted({ quote: quote2 })],
+          ['no payment', { id: 'pl-1', message: 'Payment complete' }],
+        ])('drops the held hash once the page shows %s', async (_case, payRequest) => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          reportAnswer = { statusCode: 503, message: 'Service Unavailable' };
+          await act(async () => context.current().payWithMetaMask());
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+
+          await showPayRequest(context, payRequest);
+
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(context.current().metaMaskError).toBeUndefined();
+          expect(mockStoredReport).toBeUndefined();
+          await act(async () => context.current().reportMetaMaskPaymentAgain());
+          expect(reports()).toEqual([REPORT]);
+        });
+      });
+
+      describe('a report the API has not confirmed', () => {
+        const STORED = { payment: 'pay-1', quote: 'quote-1', method: 'Ethereum', tx: '0xtx', account: '0xabc' };
+
+        it('holds the hash from the moment the wallet returns it, so a reload during the report offers no Pay', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+          const report = deferred<unknown>();
+          reportAnswer = () => report.promise;
+          let paying = Promise.resolve();
+          act(() => {
+            paying = context.current().payWithMetaMask();
+          });
+
+          await waitFor(() => expect(reports()).toEqual([REPORT]));
+          expect(JSON.parse(mockStoredReport as string)).toEqual(STORED);
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+
+          // the page is reloaded while the report is on its way
+          context.unmount();
+          const reloaded = await renderWithPayRequest(quoted(), walletRoutes);
+          await waitFor(() => expect(reloaded.current().metaMaskPayment).toEqual(payable));
+          expect(reloaded.current().isMetaMaskReportHeld).toBe(true);
+          await act(async () => reloaded.current().payWithMetaMask());
+          expect(mockMetaMask.sendTransaction).toHaveBeenCalledTimes(1);
+
+          await act(async () => {
+            report.resolve({});
+            await paying;
+          });
+        });
+
+        it('drops the hash after a report the API accepted and shows its answer, Pay when it answers Payable', async () => {
+          const context = await readyToPay();
+          mockMetaMask.sendTransaction.mockResolvedValue('0xtx');
+
+          await act(async () => context.current().payWithMetaMask());
+
+          // the API's node showed that the transaction pays elsewhere: Payable after a 200
+          expect(reports()).toEqual([REPORT]);
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(mockStoredReport).toBeUndefined();
+          expect(context.current().metaMaskError).toBeUndefined();
+          expect(context.current().metaMaskPayment).toEqual(payable);
+        });
+
+        it('offers to report the held hash again after a reload of the page, without reporting it by itself', async () => {
+          mockStoredReport = JSON.stringify(STORED);
+          inAppBrowser();
+          const context = await renderWithPayRequest(quoted({ quote: { ...quote2, payment: 'pay-1' } }), walletRoutes);
+          await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+          expect(context.current().metaMaskError).toBeUndefined();
+          expect(reports()).toEqual([]);
+          expect(mockStoredReport).toBe(JSON.stringify(STORED));
+
+          // the same report, of the quote it was sent for
+          checkAnswer = sent;
+          await act(async () => context.current().reportMetaMaskPaymentAgain());
+
+          expect(reports()).toEqual([REPORT]);
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(context.current().metaMaskPayment).toEqual(sent);
+        });
+
+        it('drops a held hash of another payment once the page shows its payment', async () => {
+          mockStoredReport = JSON.stringify({ ...STORED, payment: 'pay-0' });
+          inAppBrowser();
+
+          const context = await renderWithPayRequest(quoted(), walletRoutes);
+
+          await waitFor(() => expect(mockStoredReport).toBeUndefined());
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+        });
+
+        it('holds nothing for an unreadable stored report', async () => {
+          mockStoredReport = '{not json';
+          inAppBrowser();
+
+          const context = await renderWithPayRequest(quoted(), walletRoutes);
+          await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+        });
+
+        it('drops the held hash when a wallet check answers Sent', async () => {
+          mockStoredReport = JSON.stringify(STORED);
+          inAppBrowser();
+          const context = await renderWithPayRequest(quoted(), walletRoutes);
+          await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+          expect(context.current().isMetaMaskReportHeld).toBe(true);
+
+          checkAnswer = sent;
+          await act(async () => walletListener());
+
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(mockStoredReport).toBeUndefined();
+          expect(context.current().metaMaskPayment).toEqual(sent);
+        });
+
+        it('drops the held hash when its report again is refused, and offers Pay', async () => {
+          mockStoredReport = JSON.stringify(STORED);
+          inAppBrowser();
+          const context = await renderWithPayRequest(quoted(), walletRoutes);
+          await waitFor(() => expect(context.current().metaMaskPayment).toEqual(payable));
+          reportAnswer = { statusCode: 400, message: 'Transaction does not pay this quote' };
+
+          await act(async () => context.current().reportMetaMaskPaymentAgain());
+
+          expect(reports()).toEqual([REPORT]);
+          expect(context.current().isMetaMaskReportHeld).toBe(false);
+          expect(mockStoredReport).toBeUndefined();
+          expect(context.current().metaMaskError).toBe('Transaction does not pay this quote');
+          expect(context.current().metaMaskPayment).toEqual(payable);
+        });
       });
     });
   });

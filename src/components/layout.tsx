@@ -7,6 +7,7 @@ import { useSettingsContext } from 'src/contexts/settings.context';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import { Routes } from '../App';
 import { FeatureTree } from '../config/feature-tree';
+import { isWalletArea } from './home/wallet/passkey-wallet-routes';
 import { useAppParams } from '../hooks/app-params.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
@@ -37,8 +38,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   const currentPath = normalizeRoute(pathname);
   const modeUsesDfxStyle = mode == null || FeatureTree.find((page) => page.id === mode)?.dfxStyle === true;
   const isPartnerWorkspace = /^\/partner(?:\/|$)/i.test(pathname) || wallet === 'RealUnit';
-  const isMerchantPaymentLink =
-    /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
+  const isMerchantPaymentLink = /^\/pl(?:\/|$)/i.test(pathname) && Boolean(new URLSearchParams(search).get('merchant'));
   const usesWalletDesign =
     !isEmbedded &&
     !canClose &&
@@ -80,7 +80,8 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
       ref={rootRef}
       onClick={onClick}
     >
-      {!noHeader && (
+      {/* The wallet is a product of its own: its pages show no header, logo link or menu of the main app. */}
+      {!noHeader && !isWalletArea(pathname) && (
         <Navigation
           ref={navRef}
           title={title}
@@ -120,9 +121,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
             <ServiceNoticeBanner />
             <SpecialCodeConfirmation />
             {usesWalletDesign && title && !hasPageHeading && <h1 className="dfx-wallet-page-heading">{title}</h1>}
-            {usesWalletDesign && isTradeStart && (
-              <TradeNavigation currentPath={currentPath} title={title} />
-            )}
+            {usesWalletDesign && isTradeStart && <TradeNavigation currentPath={currentPath} title={title} />}
             {pathname.startsWith('/support') && <InfoBannerComponent />}
             <WalletDesignProvider enabled={usesWalletDesign}>{children}</WalletDesignProvider>
           </div>
@@ -132,13 +131,7 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
   );
 }
 
-function TradeNavigation({
-  currentPath,
-  title,
-}: {
-  currentPath: string;
-  title?: string;
-}): JSX.Element | null {
+function TradeNavigation({ currentPath, title }: { currentPath: string; title?: string }): JSX.Element | null {
   const { href, onClick } = useTradeNavigation();
   const { translate } = useSettingsContext();
   const links = [

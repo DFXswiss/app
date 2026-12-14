@@ -309,7 +309,10 @@ describe('PasskeyPasswordSheet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
 
     await fill();
-    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
+    expect(screen.queryByText('offline')).not.toBeInTheDocument();
   });
 
   it('runs one change at a time and ignores the answer after it closed', async () => {
@@ -446,7 +449,9 @@ describe('PasskeyPasswordSheet', () => {
     await act(async () => press('Ask for the password on this device'));
     expect(onForgetDevice).toHaveBeenCalledTimes(1);
     await act(async () => fail(new Error('blocked')));
-    expect(screen.getByRole('status')).toHaveTextContent('Something went wrong. Please try again.');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Something went wrong. Your bitcoin is safe. Please try again.',
+    );
     expect(screen.getByTestId('passkey-password-device')).toBeInTheDocument();
   });
 

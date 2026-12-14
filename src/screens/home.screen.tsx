@@ -14,8 +14,8 @@ import { Trans } from 'react-i18next';
 import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
-import { getOpenPasskey, sameSession, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
-import { isWalletPath, isWalletTxPath } from 'src/components/home/wallet/passkey-wallet-routes';
+import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { Service } from '../App';
@@ -80,6 +80,12 @@ export function getMode(pathName: string): SpecialMode | undefined {
 
 type Page = { page: string; allowedTiles: string[] | undefined };
 
+// The page stack a route starts with: the page of its special mode, else the page the app params name.
+function startPages(specialMode: SpecialMode | undefined, mode: string | undefined): Stack<Page> {
+  const page = specialMode ? SpecialModes[specialMode] : mode;
+  return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
+}
+
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
@@ -135,7 +141,7 @@ function HomeScreenContent(): JSX.Element {
   const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices } = useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
-  const { pathname, key: locationKey } = useLocation();
+  const { pathname } = useLocation();
   const { getPage, getWallet, setOptions } = useFeatureTree();
   const appParams = useAppParams();
   const { rootRef } = useLayoutContext();
@@ -146,14 +152,13 @@ function HomeScreenContent(): JSX.Element {
 
   const [connectTo, setConnectTo] = useState<Wallet>();
   const [loginSuccessful, setLoginSuccessful] = useState(false);
-  const [pages, setPages] = useState(new Stack<Page>());
+  // Starts on the route's page already in the first render: an empty stack would show the fallback page
+  // of the feature tree (the home service grid) for that render.
+  const [pages, setPages] = useState(() => startPages(getMode(pathname), appParams.mode));
   const connectToRef = useRef<Wallet | undefined>(undefined);
-  const previousLogin = useRef(isLoggedIn);
-  const closedPasskey = useRef<typeof openPasskey | undefined>(undefined);
-  // A DFX sign-in completed while this wallet page was shown (for example the mail login switched to from
-  // the form). It closes the form; a DFX session that already existed when the page opened does not.
-  const signedInHere = useRef(false);
-  const shownLocation = useRef(locationKey);
+  // Counts the restarts of the wallet on a wallet page: Cancel and Back start the passkey wallet over
+  // instead of leaving it.
+  const [walletStart, setWalletStart] = useState(0);
 
   const currentPageId = pages.current?.page;
   const allowedTiles = pages.current?.allowedTiles;
@@ -162,12 +167,9 @@ function HomeScreenContent(): JSX.Element {
 
   const selectedBlockchain = (connectTo?.blockchain ?? appParams.blockchain) as Blockchain | undefined;
   const specialMode = getMode(pathname);
-  // A transaction page needs the passkey wallet, so it keeps the unlock form even after a DFX sign-in here.
-  const walletTx = isWalletTxPath(pathname);
-  // The DFX session of the passkey wallet (buy or sell hand-off) survives a reload, the key ring does not:
-  // that session keeps the unlock form, so the wallet can be opened again.
-  const passkeySession = activeWallet === WalletType.PASSKEY;
   const framedWallet = specialMode === SpecialMode.WALLET && framed;
+  // A wallet page of the standalone app: it shows only the passkey wallet, never a way into the main app.
+  const walletOnly = specialMode === SpecialMode.WALLET && !framed;
   const waitingForSession = specialMode === SpecialMode.WALLET && !isSessionInitialized;
   const isWalletChoice = (tile: Tile) => isWallet(tile) || tile.walletType != null;
   const isWalletChoicePage =
@@ -192,17 +194,6 @@ function HomeScreenContent(): JSX.Element {
       isWalletChoicePage);
 
   useEffect(() => {
-    // The wallet pages keep this screen mounted, so a navigation reopens a closed wallet here the way
-    // the remount on every other route does.
-    if (shownLocation.current !== locationKey) {
-      shownLocation.current = locationKey;
-      closedPasskey.current = undefined;
-      signedInHere.current = false;
-    }
-    if (closedPasskey.current && !sameSession(openPasskey, closedPasskey.current)) closedPasskey.current = undefined;
-    const justLoggedIn = !previousLogin.current && isLoggedIn;
-    previousLogin.current = isLoggedIn;
-    if (justLoggedIn) signedInHere.current = true;
     const isConnectAddress = connectTo?.type === WalletType.ADDRESS;
 
     if (
@@ -217,24 +208,12 @@ function HomeScreenContent(): JSX.Element {
       setConnectTo(undefined);
     } else if (specialMode === SpecialMode.LOGIN_MAIL) {
       setConnectTo({ type: WalletType.MAIL });
-    } else if (
-      specialMode === SpecialMode.WALLET &&
-      !framed &&
-      isSessionInitialized &&
-      (openPasskey || !isLoggedIn || !signedInHere.current || walletTx || passkeySession) &&
-      (!openPasskey || !closedPasskey.current || !sameSession(openPasskey, closedPasskey.current))
-    ) {
+    } else if (walletOnly && isSessionInitialized) {
+      // A wallet page shows the passkey wallet and nothing else: with or without a DFX session, the wallet
+      // stays the screen (the wallet is a product of its own and never falls back to the main app's grid).
       setConnectTo({ type: WalletType.PASSKEY });
-    } else if (
-      specialMode === SpecialMode.WALLET &&
-      justLoggedIn &&
-      !openPasskey &&
-      connectTo?.type === WalletType.PASSKEY
-    ) {
-      // A newly completed DFX sign-in leaves the form only when no passkey session is open.
-      setConnectTo(undefined);
     }
-  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized, openPasskey, locationKey, activeWallet]);
+  }, [specialMode, isLoggedIn, session, hasAddress, isSessionInitialized]);
 
   useEffect(() => {
     if (isInitialized && isLoggedIn && user && loginSuccessful) {
@@ -247,9 +226,7 @@ function HomeScreenContent(): JSX.Element {
   }, [isInitialized, isLoggedIn, user, activeWallet, loginSuccessful, hasSession]);
 
   useEffect(() => {
-    const mode = specialMode ? SpecialModes[specialMode] : appParams.mode;
-    const stack = mode ? new Stack([{ page: mode, allowedTiles: undefined }]) : new Stack<Page>();
-    setPages(stack);
+    setPages(startPages(specialMode, appParams.mode));
   }, [appParams.mode, appParams.wallets, specialMode]);
 
   useEffect(() => {
@@ -280,7 +257,12 @@ function HomeScreenContent(): JSX.Element {
     }
   }
 
+  function restartWallet() {
+    setWalletStart((count) => count + 1);
+  }
+
   function handleBack() {
+    if (walletOnly) return restartWallet();
     const actualConnectTo = connectTo || connectToRef.current;
 
     if (actualConnectTo && actualConnectTo.type !== WalletType.ADDRESS) {
@@ -290,6 +272,11 @@ function HomeScreenContent(): JSX.Element {
       connectTo || !CustodyAssets.includes(appParams.assetOut ?? '')
         ? goBack()
         : setConnectTo({ type: WalletType.ADDRESS });
+    } else if (specialMode && pages.size === 1) {
+      // Back on the first page of a sign-in route (/login, /login/wallet, /connect) leaves the route for /.
+      // Emptying the stack here would show the home service grid (Buy, Sell, Swap) inside the sign-in card,
+      // titled by the route, and every page tapped from there as well.
+      navigate('/', { replace: true });
     } else if (currentPageId) {
       setPages((p) => p.pop((i) => getPage(i.page, i.allowedTiles)?.tiles.length === 1));
     }
@@ -338,16 +325,11 @@ function HomeScreenContent(): JSX.Element {
         ),
     )
     // A link tile that stands for a wallet obeys the integrator's wallets allowlist too.
-    .filter(
-      (tile) =>
-        !tile.walletType || !appParams.wallets || appParams.wallets.split(',').includes(tile.walletType),
-    )
+    .filter((tile) => !tile.walletType || !appParams.wallets || appParams.wallets.split(',').includes(tile.walletType))
     // ...and the selected blockchain: a wallet that does not serve it is not offered.
     .filter(
       (tile) =>
-        !tile.blockchains ||
-        !appParams.blockchain ||
-        tile.blockchains.includes(appParams.blockchain as Blockchain),
+        !tile.blockchains || !appParams.blockchain || tile.blockchains.includes(appParams.blockchain as Blockchain),
     );
 
   const authTitle = translate(
@@ -367,17 +349,18 @@ function HomeScreenContent(): JSX.Element {
   const connectContent = connectTo ? (
     <Suspense fallback={<StyledLoadingSpinner size={SpinnerSize.LG} />}>
       <ConnectWrapper
+        // On a wallet page Cancel remounts the wallet at its start; elsewhere the key stays the same.
+        key={walletOnly ? `wallet-${walletStart}` : undefined}
         rootRef={rootRef}
         wallet={connectTo.type}
         blockchain={selectedBlockchain}
         isConnect={specialMode === SpecialMode.CONNECT}
         onLogin={() => setLoginSuccessful(true)}
-        onCancel={() => {
-          if (specialMode === SpecialMode.WALLET && connectTo.type === WalletType.PASSKEY)
-            closedPasskey.current = openPasskey;
-          setConnectTo(undefined);
+        onCancel={() => (walletOnly ? restartWallet() : setConnectTo(undefined))}
+        // A wallet page keeps the passkey wallet: it never switches to a sign-in of the main app.
+        onSwitch={(type) => {
+          if (!walletOnly) setConnectTo((current) => ({ ...current, type }));
         }}
-        onSwitch={(type) => setConnectTo((current) => ({ ...current, type }))}
       />
     </Suspense>
   ) : undefined;
@@ -428,7 +411,9 @@ function HomeScreenContent(): JSX.Element {
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2.5 w-full mb-3">
-                {visibleTiles.map((t) => <TileComponent key={t.id} tile={t} onClick={handleNext} />)}
+                {visibleTiles.map((t) => (
+                  <TileComponent key={t.id} tile={t} onClick={handleNext} />
+                ))}
               </div>
             </>
           )}
@@ -486,7 +471,11 @@ function AuthChoices({ tiles, onSelect }: { tiles: Tile[]; onSelect: (tile: Tile
             <strong>{translate('screens/home', authTileLabel(tile))}</strong>
             {tile.disabled && <small>{translate('screens/home', 'Coming Soon')}</small>}
           </span>
-          {!tile.disabled && <span className="dfx-wallet-auth-choice-arrow" aria-hidden="true">›</span>}
+          {!tile.disabled && (
+            <span className="dfx-wallet-auth-choice-arrow" aria-hidden="true">
+              ›
+            </span>
+          )}
         </button>
       ))}
     </div>
@@ -515,14 +504,7 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
         </span>
       );
     }
-    return (
-      <img
-        className="dfx-wallet-auth-choice-logo"
-        src={logos[0]}
-        alt=""
-        onError={() => setImageFailed(true)}
-      />
-    );
+    return <img className="dfx-wallet-auth-choice-logo" src={logos[0]} alt="" onError={() => setImageFailed(true)} />;
   }
   if (isWallet(tile) && !imageFailed) return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
   return (

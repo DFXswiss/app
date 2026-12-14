@@ -516,10 +516,7 @@ describe('Layout', () => {
       externalTransactionId: undefined,
       personalIban: undefined,
     });
-    expect(mockNavigate).toHaveBeenCalledWith(
-      { pathname: '/buy' },
-      { clearParams: TRADE_RESET.urlParams },
-    );
+    expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/buy' }, { clearParams: TRADE_RESET.urlParams });
     unmount();
 
     renderLayout({ path: '/buy/info', config: { title: 'Buy' } });
@@ -647,6 +644,26 @@ describe('Layout', () => {
     renderLayout({ path: '/account' });
     expect(contentColumn().className.split(/\s+/)).toContain('max-w-screen-md');
   });
+});
+
+// The wallet is a product of its own: no header, logo link to / or menu of the main app on its pages.
+it.each([
+  '/wallet',
+  '/wallet/',
+  '/wallet/receive',
+  '/wallet/send/address',
+  '/wallet/tx/abc',
+  '/wallet/unknown',
+  '/Wallet',
+])('shows no navigation of the main app on the wallet page %s', (path) => {
+  renderLayout({ path });
+  expect(screen.queryByTestId('navigation')).not.toBeInTheDocument();
+  expect(screen.getByTestId('page-content')).toBeInTheDocument();
+});
+
+it.each(['/', '/buy', '/login/wallet', '/walletconnect'])('keeps the navigation outside the wallet on %s', (path) => {
+  renderLayout({ path });
+  expect(screen.getByTestId('navigation')).toBeInTheDocument();
 });
 
 it('hides the navigation when noHeader is set', () => {

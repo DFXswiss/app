@@ -6,6 +6,7 @@ import {
   getHelperStatus,
   HARDWARE_KEY_HELPER_URL,
   HardwareKeyHelperError,
+  HELPER_PROBE_TIMEOUT_MS,
   signWithHelper,
 } from 'src/util/hardware-key-helper';
 
@@ -91,6 +92,20 @@ describe('hardware-key helper client', () => {
     jest.advanceTimersByTime(5000);
 
     await expect(result).resolves.toMatchObject({ kind: 'unreachable' });
+  });
+
+  it('gives up early on the probe that decides between the helper and the WebAuthn fallback', async () => {
+    jest.useFakeTimers();
+    mockFetch.mockImplementation(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted')))),
+    );
+
+    const result = getHelperStatus(HELPER_PROBE_TIMEOUT_MS).catch((e) => e);
+    jest.advanceTimersByTime(HELPER_PROBE_TIMEOUT_MS);
+
+    await expect(result).resolves.toMatchObject({ kind: 'unreachable' });
+    expect(HELPER_PROBE_TIMEOUT_MS).toBeLessThan(5000);
   });
 
   it('reports an error status of the status route as refused', async () => {
