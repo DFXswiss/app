@@ -30,7 +30,10 @@
         "scripts/visual/**",
         "**/feature-tree.test.tsx",
         "**/security-headers.test.ts",
-        "**/security-txt.test.ts"
+        "**/security-txt.test.ts",
+        "scripts/release-ancestry.test.sh",
+        "scripts/deploy-prd-by-hand.test.sh",
+        "e2e/helpers/full-page-png.ts"
       ]
     }
   }

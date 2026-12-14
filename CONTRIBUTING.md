@@ -910,6 +910,9 @@ your own pull request are fixed in that pull request — never deferred to a
 follow-up. Deferring a fix requires an explicit exception from the reviewer,
 granted in writing on the pull request.
 
+A new test that holds the register of a rule's exceptions (an allowlist, an exemption list, CI or workflow pins) is
+added to the `except` list of the tests class in `.github/auto-merge.json` in the same pull request.
+
 A follow-up that exists only as an intention is a follow-up nobody opens. The
 next reviewer then finds the same points again and the work is done twice.
 
