@@ -3,7 +3,7 @@ import { resetUnshownErrorCode } from './passkey-error-text';
 import { dropWalletDisplay, getWalletDisplay } from './passkey-offline';
 import { clearPortfolioCache } from './passkey-portfolio';
 import { forgetOpenPasskey, forgetRestoredEntry } from './passkey-reload';
-import { getOpenPasskey, setOpenPasskey } from './passkey-session';
+import { getOpenPasskey, setOpenPasskey, wipeImports } from './passkey-session';
 
 // Why the wallet of this tab was locked last, for the sentence on the login form: after the idle time
 // (WALLET_IDLE_MINUTES), because another tab took the wallet over, or because the user signed out. A lock
@@ -43,6 +43,8 @@ export function lockOpenPasskey(reason?: WalletLockReason): void {
   open?.keys?.wipe();
   open?.wallets?.wipe();
   open?.password?.lock();
+  // Opened imported seeds and the passkey's slot key go too (M-03 part B).
+  wipeImports(open?.imports);
   clearChartCache();
   clearPortfolioCache();
   resetUnshownErrorCode();

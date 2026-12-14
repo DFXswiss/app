@@ -1,7 +1,7 @@
 # Hardware wallets in the wallet
 
 Ledger, Trezor and BitBox02 accounts sit beside the passkey wallet under `/wallet/hardware`. The feature switch
-`hardwareWallets` (`src/config/features/`) turns it on: on in `dev` and `loc`, off in `stg` and `prd`. While it is off
+`hardwareWallets` turns it on (its value per environment is in `src/config/features/`). While it is off
 the route answers 404 like an unknown path, the wallet settings show no entry, and no device SDK and no wallet-api call
 is loaded.
 

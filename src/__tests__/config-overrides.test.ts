@@ -10,6 +10,13 @@ jest.mock('../../scripts/tailwind-postcss', () => ({ applyTailwind4: jest.fn() }
 const ONE_GIB = 1024 * 1024 * 1024;
 const ROOT = path.join(__dirname, '../..');
 const ENV_KEYS = ['REACT_APP_PUBLIC_URL', 'CUSTOM_CHUNK_PATH'] as const;
+const IGNORED_WARNINGS = [
+  { module: /node_modules/, message: /Failed to parse source map/ },
+  {
+    module: /node_modules[\\/]viem[\\/]node_modules[\\/]ox[\\/]_esm[\\/]tempo[\\/]internal[\\/]virtualMasterPool\.js$/,
+    message: /Critical dependency: the request of a dependency is an expression/,
+  },
+];
 
 class InjectManifest {
   config: Record<string, unknown> = { swSrc: 'src/service-worker.ts' };
@@ -129,7 +136,7 @@ describe('config-overrides', () => {
         parser: { url: false },
       });
       expect(result.experiments).toEqual({ asyncWebAssembly: true });
-      expect(result.ignoreWarnings).toEqual([{ module: /node_modules/, message: /Failed to parse source map/ }]);
+      expect(result.ignoreWarnings).toEqual(IGNORED_WARNINGS);
       expect((findPlugin(result, 'MiniCssExtractPlugin') as MiniCssExtractPlugin).options.chunkFilename).toBe(
         'static/css/[name].chunk.css',
       );
@@ -217,10 +224,7 @@ describe('config-overrides', () => {
       expect(findPlugin(result, 'InjectManifest')).toBe(worker);
       expect(worker.config).toEqual({ swSrc: 'src/service-worker.ts' });
       expect(result.plugins).toHaveLength(2);
-      expect(result.ignoreWarnings).toEqual([
-        'kept',
-        { module: /node_modules/, message: /Failed to parse source map/ },
-      ]);
+      expect(result.ignoreWarnings).toEqual(['kept', ...IGNORED_WARNINGS]);
     });
 
     it('leaves the development widget build without InjectManifest alone', () => {

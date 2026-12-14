@@ -1,6 +1,6 @@
 /**
  * The merged business history of the passkey wallet against the real wallet-api (switch walletBusinessHistory, on in
- * loc.json): the real frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain
+ * test.json): the real frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain
  * of the harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts, fixtures/wallet-api.ts). The visitor opens /wallet,
  * sees the history wallet-api answers (GET /v1/wallet/history and /v1/wallet/dfx-link), opens an entry
  * (GET /v1/wallet/history/:id), downloads its PDF receipt (GET /v1/wallet/history/:id/receipt) and both CoinTracking

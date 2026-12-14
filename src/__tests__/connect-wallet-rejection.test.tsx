@@ -12,7 +12,15 @@ const mockOnSwitch = jest.fn();
 const mockWagmiConnect = jest.fn();
 const mockWagmiDisconnect = jest.fn();
 const mockWagmiSignMessage = jest.fn();
-const mockConnector = { id: 'walletConnect', getProvider: () => Promise.resolve({ events: { on: () => undefined } }) };
+const mockConnector = {
+  id: 'walletConnect',
+  uid: 'walletConnect-uid',
+  getProvider: () =>
+    Promise.resolve({
+      events: { on: () => undefined, removeListener: () => undefined },
+      session: { topic: 'session' },
+    }),
+};
 
 interface MockAdapter {
   readyState: string;
@@ -111,7 +119,9 @@ jest.mock('../wagmi.config', () => ({ config: {}, WALLET_CONNECT_PROJECT_ID: 'te
 
 jest.mock('@wagmi/core', () => ({
   BaseError: class BaseError extends Error {},
-  getAccount: () => ({ isDisconnected: false }),
+  getConnection: () => ({ isDisconnected: false }),
+  // the connection the connect made, with its account
+  getConnections: () => [{ connector: mockConnector, accounts: ['0x1234567890123456789012345678901234567890'] }],
   getConnectors: () => [mockConnector],
   connect: (...args: unknown[]) => mockWagmiConnect(...args),
   disconnect: (...args: unknown[]) => mockWagmiDisconnect(...args),
