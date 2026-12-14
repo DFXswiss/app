@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
 import { installPasskeyBrandAssets } from './helpers/passkey-brand-assets';
+import { portfolioRoute } from './helpers/passkey-portfolio';
 // The open passkey session of the app (src/components/home/wallet/passkey-session.ts).
 type OpenPasskeySession = { token: string; credentialId: string; bitcoinNetwork: 'mainnet' | 'testnet4' | 'regtest' };
 
@@ -41,10 +42,24 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     if (request.method() === 'GET' && path === '/v1/wallet/config') {
       return fulfillJson(route, { families: { bitcoin: true, evm: false, spark: false } });
     }
+    // The pre-computed portfolio of the desk (switch walletPortfolio): a wallet-api account without a wallet.
+    const portfolio = portfolioRoute(new URL(request.url()), request.method(), 'none');
+    if (portfolio) {
+      return route.fulfill({
+        status: portfolio.status,
+        contentType: 'application/json',
+        body: JSON.stringify(portfolio.body),
+      });
+    }
     if (request.method() === 'GET' && path === '/v1/fiat') {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+    // wallet-api's merged history is off here (403 WalletFeatureDisabled), so the desk keeps its Bitcoin history.
+    if (path === '/v1/wallet/dfx-link' || path.startsWith('/v1/wallet/history')) {
+      const refusal = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
+      return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify(refusal) });
+    }
     return fulfillJson(route, []);
   });
 
@@ -173,9 +188,9 @@ async function shoot(
   }
   if (prepare) await prepare(page);
   // The header logo is the bundled `DFX` image on the standalone design and the remote `logo` image elsewhere.
-  await page.locator('img[alt="DFX"], img[alt="logo"]').evaluateAll((images: HTMLImageElement[]) =>
-    Promise.all(images.map((image) => image.decode())),
-  );
+  await page
+    .locator('img[alt="DFX"], img[alt="logo"]')
+    .evaluateAll((images: HTMLImageElement[]) => Promise.all(images.map((image) => image.decode())));
   await expect(page).toHaveScreenshot(name, { fullPage: true, animations: 'disabled' });
 }
 
@@ -207,14 +222,14 @@ test.describe('/wallet passkey entry', () => {
     await page.goto('/wallet?lang=en');
 
     const notice = page.getByText('This browser has no passkey support');
-    const close = page.getByRole('button', { name: 'Close' });
     await expect(notice).toBeVisible();
-    await expect(close).toBeVisible();
+    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered.
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
     await expect(page.getByText('Passkey login arrives with the wallet beta')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     await expectWalletAddress(page);
-    await shoot(page, 'wallet-entry-blocked.png', [notice, close]);
+    await shoot(page, 'wallet-entry-blocked.png', [notice]);
   });
 
   test('opens the passkey form without leaving /wallet', async ({ page }) => {
@@ -244,9 +259,11 @@ test.describe('/wallet passkey entry', () => {
     await plantAccountToken(page);
     await installRoutes(page);
     await page.goto('/wallet?lang=en');
-    // A DFX session that existed when /wallet opened shows the unlock form, with the header.
+    // A DFX session that existed when /wallet opened shows the unlock form, without the main app's header: the
+    // wallet is a product of its own, no logo link to / and no menu.
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
-    await expect(page.getByRole('img', { name: 'DFX' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await expect(page.locator('a[href="/"]')).toHaveCount(0);
     await page.waitForFunction(() => typeof (window as unknown as PasskeyWindow).__dfxSetOpenPasskey === 'function');
     await page.evaluate(() => {
       // A wallet-api session without a key ring: the desk renders, loads no account and derives nothing.

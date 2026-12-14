@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 
 /**
  * Test-only BIP39 mnemonic for signature-login wallets (testWallet / loginAs).
@@ -22,6 +22,7 @@ export const ROLE_WALLET_INDEX = {
   RealUnit: 6,
   Partner: 7,
   Debug: 8,
+  SuperAdmin: 9,
 } as const;
 
 /**
@@ -60,6 +61,30 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   76: 'Admin',
   77: 'Compliance',
   78: 'RealUnit',
+  79: 'Compliance',
+  // 50 to 61 belong to auth.spec.ts
+  62: 'Compliance',
+  63: 'Compliance',
+  64: 'Compliance',
+  65: 'Compliance',
+  66: 'Compliance',
+  67: 'Compliance',
+  68: 'Compliance',
+  69: 'Compliance',
+  // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
+  38: 'Admin',
+  39: 'Admin',
+  // 40 and 41 belong to cross-cutting.spec.ts
+  42: 'Compliance',
+  43: 'Compliance',
+  44: 'Compliance',
+  45: 'Compliance',
+  46: 'Compliance',
+  // 47 and 48: the switch-off cases (api-switch-off), next to 88
+  47: 'Compliance',
+  48: 'Admin',
+  // 49: a WebAuthn case (api-webauthn)
+  49: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
@@ -97,6 +122,16 @@ export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IB
 
 if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
   throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
+
+/**
+ * A fresh synthetic Swiss IBAN with the non-bank clearing number 00000, for a case that approves its bank data:
+ * an approved IBAN belongs to one account only, so such a case never uses the shared TEST_IBAN.
+ */
+export function syntheticSwissIban(): string {
+  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
+  return `CH${checkDigits}${bban}`;
 }
 
 /**

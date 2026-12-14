@@ -1,4 +1,5 @@
 import { InfoBanner } from '@dfx.swiss/react';
+import { FeatureFlags } from '../config/feature-flags';
 import { AppParams } from '../contexts/app-handling.context';
 import { WalletType } from '../contexts/wallet.context';
 import { storageGet, storageGetJson, storageRemove, storageSet, storageSetJson } from '../util/safe-storage';
@@ -40,6 +41,16 @@ function removeHideTargetSelection(params: AppParams): AppParams {
   return copy;
 }
 
+// While languageFromAccount is on, the `lang` link parameter applies to the visit that brought it, never to a later
+// one: the language of a later visit comes from the DFX account or the browser (settings.context.tsx).
+function storableParams(params: AppParams): AppParams {
+  const copy = removeHideTargetSelection(params);
+
+  if (FeatureFlags.languageFromAccount) delete copy.lang;
+
+  return copy;
+}
+
 export function useStore(): StoreInterface {
   function set(key: StoreKey, value: string) {
     storageSet('localStorage', key, value);
@@ -74,6 +85,7 @@ export function useStore(): StoreInterface {
       set: (value: string) => set(StoreKey.BALANCES, value),
       remove: () => remove(StoreKey.BALANCES),
     },
+    // read and written only while languageFromAccount is off; while it is on, the app removes it at the start
     language: {
       get: () => get(StoreKey.LANGUAGE),
       set: (value: string) => set(StoreKey.LANGUAGE, value),
@@ -94,16 +106,19 @@ export function useStore(): StoreInterface {
     queryParams: {
       // Older versions stored the unsigned `bank-account` link parameter (SEC-077) and `hide-target-selection`
       // (SEC-074) here; neither applies to a later visit, so a stored one is dropped from the store when it is read.
+      // The same holds for a stored `lang` while languageFromAccount is on.
       get: () => {
         const params = getJson<AppParams>(StoreKey.QUERY_PARAMS);
-        if (params?.hideTargetSelection === undefined && params?.bankAccount === undefined) return params;
+        const storedLanguage = FeatureFlags.languageFromAccount && params?.lang !== undefined;
+        if (params?.hideTargetSelection === undefined && params?.bankAccount === undefined && !storedLanguage)
+          return params;
 
-        const storable = removeHideTargetSelection(params);
+        const storable = storableParams(params);
         delete storable.bankAccount;
         setJson(StoreKey.QUERY_PARAMS, storable);
         return storable;
       },
-      set: (value: AppParams) => setJson(StoreKey.QUERY_PARAMS, removeHideTargetSelection(value)),
+      set: (value: AppParams) => setJson(StoreKey.QUERY_PARAMS, storableParams(value)),
       remove: () => remove(StoreKey.QUERY_PARAMS),
     },
   };

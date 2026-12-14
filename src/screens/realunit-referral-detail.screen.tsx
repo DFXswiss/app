@@ -1,10 +1,16 @@
+import { ApiError } from '@dfx.swiss/react';
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { useEffect, useState } from 'react';
+import type { JSX } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { ErrorHint } from 'src/components/error-hint';
 import { ConfirmationOverlay } from 'src/components/overlay/confirmation-overlay';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { RealUnitCodeKind, RealUnitManualReviewStatus, RealUnitReferralRelation } from 'src/dto/realunit-referral.dto';
+import {
+  RealUnitCodeKind,
+  RealUnitManualReviewStatus,
+  RealUnitReferralRelationDetail,
+} from 'src/dto/realunit-referral.dto';
 import { useRealunitGuard } from 'src/hooks/guard.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
@@ -20,15 +26,22 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
   const { id } = useParams<{ id: string }>();
-  const { getRelations, approveRelation, rejectRelation, createManualPrize } = useRealunitReferral();
+  const { getRelation, approveRelation, rejectRelation, createManualPrize } = useRealunitReferral();
 
-  const [relation, setRelation] = useState<RealUnitReferralRelation>();
+  const [relation, setRelation] = useState<RealUnitReferralRelationDetail>();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>();
   const [notFound, setNotFound] = useState(false);
   const [pendingAction, setPendingAction] = useState<ReferralAction | undefined>();
   const [actionInFlight, setActionInFlight] = useState(false);
   const [reason, setReason] = useState('');
+  // Raised on every id the screen opens; an action answer that arrives under another attempt belongs to a record
+  // the screen has left and is dropped.
+  const attempt = useRef(0);
+  // The path id the screen shows now; a late action answer compares its relation with it.
+  const shownId = useRef<string | undefined>(undefined);
+  // Raised to read the shown relation again after a late action on it succeeded (A → B → A).
+  const [reload, setReload] = useState(0);
 
   // The route decides the context (promo or referral), so title and back target are right before the
   // relation has loaded.
@@ -38,20 +51,39 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
   useLayoutOptions({ title: detailTitle, backButton: true });
 
   useEffect(() => {
-    setIsLoading(true);
+    attempt.current += 1;
+    shownId.current = id;
     setError(undefined);
     setNotFound(false);
     setRelation(undefined); // drop any stale record so the loading/not-found guards work on an id change
-    // No single-relation GET exists api-side; source the detail from the admin list.
-    getRelations()
-      .then((res) => {
-        const found = res.find((r) => r.id === Number(id));
-        if (found) setRelation(found);
-        else setNotFound(true);
+    // A dialog opened for the previous record must not act on this one.
+    setPendingAction(undefined);
+    setReason('');
+
+    // A path id that is no relation id cannot name a relation, so it is not sent to the API.
+    const relationId = Number(id);
+    if (!Number.isInteger(relationId) || relationId <= 0) {
+      setIsLoading(false);
+      setNotFound(true);
+      return;
+    }
+
+    // An answer for an id the screen has left (A → B, or A → B → A) must not overwrite the shown record.
+    let current = true;
+    setIsLoading(true);
+    getRelation(relationId)
+      .then((res) => current && setRelation(res))
+      .catch((e: ApiError) => {
+        if (!current) return;
+        if (e.statusCode === 404) setNotFound(true);
+        else setError(e.message ?? 'Unknown error');
       })
-      .catch((e: Error) => setError(e.message ?? 'Unknown error'))
-      .finally(() => setIsLoading(false));
-  }, [id, getRelations]);
+      .finally(() => current && setIsLoading(false));
+
+    return () => {
+      current = false;
+    };
+  }, [id, getRelation, reload]);
 
   // Links from before the split open every redemption under /realunit/referral/:id. Once the record
   // is known, move to the route of its kind so title, Back and the section nav match it.
@@ -77,7 +109,10 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
     [translate('screens/referral', 'Code'), relation.code],
     ['ID', String(relation.id)],
     [translate('screens/referral', 'User ID'), String(relation.userId)],
-    [translate('screens/referral', 'Guest account'), relation.guestAccountId != null ? String(relation.guestAccountId) : '-'],
+    [
+      translate('screens/referral', 'Guest account'),
+      relation.guestAccountId != null ? String(relation.guestAccountId) : '-',
+    ],
     [translate('screens/referral', 'Name'), relation.guestName ?? '-'],
     // A promo code has no referrer, so the row would always be empty there.
     ...(relation.kind === RealUnitCodeKind.PROMO
@@ -97,13 +132,19 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
       relation.credited ? translate('general/actions', 'Yes') : translate('general/actions', 'No'),
     ],
     [translate('screens/referral', 'Remittance info'), relation.qualifyingBuyReference ?? '-'],
-    [translate('screens/referral', 'Consumed at'), relation.consumedAt ? formatSwissDateTimeWithSeconds(relation.consumedAt) : '-'],
+    [
+      translate('screens/referral', 'Consumed at'),
+      relation.consumedAt ? formatSwissDateTimeWithSeconds(relation.consumedAt) : '-',
+    ],
     [translate('screens/referral', 'Created'), formatSwissDateTimeWithSeconds(relation.created)],
   ];
 
   const historyRows: [string, string][] = [
     [translate('screens/referral', 'Reviewed by'), relation.reviewedBy ?? '-'],
-    [translate('screens/referral', 'Reviewed at'), relation.reviewedAt ? formatSwissDateTimeWithSeconds(relation.reviewedAt) : '-'],
+    [
+      translate('screens/referral', 'Reviewed at'),
+      relation.reviewedAt ? formatSwissDateTimeWithSeconds(relation.reviewedAt) : '-',
+    ],
     [translate('screens/referral', 'Review reason'), relation.reviewReason ?? '-'],
     [translate('screens/referral', 'Manually rewarded by'), relation.manualRewardedBy ?? '-'],
     [
@@ -135,22 +176,29 @@ export default function RealunitReferralDetailScreen(): JSX.Element {
     action === 'approve'
       ? translate('screens/referral', 'Approve')
       : action === 'reject'
-      ? translate('screens/referral', 'Reject')
-      : translate('screens/referral', 'Award manual prize');
+        ? translate('screens/referral', 'Reject')
+        : translate('screens/referral', 'Award manual prize');
 
   // An arrow function keeps the narrowing of `relation` from the early returns above (TS 5.4+), so
   // no unreachable guard is needed: the overlay that calls this only renders with a loaded relation.
   const runAction = async (action: ReferralAction): Promise<void> => {
     const trimmed = reason.trim();
     if (!trimmed) throw new Error(translate('screens/referral', 'Enter a reason'));
+    const actionAttempt = attempt.current;
     setActionInFlight(true);
     try {
       const updated =
         action === 'approve'
           ? await approveRelation(relation.id, trimmed)
           : action === 'reject'
-          ? await rejectRelation(relation.id, trimmed)
-          : await createManualPrize(relation.id, trimmed);
+            ? await rejectRelation(relation.id, trimmed)
+            : await createManualPrize(relation.id, trimmed);
+      // The screen moved to another id (A → B, or A → B → A) while the action ran: its answer is not shown. When
+      // the screen shows the acted-on relation again, its read may predate the action, so it is read once more.
+      if (attempt.current !== actionAttempt) {
+        if (Number(shownId.current) === relation.id) setReload((n) => n + 1);
+        return;
+      }
       setRelation(updated);
       setPendingAction(undefined);
       setReason('');

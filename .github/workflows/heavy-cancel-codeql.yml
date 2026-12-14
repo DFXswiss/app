@@ -1,0 +1,37 @@
+# Canceller of the CI start rule (CONTRIBUTING.md, "CI start rule"): a new commit, or closing the pull request,
+# cancels the CodeQL Advanced run of the branch at once, without a runner.
+#
+# Its workflow-level concurrency group is exactly the group a CodeQL Advanced (codeql.yml) run of that branch has, with
+# cancel-in-progress, so it cancels the running or waiting run. Only a pull request into develop from another branch of
+# this repository is keyed by its head branch (the gate dispatches only for those). Every other pull request (into
+# staging or main, a release pull request, a head develop, staging or main, a fork) is keyed by its number: closing it
+# cancels its own runs (a release pull request's light run has that key) and never a run of a branch here. Its only job is skipped by its `if:` (false on both
+# triggers) and takes no runner; its name is no required check name (a skipped required check counts as passed).
+# It runs from the files of the event's commit (the pushed commit, or the closed pull request's last merge commit),
+# not from the default branch. A commit message with [skip ci], [ci skip], [no ci], [skip actions], [actions skip]
+# or a skip-checks: true trailer starts no push workflow, so this canceller does not fire; such markers are not used.
+
+name: cancel CodeQL Advanced
+
+on:
+  push:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+concurrency:
+  group: heavy:codeql:${{ github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'develop' && github.head_ref != 'develop' && github.head_ref != 'staging' && github.head_ref != 'main' && github.head_ref || format('pr:{0}', github.event.pull_request.number)) || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  cancel:
+    name: cancel older run
+    # Always false: this workflow starts only on push and on a closed pull request. Written as an expression, not
+    # `false`, so that actionlint accepts it.
+    if: github.event_name != 'push' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Nothing to run
+        run: echo "The concurrency group of this run cancels the older run."

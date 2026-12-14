@@ -1,8 +1,11 @@
-import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
+import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import type { WalletManagement } from './passkey-wallet-management';
 
-// The open passkey stays in this tab. It is not written to localStorage, sessionStorage or a cookie.
-// Keys, the wallet session token, and any in-flight payment disappear when the tab closes.
+// The open passkey lives in this tab's memory. It is not written to localStorage, sessionStorage or a cookie; keys,
+// the further wallets and any in-flight payment disappear when the tab closes. Only passkey-reload.ts keeps a copy for
+// the next load of this browser, in the wallet's IndexedDB store, for at most 12 hours: the session token and, for a
+// PRF wallet, its words encrypted (see "Reload of the passkey wallet" in CONTRIBUTING.md); /wallet restores it on mount.
 export interface OpenPasskey {
   // wallet-api session token. It is never the DFX customer session; that one lives in the SDK session.
   token: string;
@@ -16,10 +19,20 @@ export interface OpenPasskey {
   // unlocked data key only as a non-extractable CryptoKey in memory; lockOpenPasskey() drops it.
   password?: PasswordWallet;
   bitcoinNetwork: PasskeyBitcoinNetwork;
-  // BIP-84 receive index the device found by gap-limit discovery against the wallet-api account.
+  // BIP-84 receive index wallet-api answered last (its receive scan), checked on this device.
   receiveIndex?: number;
-  // True when every address discovery may query is used, so the shown receive address is reused.
-  addressLimitReached?: boolean;
+  // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
+  receiveAddressReused?: boolean;
+  // Imported seeds of this account (M-03 part B). Holds the slot key (the passkey's second PRF output, or the password
+  // key of a password account) and opened key rings in memory only; a lock or sign-out wipes it. Without the second PRF
+  // output of the passkey it is there but not `available`; a restored session, and a password session opened from the
+  // device, have none until the factor is given again.
+  imports?: ImportedWallets;
+  // Base64url id of the passkey whose slot key `imports` holds; the revoke warning names the imports only it opens.
+  slotCredentialId?: string;
+  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
+  // sign-out wipes it. Absent while the switch is off.
+  wallets?: WalletManagement;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
@@ -29,11 +42,45 @@ export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean
 declare global {
   interface Window {
     __dfxSetOpenPasskey?: (next: OpenPasskey | undefined) => void;
+    __dfxGetOpenPasskey?: () => OpenPasskey | undefined;
   }
 }
 
 let current: OpenPasskey | undefined;
 const listeners = new Set<() => void>();
+
+// Imported seeds that a password change replaced while a payment of theirs was still being sent (attachImports in
+// passkey-imports-sheet.tsx): they stay with the imports that replaced them, so the lock, the sign-out and a dropped
+// session wipe both at once, through wipeImports.
+interface Wipeable {
+  wipe(): void;
+}
+const replacedImports = new WeakMap<object, Set<Wipeable>>();
+
+// Keeps `previous` with `next` until the returned release runs; the release wipes it (once its payment settled).
+export function keepReplacedImports(next: object, previous: Wipeable): () => void {
+  let replaced = replacedImports.get(next);
+  if (!replaced) {
+    replaced = new Set();
+    replacedImports.set(next, replaced);
+  }
+  const own = replaced;
+  own.add(previous);
+  return () => {
+    if (own.delete(previous)) wipeImports(previous);
+  };
+}
+
+// Wipes imported seeds with every set they replaced that is still held.
+export function wipeImports(imports: Wipeable | undefined): void {
+  if (!imports) return;
+  imports.wipe();
+  const replaced = replacedImports.get(imports);
+  if (!replaced) return;
+  replacedImports.delete(imports);
+  for (const previous of replaced) wipeImports(previous);
+  replaced.clear();
+}
 
 export function getOpenPasskey(): OpenPasskey | undefined {
   return current;
@@ -52,7 +99,7 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
 // Applies a change only while the same session is still open, so a late answer never lands on a newer login.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'addressLimitReached'>>,
+  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'imports'>>,
 ): void {
   if (!current || !sameSession(current, session)) return;
   setOpenPasskey({ ...current, ...patch });
@@ -145,6 +192,24 @@ export function clearDeskSendProgress(session: OpenPasskey | undefined): void {
   publishDeskSend();
 }
 
+// A sell payment of this tab that failed after signing (submit-unknown or submit-refused), kept for the open session
+// it was signed in until it is submitted again: the sell screen stores it here, so leaving the page (browser history,
+// a session change that unmounts the form) and coming back restores it instead of offering a second payment. Like the
+// keys it lives in tab memory only. The record is opaque here; sell.screen.tsx owns its shape.
+let keptSell: { session: OpenPasskey; kept: unknown } | undefined;
+
+export function keepSellPayment(session: OpenPasskey, kept: unknown): void {
+  keptSell = { session, kept };
+}
+
+export function keptSellPayment(session: OpenPasskey | undefined): unknown {
+  return session && keptSell && sameSession(keptSell.session, session) ? keptSell.kept : undefined;
+}
+
+export function dropKeptSellPayment(session: OpenPasskey | undefined): void {
+  if (session && keptSell && sameSession(keptSell.session, session)) keptSell = undefined;
+}
+
 // Holds the tab for one revoke. A second revoke, or an in-flight payment, returns false and does not
 // call `action`. The flag drops in `finally`, including when `action` throws.
 export async function withDeskRevocation(action: () => Promise<void>): Promise<boolean> {
@@ -158,12 +223,14 @@ export async function withDeskRevocation(action: () => Promise<void>): Promise<b
   }
 }
 
-// The wallet-entry handbook shot sets an unlocked session through this hook.
+// The wallet-entry handbook shot sets an unlocked session through this hook; the imports shot of a restored session
+// reads the open session and sets it again without what a reload does not keep (e2e/passkey-imports.spec.ts).
 export function installHandbookSessionHook(target: Window | undefined, env: string | undefined): void {
   if (env === 'production' || target === undefined) return;
   // NODE_ENV is inlined. A production bundle drops the assignment and the property name.
   if (process.env.NODE_ENV === 'production') return;
   target.__dfxSetOpenPasskey = setOpenPasskey;
+  target.__dfxGetOpenPasskey = getOpenPasskey;
 }
 
 installHandbookSessionHook(window, process.env.NODE_ENV);

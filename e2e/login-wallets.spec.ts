@@ -190,6 +190,25 @@ test.describe('Login wallet selection', () => {
     await expect(page).toHaveScreenshot('login-wallets-tron.png', { fullPage: true, animations: 'disabled' });
   });
 
+  test('leaves the login card for the home service grid on Back from /login', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1040 });
+    await installRoutes(page);
+    await page.goto('/login?lang=en');
+
+    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+
+    // Back leaves /login for /: hero copy and image tiles, no sign-in heading or wallet prompt above the actions.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(page.getByText(/Access\s*DFX/i)).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="sell"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="swap"]')).toBeVisible();
+    await expect(page.locator('.dfx-wallet-auth')).toHaveCount(0);
+    await expect(page.getByText('Choose a wallet to continue', { exact: true })).toHaveCount(0);
+    // No screenshot: the screen after Back is / itself, whose grid other handbook baselines show.
+  });
+
   test('opens the passkey wallet on /wallet from the DFX Wallet tile and keeps the query', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await installRoutes(page);

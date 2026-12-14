@@ -32,7 +32,6 @@ const PAY_REQUEST = {
   recipient: { name: 'Bäckerei Muster AG' },
   transferAmounts: [{ method: 'Ethereum', minFee: 1, assets: [{ asset: 'dEURO', amount: 10.62 }] }],
   quote: { id: 'quote-1', expiration: new Date(NOW.getTime() + 10 * 60 * 1000).toISOString(), payment: 'payment-1' },
-  callback: 'https://api.example.com/v1/lnurlp/cb/pl_handbook',
   metadata: '',
   minSendable: 1,
   maxSendable: 1,
@@ -72,9 +71,15 @@ async function stubApi(page: Page, answers: Answers): Promise<void> {
     return fulfillJson(route, 200, []);
   });
   await page.route('**/v2/**', (route) => fulfillJson(route, 200, {}));
+  // the page accepts a pay request only with a callback on the origin of the API it talks to
+  // (isDfxPaymentUrl of src/util/payment-link-origin.ts), so the callback takes the origin of this request
   await page.route(
     (url) => url.pathname === '/v1/paymentLink/payment',
-    (route) => fulfillJson(route, 200, PAY_REQUEST),
+    (route) =>
+      fulfillJson(route, 200, {
+        ...PAY_REQUEST,
+        callback: new URL('/v1/lnurlp/cb/pl_handbook', route.request().url()).href,
+      }),
   );
   // the wait for the payment stays open, so the page does not reload the payment request while it is photographed
   await page.route('**/v1/lnurlp/wait/**', () => new Promise<void>(() => undefined));

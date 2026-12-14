@@ -1,7 +1,7 @@
 // The passkey wallet lives under /wallet. Each Receive and Send entry is its own page with its own
 // route, so browser back/forward and a reload land on the same page. Further wallet pages join
 // WALLET_ROUTES below and App.tsx the same way.
-export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell';
+export type WalletPage = 'home' | 'receive' | 'receive-address' | 'buy' | 'send' | 'send-address' | 'sell' | 'ultra';
 
 export type WalletSubpage = Exclude<WalletPage, 'home'>;
 
@@ -15,9 +15,12 @@ export const WALLET_PATHS: Record<WalletPage, string> = {
   send: `${WALLET_ROOT}/send`,
   'send-address': `${WALLET_ROOT}/send/address`,
   sell: `${WALLET_ROOT}/sell`,
+  // DFX Ultra, behind the switch `ultra` (src/config/features/): App.tsx answers 404 for it when the switch is off.
+  ultra: `${WALLET_ROOT}/ultra`,
 };
 
-// Back on a page returns to this one: the QR or camera page for an address or old bank URL, /wallet for those pages.
+// Back on a page returns to this one: the QR or camera page for an address page and for Buy (opened from Receive) and
+// Sell (opened from Send), /wallet for those pages.
 export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   receive: 'home',
   'receive-address': 'receive',
@@ -25,16 +28,18 @@ export const WALLET_PARENT: Record<WalletSubpage, WalletPage> = {
   send: 'home',
   'send-address': 'send',
   sell: 'send',
+  ultra: 'home',
 };
 
 // The visible heading and the document title of each page (English source, translated on screen).
 export const WALLET_TITLES: Record<WalletSubpage, string> = {
   receive: 'Receive',
   'receive-address': 'Receive Bitcoin to my address',
-  buy: 'Receive',
+  buy: 'Buy',
   send: 'Send',
   'send-address': 'Send Bitcoin to an address',
-  sell: 'Send',
+  sell: 'Sell',
+  ultra: 'DFX Ultra',
 };
 
 // One passkey history entry. HomeScreen keeps the wallet unlock flow on this URL.
@@ -50,14 +55,17 @@ function trimSlash(pathname: string): string {
   return pathname.length > 1 && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
 }
 
+// The router matches paths case-insensitively (/Wallet opens the wallet route), so the wallet does too.
 function findPage(path: string): WalletPage | undefined {
-  return (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === path);
+  const lower = path.toLowerCase();
+  return (Object.keys(WALLET_PATHS) as WalletPage[]).find((page) => WALLET_PATHS[page] === lower);
 }
 
-// /wallet/tx/:txid with a non-empty single-segment txid and an optional trailing slash.
+// /wallet/tx/:txid with a non-empty single-segment txid and an optional trailing slash. The prefix matches in any
+// case, like the router; the txid keeps its own.
 export function isWalletTxPath(pathname: string): boolean {
   const path = trimSlash(pathname);
-  if (!path.startsWith(WALLET_TX_PREFIX)) return false;
+  if (!path.toLowerCase().startsWith(WALLET_TX_PREFIX)) return false;
   const txid = path.slice(WALLET_TX_PREFIX.length);
   return txid.length > 0 && !txid.includes('/');
 }
@@ -65,6 +73,13 @@ export function isWalletTxPath(pathname: string): boolean {
 // True exactly for the routes in WALLET_ROUTES (each with or without a trailing slash).
 export function isWalletPath(pathname: string): boolean {
   return findPage(trimSlash(pathname)) !== undefined || isWalletTxPath(pathname);
+}
+
+// Every path at or below /wallet, known route or not, matched like the router (case-insensitive). The wallet is a
+// product of its own: on these paths the app shows no way into the main app (header, menu, home grid, Support).
+export function isWalletArea(pathname: string): boolean {
+  const path = trimSlash(pathname.toLowerCase());
+  return path === WALLET_ROOT || path.startsWith(`${WALLET_ROOT}/`);
 }
 
 // The page a wallet path shows; a path this table does not know (a transaction page) is the wallet home.

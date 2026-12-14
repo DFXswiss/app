@@ -3,48 +3,85 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, ty
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
 import { QrBasic } from '../../payment/qr-code';
+import { FeatureFlags } from '../../../config/feature-flags';
 import {
+  amountSats,
+  amountText,
   bitcoinAddressHint,
-  coveredIndex,
-  parseSats,
+  browserLanguages,
+  btcText,
+  decimalSeparator,
+  RECEIVE_PENDING,
   receiveAddress as bitcoinReceiveAddress,
   shortMiddle,
+  switchAmountUnit,
+  typedSeparator,
+  type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { PASSKEY_GENERIC_ERROR, passkeyMessage } from './passkey-host';
+import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { passkeyMessage } from './passkey-host';
+import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
-  PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  paymentRefusal,
   refusalDetail,
   submitFailureCode,
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
+import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
+import { TEST_VALUE_HINT } from './passkey-wallet-card';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
 
-// Bitcoin uses the device's BIP-84 receive index from discovery, never beyond the last address the
-// account query covers; EVM and Spark have one address each.
-export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex = 0): string {
+// Bitcoin uses the receive index wallet-api answered (checked on this device, see answeredReceiveIndex); before it
+// named one, no address is guessed. EVM and Spark have one address each.
+export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinIndex?: number): string {
   if (family === 'evm') return keys.evm(0).address;
   if (family === 'spark') return keys.sparkIdentity().address;
-  return bitcoinReceiveAddress(keys, coveredIndex(bitcoinIndex));
+  if (bitcoinIndex === undefined) throw new Error(RECEIVE_PENDING);
+  return bitcoinReceiveAddress(keys, bitcoinIndex);
 }
 
 export type FeeChoice = 'fast' | 'normal' | 'slow';
 export const FEE_CHOICES: FeeChoice[] = ['fast', 'normal', 'slow'];
 const FEE_LABELS: Record<FeeChoice, string> = { fast: 'Fast', normal: 'Normal', slow: 'Slow' };
 
+// A custom fee rate in whole sat/vB (switch walletCustomFee). The app only collects the number; wallet-api checks it
+// against its bounds and refuses one outside them (FeeRateOutOfRange).
+export interface CustomFeeRate {
+  custom: number;
+}
+
+// The fee of a payment: one of wallet-api's rates, or a custom rate.
+export type SendFeeRate = FeeChoice | CustomFeeRate;
+
+export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
+  return typeof rate === 'object';
+}
+
+export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
+  return isCustomFeeRate(a) ? isCustomFeeRate(b) && a.custom === b.custom : a === b;
+}
+
 export interface SendFees {
   rates: Record<FeeChoice, number>;
+  // wallet-api's bounds of a custom rate (its feature customFeeRate); absent while that feature is off.
+  custom?: { min: number; max: number };
 }
 
 export interface SendInput {
   destination: string;
+  // Whole sats as a decimal string, or 'max'. wallet-api receives only this amount, never the unit below.
   amount: string;
-  feeRate: FeeChoice;
+  feeRate: SendFeeRate;
+  // The unit the user typed the amount in (switch walletBtcAmount), so review and result show it in that unit also
+  // after the panel mounts again. Only the panel reads it; it is not part of the request to wallet-api.
+  unit?: AmountUnit;
 }
 
 // The prepared payment as wallet-api returned it and the SDK verified it. Amounts are whole sats.
@@ -54,6 +91,8 @@ export interface SendReview {
   fee: number | string;
   feeRate: number | string;
   change: number | string;
+  // wallet-api's values of the amount and the fee (`fiat` of the prepare answer, switch walletFiatValues); display only.
+  fiat?: PrepareFiat;
 }
 
 export interface SendResult {
@@ -65,19 +104,10 @@ export type SendPayment = (input: SendInput, confirm: (review: SendReview) => Pr
 // Submits the signed transaction of a payment that failed after signing again (passkeyResubmit).
 export type ResubmitPayment = (failure: unknown, input: SendInput, review: SendReview) => Promise<SendResult>;
 
-// wallet-api's documented code (WalletApiErrorCode of @dfx.swiss/core) for a payment the wallet cannot fund.
-const INSUFFICIENT_FUNDS = 'InsufficientFunds';
-
-// The text of a payment error: the two documented submit codes and wallet-api's InsufficientFunds by their code
-// (BitcoinSubmitError.code, ApiException.code), any other error by its message.
+// The text of a payment error: wallet-api's sentence for the user where it sent one, else the text of the error's
+// code (see paymentFailure); never a code or a raw message.
 export function paymentErrorText(error: unknown): string {
-  const code = submitFailureCode(error);
-  if (code === 'submit-unknown') return PAYMENT_MAY_HAVE_BEEN_SENT;
-  if (code === 'submit-refused') return PAYMENT_REFUSED;
-  if (typeof error === 'object' && error !== null && (error as { code?: unknown }).code === INSUFFICIENT_FUNDS) {
-    return INSUFFICIENT_FUNDS;
-  }
-  return passkeyMessage(error);
+  return paymentFailure(error).text;
 }
 
 export type SendProgress =
@@ -85,34 +115,30 @@ export type SendProgress =
   | { status: 'done'; input: SendInput; review: SendReview; result: SendResult }
   | { status: 'failed'; input: SendInput; review: SendReview; error: string };
 
-export interface DetectedBarcode {
-  rawValue: string;
-}
-
-export interface BarcodeDetectorLike {
-  detect: (source: CanvasImageSource) => Promise<DetectedBarcode[]>;
-}
-
-type BarcodeDetectorCtor = new (options?: { formats?: string[] }) => BarcodeDetectorLike;
-
 const PASTE_UNAVAILABLE = 'Paste is not available in this browser.';
 const SCAN_UNAVAILABLE = 'QR scanning is not available in this browser.';
+const SCAN_INSECURE = 'QR scanning needs a secure connection (HTTPS). Paste or enter the address below.';
+const SCAN_NO_CAMERA = 'No camera was found. Paste or enter the address below.';
 const CAMERA_OFF = 'Camera access is off';
 const CAMERA_OFF_HINT = 'Allow the camera to scan a QR code, or paste or enter the address below.';
 const PASTE_INVALID = 'No Bitcoin address to paste';
 const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
-const ZERO_AMOUNT = 'Enter an amount above 0 sats.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
-const OVER_FUNDS = 'That is more than you have.';
-const OVER_FUNDS_HINT = 'Enter a smaller amount, or use Send everything.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
+// Under the Custom field while the payment on the review does not have the rate in the field yet (switch
+// walletCustomFee); it describes the disabled Confirm and send.
+export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
 
 // Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
 const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
+
+// One option of the fee choice on "Check the payment".
+const FEE_OPTION =
+  'grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700';
 
 const SEND_TILES = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-cols-4 gap-2 px-4 pb-4 pt-2';
 
@@ -169,6 +195,9 @@ function paddedColumn(panel: HTMLElement, scroll: HTMLElement): HTMLElement | nu
   }
   return null;
 }
+
+// The left padding of the amount input without the unit button (wallet-transfer.css, `.passkey-amount-field input`).
+const AMOUNT_EDGE_PX = 12;
 
 function paddingPx(value: string): number {
   const parsed = Number.parseFloat(value);
@@ -588,93 +617,109 @@ export function PasskeyReceivePanel({
         </div>
       ) : null}
       <div className="passkey-receive-fit">
-          {address !== undefined ? (
-            <div className="passkey-receive-card" data-testid="passkey-receive-card">
-              <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
-                {address !== '' ? <QrBasic data={address} frame={false} /> : null}
-              </div>
-              <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
-                {addressGroups(address).map((group, index) => (
-                  <span key={`${index}:${group}`}>{group}</span>
-                ))}
-              </p>
+        {address !== undefined ? (
+          <div className="passkey-receive-card" data-testid="passkey-receive-card">
+            <div className="passkey-receive-qr" data-testid="passkey-receive-qr">
+              {address !== '' ? <QrBasic data={address} frame={false} /> : null}
             </div>
-          ) : null}
-          {dfxUnreachable ? (
-            <DangerNotice
-              testId="passkey-receive-dfx"
-              title={translate('screens/home', 'DFX could not be reached')}
-              hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
-            />
-          ) : null}
-          <div
-            className="passkey-receive-tiles justify-center"
-            data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
-          >
-            {address !== undefined ? (
-              <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
-                <svg
-                  viewBox="0 0 24 24"
-                  className={TILE_ICON}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M9 9h10v10H9zM5 15V5h10" />
-                </svg>
-                {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
-              </button>
-            ) : null}
-            {address !== undefined && typeof share === 'function' ? (
-              <button
-                type="button"
-                onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
-                className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            <p className="passkey-receive-address" data-testid="passkey-receive-address" aria-label={address}>
+              {addressGroups(address).map((group, index) => (
+                <span key={`${index}:${group}`}>{group}</span>
+              ))}
+            </p>
+          </div>
+        ) : null}
+        {dfxUnreachable ? (
+          <DangerNotice
+            testId="passkey-receive-dfx"
+            title={translate('screens/home', 'DFX could not be reached')}
+            hint={translate('screens/home', 'Your wallet is fine. Try again in a moment.')}
+          />
+        ) : null}
+        <div
+          className="passkey-receive-tiles justify-center"
+          data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
+        >
+          {address !== undefined ? (
+            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  className={TILE_ICON}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
-                </svg>
-                {translate('screens/home', 'Share')}
-              </button>
-            ) : null}
+                <path d="M9 9h10v10H9zM5 15V5h10" />
+              </svg>
+              {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+            </button>
+          ) : null}
+          {address !== undefined && typeof share === 'function' ? (
             <button
               type="button"
-              onClick={() => onBuy?.()}
-              disabled={buyDisabled || address === undefined}
+              onClick={() => void share.call(navigator, { text: address }).catch(() => undefined)}
               className={`passkey-receive-tile ${RECEIVE_TILE}`}
             >
-              <BankMark />
-              {translate('screens/home', 'Bank purchase')}
+              <svg
+                viewBox="0 0 24 24"
+                className={TILE_ICON}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12M8 7l4-4 4 4M5 12v7a1 1 0 001 1h12a1 1 0 001-1v-7" />
+              </svg>
+              {translate('screens/home', 'Share')}
             </button>
-          </div>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => onBuy?.()}
+            disabled={buyDisabled || address === undefined}
+            className={`passkey-receive-tile ${RECEIVE_TILE}`}
+          >
+            <BankMark />
+            {translate('screens/home', 'Bank purchase')}
+          </button>
+        </div>
       </div>
     </div>
   );
 }
 
 type SendStage = 'camera' | 'amount' | 'preparing' | 'review' | 'submitting' | 'review-error' | 'send-failed' | 'done';
-type CameraState = 'live' | 'denied' | 'unavailable';
+export type CameraState = 'live' | 'denied' | 'no-camera' | 'insecure' | 'unavailable';
 
-// The live stage mounts a video element, and the effect only starts when both that element and a
-// barcode constructor exist. Either gap is the same stop.
-export function cameraScanParts(
-  video: HTMLVideoElement | null,
-  detector: BarcodeDetectorCtor | undefined,
-): { video: HTMLVideoElement; Detector: BarcodeDetectorCtor } | undefined {
-  if (video === null || detector === undefined) return undefined;
-  return { video, Detector: detector };
+// The text of a camera that cannot scan for a reason no permission can change. Denied has its own block with
+// Allow camera; live has none.
+export const CAMERA_STATE_TEXT: Record<Exclude<CameraState, 'live' | 'denied'>, string> = {
+  insecure: SCAN_INSECURE,
+  'no-camera': SCAN_NO_CAMERA,
+  unavailable: SCAN_UNAVAILABLE,
+};
+
+// Why this page cannot open a camera before it asks for one. A page without a secure context (plain HTTP) has no
+// `navigator.mediaDevices` at all; a secure page without it, or without getUserMedia, runs in a browser or webview
+// that has no camera access for pages.
+export function cameraSupport(
+  devices: MediaDevices | undefined,
+  secureContext: boolean | undefined,
+): 'insecure' | 'unavailable' | undefined {
+  if (devices?.getUserMedia !== undefined) return undefined;
+  return secureContext === false ? 'insecure' : 'unavailable';
+}
+
+// A refused getUserMedia: no camera at all (or none that fits) is not a question of permission. Everything else
+// (NotAllowedError, SecurityError, a camera in use) can change, so it offers Allow camera again.
+export function cameraErrorState(error: unknown): 'no-camera' | 'denied' {
+  const name = (error as { name?: unknown } | null | undefined)?.name;
+  return name === 'NotFoundError' || name === 'OverconstrainedError' ? 'no-camera' : 'denied';
 }
 
 // A frame is stale once the scan effect has stopped or stopScan has cancelled it.
@@ -713,27 +758,19 @@ function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payme
   return { heading: 'Send', inset: true };
 }
 
-// The text paymentErrorText gives a refusal for missing funds; 'Insufficient funds' is an error without a code.
-function insufficientFunds(message: string): boolean {
-  return message === INSUFFICIENT_FUNDS || message === 'Insufficient funds';
-}
-
 function DangerNotice({
   title,
   hint,
   testId,
-  id,
   extra,
 }: {
   title: string;
   hint?: string;
   testId?: string;
-  id?: string;
   extra?: string;
 }): JSX.Element {
   return (
     <div
-      id={id}
       role="alert"
       data-testid={testId}
       className="passkey-danger-notice grid w-full grid-cols-[auto_1fr] items-start gap-3 rounded-[16px] bg-[#f7ecef] p-3 text-left text-[#ae445f]"
@@ -783,6 +820,7 @@ export function PasskeySendPanel({
   network,
   availableSats,
   dfxUnreachable = false,
+  fiat,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   loadFees: () => Promise<SendFees>;
@@ -796,27 +834,56 @@ export function PasskeySendPanel({
   network?: PasskeyBitcoinNetwork;
   availableSats?: string;
   dfxUnreachable?: boolean;
+  // Switch walletFiatValues: the display currency and wallet-api's value route. Without it no fiat value shows.
+  fiat?: SendFiat;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { copy, isCopying } = useClipboard();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
+  // The reason of a refused submit is a text of the code table, translated like the rest of the notice.
+  const translatedRefusal = (failure: unknown): string | undefined => {
+    const reason = refusalDetail(failure);
+    return reason === undefined ? undefined : t(reason);
+  };
   const sendPageStep = useSendPageStep();
   const reportSendStep = sendPageStep?.report;
   const setSendBack = sendPageStep?.setBack;
   const [destination, setDestination] = useState(progress?.review.destination ?? '');
   const [manualOpen, setManualOpen] = useState(false);
   const [entry, setEntry] = useState('');
-  const [amount, setAmount] = useState(
-    progress === undefined || progress.input.amount === 'max' ? '' : progress.input.amount,
+  // With walletBtcAmount the user types the amount in BTC (the default) or sats; without it in sats only. The text
+  // stays the user's own; only the whole sats it names go to wallet-api.
+  const btcAmount = FeatureFlags.walletBtcAmount;
+  // Shown texts use the app language's separator; typed text may also use the comma of the browser's languages.
+  const separator = decimalSeparator(locale);
+  const typed = typedSeparator([locale, ...browserLanguages()]);
+  const inputUnit = (input: SendInput): AmountUnit => (btcAmount ? (input.unit ?? 'btc') : 'sats');
+  const inputText = (input: SendInput): string =>
+    input.amount === 'max' ? '' : amountText(input.amount, inputUnit(input), separator);
+  const [unit, setUnit] = useState<AmountUnit>(() =>
+    progress === undefined ? (btcAmount ? 'btc' : 'sats') : inputUnit(progress.input),
   );
+  const [amount, setAmount] = useState(() => (progress === undefined ? '' : inputText(progress.input)));
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
-  const [feeRate, setFeeRate] = useState<FeeChoice>(progress?.input.feeRate ?? 'normal');
+  const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
+  // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
+  // the chosen Custom option (its field shows), `customEntry` the digits typed; Apply prepares with them. Off, the
+  // fee choice is the three options of wallet-api's rates.
+  const customFeeOn = FeatureFlags.walletCustomFee;
+  const restoredCustom = progress !== undefined && isCustomFeeRate(progress.input.feeRate);
+  const [customOpen, setCustomOpen] = useState(restoredCustom);
+  const [customEntry, setCustomEntry] = useState(
+    progress !== undefined && isCustomFeeRate(progress.input.feeRate) ? String(progress.input.feeRate.custom) : '',
+  );
+  const customHintId = useId();
+  const applyHintId = useId();
+  const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
   const [stage, setStage] = useState<SendStage>(() => {
     if (progress?.status === 'submitting') return 'submitting';
     if (progress?.status === 'done') return 'done';
-    if (progress?.status === 'failed') return insufficientFunds(progress.error) ? 'amount' : 'send-failed';
+    if (progress?.status === 'failed') return 'send-failed';
     return 'camera';
   });
   const [review, setReview] = useState<SendReview | undefined>(progress?.review);
@@ -829,6 +896,9 @@ export function PasskeySendPanel({
   // The failure of a payment that failed after signing, while this page holds it: Try again submits its signed
   // transaction again. A restored outcome (remount) carries only its text and offers no retry.
   const [submitFailure, setSubmitFailure] = useState<unknown>();
+  // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
+  // cannot succeed, so the page offers no Try again; its sentence says what to do.
+  const [prepareFinal, setPrepareFinal] = useState(false);
   const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
@@ -837,7 +907,6 @@ export function PasskeySendPanel({
   const confirmedRef = useRef(false);
   const sendGenerationRef = useRef(0);
   const amountInputRef = useRef<HTMLInputElement>(null);
-  const sendErrorId = useId();
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -849,23 +918,32 @@ export function PasskeySendPanel({
   loadFeesRef.current = loadFees;
   sellBusyRef.current = sellBusy;
 
+  // Back during submitting can reopen the scanner before the payment ends. Done and send-failed leave the camera stage
+  // like every other way out: stopScan stops a live camera and, through the generation checks of onScan, a camera or
+  // QR reader that is still awaited; a paste still awaited is dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
-      setFeeRate(progress.input.feeRate);
+      pasteGenRef.current += 1;
+      stopScan();
+      restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
-      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
+      setUnit(inputUnit(progress.input));
+      setAmount(inputText(progress.input));
       setReview(progress.review);
       setResult(progress.result);
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
-      setFeeRate(progress.input.feeRate);
+      pasteGenRef.current += 1;
+      stopScan();
+      restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
-      setAmount(progress.input.amount === 'max' ? '' : progress.input.amount);
+      setUnit(inputUnit(progress.input));
+      setAmount(inputText(progress.input));
       setReview(progress.review);
       setResult(undefined);
       setSendError(progress.error);
-      setStage(insufficientFunds(progress.error) ? 'amount' : 'send-failed');
+      setStage('send-failed');
     }
     progressStatusRef.current = progress?.status;
   }, [progress]);
@@ -888,17 +966,30 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  const trimmedAmount = amount.trim();
-  const zeroAmount = !sendMax && /^0+$/.test(trimmedAmount);
-  const satsAmount = sendMax ? 'max' : parseSats(amount);
+  const satsAmount = sendMax ? 'max' : amountSats(amount, unit, typed);
   const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
+  // The unit is passed along only with the switch on, so a request without it stays as it was.
+  const unitInput = btcAmount ? { unit } : {};
+
+  // Amounts of wallet-api (whole sats) in the unit the user chose; anything that is no whole number stays in sats.
+  function shownAmount(sats: number | string): string {
+    const btc = unit === 'btc' ? btcText(sats, separator) : undefined;
+    return btc === undefined ? `${sats} ${t('sats')}` : `${btc} BTC`;
+  }
+
+  function switchUnit(): void {
+    const next: AmountUnit = unit === 'btc' ? 'sats' : 'btc';
+    setAmount(switchAmountUnit(amount, unit, next, separator, typed));
+    setUnit(next);
+  }
 
   const goToScanRef = useRef(goToScan);
   const backToAmountRef = useRef(backToAmount);
 
   useEffect(() => {
     if (stage === 'amount' || stage === 'preparing') amountInputRef.current?.focus();
-    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed') reviewHeadingRef.current?.focus();
+    else if (stage === 'review' || stage === 'review-error' || stage === 'send-failed')
+      reviewHeadingRef.current?.focus();
     else if (stage === 'done') doneHeadingRef.current?.focus();
   }, [stage]);
 
@@ -911,6 +1002,26 @@ export function PasskeySendPanel({
     if (!reportSendStep) return undefined;
     return () => reportSendStep(undefined);
   }, [reportSendStep]);
+
+  // The value of the typed amount in the display currency (switch walletFiatValues), asked only on the amount step:
+  // none while the amount is empty or no whole number, or Send everything is on (`max` is no amount of sats). Which
+  // amounts wallet-api values is its decision; a refusal shows nothing.
+  const amountFiat = useFiatValue(
+    fiat,
+    (stage === 'amount' || stage === 'preparing') && satsAmount !== 'max' ? satsAmount : undefined,
+  );
+  const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
+  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
+    <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
+      {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
+      {testValue ? (
+        <span className="block" data-testid={`${testId}-test`}>
+          {t(TEST_VALUE_HINT)}
+        </span>
+      ) : null}
+    </p>
+  );
 
   useLayoutEffect(() => {
     if (!setSendBack) return undefined;
@@ -934,9 +1045,13 @@ export function PasskeySendPanel({
     const input = amountInputRef.current;
     if (!input) return;
     const fit = (): void => {
+      input.style.removeProperty('padding-left');
       const style = getComputedStyle(input);
       const room =
-        input.clientWidth - paddingPx(style.paddingLeft) - paddingPx(style.paddingRight) - paddingPx(style.borderLeftWidth) -
+        input.clientWidth -
+        paddingPx(style.paddingLeft) -
+        paddingPx(style.paddingRight) -
+        paddingPx(style.borderLeftWidth) -
         paddingPx(style.borderRightWidth);
       if (!(room > 0)) {
         input.style.removeProperty('font-size');
@@ -949,6 +1064,10 @@ export function PasskeySendPanel({
         size -= 2;
         input.style.fontSize = `${size}px`;
       }
+      // Beside the unit button the input keeps the button's room on the left as well, so the digits stay centred.
+      // Text that does not fit even at 16px gives that room up: the digits then reach from the left edge to the
+      // button and never run under it.
+      if (input.scrollWidth > input.clientWidth) input.style.paddingLeft = `${AMOUNT_EDGE_PX}px`;
     };
     fit();
     // The fit writes only font-size. A height-only notice must not refit, or the next notice would loop.
@@ -964,9 +1083,16 @@ export function PasskeySendPanel({
       observer.observe(input);
     }
     return () => observer?.disconnect();
-  }, [amount, sendMax, stage]);
+  }, [amount, sendMax, stage, unit]);
 
-  async function prepareSend(choice: FeeChoice, requested: string, keepReview = false): Promise<void> {
+  // The fee of a payment the page shows again (its outcome arrived after a remount): a custom rate opens its option.
+  function restoreFeeRate(rate: SendFeeRate): void {
+    setFeeRate(rate);
+    setCustomOpen(isCustomFeeRate(rate));
+    if (isCustomFeeRate(rate)) setCustomEntry(String(rate.custom));
+  }
+
+  async function prepareSend(choice: SendFeeRate, requested: string, keepReview = false): Promise<void> {
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
     setSendError(undefined);
@@ -974,7 +1100,8 @@ export function PasskeySendPanel({
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
-      const sent = await send({ destination: destination.trim(), amount: requested, feeRate: choice }, (prepared) => {
+      const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: choice, ...unitInput };
+      const sent = await send(input, (prepared) => {
         if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);
         setRefreshingReview(false);
@@ -989,16 +1116,13 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setRefreshingReview(false);
-      const message = paymentErrorText(caught);
-      setSendError(message);
-      if (insufficientFunds(message)) {
-        confirmedRef.current = false;
-        setStage('amount');
-      } else if (confirmedRef.current) {
+      setSendError(paymentErrorText(caught));
+      if (confirmedRef.current) {
         if (submitFailureCode(caught)) setSubmitFailure(caught);
         setStage('send-failed');
       } else {
         setReview(undefined);
+        setPrepareFinal(paymentRefusal(caught)?.retryable === false);
         setStage('review-error');
       }
     }
@@ -1028,7 +1152,12 @@ export function PasskeySendPanel({
   // Try again after a failure that kept the signed payment: submit() of that payment, never a new send().
   async function retrySubmit(retry: ResubmitPayment, failed: SendReview): Promise<void> {
     const generation = ++sendGenerationRef.current;
-    const input: SendInput = { destination: destination.trim(), amount: (sendMax ? 'max' : parseSats(amount)) as string, feeRate };
+    const input: SendInput = {
+      destination: destination.trim(),
+      amount: satsAmount as string,
+      feeRate,
+      ...unitInput,
+    };
     setSendError(undefined);
     setStage('submitting');
     try {
@@ -1045,13 +1174,33 @@ export function PasskeySendPanel({
     }
   }
 
-  function changeFee(choice: FeeChoice): void {
-    if (choice === feeRate || stage === 'send-failed') return;
+  function changeFee(choice: SendFeeRate): void {
+    if (sameFeeRate(choice, feeRate) || stage === 'send-failed') return;
     const resolve = decideRef.current;
     decideRef.current = undefined;
     resolve?.(false);
     setFeeRate(choice);
-    void prepareSend(choice, (sendMax ? 'max' : parseSats(amount)) as string, true);
+    void prepareSend(choice, satsAmount as string, true);
+  }
+
+  // One of wallet-api's rates: closes the Custom option and prepares again when the rate changes.
+  function choosePreset(choice: FeeChoice): void {
+    if (stage === 'send-failed') return;
+    setCustomOpen(false);
+    changeFee(choice);
+  }
+
+  // The Custom option opens its field and prepares nothing until Apply.
+  function chooseCustom(): void {
+    if (stage === 'send-failed') return;
+    setCustomOpen(true);
+  }
+
+  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Its bounds are
+  // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
+  function applyCustom(): void {
+    if (customEntry === '') return;
+    changeFee({ custom: Number(customEntry) });
   }
 
   function selectDestination(value: string): void {
@@ -1066,6 +1215,7 @@ export function PasskeySendPanel({
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | undefined>(undefined);
+  const decoderRef = useRef<QrDecoder | undefined>(undefined);
   const frameIdRef = useRef<number | undefined>(undefined);
   const cancelledRef = useRef(true);
   const scanGenRef = useRef(0);
@@ -1104,25 +1254,11 @@ export function PasskeySendPanel({
 
   useEffect(() => {
     if (!cameraOpen) return;
-    const detectorCtor = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    const parts = cameraScanParts(videoRef.current, detectorCtor);
-    if (parts === undefined) {
-      stopScan();
-      setCameraState('unavailable');
-      return;
-    }
-    const { video, Detector } = parts;
+    // onScan sets the reader and the stream before it opens the camera, and the camera stage renders the video with
+    // cameraOpen; every way out of that stage runs stopScan first, the progress effect included.
+    const video = videoRef.current as HTMLVideoElement;
+    const decode = decoderRef.current as QrDecoder;
     const media = streamRef.current as MediaStream;
-    let detector: BarcodeDetectorLike;
-    try {
-      detector = new Detector({ formats: ['qr_code'] });
-    } catch {
-      // A build can throw after the stream is open (no qr_code, or a partial implementation).
-      // Stop that stream and use the same fallback as a missing constructor.
-      stopScan();
-      setCameraState('unavailable');
-      return;
-    }
     try {
       video.srcObject = media;
     } catch {
@@ -1133,8 +1269,7 @@ export function PasskeySendPanel({
       if (scanFrameStale(alive, cancelledRef.current)) return;
       let found: string | undefined;
       try {
-        const codes = await detector.detect(video);
-        found = codes.find((code) => code.rawValue.trim() !== '')?.rawValue;
+        found = await decode(video);
       } catch {
         // A failed frame does not close a camera that can recover on the next one.
       }
@@ -1182,25 +1317,32 @@ export function PasskeySendPanel({
 
   async function onScan(): Promise<void> {
     stopScan();
-    const Detector = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
     const devices = navigator.mediaDevices;
-    if (Detector === undefined || devices === undefined || devices.getUserMedia === undefined) {
-      setCameraState('unavailable');
+    const unsupported = cameraSupport(devices, (globalThis as { isSecureContext?: boolean }).isSecureContext);
+    if (unsupported !== undefined) {
+      setCameraState(unsupported);
       return;
     }
     const generation = scanGenRef.current;
     let media: MediaStream;
     try {
       media = await devices.getUserMedia({ video: { facingMode: 'environment' } });
-    } catch {
+    } catch (error) {
       if (generation !== scanGenRef.current) return;
-      setCameraState('denied');
+      setCameraState(cameraErrorState(error));
       return;
     }
     if (generation !== scanGenRef.current) {
       media.getTracks().forEach((track) => track.stop());
       return;
     }
+    // Every browser with a camera can scan: its own BarcodeDetector where it reads QR codes, jsQR otherwise.
+    const decode = await qrDecoder((globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector);
+    if (generation !== scanGenRef.current) {
+      media.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    decoderRef.current = decode;
     cancelledRef.current = false;
     streamRef.current = media;
     setCameraState('live');
@@ -1250,6 +1392,7 @@ export function PasskeySendPanel({
   if (done) {
     const result = done.result;
     const review = done.review;
+    const doneFiat = fiatOf(review);
     return (
       <SendStageFrame
         scrollRef={scrollRef}
@@ -1258,7 +1401,13 @@ export function PasskeySendPanel({
       >
         <div className="passkey-send-done-content grid grid-cols-1 flex-1 place-content-center justify-items-center gap-2 px-0 text-center [container-type:inline-size] group-data-[send-desk]:flex-none group-data-[send-desk]:place-content-start">
           <span className="grid h-[72px] w-[72px] place-items-center rounded-full bg-[#e9f7ef] text-dfxGreen-300">
-            <svg viewBox="0 0 24 24" className="passkey-send-done-check h-9 w-9" fill="none" stroke="currentColor" strokeWidth="2.25">
+            <svg
+              viewBox="0 0 24 24"
+              className="passkey-send-done-check h-9 w-9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.25"
+            >
               <path d="M5 12l5 5 9-10" />
             </svg>
           </span>
@@ -1272,8 +1421,9 @@ export function PasskeySendPanel({
               <span role="status">{t('Payment sent')}</span>
             </h2>
             <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-              {review.amount} {t('sats')}
+              {shownAmount(review.amount)}
             </p>
+            {doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
           </div>
           {result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -1283,7 +1433,10 @@ export function PasskeySendPanel({
               [
                 [
                   t('To'),
-                  <span key="to" className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                  <span
+                    key="to"
+                    className="block truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+                  >
                     {shortMiddle(review.destination)}
                   </span>,
                 ],
@@ -1291,7 +1444,10 @@ export function PasskeySendPanel({
                 [
                   t('Transaction'),
                   <span key="tx" className="flex min-w-0 items-center justify-end gap-2">
-                    <span data-testid="passkey-send-txid" className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]">
+                    <span
+                      data-testid="passkey-send-txid"
+                      className="min-w-0 truncate whitespace-nowrap font-mono text-sm font-normal leading-[1.43]"
+                    >
                       {shortMiddle(result.txid)}
                     </span>
                     <button
@@ -1343,12 +1499,41 @@ export function PasskeySendPanel({
 
   if (stage === 'review' || stage === 'submitting' || stage === 'review-error' || stage === 'send-failed') {
     const busyReview = stage === 'submitting' || refreshingReview;
-    const checkMessage = sendError !== undefined && sendError !== PASSKEY_GENERIC_ERROR ? t(sendError) : undefined;
-    const failureCode = submitFailureCode(submitFailure);
+    // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
+    // applied without going back: Back and Continue would prepare the refused rate again.
+    const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
+    // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
+    // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
+    // confirmed until Apply prepares it with the rate in the field.
+    const customPending =
+      customFeeOn &&
+      stage === 'review' &&
+      customOpen &&
+      !(isCustomFeeRate(feeRate) && customEntry !== '' && feeRate.custom === Number(customEntry));
+    const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
+    // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
+    // outcome is not known); a final refusal offers none.
+    const retryable = submitFailure !== undefined && paymentFailure(submitFailure).retry;
+    const shownFiat = review ? fiatOf(review) : undefined;
     const rows: [string, JSX.Element][] = review
       ? [
           [t('To'), <GroupedAddress key="to" address={review.destination} />],
-          [t('Network fee'), <span key="fee">{`${review.fee} ${t('sats')}`}</span>],
+          [
+            t('Network fee'),
+            shownFiat ? (
+              <span key="fee" className="grid justify-items-end">
+                <span>{`${review.fee} ${t('sats')}`}</span>
+                <span
+                  className="text-sm font-normal leading-[1.43] text-dfxGray-800"
+                  data-testid="passkey-review-fee-fiat"
+                >
+                  {formatFiatValue(shownFiat.fee, (fiat as SendFiat).currency, locale)}
+                </span>
+              </span>
+            ) : (
+              <span key="fee">{`${review.fee} ${t('sats')}`}</span>
+            ),
+          ],
         ]
       : [];
     return (
@@ -1370,7 +1555,7 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}
-            hint={t(PREPARE_FAILED_HINT)}
+            hint={prepareFinal ? undefined : t(PREPARE_FAILED_HINT)}
             extra={checkMessage}
           />
         ) : null}
@@ -1378,45 +1563,135 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-confirmed-error"
             title={t(sendError as string)}
-            hint={failureCode === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
-            extra={failureCode === 'submit-refused' ? refusalDetail(submitFailure) : undefined}
+            // The hint explains Try again where the outcome is unknown; wallet-api's own sentence says what to do.
+            // Without that sentence the title is "The payment was refused." and the line below names the reason by
+            // the text of wallet-api's code (M-14), when the code has one.
+            hint={submitFailureCode(submitFailure) === 'submit-unknown' ? t(PAYMENT_RESUBMIT_HINT) : undefined}
+            extra={sendError === PAYMENT_REFUSED ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}
-        {review ? (
+        {review || customRetry ? (
           <>
-            <div className="grid justify-items-center gap-1 pb-2 pt-4 text-center">
-              <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
-                {review.amount} {t('sats')}
-              </p>
-            </div>
+            {review ? (
+              // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
+              <div
+                className={`grid justify-items-center gap-1 text-center ${customPending ? 'pb-0 pt-2' : 'pb-2 pt-4'}`}
+              >
+                <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
+                  {shownAmount(review.amount)}
+                </p>
+                {shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null}
+              </div>
+            ) : null}
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
-              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
-                {t('Network fee')}
-              </legend>
-              <div className="passkey-review-speeds grid grid-cols-3 gap-0 rounded-[16px] bg-dfxGray-300 p-1">
-                {FEE_CHOICES.map((choice) => (
+              <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
+              <div
+                className={`passkey-review-speeds grid ${
+                  customFeeOn ? 'grid-cols-4' : 'grid-cols-3'
+                } gap-0 rounded-[16px] bg-dfxGray-300 p-1`}
+              >
+                {FEE_CHOICES.map((choice) => {
+                  const chosen = !customOpen && feeRate === choice;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      aria-pressed={chosen}
+                      aria-disabled={stage === 'send-failed' || undefined}
+                      tabIndex={stage === 'send-failed' ? -1 : undefined}
+                      onClick={() => choosePreset(choice)}
+                      className={`${FEE_OPTION} ${stage === 'send-failed' ? 'pointer-events-none ' : ''}${
+                        chosen ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
+                      }`}
+                    >
+                      <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
+                      {fees ? (
+                        <small className="block text-sm font-normal leading-[1.43]">
+                          {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                        </small>
+                      ) : null}
+                    </button>
+                  );
+                })}
+                {customFeeOn ? (
                   <button
-                    key={choice}
                     type="button"
-                    aria-pressed={feeRate === choice}
+                    aria-pressed={customOpen}
                     aria-disabled={stage === 'send-failed' || undefined}
                     tabIndex={stage === 'send-failed' ? -1 : undefined}
-                    onClick={() => changeFee(choice)}
-                    className={`grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700 ${
-                      stage === 'send-failed' ? 'pointer-events-none ' : ''
-                    }${feeRate === choice ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'}`}
+                    onClick={chooseCustom}
+                    className={`${FEE_OPTION} ${stage === 'send-failed' ? 'pointer-events-none ' : ''}${
+                      customOpen ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
+                    }`}
                   >
-                    <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
-                    {fees ? (
+                    <span className="block font-semibold">{t('Custom')}</span>
+                    {/* The rate of the prepared payment; a refused rate has none and stays only in the field. */}
+                    {isCustomFeeRate(feeRate) && review ? (
                       <small className="block text-sm font-normal leading-[1.43]">
-                        {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                        {t('{{rate}} sat/vB', { rate: feeRate.custom })}
                       </small>
                     ) : null}
                   </button>
-                ))}
+                ) : null}
               </div>
+              {customFeeOn && customOpen && stage !== 'send-failed' ? (
+                // Label and wallet-api's bounds share the first row, field and Apply the second, so the review still
+                // fits a 1280×720 desktop with the field open. No <form>: a wallet file renders no element that loads
+                // from a URL (passkey-wallet-api-only.test.ts), so Enter in the field applies the rate itself.
+                <div className="passkey-custom-fee mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+                  <label htmlFor={customFieldId} className="text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+                    {t('Fee rate (sat/vB)')}
+                  </label>
+                  {fees?.custom ? (
+                    <p id={customHintId} className="text-right text-sm leading-[1.43] text-dfxGray-800">
+                      {t('{{min}} to {{max}} sat/vB', { min: fees.custom.min, max: fees.custom.max })}
+                    </p>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )}
+                  <input
+                    id={customFieldId}
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={customEntry}
+                    aria-describedby={fees?.custom ? customHintId : undefined}
+                    // Digits only, without leading zeros: "012" is the rate 12, as Apply sends it.
+                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+                    onKeyDown={(event) => {
+                      if (event.key !== 'Enter') return;
+                      event.preventDefault();
+                      applyCustom();
+                    }}
+                    className="min-h-[48px] w-full min-w-0 rounded-[12px] border border-dfxGray-500 bg-white px-3 text-base font-semibold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+                  />
+                  {/* The colours follow the state: the wallet shell paints every bg-dfxBlue-800 text-white button in
+                      its accent, also a disabled one (wallet-design.css). */}
+                  <button
+                    type="button"
+                    disabled={customEntry === ''}
+                    onClick={applyCustom}
+                    className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
+                      customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
+                    }`}
+                  >
+                    {t('Apply')}
+                  </button>
+                  {customPending ? (
+                    <p id={applyHintId} className="col-span-2 text-sm leading-[1.43] text-dfxGray-800">
+                      {t(CUSTOM_APPLY_HINT)}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </fieldset>
-            {feesFailed ? <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p> : null}
+            {feesFailed ? (
+              <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Fee estimates are not available.')}</p>
+            ) : null}
+          </>
+        ) : null}
+        {review ? (
+          <>
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               {rows.map(([label, value]) => (
                 <div
@@ -1432,15 +1707,13 @@ export function PasskeySendPanel({
         ) : null}
         <div className={`passkey-review-actions ${actions}`}>
           {stage === 'review-error' ? (
-            <button
-              type="button"
-              className={primary}
-              onClick={() => void prepareSend(feeRate, sendMax ? 'max' : (parseSats(amount) as string))}
-            >
-              {t('Try again')}
-            </button>
+            prepareFinal ? null : (
+              <button type="button" className={primary} onClick={() => void prepareSend(feeRate, satsAmount as string)}>
+                {t('Try again')}
+              </button>
+            )
           ) : stage === 'send-failed' ? (
-            failureCode && resubmit ? (
+            retryable && resubmit ? (
               <button
                 type="button"
                 className={primary}
@@ -1450,7 +1723,13 @@ export function PasskeySendPanel({
               </button>
             ) : null
           ) : (
-            <button type="button" className={primary} disabled={busyReview} onClick={() => decide(true)}>
+            <button
+              type="button"
+              className={primary}
+              disabled={busyReview || customPending}
+              aria-describedby={customPending ? applyHintId : undefined}
+              onClick={() => decide(true)}
+            >
               {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}
             </button>
           )}
@@ -1463,10 +1742,6 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'amount' || stage === 'preparing') {
-    const overFunds = sendError !== undefined && insufficientFunds(sendError);
-    const describedBy = [zeroAmount || overFunds ? sendErrorId : undefined, feesFailed ? feeHelpId : undefined]
-      .filter((id): id is string => id !== undefined)
-      .join(' ');
     return (
       <SendStageFrame
         scrollRef={scrollRef}
@@ -1489,6 +1764,35 @@ export function PasskeySendPanel({
                 {t(SEND_ALL_NOTE)}
               </span>
             </p>
+          ) : btcAmount ? (
+            // The unit button sits in the field; the input keeps the same room on both sides, so the digits stay
+            // centred and the font fit shrinks them before they reach the button.
+            <div className="passkey-amount-field relative block w-full">
+              <input
+                type="text"
+                ref={amountInputRef}
+                inputMode={unit === 'btc' ? 'decimal' : 'numeric'}
+                aria-label={t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)')}
+                aria-describedby={feesFailed ? feeHelpId : undefined}
+                value={amount}
+                disabled={stage === 'preparing'}
+                placeholder="0"
+                onChange={(event) => {
+                  setSendMax(false);
+                  setAmount(event.target.value);
+                }}
+                className="passkey-amount-input h-full w-full rounded-[16px] border border-dfxGray-500 bg-white text-center font-bold tabular-nums text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:bg-white"
+              />
+              <button
+                type="button"
+                className="passkey-amount-unit absolute right-2 top-1/2 min-h-[44px] min-w-[60px] -translate-y-1/2 rounded-[12px] bg-dfxGray-300 px-3 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800"
+                aria-label={t(unit === 'btc' ? 'BTC, switch to sats' : 'sats, switch to BTC')}
+                disabled={stage === 'preparing'}
+                onClick={switchUnit}
+              >
+                {unit === 'btc' ? 'BTC' : t('sats')}
+              </button>
+            </div>
           ) : (
             <label className="passkey-amount-field relative block w-full">
               <span className="sr-only">{t('Amount (sats)')}</span>
@@ -1497,8 +1801,7 @@ export function PasskeySendPanel({
                 ref={amountInputRef}
                 inputMode="numeric"
                 aria-label={t('Amount (sats)')}
-                aria-invalid={zeroAmount || overFunds ? true : undefined}
-                aria-describedby={describedBy || undefined}
+                aria-describedby={feesFailed ? feeHelpId : undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -1513,16 +1816,15 @@ export function PasskeySendPanel({
               </span>
             </label>
           )}
+          {amountFiat !== undefined
+            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
+            : null}
           {availableSats !== undefined && availableSats !== '' ? (
-            <p className="text-sm leading-[1.43] text-dfxGray-800">{t('Available {{amount}} sats', { amount: availableSats })}</p>
-          ) : null}
-          {zeroAmount ? (
-            <p id={sendErrorId} role="alert" className="text-sm text-[#ae445f]">
-              {t(ZERO_AMOUNT)}
+            <p className="text-sm leading-[1.43] text-dfxGray-800">
+              {unit === 'btc' && btcText(availableSats, separator) !== undefined
+                ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
+                : t('Available {{amount}} sats', { amount: availableSats })}
             </p>
-          ) : null}
-          {overFunds ? (
-            <DangerNotice id={sendErrorId} title={t(OVER_FUNDS)} hint={t(OVER_FUNDS_HINT)} testId="passkey-send-amount-over" />
           ) : null}
         </div>
         <button
@@ -1581,15 +1883,19 @@ export function PasskeySendPanel({
             data-testid="passkey-send-camera-off"
             className="passkey-camera-off relative z-10 m-auto grid max-w-[300px] justify-items-center gap-3 px-5 text-center"
           >
-            {cameraState === 'unavailable' ? (
+            {cameraState !== 'denied' ? (
               <p role="status" className="passkey-camera-text text-base font-semibold leading-[1.3]">
-                {t(SCAN_UNAVAILABLE)}
+                {t(CAMERA_STATE_TEXT[cameraState])}
               </p>
             ) : (
               <>
                 <strong className="passkey-camera-text text-base font-semibold">{t(CAMERA_OFF)}</strong>
                 <p className="text-sm leading-[1.43]">{t(CAMERA_OFF_HINT)}</p>
-                <button type="button" className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800" onClick={() => void onScan()}>
+                <button
+                  type="button"
+                  className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
+                  onClick={() => void onScan()}
+                >
                   {t('Allow camera')}
                 </button>
               </>
@@ -1636,20 +1942,20 @@ export function PasskeySendPanel({
           disabled={sellBusy}
           className={`${RECEIVE_TILE} passkey-send-tile`}
         >
-            <svg
-              viewBox="0 0 24 24"
-              className={TILE_ICON}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
-            </svg>
-            {t('Paste')}
-          </button>
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+          </svg>
+          {t('Paste')}
+        </button>
         <button
           ref={enterButtonRef}
           type="button"

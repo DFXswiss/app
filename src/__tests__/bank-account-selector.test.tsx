@@ -71,9 +71,9 @@ jest.mock('src/components/actionable-list', () => ({
   ),
 }));
 jest.mock('src/components/modal', () => ({
-  Modal: ({ children, isOpen, onClose }: any) =>
+  Modal: ({ children, isOpen, onClose, variant }: any) =>
     isOpen ? (
-      <div data-testid="selector-modal">
+      <div data-testid="selector-modal" data-variant={variant}>
         <button type="button" data-testid="close-modal" onClick={onClose}>
           close
         </button>
@@ -469,6 +469,23 @@ describe('BankAccountSelector', () => {
       />,
     );
     expect(screen.getByTestId('open-selector')).toHaveTextContent('CH93 0076 2011 6238 5295 7');
+  });
+
+  it('opens the list full screen in the app and as a dialog on the passkey wallet sell page', () => {
+    const { rerender } = render(
+      <BankAccountSelector placeholder="IBAN" isModalOpen onChange={mockOnChange} onModalToggle={mockOnModalToggle} />,
+    );
+    expect(screen.getByTestId('selector-modal')).toHaveAttribute('data-variant', 'fullscreen');
+    rerender(
+      <BankAccountSelector
+        placeholder="IBAN"
+        isModalOpen
+        modalVariant="dialog"
+        onChange={mockOnChange}
+        onModalToggle={mockOnModalToggle}
+      />,
+    );
+    expect(screen.getByTestId('selector-modal')).toHaveAttribute('data-variant', 'dialog');
   });
 
   it('opens the modal from the selector button', () => {

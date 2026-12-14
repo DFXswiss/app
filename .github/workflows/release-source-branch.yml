@@ -2,9 +2,25 @@
 # this repository's develop branch, PRs into main from its staging branch,
 # and that staging head must not carry a non-merge commit that is neither on
 # main nor on develop.
+# The head must also have exactly one merge base with the base branch, and a
+# release into main fails when main has a commit outside the staging head that
+# is no release merge of staging (scripts/release-ancestry.sh, "Require one
+# merge base with the base branch" below). GitHub starts no pull_request run
+# while it reports the pull request as conflicting, which two merge bases
+# often cause: then this check has no run (a missing required check blocks the
+# merge; it does not pass), and the failing run of auto-release-pr.yaml, which
+# runs the same script on every push to develop or staging, is the signal.
 # GitHub has no native source-branch restriction; this job is the gate.
-# Do not add a job-level `if:` that skips on the wrong head: a skipped
-# required check counts as passing.
+#
+# CI start rule (CONTRIBUTING.md, "CI start rule"): no run before Review 1, and
+# the release pull requests are its only exception. The job therefore runs only
+# for a release pull request (head develop into staging, or staging into main,
+# from this repository); any other pull request into staging or main gets a
+# skipped job (no runner), and GitHub counts a skipped check as passing. Such a
+# pull request is not allowed (every pull request targets develop) and gets no
+# CI from the gate (ci-after-review-1.yml dispatches only for develop); neither
+# staging nor main requires this check today (CONTRIBUTING.md, "Branches and
+# environments"). The step below keeps its own head check as a second line.
 
 name: Release source branch
 
@@ -25,9 +41,17 @@ on:
 permissions:
   contents: read
 
+# A control workflow of the CI start rule: a policy gate, no build or test. A newer event of the same
+# pull request cancels the older run; the newer run checks the same head, so the check of the head is
+# never left cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release-source:
     name: Release source branch
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -61,18 +85,39 @@ jobs:
           fi
           echo "Head is ${THIS_REPO}@${expected}."
 
-      # staging may only carry what came from develop. A non-merge commit on the
-      # head that is neither on main nor on develop (a commit made on staging, or
-      # a squash or rebase merge of the develop -> staging release) fails the
-      # release into main. The merge commits of the release pull requests pass.
+      # The head is this repository's develop or staging (step above), so the
+      # checkout and the script below come from the release path itself.
       - name: Checkout
-        if: github.event.pull_request.base.ref == 'main'
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
 
+      # GitHub judges a pull request against one merge base. With two (a
+      # criss-cross, for example after staging was recreated from main while
+      # releases still went develop -> main) it may pick an old one and report a
+      # conflict for content that merges cleanly (#1854). Rule 1, both bases:
+      # `git merge-base --all <base> <head>` is exactly one commit. Rule 2, into
+      # main only: every commit of `main ^head` is a merge commit on main's
+      # first-parent chain whose second parent is an ancestor of the head (a
+      # release merge of staging). Rule 2 alone lets #1854 pass, rule 1 alone a
+      # commit made directly on main. On failure the script prints the offending
+      # commits and the repair: a merge commit built locally (a GitHub pull
+      # request between the two branches shows the same false conflict).
+      - name: Require one merge base with the base branch
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin "+refs/heads/${BASE_REF}:refs/remotes/origin/${BASE_REF}"
+          bash scripts/release-ancestry.sh "$BASE_REF" "origin/${BASE_REF}" "$HEAD_SHA"
+
+      # staging may only carry what came from develop. A non-merge commit on the
+      # head that is neither on main nor on develop (a commit made on staging, or
+      # a squash or rebase merge of the develop -> staging release) fails the
+      # release into main. The merge commits of the release pull requests pass.
       - name: Reject staging commits that are not on develop
         if: github.event.pull_request.base.ref == 'main'
         env:
