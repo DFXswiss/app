@@ -1208,10 +1208,13 @@ describe('HomeScreen page service', () => {
     return found as unknown as TestPage;
   }
 
-  function signedIn(blockchains: string[], address: string | undefined = '0x0000000000000000000000000000000000000001') {
+  function signedIn(blockchains: string[], withAddress = true) {
     mockState.isLoggedIn = true;
     mockState.user = { id: 1 };
-    mockState.session = { address, blockchains };
+    mockState.session = {
+      address: withAddress ? '0x0000000000000000000000000000000000000001' : undefined,
+      blockchains,
+    };
   }
 
   beforeEach(() => {
@@ -1237,6 +1240,54 @@ describe('HomeScreen page service', () => {
     expect(navigatedTo()).toEqual(['/buy']);
     expect(mockSetOptions).not.toHaveBeenCalled();
     expect(mockSetRedirectPath).not.toHaveBeenCalled();
+  });
+
+  it('sends a session of the requested blockchain from the Onramper page straight to /buy', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    setup('/');
+
+    expect(navigatedTo()).toEqual(['/buy']);
+  });
+
+  it('sends a session with an address straight to /buy when the link names no blockchain', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'onramper' };
+    setup('/');
+
+    expect(navigatedTo()).toEqual(['/buy']);
+  });
+
+  it('keeps the Onramper page for a session without an address or without the requested blockchain', () => {
+    mockState.appParams = { mode: 'onramper' };
+    const loggedOut = setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(navigatedTo()).toEqual([]);
+    loggedOut.unmount();
+
+    signedIn([], false);
+    const mailOnly = setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(navigatedTo()).toEqual([]);
+    mailOnly.unmount();
+
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(navigatedTo()).toEqual([]);
+  });
+
+  it('starts the shared wallet selection on its own only with a requested blockchain, and then towards /account', () => {
+    signedIn(['Ethereum']);
+    mockState.appParams = { mode: 'wallets' };
+    const noChain = setup('/');
+    expect(navigatedTo()).toEqual([]);
+    noChain.unmount();
+
+    mockState.appParams = { mode: 'wallets', blockchain: 'Ethereum' };
+    setup('/');
+    expect(navigatedTo()).toEqual(['/account']);
   });
 
   it('returns to the screen that asked for the sign-in before the service of the page', () => {
