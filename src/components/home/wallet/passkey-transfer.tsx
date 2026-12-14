@@ -64,19 +64,25 @@ export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
   return typeof rate === 'object';
 }
 
-// The text of the Custom field: digits and a decimal separator as typed, every other character dropped, and the
-// leading zeros of a whole number ("012" is the rate 12). A separator is kept, so a fraction stays a fraction
-// ("2.5" never turns into the rate 25); Apply then asks for it, and @dfx.swiss/wallet refuses a rate that is no whole
-// number with the words of wallet-api's refusal (FeeRateOutOfRange).
+// The text of the Custom field: exactly as typed or pasted, only a whole number loses its leading zeros ("012" is the
+// rate 12). No character is dropped, so no text turns into another number: "1.5" never becomes the rate 15, "1e2"
+// never 12, "1a2" never 12.
 export function customFeeEntry(typed: string): string {
-  const kept = typed.replace(/[^\d.,]/g, '');
-  return /^\d+$/.test(kept) ? kept.replace(/^0+(?=\d)/, '') : kept;
+  return /^\d+$/.test(typed) ? typed.replace(/^0+(?=\d)/, '') : typed;
 }
 
-// The rate Apply sends for the text of the Custom field: the whole number it names, or NaN for any other text (a
-// fraction, a lone separator), which @dfx.swiss/wallet refuses before wallet-api is asked.
+// The rate Apply sends for the text of the Custom field: the whole number of ASCII digits it names (spaces around it
+// allowed), or NaN for any other text (a fraction, an exponent, a sign, letters, other digits). @dfx.swiss/wallet
+// refuses NaN, 0 and every rate that is no safe whole number from 1 to 1000 before wallet-api is asked
+// (`invalid-fee-rate`), with the words of wallet-api's own refusal (FeeRateOutOfRange).
 export function customFeeRate(entry: string): number {
-  return /^\d+$/.test(entry) ? Number(entry) : Number.NaN;
+  const trimmed = entry.trim();
+  return /^\d+$/.test(trimmed) ? Number(trimmed) : Number.NaN;
+}
+
+// Whether the Custom field holds anything to apply.
+export function hasCustomFeeEntry(entry: string): boolean {
+  return entry.trim() !== '';
 }
 
 export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
@@ -882,7 +888,7 @@ export function PasskeySendPanel({
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
   // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
-  // the chosen Custom option (its field shows), `customEntry` the digits typed; Apply prepares with them. Off, the
+  // the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry); Apply prepares with the rate it names (customFeeRate). Off, the
   // fee choice is the three options of wallet-api's rates.
   const customFeeOn = FeatureFlags.walletCustomFee;
   const restoredCustom = progress !== undefined && isCustomFeeRate(progress.input.feeRate);
@@ -1214,7 +1220,7 @@ export function PasskeySendPanel({
   // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Its bounds are
   // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
   function applyCustom(): void {
-    if (customEntry === '') return;
+    if (!hasCustomFeeEntry(customEntry)) return;
     changeFee({ custom: customFeeRate(customEntry) });
   }
 
@@ -1524,7 +1530,7 @@ export function PasskeySendPanel({
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(isCustomFeeRate(feeRate) && customEntry !== '' && feeRate.custom === Number(customEntry));
+      !(isCustomFeeRate(feeRate) && hasCustomFeeEntry(customEntry) && feeRate.custom === customFeeRate(customEntry));
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1683,10 +1689,10 @@ export function PasskeySendPanel({
                       its accent, also a disabled one (wallet-design.css). */}
                   <button
                     type="button"
-                    disabled={customEntry === ''}
+                    disabled={!hasCustomFeeEntry(customEntry)}
                     onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
-                      customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
+                      hasCustomFeeEntry(customEntry) ? 'bg-dfxBlue-800 text-white' : 'bg-dfxGray-400 text-dfxGray-800'
                     }`}
                   >
                     {t('Apply')}

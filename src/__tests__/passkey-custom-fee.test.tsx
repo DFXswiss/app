@@ -25,6 +25,7 @@ import {
   CUSTOM_APPLY_HINT,
   customFeeEntry,
   customFeeRate,
+  hasCustomFeeEntry,
   PasskeySendPanel,
   isCustomFeeRate,
   sameFeeRate,
@@ -116,48 +117,101 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(sameFeeRate('fast', { custom: 3 })).toBe(false);
   });
 
-  it('keeps a decimal separator in the field text and names a whole number only as a rate', () => {
-    expect(customFeeEntry('012')).toBe('12');
-    expect(customFeeEntry('000')).toBe('0');
-    expect(customFeeEntry('1a2')).toBe('12');
-    expect(customFeeEntry(' 7 ')).toBe('7');
-    // A fraction stays a fraction: never the rate 25.
-    expect(customFeeEntry('2.5')).toBe('2.5');
-    expect(customFeeEntry('2,5')).toBe('2,5');
-    expect(customFeeEntry('0.5')).toBe('0.5');
-    expect(customFeeRate('12')).toBe(12);
-    expect(customFeeRate('0')).toBe(0);
-    expect(customFeeRate('2.5')).toBeNaN();
-    expect(customFeeRate('2,5')).toBeNaN();
-    expect(customFeeRate('12.')).toBeNaN();
-    expect(customFeeRate('.')).toBeNaN();
+  // Every form a visitor can type or paste into the Custom field: the text the field keeps, and the rate Apply sends
+  // (NaN: no rate, which @dfx.swiss/wallet refuses; undefined: Apply is disabled). No text turns into another number.
+  const ENTRY_FORMS: { typed: string; shown: string; rate: number | undefined }[] = [
+    { typed: '7', shown: '7', rate: 7 },
+    { typed: '012', shown: '12', rate: 12 },
+    { typed: '000', shown: '0', rate: 0 },
+    { typed: '0', shown: '0', rate: 0 },
+    { typed: '1.5', shown: '1.5', rate: Number.NaN },
+    { typed: '2.5', shown: '2.5', rate: Number.NaN },
+    { typed: '2,5', shown: '2,5', rate: Number.NaN },
+    { typed: '12.', shown: '12.', rate: Number.NaN },
+    { typed: '.', shown: '.', rate: Number.NaN },
+    { typed: '1e2', shown: '1e2', rate: Number.NaN },
+    { typed: ' 7', shown: ' 7', rate: 7 },
+    { typed: '7 ', shown: '7 ', rate: 7 },
+    { typed: ' 7 ', shown: ' 7 ', rate: 7 },
+    { typed: '', shown: '', rate: undefined },
+    { typed: '   ', shown: '   ', rate: undefined },
+    { typed: '-5', shown: '-5', rate: Number.NaN },
+    { typed: '+5', shown: '+5', rate: Number.NaN },
+    { typed: '12345678901234567890', shown: '12345678901234567890', rate: Number('12345678901234567890') },
+    { typed: 'rate 12 sat/vB', shown: 'rate 12 sat/vB', rate: Number.NaN },
+    { typed: '1a2', shown: '1a2', rate: Number.NaN },
+    { typed: 'abc', shown: 'abc', rate: Number.NaN },
+    { typed: '１５', shown: '１５', rate: Number.NaN },
+    { typed: '١٥', shown: '١٥', rate: Number.NaN },
+    { typed: '1 5', shown: '1 5', rate: Number.NaN },
+  ];
+
+  it.each(ENTRY_FORMS)('keeps $typed as $shown and names the rate $rate', ({ typed, shown, rate }) => {
+    expect(customFeeEntry(typed)).toBe(shown);
+    expect(hasCustomFeeEntry(shown)).toBe(rate !== undefined);
+    if (rate !== undefined) expect(customFeeRate(shown)).toBe(rate);
   });
 
-  it('applies a fraction as no rate, so it is refused, never as the digits run together', async () => {
+  it('applies every form as the rate it names, never as its digits run together', async () => {
     FeatureFlags.walletCustomFee = true;
-    // @dfx.swiss/wallet refuses a rate that is no whole number (invalid-fee-rate); the mock answers each Apply so.
-    const refusal = () => Object.assign(new Error('Invalid fee rate: NaN'), { code: 'invalid-fee-rate' });
-    const { send } = reviewingSend([REVIEW, refusal(), refusal()]);
+    // @dfx.swiss/wallet refuses NaN, 0 and a rate above 1000 (invalid-fee-rate); the mock answers each such Apply so,
+    // and prepares a whole rate from 1 to 1000.
+    const valid = (rate: number | undefined) =>
+      Number.isSafeInteger(rate) && (rate as number) >= 1 && (rate as number) <= 1000;
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
+      const rate = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
+      if (typeof input.feeRate === 'object' && !valid(rate)) {
+        throw Object.assign(new Error('Invalid fee rate'), { code: 'invalid-fee-rate' });
+      }
+      await confirm({ ...REVIEW, feeRate: rate ?? REVIEW.feeRate });
+      return new Promise(() => undefined);
+    });
+    const forms = ENTRY_FORMS.filter((form) => form.rate !== undefined);
     await renderSend(send);
     await toReview();
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     const field = screen.getByLabelText('Fee rate (sat/vB)');
-    for (const typed of ['2.5', '2,5']) {
+    const apply = () => screen.getByRole('button', { name: 'Apply' });
+
+    for (const { typed, shown } of ENTRY_FORMS.filter((form) => form.rate === undefined)) {
       fireEvent.change(field, { target: { value: typed } });
-      expect(field).toHaveValue(typed);
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-      await waitFor(() =>
-        expect(send).toHaveBeenLastCalledWith(
-          { destination: ADDR, amount: '15000', feeRate: { custom: Number.NaN } },
-          expect.any(Function),
-        ),
-      );
+      expect(field).toHaveValue(shown);
+      expect(apply()).toBeDisabled();
+      fireEvent.keyDown(field, { key: 'Enter' });
     }
-    expect(send.mock.calls.map(([input]) => input.feeRate)).not.toContainEqual({ custom: 25 });
-    // Refused in wallet-api's words; the fraction stays in the field and nothing can be confirmed.
-    expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
-    expect(field).toHaveValue('2,5');
-    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    let calls = 1;
+    let last: number | undefined;
+    for (const { typed, shown, rate } of forms) {
+      fireEvent.change(field, { target: { value: typed } });
+      expect(field).toHaveValue(shown);
+      fireEvent.click(apply());
+      // The same whole rate twice in a row prepares nothing again.
+      if (rate === last) continue;
+      calls += 1;
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(calls));
+      expect(send).toHaveBeenLastCalledWith(
+        { destination: ADDR, amount: '15000', feeRate: { custom: rate } },
+        expect.any(Function),
+      );
+      last = Number.isNaN(rate) ? undefined : rate;
+      if (!valid(rate)) {
+        // Refused in wallet-api's words; the text stays in the field, nothing can be confirmed.
+        expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+        expect(field).toHaveValue(shown);
+        expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+      } else {
+        await waitFor(() =>
+          expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(`Custom${rate} sat/vB`),
+        );
+      }
+    }
+    // No digits run together: 1.5 is never 15, 2.5 or 2,5 never 25, 1e2 never 100, -5 or +5 never 5, １５ never 15.
+    const sent = send.mock.calls.map(([input]) => input.feeRate);
+    for (const wrong of [15, 25, 100, 5, 1]) {
+      expect(sent).not.toContainEqual({ custom: wrong });
+    }
   });
 
   it('shows exactly the three choices of today with the switch off', async () => {
@@ -215,8 +269,8 @@ describe('the custom fee rate on "Check the payment"', () => {
     // Enter in the empty field prepares nothing either.
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(send).toHaveBeenCalledTimes(1);
-    // Digits only; the bounds are wallet-api's, so a number above them is kept as typed.
-    fireEvent.change(field, { target: { value: '1a2' } });
+    // The bounds are wallet-api's, so a number above them is kept as typed.
+    fireEvent.change(field, { target: { value: '12' } });
     expect(field).toHaveValue('12');
     expect(apply).toHaveClass('bg-dfxBlue-800', 'text-white');
     // Only Enter applies from the field; another key prepares nothing.
