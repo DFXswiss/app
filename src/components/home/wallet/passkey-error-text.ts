@@ -35,8 +35,8 @@ export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
-// A custom fee rate (switch walletCustomFee) that @dfx.swiss/wallet refuses before wallet-api is asked (not a whole
-// number from 1 to 1000): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
+// A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
+// from 0.1 to 1000 sat/vB): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
 export const PASSKEY_ERROR_FEE_RATE =
   'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
 

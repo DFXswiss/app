@@ -51,8 +51,8 @@ export type FeeChoice = 'fast' | 'normal' | 'slow';
 export const FEE_CHOICES: FeeChoice[] = ['fast', 'normal', 'slow'];
 const FEE_LABELS: Record<FeeChoice, string> = { fast: 'Fast', normal: 'Normal', slow: 'Slow' };
 
-// A custom fee rate in whole sat/vB (switch walletCustomFee). The app only collects the number; wallet-api checks it
-// against its bounds and refuses one outside them (FeeRateOutOfRange).
+// A custom fee rate in sat/vB, a multiple of 0.1 such as 0.2 (switch walletCustomFee). The app only collects the
+// number; wallet-api checks it against its bounds and refuses one outside them (FeeRateOutOfRange).
 export interface CustomFeeRate {
   custom: number;
 }
@@ -64,28 +64,68 @@ export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
   return typeof rate === 'object';
 }
 
-// The text of the Custom field: exactly as typed or pasted, only a whole number loses its leading zeros ("012" is the
-// rate 12). No character is dropped, so no text turns into another number: "1.5" never becomes the rate 15, "1e2"
-// never 12, "1a2" never 12.
+// The text of the Custom field: exactly as typed or pasted, only a number of digits (with a decimal separator) loses
+// its leading zeros ("012" is the rate 12, "00,2" the rate 0.2; the zero before the separator stays). No character is
+// dropped, so no text turns into another number: "1e2" never becomes 12, "1a2" never 12.
 export function customFeeEntry(typed: string): string {
-  return /^\d+$/.test(typed) ? typed.replace(/^0+(?=\d)/, '') : typed;
+  return /^\d+(?:[.,]\d*)?$/.test(typed) ? typed.replace(/^0+(?=\d)/, '') : typed;
 }
+
+// The lowest custom rate: the minimum relay fee of Bitcoin Core since 29.1, 0.1 sat/vB. wallet-api's own bounds come
+// with the fees (custom.min is this relay minimum).
+export const CUSTOM_FEE_RATE_MIN = 0.1;
 
 // The highest custom rate @dfx.swiss/wallet takes; wallet-api's own bounds are narrower and come with the fees.
 export const CUSTOM_FEE_RATE_MAX = 1000;
 
-// The rate Apply sends for the text of the Custom field: the whole number of ASCII digits it names (spaces around it
-// allowed) from 1 to CUSTOM_FEE_RATE_MAX, or undefined for any other text (a fraction, an exponent, a sign, letters,
-// other digits, 0, a number above the maximum). Apply refuses undefined on the device and asks wallet-api nothing.
-export function customFeeRate(entry: string): number | undefined {
-  const trimmed = entry.trim();
-  if (!/^\d+$/.test(trimmed)) return undefined;
-  const rate = Number(trimmed);
+// Fee rates are multiples of 0.1 sat/vB, the step of the relay fees of Bitcoin Core since 29.1.
+const FEE_RATE_STEPS_PER_SAT = 10;
+
+// The rate in steps of 0.1 sat/vB (0.2 is 2), or undefined for no finite number or a finer rate (0.15).
+function feeRateSteps(rate: number): number | undefined {
+  if (!Number.isFinite(rate)) return undefined;
+  const steps = Math.round(rate * FEE_RATE_STEPS_PER_SAT);
+  return Math.abs(rate * FEE_RATE_STEPS_PER_SAT - steps) < 1e-6 ? steps : undefined;
+}
+
+// The rate Apply sends for the text of the Custom field: ASCII digits with at most one decimal separator (spaces around
+// it allowed) naming a multiple of 0.1 from CUSTOM_FEE_RATE_MIN to CUSTOM_FEE_RATE_MAX ("0.2", "1.5", "12"), or
+// undefined for any other text (a finer fraction such as 0.15, an exponent, a sign, letters, other digits, 0, a number
+// above the maximum). '.' is always a separator, ',' only where the language writes it so (`separator`, as for the
+// amount). The conversion is on the digits, never a float of the text. Apply refuses undefined on the device and asks
+// wallet-api nothing.
+export function customFeeRate(entry: string, separator = '.'): number | undefined {
+  const match = /^(\d+)(?:([.,])(\d+))?$/.exec(entry.trim());
+  if (!match) return undefined;
+  const [, whole, mark, fraction = ''] = match;
+  if (mark === ',' && separator !== ',') return undefined;
+  // A digit after the first decimal one other than 0 is finer than 0.1 sat/vB.
+  if (/[1-9]/.test(fraction.slice(1))) return undefined;
+  const rate = (Number(whole) * FEE_RATE_STEPS_PER_SAT + Number(fraction.charAt(0) || '0')) / FEE_RATE_STEPS_PER_SAT;
   return isAllowedCustomFeeRate(rate) ? rate : undefined;
 }
 
 export function isAllowedCustomFeeRate(rate: number): boolean {
-  return Number.isSafeInteger(rate) && rate >= 1 && rate <= CUSTOM_FEE_RATE_MAX;
+  const steps = feeRateSteps(rate);
+  return (
+    steps !== undefined &&
+    steps >= CUSTOM_FEE_RATE_MIN * FEE_RATE_STEPS_PER_SAT &&
+    steps <= CUSTOM_FEE_RATE_MAX * FEE_RATE_STEPS_PER_SAT
+  );
+}
+
+// A fee rate as the app language writes it, with its decimal separator and without grouping: 0.2 is "0,2" in German,
+// 1000 is "1000". A rate in steps of 0.1 gets exactly one decimal when it has one; a finer rate (should wallet-api ever
+// answer one) keeps its digits.
+export function feeRateText(rate: number, separator = '.'): string {
+  const steps = feeRateSteps(rate);
+  const text =
+    steps === undefined
+      ? String(rate)
+      : `${Math.floor(steps / FEE_RATE_STEPS_PER_SAT)}${
+          steps % FEE_RATE_STEPS_PER_SAT === 0 ? '' : `.${steps % FEE_RATE_STEPS_PER_SAT}`
+        }`;
+  return text.replace('.', separator);
 }
 
 // Whether the Custom field holds anything to apply.
@@ -895,15 +935,20 @@ export function PasskeySendPanel({
   const [amount, setAmount] = useState(() => (progress === undefined ? '' : inputText(progress.input)));
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
-  // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
-  // the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry); Apply prepares with the rate it names (customFeeRate). Off, the
-  // fee choice is the three options of wallet-api's rates.
+  // Switch walletCustomFee: a fourth fee option "Custom" with a field for a rate in sat/vB in steps of 0.1 (0.2, 1.5,
+  // 12). `customOpen` is the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry);
+  // Apply prepares with the rate it names (customFeeRate). Off, the fee choice is the three options of wallet-api's
+  // rates.
   const customFeeOn = FeatureFlags.walletCustomFee;
   const restoredCustom = progress !== undefined && isCustomFeeRate(progress.input.feeRate);
   const [customOpen, setCustomOpen] = useState(restoredCustom);
   const [customEntry, setCustomEntry] = useState(
-    progress !== undefined && isCustomFeeRate(progress.input.feeRate) ? String(progress.input.feeRate.custom) : '',
+    progress !== undefined && isCustomFeeRate(progress.input.feeRate)
+      ? feeRateText(progress.input.feeRate.custom, separator)
+      : '',
   );
+  // The rate the Custom field names, with the separators the user may type (as for the amount).
+  const enteredCustomRate = (entry: string): number | undefined => customFeeRate(entry, typed);
   const customHintId = useId();
   const applyHintId = useId();
   const customFieldId = useId();
@@ -1118,7 +1163,7 @@ export function PasskeySendPanel({
   function restoreFeeRate(rate: SendFeeRate): void {
     setFeeRate(rate);
     setCustomOpen(isCustomFeeRate(rate));
-    if (isCustomFeeRate(rate)) setCustomEntry(String(rate.custom));
+    if (isCustomFeeRate(rate)) setCustomEntry(feeRateText(rate.custom, separator));
   }
 
   async function prepareSend(choice: SendFeeRate, requested: string, keepReview = false): Promise<void> {
@@ -1126,7 +1171,7 @@ export function PasskeySendPanel({
     confirmedRef.current = false;
     setSendError(undefined);
     setSubmitFailure(undefined);
-    // A custom rate that is no whole number from 1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
+    // A custom rate that is no multiple of 0.1 from 0.1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
     // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
     if (isCustomFeeRate(choice) && !isAllowedCustomFeeRate(choice.custom)) {
       setRefreshingReview(false);
@@ -1235,12 +1280,12 @@ export function PasskeySendPanel({
     setCustomOpen(true);
   }
 
-  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Any other text names no
-  // rate (NaN) and is refused by prepareSend without a request; a whole rate outside wallet-api's bounds comes back as
-  // its refusal with its sentence.
+  // Apply prepares again with the typed rate in sat/vB (steps of 0.1), as a change of the fee does. Any other text names
+  // no rate (NaN) and is refused by prepareSend without a request; a rate outside wallet-api's bounds comes back as its
+  // refusal with its sentence.
   function applyCustom(): void {
     if (!hasCustomFeeEntry(customEntry)) return;
-    changeFee({ custom: customFeeRate(customEntry) ?? Number.NaN });
+    changeFee({ custom: enteredCustomRate(customEntry) ?? Number.NaN });
   }
 
   function selectDestination(value: string): void {
@@ -1549,7 +1594,11 @@ export function PasskeySendPanel({
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(isCustomFeeRate(feeRate) && hasCustomFeeEntry(customEntry) && feeRate.custom === customFeeRate(customEntry));
+      !(
+        isCustomFeeRate(feeRate) &&
+        hasCustomFeeEntry(customEntry) &&
+        feeRate.custom === enteredCustomRate(customEntry)
+      );
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1647,7 +1696,7 @@ export function PasskeySendPanel({
                       <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
                       {fees ? (
                         <small className="block text-sm font-normal leading-[1.43]">
-                          {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                          {t('{{rate}} sat/vB', { rate: feeRateText(fees.rates[choice], separator) })}
                         </small>
                       ) : null}
                     </button>
@@ -1668,7 +1717,7 @@ export function PasskeySendPanel({
                     {/* The rate of the prepared payment; a refused rate has none and stays only in the field. */}
                     {isCustomFeeRate(feeRate) && review ? (
                       <small className="block text-sm font-normal leading-[1.43]">
-                        {t('{{rate}} sat/vB', { rate: feeRate.custom })}
+                        {t('{{rate}} sat/vB', { rate: feeRateText(feeRate.custom, separator) })}
                       </small>
                     ) : null}
                   </button>
@@ -1684,7 +1733,10 @@ export function PasskeySendPanel({
                   </label>
                   {fees?.custom ? (
                     <p id={customHintId} className="text-right text-sm leading-[1.43] text-dfxGray-800">
-                      {t('{{min}} to {{max}} sat/vB', { min: fees.custom.min, max: fees.custom.max })}
+                      {t('{{min}} to {{max}} sat/vB', {
+                        min: feeRateText(fees.custom.min, separator),
+                        max: feeRateText(fees.custom.max, separator),
+                      })}
                     </p>
                   ) : (
                     <span aria-hidden="true" />
@@ -1692,7 +1744,7 @@ export function PasskeySendPanel({
                   <input
                     id={customFieldId}
                     type="text"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     autoComplete="off"
                     value={customEntry}
                     aria-describedby={fees?.custom ? customHintId : undefined}
