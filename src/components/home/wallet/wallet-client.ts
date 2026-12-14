@@ -91,16 +91,25 @@ export function createWalletApi(): WalletApi {
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
-// wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only.
+// wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password
+// account stays unlocked on this device ("Keep the wallet unlocked"), read from the device store without a request.
 export function reloadDevice(): {
   store: KeyValueStore;
   logout: (token: string) => Promise<void>;
   reloadSecret: (token: string) => Promise<WalletSessionReloadSecret>;
+  deviceUnlockUntil: (token: string, accountId: string) => Promise<Date | undefined>;
 } {
   return {
     store: passwordDeviceStore(),
     logout: (token: string) => createWalletApi().logout(token),
     reloadSecret: (token: string) => createWalletApi().sessionReloadSecret(token),
+    deviceUnlockUntil: (token: string, accountId: string) => {
+      const env = walletEnvForHost(window.location.hostname);
+      return new PasswordWallet(
+        { api: createWalletApi(), bitcoinNetwork: walletApiBitcoinNetwork(env), env },
+        { token, walletAccountId: accountId },
+      ).deviceUnlockUntil(passwordDeviceStore());
+    },
   };
 }
 
@@ -277,7 +286,10 @@ export function createWalletClient() {
     },
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
-    revoke: (session: OpenPasskey) => auth.revoke(session.token, credentialBytesOf(session)),
+    // confirmLast only after the sheet showed that this is the last passkey; while its switch lastPasskeyConfirmation
+    // is on, wallet-api refuses the last passkey otherwise.
+    revoke: (session: OpenPasskey, options: { confirmLast: boolean }) =>
+      auth.revoke(session.token, credentialBytesOf(session), options),
     credentials: (session: OpenPasskey) => auth.credentials(session.token),
     // The reload secret of the session (passkey-reload.ts opens the kept words with it), only while it is live.
     reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),

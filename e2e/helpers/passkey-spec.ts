@@ -304,7 +304,17 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/revoke/begin')) return fulfillJson(route, DESK_CHALLENGE);
     if (method === 'POST' && path.endsWith('/revoke/finish')) return fulfillJson(route, {});
     if (method === 'GET' && path.endsWith('/credentials')) {
-      return fulfillJson(route, [{ credentialId: DESK_SESSION.credentialId }]);
+      // wallet-api's answer for an account with one active passkey: it marks that one as the last active passkey (M-05).
+      return fulfillJson(route, [
+        {
+          id: DESK_SESSION.credentialId,
+          backupEligible: true,
+          backedUp: true,
+          revokedAt: null,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          lastActive: true,
+        },
+      ]);
     }
     if (path.endsWith('/addresses')) return fulfillJson(route, method === 'GET' ? [] : {});
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
@@ -315,6 +325,15 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
+    }
+    // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
+    // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).
+    if (path.includes('/wallet/history') || path.includes('/wallet/dfx-link')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'This wallet feature is disabled' },
+        403,
+      );
     }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });

@@ -95,13 +95,14 @@ binds in this repository; a change of the rule comes into this section through a
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
   device approvals.
-- Switching an existing feature on or off is a pull request of its own that changes only the feature configuration
-  files: no code, no fix, no refactoring and no unrelated configuration change. A test or a document that states the
-  value of a switch counts as part of the feature configuration, so it changes in that same pull request. An agent
-  prepares and opens it only after an explicit order of a person; it never decides on its own to switch a feature on
-  or off. An activation changes `stg.json` and `prd.json` together; it is then merged into `develop`, reaches `staging`
-  through the release pull request, is tested on Staging, and a person merges the release pull request into `main`;
-  the feature is on in Production once that commit is rolled out there after the two device approvals.
+- Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
+  the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
+  no other configuration change, except what the transition in [Switch pull requests](#switch-pull-requests) allows
+  until the cleanup pull request is merged. An agent prepares and opens it only after an explicit order of a person;
+  it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
+  `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
+  request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
+  Production once that commit is rolled out there after the two device approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -159,19 +160,54 @@ switch or a value other than `true` or `false` fails the type check of the build
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
 is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
 `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
-are not feature switches: they stay in the build environment. No unit test pins the value of a switch. The end-to-end
-and visual tests build with `loc.json` and test a feature in the state it has there (for example the service notice on
-`/sell` and `/swap`), so switching a feature on or off in Develop, Staging or Production changes only `dev.json`,
-`stg.json` or `prd.json`; changing `loc.json` also changes those tests, and they change in the same pull request. The
-exceptions are the full-stack cases on the STG and DEV builds: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs
-with `stg.json` and `dev.json`, `e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json`, where it needs
-`walletPortfolio` on, `e2e-stack/specs/passkey-reload.spec.ts` with `dev.json`, where it needs `walletReload` on
-(and wallet-api's `sessionReloadSecret`, on in its `dev` environment), `e2e-stack/specs/passkey-wallets.spec.ts`
-with `dev.json`, where it needs `walletManagement` on and expects a reload to keep the wallet without its further
-wallets (`walletReload` on), `e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json`, where it needs
-`walletBitcoinCancel` on (and wallet-api's `bitcoinCancel`, on in its `dev` environment), and
-`e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json`, where it needs `walletCustomFee` on (and wallet-api's `customFeeRate`, on in its `dev` environment). A pull request that
-changes `stg.json` or `dev.json` changes those cases with it where the switch matters to them.
+are not feature switches: they stay in the build environment. No test pins the value of a switch (see
+[Switch pull requests](#switch-pull-requests)). The following is an inventory of the tests that still depend on the
+contents of the file their build uses; the cleanup pull request that section names removes these dependencies and this
+inventory, and until then a switch pull request may change these tests only as that section's transition allows. The
+end-to-end and visual tests build with `loc.json` and test a feature in the state it has there (for example the
+service notice on `/sell` and `/swap`), and the full-stack cases on the STG and DEV builds use `stg.json` and
+`dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs with `stg.json` and `dev.json`,
+`e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json` and depends on `walletPortfolio`,
+`e2e-stack/specs/passkey-reload.spec.ts` with `dev.json` and depends on `walletReload` (and wallet-api's
+`sessionReloadSecret`) and, for its offline cases, on `walletOfflineView`, `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
+and `walletReload` (it expects a reload to keep the wallet without its further wallets),
+`e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
+`bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
+(and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
+`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
+
+#### Switch pull requests
+
+The line of a switch in the file of an environment is the only place that holds its value there. This applies to every
+per-environment switch of this repository: the feature switches in `src/config/features/` and any comparable on/off
+value per environment.
+
+- Switching a switch on or off in one environment is a pull request that changes exactly that one line and nothing
+  else. Where the workflow switches several files together (an activation changes `stg.json` and `prd.json` together,
+  because Staging equals Production), the pull request changes exactly the line of the switch in each of those files
+  and nothing else. The [Development and release workflow](#development-and-release-workflow) applies to it unchanged:
+  a pull request of its own, only on the explicit order of a person, and the emergency switch-off. Until the cleanup,
+  both "nothing else" of this point have the exceptions of the transition below.
+- Tests do not copy the value of a switch per environment (no value pins). They may make any check whose result does
+  not depend on the value of a switch, for example: one file per environment, every switch in every file, only `true`
+  or `false`, an unknown or duplicate switch refused (`FEATURE_FLAG_NAMES`, `Record<Feature, boolean>`), an unknown
+  environment refused, the mapping of each environment to its file including the build fallback, and dependencies
+  between switches or files (for example `stg.json` equals `prd.json`). Where a value must be guarded, the review
+  guards it, not a copy in a test. A unit test sets the switch it needs itself.
+- End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
+  themselves, or test the behaviour in the state the file has without asserting that environment's position. Once the
+  cleanup pull request is merged, a switch pull request never needs to change one of them (until then see the
+  transition).
+- Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
+  the switch and refer to the file that holds its value (for the feature switches, the files in
+  `src/config/features/`). Describing what the switch does, and what each of its
+  positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
+- Transition: the value pins and position statements that exist today are removed by a separate cleanup pull request.
+  Until it is merged, a switch pull request whose light checks or heavy suites (visual, full-stack) would fail on such a
+  test may also change that test, and only that test (no document, comment or other file). It may also contain the
+  baseline commit of `visual-update.yml` (see [Updating baselines](#updating-baselines)) for the screens the switch
+  changes, and no other baseline. A position statement that the switch makes stale is left to the cleanup and is no
+  defect of the switch pull request.
 
 #### The DFX feature configuration model
 
@@ -208,6 +244,16 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   wallet-api answers the seed read with 403 `WalletFeatureDisabled` and the app keeps the old answer as well. Point 5
   is not met for one request: `WalletApiAuth.login` of `@dfx.swiss/wallet` reads `GET /v1/wallet/seed` after every
   login with PRF output, whatever the position of this switch, and the package has no option to leave it out.
+- `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
+  wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
+  `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
+  credential at the DFX login; no export button and no link notice show. The same holds while the installed
+  `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
+  `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
+  its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
+  and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
+  a failed download. `src/__tests__/passkey-business-history.test.tsx` and
+  `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
   cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
@@ -236,6 +282,19 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions.
+- `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
+  when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
+  returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
+  `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
+  The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
+  failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
+  the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
+  expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
+  `walletInvitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
+  `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
+  `src/__tests__/safe-storage.test.ts` test both positions.
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
@@ -276,6 +335,51 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
+  on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
+  an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
+  start of the app. That key is removed unless both switches are on and a valid reload entry of the copy's account
+  exists: at the start of the app where the reload marker exists, otherwise when the wallet entry (`/wallet` and its
+  subpages) loads, before a restore could read it, so a copy left without its entry does not stay and a visitor who
+  never opens the wallet loads nothing of it. When it is on, the desk keeps the state it showed after each successful
+  load from wallet-api (in memory, and beside the reload entry of `walletReload` while that switch is on), with the
+  history list the home page shows: the merged history's rows as its list shows them (without their entry ids) while
+  that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
+  the merged history loads its first page or failed; and while
+  the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
+  sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
+  and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
+  needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
+  no copy shows after a reload. It has no route and no backend request of its own.
+  `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
+  (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
+  restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
+  `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
+- `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
+  `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
+  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments (also their Cancel payment)
+  and the transaction page, which then finds its row only by that id. A row or payment without a `historyId` is shown
+  without a page link and without Cancel payment, so no URL holds its txid; the cancel request itself still names the
+  txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
+  replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
+  switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
+  (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
+  while a tap on a payment of Outgoing payments (or its Cancel payment) opens the payment's Bitcoin page under the same
+  id; the tab forgets that tap once the page is left, so the payment's history row opens its merged entry again. It has
+  no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
+  `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
+  `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
+  stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
+  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the build's file in
+  `src/config/features/` and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
+- `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
+  is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
+  `walletBtcAmount`), as before, sends no request to `GET /v1/wallet/prices/btc/value`, and the review keeps no `fiat`
+  of the prepare answer; `src/__tests__/passkey-fiat-value.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test
+  both positions. When the app has it on and wallet-api has `fiatValues` off, the value route answers 403 and prepare
+  sends no `fiat`, so nothing is shown.
 - `walletBtcAmount`: when it is off, the amount step of the passkey wallet send flow takes sats only, as before, and
   review and result show sats. When it is on, the amount field has a unit button BTC / sats (BTC first) and review and
   result show the unit the user chose. Either way the app sends wallet-api only the whole sats (or `max`), so the
@@ -294,6 +398,19 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/translations-setup.test.ts` and `src/__tests__/app-handling-context.test.tsx` test both positions,
   `src/__tests__/boot-standalone.test.ts` and `src/__tests__/app-widget-rerender.test.tsx` the standalone and the widget
   start, and `e2e-stack/specs/cross-cutting.spec.ts` (Language switching) tests it on.
+- `lastPasskeyWarning` (measure M-05): when it is off, the block-passkey sheet opens as the one without M-05: no
+  warning for the last passkey, no button to the recovery words, no `GET /v1/wallet/credentials` when the sheet opens,
+  and the block sends no `confirmLast`. It is switched on in `stg.json` and `prd.json` no later than wallet-api's
+  switch `lastPasskeyConfirmation`: with that one on and this one off, a block of the last passkey is refused with 409
+  `LastCredential`, and the sheet then shows the warning with the button to the recovery words, asks again, and the
+  confirmed block sends `confirmLast`. `src/__tests__/passkey-desk.test.tsx` tests both positions, the refusal while
+  the switch is off included.
+- `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
+  `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
+- `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
+  only: no "Edit organization data" entry point, the form cannot open and no request goes to
+  `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
+  `src/__tests__/user-data-panel.test.tsx` tests both positions.
 - `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
@@ -379,7 +496,10 @@ tests the script. A38 does not apply to the release pull requests (`.github/pr-g
 `staging` and `main`). Not in place yet, an open point for an admin of the repository: branch protection of
 `staging` (today none) and the required check `Release source branch` on `staging` and `main` (today `main` requires
 no check), both without force pushes. Until then, nothing but this rule keeps other heads out of `staging` and
-`main`.
+`main`. A second open point for an admin, of the [Test and review protocol](#test-and-review-protocol): the required
+checks of `main` `Release gate (main)` (a commit status, never skipped, source GitHub Actions), `Lint and Markdown
+format` and `Build and test`, a ruleset "Require workflows to pass" with the release gate of the default branch, and
+the repository variable `A38_RELEASE_RECORDERS`.
 
 ### Production rollout
 
@@ -423,8 +543,11 @@ Review 1 comment:
 
 The **only exception** are the release pull requests `develop` -> `staging` and `staging` -> `main` that
 `auto-release-pr.yaml` opens from this repository's own branches. By the rule of this repository they get no review
-comments, so they keep the light checks automatically (and `Release source branch` and `a38 pr event`), and nothing
-else.
+comments, so they keep the light checks automatically (and `Release source branch`, `a38 pr event` and, for the
+release pull request into `main`, the release gate `Release gate (main)`), and nothing else. The release gate also runs
+on a release record comment (see [Test and review protocol](#test-and-review-protocol)) on a pull request titled
+`Release: staging -> main`, for seconds and without a checkout, and its job checks through the API that the pull request
+is the release pull request before it sets anything.
 
 A **Review 1 comment for the head** is an issue comment on the pull request whose author has write, maintain or admin permission on this repository, or is the platform's GitHub App `dfx-agent[bot]` (user type `Bot`; it posts Review 1 for the pull requests it authors,
 and the A38 guard counts only the author's review comments; no other bot counts, whatever its association, and no former or unclaimed App login is
@@ -540,6 +663,7 @@ other.
 | `a38-pr-event.yml` (`a38 pr event`)                                                                               | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
 | `a38-guard.yml` (`dfx pr guard`)                                                                                  | control   | comments with `<!-- A38-REVIEW:v1 -->` or `<!-- DFX-LOCAL-CI:v1 -->` by a non-bot `OWNER`/`MEMBER`/`COLLABORATOR`/`CONTRIBUTOR` or the platform App `dfx-agent[bot]`; completed light runs (dispatched and not cancelled, or successful ones of a release pull request); successful `a38 pr event` runs; sweep |
 | `release-source-branch.yml` (`Release source branch`)                                                             | control   | only the release pull requests                                                                                                                                                                                                                                                                                 |
+| `release-gate-main.yml` (`Release gate (main)`)                                                                   | control   | only the release pull request into `main`, a release record comment on a pull request titled `Release: staging -> main`, a heavy suite started by hand on `staging` that completed, a sweep every 15 minutes, and by hand; sets the commit status `Release gate (main)` (no checkout, seconds)                 |
 | `codeql.yml`, `pr-review-bot.yml`, `handbook-check.yaml`, `visual.yml`, `visual-update.yml`, `full-stack-e2e.yml` | heavy     | never; by hand only                                                                                                                                                                                                                                                                                            |
 | `auto-release-pr.yaml`                                                                                            | control   | never; `push` of `develop` and `staging`                                                                                                                                                                                                                                                                       |
 | `dev.yml`, `stg.yml`, `handbook-deploy.yaml`                                                                      | deploy    | never; `push` of their branch                                                                                                                                                                                                                                                                                  |
@@ -557,7 +681,8 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Build and test`           | summary of the three parts above (the required check)                                                                                                                                                                                         |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (2m9s for the mutation proof alone, run one after another in a 4-CPU work VM)                   |
+| `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
 request, and on every push to `develop`, `staging` and `main`. `labeled` and `ready_for_review` start nothing. A
@@ -635,13 +760,15 @@ request:
 
 The runs that are no pull-request runs go on:
 
-- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within about 8 minutes, Lint and
+- on a push to `develop`, `staging` or `main`: PR CI for that commit (Build and test within 9 minutes, Lint and
   Markdown format about 2 minutes), the deploy of `develop` or `staging` (`dev.yml`, `stg.yml`: verify and the two
   builds side by side with 6-minute limits, then a deploy with a 3-minute limit; `handbook-deploy.yaml` on handbook
   changes of `develop`, about 1 to 2 minutes plus a smoke of at most 4 minutes) and, for `develop` and `staging`,
   `auto-release-pr.yaml` (under 30 seconds); `prd.yml`, the deploy of `main`, is disabled on GitHub and starts on no
   push (see [Production rollout](#production-rollout));
 - the sweep of `dfx pr guard` twice an hour (`17,47 * * * *`; under 2 minutes per open pull request, limit 45 minutes);
+- the sweep of the release gate every 15 minutes (`4,19,34,49 * * * *`; seconds, it judges only the open release pull
+  request `staging` -> `main`);
 - a push of a branch and a closed pull request start the cancellers, which take no runner.
 
 **Heavy suites**, by hand only (see [Tests on demand](#tests-on-demand)): full-stack E2E (`full-stack-e2e.yml`),
@@ -651,7 +778,11 @@ required check.
 
 **Control workflows** build and test nothing: `a38-pr-event.yml`, `a38-guard.yml` (serialized per head by design;
 the sweep has its own group), `release-source-branch.yml`, `auto-release-pr.yaml` (one run at a time with
-`cancel-in-progress: false`, so two pushes never open two release pull requests) and the gate.
+`cancel-in-progress: false`, so two pushes never open two release pull requests), `release-gate-main.yml` (one
+judgement at a time per pull request number in a job-level group with `cancel-in-progress: false` and no workflow-level
+group, so a skipped run of another comment never cancels or holds a judgement, and a run without a number gets a group
+of its own; see [Test and review protocol](#test-and-review-protocol))
+and the gate.
 
 **Deploy workflows** (`dev.yml`, `stg.yml`, `prd.yml`, `handbook-deploy.yaml`) are unchanged by this rule. Each keeps
 its own repository-wide group per environment, in which a newer push cancels the older run (newest push wins, so an
@@ -678,7 +809,7 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   comparison fails; its behaviour is proven by running it with bash for `Develop`, `Staging`, a fork and the exact
   release pull requests, and the same for the first step of `Release source branch`), or a light
   job runs on anything but exactly `ubuntu-latest`, or a light part job has `needs`, or the summary job needs anything
-  but exactly `test`, `build-app` and `build-widget`, or when the light
+  but exactly `test`, `build-app`, `build-widget` and `release-gate`, or when the light
   workflow or a light job has `defaults` (a `shell: 'true {0}'` there would neutralise that step), or the workflow `env`
   is not exactly `NODE_VERSION: '24.x'`, or a light job has an `env` of its own (an inherited `BASH_ENV`, `ENV`,
   `SHELLOPTS`, `BASHOPTS`, `BASH_FUNC_*` or `PATH` would change what bash runs), or has a later step
@@ -725,6 +856,18 @@ synchronize, reopened]`, `push` of exactly `develop`, `staging` and `main`, and 
   on which runs count for a head; or this section or the baseline update names a decision date; or this list omits
   one of these topics;
 - the gate workflow has a workflow-level concurrency group (a skipped run of another comment would enter it);
+- the release gate `release-gate-main.yml` leaves its rule: the condition of its job `resolve` is not exactly the
+  release gate condition (the release pull request `staging` -> `main` of this repository, a comment that holds a
+  release record or held one before an edit on a pull request titled `Release: staging -> main` by the authors the gate
+  accepts, a heavy suite started by hand on `staging` of this repository, the sweep, or by hand from the default
+  branch), its job `evaluate` runs without a pull request number from `resolve`, its `pull_request` is not filtered to
+  `main`, it has a workflow-level concurrency group, `evaluate` has another group than one per pull request number (and
+  one of its own for a run without a number) or `cancel-in-progress: true`, its permissions are not exactly
+  `permissions: {}`, on `resolve` `pull-requests: read` and on `evaluate` `actions`, `contents`, `issues` and
+  `pull-requests` read and `statuses: write`, it takes its recorders from anything but the repository variable
+  `A38_RELEASE_RECORDERS`, it does not set exactly the status `Release gate (main)`, or it does not require, and run
+  again on the completion of, every heavy suite but `visual-update.yml`; or another workflow than the gate and the pinned
+  `dfx pr guard` (which sets its own A38 status) can write commit statuses, a workflow sets no top-level permissions, or a job of any workflow is named `Release gate (main)`;
 - a workflow's triggers are not exactly its allowlisted set (each event with its branches, branches-ignore, paths,
   types, workflows and cron; a new or widened trigger such as `push` of every branch fails), a workflow outside the list
   starts on anything but `workflow_dispatch` or `workflow_call`, or any workflow starts on `status`, `check_suite`,
@@ -910,6 +1053,17 @@ decision, and it follows the same route as any other deferral above: the
 reviewer grants the exception in writing on the pull request. It is never a
 reason to leave the bug unreported.
 
+## Internal content belongs in DFXswiss/intern
+
+Rule of the owner, verbatim:
+
+> interne arbeitspläne, und co, das dokumentieren wir alles im intern repo.
+> die anderen 7 repos sollen nur das beinhalten was wirklich in dieses repo gehört und sollen nur die ist situation abbilden. keine historie, keine "geplant" und so
+
+In English: Internal work plans, roadmaps, audits and similar are documented only in the private repository [DFXswiss/intern](https://github.com/DFXswiss/intern). This repository contains only what belongs to it and describes only the current state: no history, no "planned"/roadmap/TODO content.
+
+This section is the single allowed mention of a private repository in this repository.
+
 ## Local development against STG
 
 Running the app on localhost against the hosted STG API (`npm run start:stg`) is allowed, including the passkey
@@ -1002,7 +1156,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.11 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.19 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1023,8 +1177,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
      random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
      Required, because the invitation must be found again from the link to the first sign-in, before any account
-     exists; the device deletes the key after the sign-in, and whether the invitation was redeemed is an answer of the
-     DFX API.
+     exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
+     invitation was redeemed is an answer of the DFX API.
    - The app-shell cache of [Installable app](#installable-app) (Cache Storage `dfx-app-shell-<build>` and
      `dfx-app-static`, switch `pwaAppShell`): the files of the app's own build only, never an API answer. Required,
      because the web app must start without internet.
@@ -1036,7 +1190,8 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
 
 5. The wallet works offline with the last state it received from wallet-api, as a display cache only: one entry for
    the open wallet in the IndexedDB store `dfx-wallet`, with exactly what the wallet shows from wallet-api answers and
-   the time of that sync; no key, seed, session token or input of the user. Offline it shows that state read-only with
+   the time of that sync (of the history, only the list that shows: the merged history or the Bitcoin history, never
+   both, and no transaction or entry id); no key, seed, session token or input of the user. Offline it shows that state read-only with
    a visible line `Zuletzt synchronisiert am <date and time>` in every language of the app, and nothing can be
    changed or sent. wallet-api stays the only source of truth: every successful sync replaces the entry, and it is
    deleted on logout and lock and whenever the lock rules or the end of the reload entry close the wallet, so a locked
@@ -1097,12 +1252,18 @@ the user opens (for example a transaction on a block explorer) are not calls.
 There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
 sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
-fees, the blocklist) never comes through the DFX API, only from wallet-api.
+fees, the blocklist) never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
+the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
+that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
+`docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
+The grant happens once, at that existing DFX login, while wallet-api has no link of the wallet (`linkDfxAccountAtLogin` in
+`passkey-business.ts`, `sessionHistoryGrant` in `passkey-dfx-account.ts`): no second login and no consent screen of its own.
+The wallet never reads the DFX history itself; wallet-api's sync service does.
 
 There is a second named exception, for the hardware wallets and drawn as narrowly: Trezor Connect. It is allowed only
 inside the separate device transport module `src/hardware/`, where the Trezor signer of `@dfx.swiss/wallet/hardware`
-loads it. Trezor Connect runs in a popup of `connect.trezor.io`, which talks to the device, and makes its own backend
-calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
+loads it. Trezor Connect runs every call in Trezor Suite (the desktop app, or Suite Web in a popup), which talks to the
+device, and makes its own backend calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
 balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
 transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
 
@@ -1126,8 +1287,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
 `passkey-guard.ts` the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a
 Web Lock of this browser, no service), and
-`passkey-dfx-account.ts` what the DFX login needs (`useAuthContext`, `useSessionContext`, `WalletType`,
-`useWalletContext`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
+`passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
+`WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
 `DeviceTransportError`, `DEVICE_ERROR_TEXT`, `accountKey` and the platform check of `platform-support.ts`), and the
 wallet files read a feature switch through `FeatureFlags`. That module is device transport only: its signers open the
@@ -1491,7 +1652,7 @@ Compliance and lower. Prefer Fail or Reset so the automatic AML pipeline can re-
 ### Real tests
 
 Every function of the website is covered by a real test. A function without
-that test is not done. Reviewers enforce this with [REVIEW.md](REVIEW.md).
+that test is not done.
 
 A real test performs the function the way a visitor does. It uses the real
 frontend, this service's real API, and this service's real database. It starts
@@ -1515,13 +1676,11 @@ them does not by itself reject the pull request. They do not cover the
 website function.
 
 A pull request that adds or changes a website function is rejected unless the
-same pull request contains a real test of that function and that test has run.
+same pull request contains a real test of that function.
 A pull request that adds a fake test, or that presents a fake test as the
 coverage of a website function, is rejected. Removing a fake test is allowed.
-A green check that did not run the real test does not satisfy this rule. The
-full-stack harness runs on demand: start the Full-stack E2E workflow with the
-pull request as override (see [Tests on demand](#tests-on-demand)) and link the
-green run in the pull request. A function this pull request does not touch is not
+The full-stack harness runs on demand (see [Tests on demand](#tests-on-demand)).
+A function this pull request does not touch is not
 an excuse to add a fake test, and a fake test that already exists does not
 count as the real test of a function this pull request changes.
 
@@ -1598,6 +1757,149 @@ that. The merger
 does not click Approve and run workflows. Do not ask a maintainer to approve
 workflow runs.
 
+### Test and review protocol
+
+This repository follows the A38 test and review protocol of the core repositories of DFX, defined in
+[DFXswiss/agent `docs/a38.md`, "Test and review protocol"](https://github.com/DFXswiss/agent/blob/1b72cc376872b26da45aa2c7dd8deb73d7aa9293/docs/a38.md#test-and-review-protocol)
+(ADR-1065 there). The protocol complements the [CI start rule](#ci-start-rule) and replaces none of it: no CI before
+Review 1, and heavy suites only by hand. This is this repository's row of it.
+
+- **Stage 1, feature pull request into `develop`.** After the Review 1 comment of the head the light checks of PR CI
+  run (`Lint and Markdown format`, and `Build and test` with `Unit tests`, `Build app`, `Build widget` and
+  `Release gate tests`). `Unit tests` runs every Jest test the change touches, selected fail-closed by the step "Determine test scope" of `pr.yml`: Jest
+  `--findRelatedTests` on the changed files under `src/` and `functions/`, together with every test of
+  `scripts/checks/jest-fs-tests.txt` (the tests that read files through fs, for example source files below `src/`,
+  which Jest's module graph does not see; a missing, empty or unsafe list fails the job, and a change of the list runs
+  the whole suite); the whole Jest suite for an empty change
+  list, an infrastructure change (package manifests, the CRA and craco overrides, `pr.yml`, the build scripts,
+  `src/setupTests.ts`, `src/__mocks__/`), a deleted or renamed source file, an unsafe path name and every changed path
+  that no rule maps (for example `tsconfig.json`, `public/`, `scripts/` or a workflow). Only Markdown files at the root,
+  `docs/`, `e2e/` and `e2e-stack/`, which no Jest test reads, run no Jest test when nothing under `src/` or
+  `functions/` changes. A selector that cannot read the change list fails the job. `scripts/checks/jest-scope.test.mjs`
+  runs that step on real git histories and proves each rule with a mutation; it also fails when a file under `src/` or
+  `functions/` uses fs and is no test on that list, or the list names a file that does not exist or uses no fs. A
+  touched test that is heavy (full-stack
+  E2E, visual) stays by hand.
+- **Stage 2, release pull request `develop` -> `staging`.** Only its PR CI run, as before.
+- **Stage 3, release pull request `staging` -> `main`.** Before every merge, on exactly its head: the light checks of
+  its PR CI run; every heavy suite, each started by hand by a person on `staging` while `staging` is at that head:
+
+  ```sh
+  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
+  gh workflow run visual.yml --repo DFXswiss/app --ref staging
+  gh workflow run codeql.yml --repo DFXswiss/app --ref staging
+  gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
+  gh workflow run handbook-check.yaml --repo DFXswiss/app --ref staging
+  ```
+
+  the release review (one review run of the diff between `main` and the head, posted on the release pull request
+  without the A38 review marker, so it is no Review 1 or Review 2 comment); and the Cloudflare security review of the
+  released range. `visual-update.yml` renders baselines and tests nothing, so it is no part of stage 3. A new head needs
+  all of it again.
+
+- **Release records.** The release review and the Cloudflare security review are each recorded in a comment on the
+  release pull request with one line, `kind` `release-review` or `cloudflare-security-review`, `result` `pass` or
+  `fail`, and the full head SHA:
+
+  ```text
+  <!-- A38-RELEASE-RECORD:v1 {"kind":"release-review","head":"<40-character head SHA>","result":"pass"} -->
+  ```
+
+  A record counts only when all of this holds: its comment was never edited (`updated_at` equals `created_at`) and was
+  not posted through a GitHub App (`performed_via_github_app` is null); its poster is a user account (type `User`)
+  listed in the Actions repository variable `A38_RELEASE_RECORDERS` (a JSON array of logins or a comma-separated list;
+  only an admin sets it, and no file of this repository lists recorders); and that account has write, maintain or admin
+  permission on this repository. An unset, empty or malformed variable (one entry that is no login spoils it) lets no
+  record count. Only comments of listed recorders are entries; a comment of anyone else counts for nothing, so no
+  stranger can block a release on this public repository. A recorder's comment is a blocked entry for both kinds when
+  it was edited or posted through an App, whatever it says now ("edited record - post a new record comment": the API
+  shows no earlier body, so an edit may have removed or broken a `fail` record); when not every mention of the marker is
+  an exact, well-formed record (no JSON object, an unknown kind, a result other than `pass` or `fail`, or a head that is
+  no 40-character SHA: "malformed record - post a new record comment"); or when it holds a record together with the A38
+  review marker `<!-- A38-REVIEW:v1 -->` ("record in a review comment - post a new record comment"; a release record
+  belongs in a comment of its own). Otherwise each of its well-formed records for the head is a `pass` or `fail` entry
+  of its kind; a well-formed record of another head is ignored. Per kind only each recorder's newest entry counts, so a
+  recorder corrects their own record, or lifts their own block, with a newer clean record; another recorder's record
+  never does. The kind passes only when no recorder's newest entry is `fail` or blocked and at least one is `pass`:
+  post a new comment instead of editing one. Heavy runs count only when started by hand (`workflow_dispatch`) in this
+  repository: a `pull_request` run at the same commit runs its base's workflow file and never counts. Of the counted
+  runs of a suite at the head only the newest decides (by the start of its latest attempt, then by id): a failed or
+  cancelled newest run fails the suite and no older success counts, and while any counted run, also a re-run, is
+  queued or running the suite fails until it ends. A new successful run, or a successful re-run, replaces a failed
+  one. Residuals: a
+  `fail` record deleted by its recorder or by an account with issues write leaves no trace in the API, so any `pass`
+  then counts; and an edit within the same second as the comment's creation is invisible (`updated_at` has a
+  resolution of one second); the gate cannot see either.
+
+- **Enforced by** the workflow `release-gate-main.yml`. It sets the commit status `Release gate (main)` on the head of
+  the release pull request: `success` only when, for exactly that head, every heavy suite of stage 3 has a successful
+  run started by hand in which every job succeeded (a skipped job is no evidence, and no heavy suite of this repository
+  has a skip it proves legitimate). The full-stack E2E counts only on branch `staging` without an override but
+  `app` = the head: its run name is `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or
+  `app <head>`), and its summary job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>,
+front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
+  name is `PR Review Bot #<number> into main`. And a release review record and a Cloudflare security review record
+  count as passed. Otherwise it sets `failure` naming what is missing, and `error` when a run stops on an error while
+  it judges. Every description is cut to the 140 characters GitHub keeps, and a status is posted only when its state or
+  that text differs from the newest status of the context on the commit, so the sweep never re-posts the same verdict
+  (GitHub keeps at most 1000 statuses per commit). On a `pull_request` event the job never ends green without a passing
+  judgement: it fails when the gate fails, when the head moved since the event, and when the pull request is closed,
+  not into `main` or no release pull request by a case-sensitive comparison. It judges
+  again when the release pull request gets a new head, when a comment that holds a record, or held one before an edit,
+  is posted, edited or deleted, when a heavy suite started by hand on `staging` completes (its pull request, or else the
+  open release pull request found through the API), every 15 minutes in a sweep that catches every other change, and by
+  hand from the default branch (`gh workflow run release-gate-main.yml --repo DFXswiss/app --ref develop -f
+pr=<number>`; a dispatch on any other ref judges nothing). It judges one run at a time per pull request number, for
+  every trigger; a run that judges nothing gets a concurrency group of its own. It starts no heavy suite itself. The
+  required check of `main` is that status, never a job: a pull request into `main` that is no release pull request
+  never gets the status and stays unmergeable. `scripts/checks/release-gate.test.mjs` runs its scripts against a stub
+  of the GitHub API and proves each condition with a mutation. The light checks of stage 3 are the required checks
+  `Lint and Markdown format` and `Build and test` of `main` beside it; `Build and test` alone would not do, since it is
+  skipped, and so counts as passed, on a pull request into `main` that is no release pull request, while the missing
+  status keeps such a pull request out. Until an admin of the repository sets the settings below, the person who
+  merges checks all of it on the head.
+- **Forged statuses.** Any account that can push a branch to this repository can add a workflow on that branch (with a
+  `pull_request` or `push` trigger) that posts the status `Release gate (main)` as `success` with the token of GitHub
+  Actions, so with the same source as the gate. `scripts/checks/ci-start-rule.test.mjs` fails every workflow but the
+  gate and the pinned `dfx pr guard` that can write commit statuses, but it sees only the files of the branch it runs on. Against a forged status the
+  admin settings below require, besides the status with the source GitHub Actions, a ruleset "Require workflows to pass"
+  pinned to `.github/workflows/release-gate-main.yml` on the default branch: on every `pull_request` event of the release
+  pull request into `main` (release pull requests keep their checks without Review 1) that run judges from the reviewed
+  file, and its job fails while stage 3 does not hold, so the verdict is carried by that run, not by a status anyone
+  could post. Where that ruleset is not available, the gate does not hold against a forged status. One gap stays: on a
+  pull request into `main` that is no release pull request the gate's jobs are skipped (the CI start rule allows no
+  runner there before Review 1), and a required workflow whose jobs are all skipped counts as passed, so such a pull
+  request with a forged status is held only by the rule that only a person merges into `main`. `Release source branch`
+  does not close it either: its job runs only for the release pull requests and is skipped, so counts as passed, on
+  every other pull request into `main` (see [Branches and environments](#branches-and-environments)). Closing it needs the
+  owner's narrow exception named under [Branches and environments](#branches-and-environments): a fail-closed run of
+  seconds for every pull request into `main`. The one exception is a branch of this repository named like `staging` in
+  another case (`Staging`): GitHub's job conditions compare case-insensitively, so the gate's jobs run for its pull
+  request into `main`, and the job `evaluate`, which compares case-sensitively, fails that run instead of ending green.
+  A second gap: the required run judges at its `pull_request` event (and
+  fails when the head moved since). A change after that run passed - a `fail` record, an edited record of a recorder,
+  a deleted record - turns the head red only through the status, which is forgeable as above; the gate starts no
+  workflow and so does not re-run the required run. Before merging, the person who merges re-runs the required run of
+  the head, or checks its records and status.
+- **Admin settings of `main`** (an admin of the repository sets them; the A38 standard lists them per repository):
+  the required checks `Release gate (main)` (source GitHub Actions), `Lint and Markdown format` and `Build and test`;
+  a ruleset "Require workflows to pass" with `.github/workflows/release-gate-main.yml` of the default branch; a pull
+  request before every merge, without bypass and without force pushes; and the repository variable
+  `A38_RELEASE_RECORDERS` with the people who may record a release review or a Cloudflare security review. The
+  release automation opens the release pull request with `GITHUB_TOKEN`, and neither that nor a push made with
+  `GITHUB_TOKEN` starts a workflow: the first head of a release pull request, and every head the automation pushes, has
+  no `pull_request` run of the gate, neither its own nor the one the ruleset requires, and so nothing to re-run. A
+  person therefore first closes and reopens the release pull request (or pushes a new commit to `staging` as a
+  person), which starts that run: a workflow that a ruleset requires runs only on `opened`, `synchronize` and
+  `reopened`, so an edit of the title or the text does not start it. After the heavy runs and the records of the head
+  are in, the person re-runs that run. The status itself follows by the other triggers above (comments, heavy runs, the sweep).
+- **Limits.** CodeQL and the review bot end green even with findings: `codeql.yml` uploads its alerts to code
+  scanning and does not fail on them, and `pr-review-bot.yml` runs its checks with `continue-on-error` and only posts
+  them as a comment. A green run of either shows that it ran on the head, not that the head is clean, and the gate
+  cannot tell more. The release review therefore reads their output (the code scanning alerts of the head, the bot's
+  comment on the release pull request) and names it in the release-review record comment; this repository does not
+  change what those suites fail on. Changes to workflow files need a person's review (see [The gate](#the-gate)).
+
 ### Test architecture
 
 `docs/test-architecture.md` describes the test layers this repository owns, with
@@ -1662,10 +1964,10 @@ job runs. A standard PR into `develop` must finish CI in under 10 minutes
 wall-clock. In fact every run that a pull request or a pull-request comment
 starts finishes in under 10 minutes: each of its jobs has `timeout-minutes` of
 9 or less, and jobs that run one after another share those 9 minutes. Build
-and test is three jobs that run side by side, each on its own runner: Unit
-tests, Build app and Build widget (7 each). The required check
+and test is four jobs that run side by side, each on its own runner: Unit
+tests, Build app and Build widget (7 each) and Release gate tests (8). The required check
 `Build and test` is the summary job after them (1); it passes only when all
-three succeeded, so a failed, cancelled or skipped part fails it. Its condition is
+four succeeded, so a failed, cancelled or skipped part fails it. Its condition is
 `!cancelled()` together with the light gate of the CI start rule: it runs after a
 failed part (and fails), but when the run itself is cancelled, for example by a
 newer commit, it ends cancelled instead of leaving a red check (`always()` did
@@ -1724,8 +2026,7 @@ for it rather than discovering it in review.
 The Playwright specs under `e2e/` render the app and compare screenshots with
 the committed baselines in `e2e/screenshots/baseline/`. The comparison runs in
 GitHub Actions on demand (`.github/workflows/visual.yml`, see
-[Tests on demand](#tests-on-demand)): a pull request that changes a screen
-starts it on its branch and links the green run. A difference or a missing
+[Tests on demand](#tests-on-demand)) on the branch it is started for. A difference or a missing
 baseline fails the run, and the `visual-diff-*` artifact of the run holds the
 expected, actual and diff images. The lint job of the light checks (see
 [CI start rule](#ci-start-rule)) still checks that every passkey wallet state has its committed baseline.
@@ -1903,6 +2204,12 @@ keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyVa
   passkey;
 - for a password wallet: nothing of its seed. Its reload goes on as after its passkey sign-in: the data key the device
   kept ("Keep the wallet unlocked"), otherwise the password step.
+
+Beside the entry, and only while it exists and the switch `walletOfflineView` is on (for a password wallet only while
+"Keep the wallet unlocked on this device" is kept; without it nothing is written and a copy written before goes at
+the next sync or sweep), the display copy of the offline view is kept in the same store (`wallet-display-cache` / `current`) and removed with the entry; without a valid entry
+of its account it is removed at the start of the app (with a reload marker) or when the wallet entry loads. What it
+holds and when it goes is in [The device never stores wallet data](#the-device-never-stores-wallet-data).
 
 Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output. A
 restore of a PRF wallet asks wallet-api for the secret after the token check; a refusal (a 4xx other than 408 and 429,
@@ -2233,7 +2540,7 @@ starts them, or an agent on a person's explicit order: never on a pull request,
 a push, a label, ready for review, `workflow_run` or a schedule, and they create
 no required check on a pull request, no commit status and no deployment. Start
 them on the branch you want to test (GitHub: Actions -> the workflow -> Run
-workflow, or `gh workflow run`) and link the run in the pull request.
+workflow, or `gh workflow run`).
 
 | Suite                    | Workflow                                                                         | Start it                                                                                                              |
 | ------------------------ | -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -2287,7 +2594,7 @@ Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
 
 A pull request that adds or changes a website function must add or update the
-real test of that function in this harness, and that test must have run. See
+real test of that function in this harness. See
 [Real tests](#real-tests). Opening the route, or injecting a finished session,
 does not meet that rule.
 
@@ -2328,8 +2635,8 @@ therefore gets its real test in this harness like any other website function
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts` and
-`passkey-custom-fee.spec.ts`;
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

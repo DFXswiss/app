@@ -1,6 +1,7 @@
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
+import { DFX_REASON_TEXTS, DFX_STATE_TEXTS } from '../components/home/wallet/passkey-business';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -108,6 +109,9 @@ const addedHomeKeys = [
   'This passkey will no longer open the wallet. This cannot be undone.',
   'You confirm one last time with this passkey.',
   'I understand that this cannot be undone.',
+  'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.',
+  'Show recovery words now',
+  'This is now your only passkey. Read the warning and confirm again.',
   'Cancel',
   'Block',
   'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
@@ -447,6 +451,19 @@ it('no longer mentions a Safe key the Bitcoin-only passkey wallet does not have'
     for (const [key, value] of Object.entries(messages)) {
       expect(key).not.toMatch(/Safe key/);
       expect(value).not.toMatch(/Safe-Schlüssel|clé du Safe|chiave del Safe/);
+    }
+  }
+});
+
+// The entry page of the merged history shows the DFX state and reason in the texts of the app's transaction screen
+// (screens/payment); each one it can show needs a translation there.
+it('translates every DFX state and reason text of the history entry page in German, French and Italian', () => {
+  const texts = [...Object.values(DFX_STATE_TEXTS), ...Object.values(DFX_REASON_TEXTS)];
+  for (const messages of [de['screens/payment'], fr['screens/payment'], italian['screens/payment']]) {
+    const payment = messages as Record<string, string>;
+    for (const text of texts) {
+      expect([text, typeof payment[text]]).toEqual([text, 'string']);
+      expect(payment[text].trim()).not.toBe('');
     }
   }
 });
