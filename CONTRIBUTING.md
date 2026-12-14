@@ -53,20 +53,31 @@ tests:
   SumSub, screening and compliance services such as Dilisense and Scorechain,
   exchanges, blockchain nodes, pricing, and every other outbound integration.
   "The provider is switched off in the test environment" is not a mock; a
-  disabled provider leaves the function untested. This covers the test suites
-  and the deployed test environments Develop and Staging alike (owner decision
-  of 2026-12-14, in the owner's words: "Das sollte klar als Regel definiert
-  sein, dass es auf Staging und Develop mit Mocks abgedeckt wird. Alles, was
-  wir mit Tests abdecken können, wird mit Tests abgedeckt. Externe Anbieter wie
-  Banken, die werden mit Mocks abgedeckt."). No function may be off on Develop
-  or Staging because an external provider is absent: there every external
-  provider must be covered by a mock or a simulator, so that every flow can be
-  simulated completely, and whatever can be covered by tests must be covered
-  by tests. A non-production host must never reach a real provider with real
-  effect, and never a mainnet; Production must never reach a mock or a
-  simulator. This rule does not decide whether a public test network or a
-  provider's sandbox counts as a simulator or as a real provider; the owner
-  decides that. For this app:
+  disabled provider leaves the function untested.
+
+  Owner decision of 2026-12-14, in the owner's words: "Externe Anbieter wie
+  Banken und Mails müssen mittels Mocks abgedeckt werden, so dass man alles
+  vollständig simulieren kann." and "Das sollte klar als Regel definiert sein,
+  dass es auf Staging und Develop mit Mocks abgedeckt wird. Alles, was wir mit
+  Tests abdecken können, wird mit Tests abgedeckt. Externe Anbieter wie Banken,
+  die werden mit Mocks abgedeckt." (external providers such as banks and mail
+  must be covered by mocks, so that everything can be simulated completely; it
+  should be defined clearly as a rule that Staging and Develop are covered with
+  mocks; whatever can be covered by tests is covered by tests; external
+  providers such as banks are covered with mocks). So on Staging and Develop,
+  too, external providers are covered by mocks, so that everything can be
+  simulated completely, and whatever can be covered by tests is covered by
+  tests.
+
+  Interpretation, by the session that wrote this extension down (the owner may
+  correct it):
+  - This bullet covers the test suites and the deployed test environments
+    Develop and Staging alike. No function may be off on Develop or Staging
+    because an external provider is absent. A simulator counts as a mock.
+  - A non-production host must never reach a real provider with real effect,
+    and never a mainnet; Production must never reach a mock or a simulator.
+  - Whether a public test network or a provider's sandbox counts as a simulator
+    or as a real provider is not decided here; the owner decides that.
   - The app on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` talks to the API of
     the same environment (`scripts/build.sh dev` and `stg`). That API is an
     internal service of the environment, not an external provider; the
@@ -79,8 +90,8 @@ tests:
     browser.
   - The simulated bank payment and payout of the test hosts stay as
     [The DFX feature configuration model](#the-dfx-feature-configuration-model)
-    describes them, with the owner's decision still open there; this rule does
-    not decide it.
+    describes them, with the owner's decision still open there; this
+    interpretation does not decide it.
   - Once every external provider is mocked on Develop and Staging, no feature
     switch needs to differ between `stg.json` and `prd.json` for want of a
     provider (see
@@ -106,9 +117,9 @@ person can see needs the owner's order:
   sandbox is set by that API.
 - Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map tiles
   (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
-  from the real services in every build.
-- Geolocation: the KYC screen asks the real geolocation service
-  (`src/hooks/geo-location.hook.ts`) in every build.
+  from the real services in every build whenever a payment page shows the map.
+- Geolocation: wherever the KYC screen uses `src/hooks/geo-location.hook.ts`,
+  it asks the real geolocation service, in every build.
 - Tests: Jest and the full-stack harness mock their providers; whether every
   visual and full-stack case blocks every third-party host of the browser has
   not been checked.
