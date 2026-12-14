@@ -249,6 +249,21 @@ test.describe('Staff hardware-key login', () => {
     await waitForPath(page, '/', 'a customer has no staff area to open');
   });
 
+  // A bookmark of the staff sign-in, or a session that ran out: the page sends the visitor to the login, and the login
+  // shows. Before the fix the redirect handed React Router 7's Promise to React as effect cleanup, and the login page
+  // ended on the error page ("destroy is not a function", production 2026-12-14).
+  test('/hardware-key without a session opens the login page, not the error page', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+
+    await page.goto('/hardware-key');
+
+    await waitForPath(page, '/login', 'a visitor without a session signs in first');
+    await expect(page.getByRole('heading', { name: 'Log in to DFX' })).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText('Oh, sorry, something went wrong')).toHaveCount(0);
+    expect(pageErrors, 'the way to the login throws nothing').toEqual([]);
+  });
+
   test('/hardware-key proves a staff member through the helper by itself and opens the staff area', async ({
     page,
   }) => {
