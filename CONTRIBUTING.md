@@ -291,8 +291,8 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
   `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
-  On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
-  configuration pull request switches it on. While it is off and the API requires the proof, staff requests are
+  Its value per environment is in `src/config/features/`; the full-stack and visual cases of the staff sign-in run
+  with the test switch set `test.json`, where it is on. While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
 - `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
   off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
@@ -462,8 +462,8 @@ changing what a person can see needs the owner's order.
   home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
   a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
   flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
-  Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
-  owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
+  Recommendation: a switch `passkeyWallet` in the files (set as the rule for new features says, with Staging and
+  Production as the owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
 - Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
   URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
@@ -2716,7 +2716,8 @@ extension, so registration and login are real WebAuthn ceremonies. A change to a
 therefore gets its real test in this harness like any other website function
 (`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
-the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
+the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
+`stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
