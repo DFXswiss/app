@@ -137,7 +137,7 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await field.fill(String(max + 1));
     await review.getByRole('button', { name: 'Apply' }).click();
     const notice = review.getByTestId('passkey-custom-fee-error');
-    await expect(notice).toHaveText(`Enter a whole number from ${min} to ${max} sat/vB.`);
+    await expect(notice).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`);
     await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
     await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
     await expect(confirm).toBeDisabled();

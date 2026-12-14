@@ -43,7 +43,7 @@ const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate
 const CUSTOM_REVIEW: SendReview = { ...REVIEW, fee: 1692, feeRate: 12 };
 const SENTENCE = 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
 // The line under the Custom field for a text refused on the device, with bounds as wide as the package's.
-const RANGE_1000 = 'Enter a whole number from 1 to 1000 sat/vB.';
+const RANGE_1000 = 'Enter a fee rate from 1 to 1000 sat/vB.';
 
 // wallet-api's refusal of a rate outside its bounds, in the shape of @dfx.swiss/core's ApiException.
 function outOfRange(): Error {
@@ -240,7 +240,7 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(field).toHaveValue('1.5');
     expect(confirmButton()).toBeDisabled();
     fireEvent.keyDown(field, { key: 'Enter' });
-    expect(await screen.findByText('Enter a whole number from 1 to 45 sat/vB.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter a fee rate from 1 to 45 sat/vB.')).toBeInTheDocument();
     expect(send).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(/^Custom$/);
     // The payment summary stays.
@@ -414,7 +414,7 @@ describe('the custom fee rate on "Check the payment"', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     // No request to wallet-api: the device knows the bounds.
-    const range = 'Enter a whole number from 1 to 10 sat/vB.';
+    const range = 'Enter a fee rate from 1 to 10 sat/vB.';
     expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(range);
     expect(send).toHaveBeenCalledTimes(1);
     expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
@@ -515,14 +515,17 @@ describe('the custom fee rate on "Check the payment"', () => {
     await waitFor(() => expect(decisions).toEqual([false, true]));
   });
 
+  // What a valid rate is decides customFeeRate alone; this checks only the bounds, also fractional ones.
   it('checks a custom rate against the bounds the device knows', () => {
     expect(applicableCustomFeeRate('5', { min: 1, max: 10 })).toBe(5);
     expect(applicableCustomFeeRate('10', { min: 1, max: 10 })).toBe(10);
+    expect(applicableCustomFeeRate('1', { min: 1, max: 10 })).toBe(1);
     expect(applicableCustomFeeRate('100', { min: 1, max: 10 })).toBeUndefined();
     expect(applicableCustomFeeRate('2', { min: 3, max: 10 })).toBeUndefined();
-    expect(applicableCustomFeeRate('2.5', { min: 1, max: 10 })).toBeUndefined();
-    expect(applicableCustomFeeRate('100')).toBe(100);
-    expect(applicableCustomFeeRate('1001')).toBeUndefined();
+    expect(applicableCustomFeeRate('5', { min: 4.5, max: 5.5 })).toBe(5);
+    expect(applicableCustomFeeRate('5', { min: 5.1, max: 10 })).toBeUndefined();
+    expect(applicableCustomFeeRate('abc', { min: 1, max: 10 })).toBeUndefined();
+    expect(applicableCustomFeeRate('7')).toBe(7);
   });
 
   it('hides the fee choice after a refused choice, as before the switch', async () => {

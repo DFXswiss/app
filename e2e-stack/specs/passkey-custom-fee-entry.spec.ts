@@ -149,7 +149,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
       // Refused at the field; the payment at Normal stays on the review and cannot be confirmed.
-      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a whole number from 1 to ${max} sat/vB.`, {
+      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from 1 to ${max} sat/vB.`, {
         timeout: 30_000,
       });
       await expect(notice).toHaveCount(0);

@@ -84,8 +84,9 @@ export function customFeeRate(entry: string): number | undefined {
   return isAllowedCustomFeeRate(rate) ? rate : undefined;
 }
 
-// The rate Apply sends for the text of the Custom field once it is also within wallet-api's bounds where the device
-// knows them (SendFees.custom); undefined for a text Apply refuses at the field without asking wallet-api.
+// The rate Apply sends for the text of the Custom field: a valid rate (customFeeRate, which alone parses the text)
+// that is also within wallet-api's bounds where the device knows them (SendFees.custom), compared as numbers, so
+// fractional rates and bounds work too; undefined for a text Apply refuses at the field without asking wallet-api.
 export function applicableCustomFeeRate(entry: string, bounds?: { min: number; max: number }): number | undefined {
   const rate = customFeeRate(entry);
   if (rate === undefined || (bounds !== undefined && (rate < bounds.min || rate > bounds.max))) return undefined;
@@ -167,8 +168,9 @@ const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
 // walletCustomFee); it describes the disabled Confirm and send.
 export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
 // Under the Custom field for a text Apply refuses on the device (applicableCustomFeeRate), with the bounds it checked.
-// One short line, so the review with its payment summary still fits a 1280×720 desktop.
-export const CUSTOM_FEE_RANGE_ERROR = 'Enter a whole number from {{min}} to {{max}} sat/vB.';
+// It names no number format (customFeeRate decides what a rate is). One short line, so the review with its payment
+// summary still fits a 1280×720 desktop.
+export const CUSTOM_FEE_RANGE_ERROR = 'Enter a fee rate from {{min}} to {{max}} sat/vB.';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -1280,9 +1282,10 @@ export function PasskeySendPanel({
     setCustomOpen(true);
   }
 
-  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Any other text, and a rate
-  // outside wallet-api's bounds where the device knows them, is refused at the field without a request; the review keeps
-  // the payment of the last valid rate. A rate wallet-api still refuses ends at the field as well (prepareSend).
+  // Apply prepares again with the typed rate (customFeeRate), as a change of the fee does. A text that names no rate,
+  // and a rate outside wallet-api's bounds where the device knows them, is refused at the field without a request; the
+  // review keeps the payment of the last valid rate. A rate wallet-api still refuses ends at the field (prepareSend).
+  // Without bounds of wallet-api the line names the package's (1 to CUSTOM_FEE_RATE_MAX).
   function applyCustom(): void {
     if (!hasCustomFeeEntry(customEntry)) return;
     const rate = applicableCustomFeeRate(customEntry, fees?.custom);
