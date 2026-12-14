@@ -192,6 +192,7 @@
     "ZIP code": "PLZ",
     "City": "Ort",
     "Country": "Land",
+    "Please select a country from the list": "Bitte wähle ein Land aus der Liste",
     "Email address": "E-Mail Adresse",
     "example@mail.com": "beispiel@mail.de",
     "Website": "Website",

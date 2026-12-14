@@ -75,7 +75,7 @@ interface FormData {
   recipientHouseNumber: string;
   recipientZip: string;
   recipientCity: string;
-  recipientCountry: Country;
+  recipientCountry?: Country | null; // null: the field was cleared or holds a text that names no country
   recipientPhone: string;
   recipientEmail: string;
   recipientWebsite: string;

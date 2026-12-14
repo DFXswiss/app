@@ -235,8 +235,10 @@ jest.mock('@dfx.swiss/react-components', () => {
     placeholder,
     rules,
     error,
+    unmatchedMessage,
   }: any) {
     const [open, setOpen] = useState(false);
+    const [text, setText] = useState('');
     // Mirrors the real component: disabled with nothing meaningful to pick from, unless the
     // caller opts in via forceEnable.
     const isDisabled = disabled || ((items ?? []).length <= 1 && !forceEnable);
@@ -249,17 +251,22 @@ jest.mock('@dfx.swiss/react-components', () => {
           'div',
           { 'data-testid': `${name}-search-dropdown` },
           label ? React.createElement('label', null, label) : null,
-          // Mirrors the text input of the real component: a typed or autofilled text selects the one item that
-          // matchFunc accepts, and leaves the value unchanged otherwise.
+          // Mirrors the text input of the real component: an autofilled text selects the one item that matchFunc
+          // accepts; any other text sets the value to null and shows unmatchedMessage, an empty text sets null without it.
           React.createElement('input', {
             'data-testid': `${name}-search`,
             autoComplete: 'country',
             disabled: isDisabled,
             onChange: (e: any) => {
-              const matches = (items ?? []).filter((item: any) => matchFunc?.(item, e.target.value));
-              if (matches.length === 1) onChange(matches[0]);
+              const typed = e.target.value;
+              setText(typed);
+              const matches = (items ?? []).filter((item: any) => matchFunc?.(item, typed));
+              onChange(matches.length === 1 ? matches[0] : null);
             },
           }),
+          value === null && text.trim()
+            ? React.createElement('p', { 'data-testid': `${name}-unmatched` }, unmatchedMessage)
+            : null,
           React.createElement(
             'button',
             {
@@ -1577,6 +1584,7 @@ describe('TransactionRefund country autofill', () => {
     const button = screen.getByRole('button', { name: 'Confirm refund' });
     expect(button).toBeEnabled();
     expect(screen.getByTestId('creditorCountry-trigger')).toHaveTextContent('Select...');
+    expect(screen.getByTestId('creditorCountry-unmatched')).toHaveTextContent('Please select a country from the list');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     await act(async () => {

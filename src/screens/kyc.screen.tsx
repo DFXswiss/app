@@ -1030,7 +1030,8 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
     });
   }, [selectedAccountType]);
 
-  // a late location or country list only fills an empty country; it never resets what the customer entered
+  // a late location or country list only fills a country the customer never touched; it never resets what the customer
+  // entered, also not a cleared field or a text that names no country (the country field leaves both null)
   useEffect(() => {
     if (!selectedAccountType) return;
 
@@ -1040,7 +1041,7 @@ function PersonalData({ rootRef, mode, code, isLoading, step, onDone, onBack }: 
   }, [countryCode, allowedCountries, allowedOrganizationCountries]);
 
   function fillEmptyCountry(name: 'address.country' | 'organizationAddress.country', country?: Country) {
-    if (country && !getValues(name)) setValue(name, country, { shouldValidate: true });
+    if (country && getValues(name) === undefined) setValue(name, country, { shouldValidate: true });
   }
 
   function onSubmit(data: KycPersonalData) {

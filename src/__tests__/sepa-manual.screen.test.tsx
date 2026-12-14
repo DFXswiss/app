@@ -85,20 +85,32 @@ jest.mock('@dfx.swiss/react-components', () => {
     ),
   );
 
-  // Mirrors the text input of the real StyledSearchDropdown: a typed or autofilled text selects the one item
-  // matchFunc accepts.
-  const StyledSearchDropdown = field(({ name, value, onChange, items, labelFunc, matchFunc }) =>
+  // Mirrors the text input of the real StyledSearchDropdown: an autofilled text selects the one item matchFunc
+  // accepts; any other text sets the value to null and shows unmatchedMessage, an empty text sets null without it.
+  function SearchText({ name, items, matchFunc, unmatchedMessage, onChange }: any) {
+    const [unmatched, setUnmatched] = React.useState(false);
+    return React.createElement(
+      React.Fragment,
+      null,
+      React.createElement('input', {
+        'data-testid': `${name}-search`,
+        onChange: (event: any) => {
+          const text = event.target.value;
+          const matches = items.filter((item: any) => matchFunc(item, text));
+          onChange(matches.length === 1 ? matches[0] : null);
+          setUnmatched(matches.length !== 1 && !!text.trim());
+        },
+      }),
+      unmatched ? React.createElement('p', { 'data-testid': `${name}-unmatched` }, unmatchedMessage) : null,
+    );
+  }
+
+  const StyledSearchDropdown = field(({ name, value, onChange, items, labelFunc, matchFunc, unmatchedMessage }) =>
     React.createElement(
       'div',
       null,
       React.createElement('output', { 'data-testid': `${name}-value` }, value ? labelFunc(value) : ''),
-      React.createElement('input', {
-        'data-testid': `${name}-search`,
-        onChange: (event: any) => {
-          const matches = items.filter((item: any) => matchFunc(item, event.target.value));
-          if (matches.length === 1) onChange(matches[0]);
-        },
-      }),
+      React.createElement(SearchText, { name, items, matchFunc, unmatchedMessage, onChange }),
     ),
   );
 
@@ -232,6 +244,20 @@ describe('SepaManualScreen', () => {
   it('uploads without a country when none is selected', async () => {
     render(<SepaManualScreen />);
     await fillRequired();
+
+    await upload();
+
+    expect(mockBuildCamt053Xml).toHaveBeenCalledWith(expect.objectContaining({ country: undefined }));
+  });
+
+  it('shows the hint for a country text that names none and uploads without a country', async () => {
+    render(<SepaManualScreen />);
+    await fillRequired();
+    await act(async () => {
+      fireEvent.change(screen.getByTestId('country-search'), { target: { value: 'Deutschlan' } });
+    });
+    expect(screen.getByTestId('country-value')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('country-unmatched')).toHaveTextContent('Please select a country from the list');
 
     await upload();
 

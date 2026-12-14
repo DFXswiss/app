@@ -54,14 +54,16 @@ jest.mock('@dfx.swiss/react-components', () => ({
     labelFunc,
     filterFunc,
     matchFunc,
+    unmatchedMessage,
   }: {
     name: string;
     items: ReadonlyArray<{ symbol: string; name: string }>;
     labelFunc: (item: { symbol: string; name: string }) => string;
     filterFunc: (item: { symbol: string; name: string }, search: string) => boolean;
     matchFunc: (item: { symbol: string; name: string }, search?: string) => boolean;
+    unmatchedMessage?: string;
   }) => (
-    <div data-testid={`${name}-dropdown`}>
+    <div data-testid={`${name}-dropdown`} data-unmatched-message={unmatchedMessage}>
       {items.map((item) => (
         <span key={item.symbol}>
           {labelFunc(item)}:{String(filterFunc(item, ''))}:{String(filterFunc(item, 'ger'))}:
@@ -199,6 +201,10 @@ describe('ChargebackModal', () => {
     renderModal();
     expect(await screen.findByTestId('creditorCountry-dropdown')).toHaveTextContent(
       'Germany:true:true:true:false:true:false',
+    );
+    expect(screen.getByTestId('creditorCountry-dropdown')).toHaveAttribute(
+      'data-unmatched-message',
+      'Please select a country from the list',
     );
     expect(mockSetValue).toHaveBeenCalledWith('iban', 'DE89370400440532013000');
     expect(mockSetValue).toHaveBeenCalledWith('creditorName', 'Erika Muster');

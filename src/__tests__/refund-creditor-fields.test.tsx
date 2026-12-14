@@ -28,7 +28,7 @@ interface HarnessProps {
 
 function Harness({ errors, showIban, showName }: HarnessProps): JSX.Element {
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const { control, watch } = useForm<{ creditorCountry?: Country }>();
+  const { control, watch } = useForm<{ creditorCountry?: Country | null }>();
   const country = watch('creditorCountry');
 
   return (
@@ -40,7 +40,7 @@ function Harness({ errors, showIban, showName }: HarnessProps): JSX.Element {
         showIban={showIban}
         showName={showName}
       />
-      <output data-testid="country">{country?.symbol ?? ''}</output>
+      <output data-testid="country">{country === null ? 'null' : (country?.symbol ?? '')}</output>
     </div>
   );
 }
@@ -61,15 +61,31 @@ describe('RefundCreditorFields', () => {
       fireEvent.change(countryInput(), { target: { value: text } });
 
       expect(screen.getByTestId('country')).toHaveTextContent('CH');
+      expect(countryInput()).not.toHaveAttribute('aria-invalid', 'true');
+      expect(screen.queryByText('Please select a country from the list')).not.toBeInTheDocument();
     },
   );
 
-  it('selects no country for a text that names none', () => {
+  it('empties the country and shows the translated hint for an autofilled text that names none', () => {
     render(<Harness />);
 
     fireEvent.change(countryInput(), { target: { value: 'Schwei' } });
 
-    expect(screen.getByTestId('country')).toBeEmptyDOMElement();
+    expect(screen.getByTestId('country')).toHaveTextContent('null');
+    expect(countryInput()).toHaveValue('Schwei');
+    expect(countryInput()).toHaveAttribute('aria-invalid', 'true');
+    const hint = screen.getByText('Please select a country from the list');
+    expect(countryInput()).toHaveAttribute('aria-describedby', hint.id);
+  });
+
+  it('replaces the hint with the country once the text names one', () => {
+    render(<Harness />);
+
+    fireEvent.change(countryInput(), { target: { value: 'Schwei' } });
+    fireEvent.change(countryInput(), { target: { value: 'Schweiz' } });
+
+    expect(screen.getByTestId('country')).toHaveTextContent('CH');
+    expect(screen.queryByText('Please select a country from the list')).not.toBeInTheDocument();
   });
 
   it('lists the countries the search finds by any of their names', () => {

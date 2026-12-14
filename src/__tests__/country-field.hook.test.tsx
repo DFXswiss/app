@@ -2,7 +2,9 @@ import { Country } from '@dfx.swiss/react';
 import { renderHook } from '@testing-library/react';
 import { useCountryField } from 'src/hooks/country-field.hook';
 
-const mockSettings: { language?: { symbol?: string } } = {};
+const mockSettings: { language?: { symbol?: string }; translate: (namespace: string, text: string) => string } = {
+  translate: (namespace: string, text: string) => `${namespace}:${text}`,
+};
 
 jest.mock('src/contexts/settings.context', () => ({
   useSettingsContext: () => mockSettings,
@@ -16,6 +18,7 @@ const COUNTRIES = [AT, DE, CH];
 describe('useCountryField', () => {
   beforeEach(() => {
     delete mockSettings.language;
+    mockSettings.translate = (namespace: string, text: string) => `${namespace}:${text}`;
   });
 
   it('labels and sorts by the English name without an app language, whatever the list order', () => {
@@ -70,6 +73,23 @@ describe('useCountryField', () => {
     rerender({ list: [CH] });
     expect(result.current).not.toBe(first);
     expect(result.current.items).toEqual([CH]);
+  });
+
+  it('gives the translated hint for a text that names no country of the list', () => {
+    const { result } = renderHook(() => useCountryField(COUNTRIES));
+
+    expect(result.current.unmatchedMessage).toBe('screens/kyc:Please select a country from the list');
+  });
+
+  it('gives new props when the language changes the hint', () => {
+    const { result, rerender } = renderHook(() => useCountryField(COUNTRIES));
+    const first = result.current;
+
+    mockSettings.translate = (_namespace: string, text: string) => `de:${text}`;
+    rerender();
+
+    expect(result.current).not.toBe(first);
+    expect(result.current.unmatchedMessage).toBe('de:Please select a country from the list');
   });
 
   it('gives an empty list while the countries are not loaded', () => {

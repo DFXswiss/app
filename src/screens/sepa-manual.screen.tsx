@@ -44,7 +44,7 @@ interface ManualBankTxForm {
   houseNumber: string;
   zip: string;
   city: string;
-  country: Country;
+  country?: Country | null; // null: the field was cleared or holds a text that names no country
   iban: string;
   remittanceInfo: string;
 }
