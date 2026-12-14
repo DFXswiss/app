@@ -213,9 +213,12 @@ describe('PasskeyTxDetail', () => {
     expect(fact('Status')).toHaveTextContent('Unconfirmed');
     expect(fact('Status')).toHaveClass('text-[#8A5A00]');
     expect(fact('Date')).toHaveTextContent('Not yet in a block');
-    expect(fact('Amount')).toHaveTextContent('-0.00005 BTC');
-    expect(screen.getAllByText('-0.00005 BTC')[0]).toHaveClass('text-[#8A5A00]');
+    // The net amount on top; below it the payment, the fee and the total apart (no outbox row: no recipient).
+    expect(screen.getByText('-0.00005 BTC', { selector: 'p' })).toHaveClass('text-[#8A5A00]');
+    expect(fact('Amount')).toHaveTextContent('0.00004859 BTC');
     expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+    expect(fact('Total')).toHaveTextContent('0.00005 BTC');
+    expect(screen.queryByText('Recipient')).not.toBeInTheDocument();
     expect(fact('Network')).toHaveTextContent('Bitcoin Regtest');
     expect(screen.queryByText('Block height')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
@@ -387,8 +390,196 @@ describe('PasskeyTxDetail', () => {
     expect(fact('Status')).toHaveTextContent('Being sent');
     expect(fact('Status')).toHaveClass('text-[#8A5A00]');
     expect(fact('Date')).toHaveTextContent('Not yet in a block');
-    expect(fact('Amount')).toHaveTextContent('-0.00005141 BTC');
+    expect(fact('Amount')).toHaveTextContent('0.00005 BTC');
     expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+    expect(fact('Total')).toHaveTextContent('0.00005141 BTC');
+    expect(fact('Recipient')).toHaveTextContent('0.00005 BTC');
+    expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent('bc1qdestination');
+  });
+
+  describe('payment amount, fee, total, recipient and both transactions of a cancelled payment', () => {
+    // A real cancelled payment: 2000 sats plus a 141 sats fee, replaced by a cancellation with a 251 sats fee that paid
+    // 38181 sats back to the wallet.
+    const ORIGINAL = '49f1771699ef77d96ef9ff9e5e2336e2c48c7f5f506c8b238b4360edce491361';
+    const REPLACEMENT = '34e76aa229157f3b81d62c68ae3c5f334832fd9b1e7aac3157296d9e0cf25746';
+    const DESTINATION = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+    const sent = (iso: string) => new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+    const original = (state: string, status = 'replaced') => ({
+      ...payment(ORIGINAL, status),
+      amount: 2000,
+      destination: DESTINATION,
+      broadcastAt: '2026-12-08T10:00:05.000Z',
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: { txid: REPLACEMENT, state, fee: 251, refund: 38_181, reason: null },
+    });
+    const replacement = (status: string) => ({
+      ...payment(REPLACEMENT, status),
+      amount: 38_181,
+      fee: 251,
+      destination: 'bc1qaddress3',
+      createdAt: '2026-12-08T10:20:00.000Z',
+      broadcastAt: '2026-12-08T10:20:02.000Z',
+      replacesTxid: ORIGINAL,
+      cancellation: null,
+    });
+    const card = (id: string) => screen.getByTestId(id);
+
+    function expectCards(originalStatus: string, replacementStatus: string): void {
+      const first = card('passkey-tx-original');
+      expect(first).toHaveTextContent('Original transaction');
+      expect(first).toHaveTextContent(ORIGINAL);
+      expect(card('passkey-tx-original-status')).toHaveTextContent(originalStatus);
+      expect(first).toHaveTextContent('Network fee0.00000141 BTC');
+      expect(first).toHaveTextContent(`Sent${sent('2026-12-08T10:00:05.000Z')}`);
+      const second = card('passkey-tx-replacement');
+      expect(second).toHaveTextContent('Cancellation transaction');
+      expect(second).toHaveTextContent(REPLACEMENT);
+      expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementStatus);
+      expect(second).toHaveTextContent('Network fee0.00000251 BTC');
+      expect(second).toHaveTextContent('Refund to your wallet0.00038181 BTC');
+      expect(second).toHaveTextContent(`Sent${sent('2026-12-08T10:20:02.000Z')}`);
+    }
+
+    it('shows the cancelled payment with its recipient, its amounts and both transactions', async () => {
+      mockGetAccount.mockImplementation(
+        answer([], { historyComplete: true }, { outgoing: [original('cancelled'), replacement('confirmed')] }),
+      );
+      open();
+      await renderDetail(ORIGINAL);
+
+      expect(fact('Amount')).toHaveTextContent('0.00002 BTC');
+      expect(fact('Network fee')).toHaveTextContent('0.00000141 BTC');
+      expect(fact('Total')).toHaveTextContent('0.00002141 BTC');
+      expect(fact('Recipient')).toHaveTextContent('0.00002 BTC');
+      expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent(DESTINATION);
+      expectCards('Cancelled', 'Confirmed');
+      // Each transaction links its own explorer page.
+      const links = screen
+        .getAllByRole('link', { name: 'View in block explorer' })
+        .map((link) => link.getAttribute('href'));
+      expect(links).toEqual([
+        `https://mempool.space/tx/${ORIGINAL}`,
+        `https://mempool.space/tx/${ORIGINAL}`,
+        `https://mempool.space/tx/${REPLACEMENT}`,
+      ]);
+      // The fact labels stay unique, so the page keeps one status line and one date.
+      expect(screen.getAllByText('Status')).toHaveLength(1);
+      expect(screen.getAllByText('Date')).toHaveLength(1);
+    });
+
+    it('says «Cancelling…» for the payment and «Unconfirmed» for the cancellation while it waits', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [],
+          { historyComplete: true },
+          { outgoing: [original('pending', 'broadcast'), replacement('broadcast')] },
+        ),
+      );
+      open({ bitcoinNetwork: 'regtest' });
+      await renderDetail(ORIGINAL);
+      expectCards('Cancelling…', 'Unconfirmed');
+      // No explorer on regtest.
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    it('shows both transactions from the page of the cancellation, without a recipient or a split', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [
+            {
+              txid: REPLACEMENT,
+              confirmed: true,
+              time: TIME,
+              confirmations: 1,
+              netAmount: -251,
+              fee: 251,
+              direction: 'self',
+            },
+          ],
+          { historyComplete: true },
+          { outgoing: [original('cancelled'), replacement('confirmed')] },
+        ),
+      );
+      open();
+      await renderDetail(REPLACEMENT);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent to yourself');
+      expect(fact('Amount')).toHaveTextContent('-0.00000251 BTC');
+      expect(screen.queryByText('Total', { selector: 'dt' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
+      expectCards('Cancelled', 'Confirmed');
+    });
+
+    it('copies the recipient address and each transaction id', async () => {
+      const writeText = jest.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      mockGetAccount.mockImplementation(
+        answer([], { historyComplete: true }, { outgoing: [original('cancelled'), replacement('confirmed')] }),
+      );
+      open();
+      await renderDetail(ORIGINAL);
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Copy address' }));
+      });
+      expect(writeText).toHaveBeenLastCalledWith(DESTINATION);
+      expect(screen.getByText('Address copied')).toHaveAttribute('role', 'status');
+
+      const copies = screen.getAllByRole('button', { name: 'Copy transaction ID' });
+      expect(copies).toHaveLength(3);
+      await act(async () => {
+        fireEvent.click(copies[2]);
+      });
+      expect(writeText).toHaveBeenLastCalledWith(REPLACEMENT);
+      expect(screen.getByText('Transaction ID copied')).toBeInTheDocument();
+      await act(async () => {
+        fireEvent.click(copies[1]);
+      });
+      expect(writeText).toHaveBeenLastCalledWith(ORIGINAL);
+    });
+
+    it('shows the cancelled payment by its txid alone when the answer no longer lists it', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [
+            {
+              txid: REPLACEMENT,
+              confirmed: true,
+              time: TIME,
+              confirmations: 1,
+              netAmount: -251,
+              fee: 251,
+              direction: 'self',
+            },
+          ],
+          { historyComplete: true },
+          { outgoing: [replacement('confirmed')] },
+        ),
+      );
+      open();
+      await renderDetail(REPLACEMENT);
+      const first = card('passkey-tx-original');
+      expect(first).toHaveTextContent(ORIGINAL);
+      expect(card('passkey-tx-original-status')).toHaveTextContent('Cancelled');
+      // Neither its fee nor its date is known.
+      expect(first).not.toHaveTextContent('Network fee');
+      expect(first).not.toHaveTextContent('Sent');
+      expect(card('passkey-tx-replacement')).toHaveTextContent('Refund to your wallet0.00038181 BTC');
+    });
+
+    it('shows no cancellation section for a payment without a cancellation', async () => {
+      mockGetAccount.mockImplementation(
+        answer(
+          [],
+          { historyComplete: true },
+          { outgoing: [{ ...original('cancelled', 'broadcast'), cancellation: null }] },
+        ),
+      );
+      open();
+      await renderDetail(ORIGINAL);
+      expect(screen.queryByTestId('passkey-cancel-txs')).not.toBeInTheDocument();
+      expect(fact('Recipient')).toHaveTextContent('0.00002 BTC');
+    });
   });
 
   it('shows a payment wallet-api saw confirmed but the loaded history does not hold as confirmed', async () => {

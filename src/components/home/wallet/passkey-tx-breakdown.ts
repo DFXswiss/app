@@ -1,0 +1,151 @@
+import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
+import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
+
+// What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
+// rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
+// figure is wallet-api's (the account answer: its history row and its outbox row); nothing here prices or estimates.
+
+export const RECIPIENT = 'Recipient';
+export const TOTAL = 'Total';
+export const ORIGINAL_TX = 'Original transaction';
+export const CANCELLATION_TX = 'Cancellation transaction';
+export const REFUND = 'Refund to your wallet';
+
+// Payment amount (what reached the recipient), network fee and their total, in sats.
+export interface TxAmounts {
+  amount: number;
+  fee: number;
+  total: number;
+}
+
+// The amounts of a payment this wallet sent. The outbox row names them exactly (`amount` reaches the destination,
+// `fee` is the network fee); a history row without one has only the net amount and the fee, so the payment amount is
+// the net amount without the fee. Undefined where they cannot be told apart: a received payment (its fee was the
+// sender's), a payment to the wallet itself (its amount stays in the wallet), a row without a fee, or a net amount that
+// is not more than the fee.
+export function txAmounts(row: PasskeyBitcoinHistoryRow, payment?: WalletBitcoinOutgoing): TxAmounts | undefined {
+  if (row.direction !== 'outgoing') return undefined;
+  if (payment && !payment.replacesTxid) {
+    return { amount: payment.amount, fee: payment.fee, total: payment.amount + payment.fee };
+  }
+  if (typeof row.fee !== 'number') return undefined;
+  const amount = -row.netAmount - row.fee;
+  if (amount <= 0) return undefined;
+  return { amount, fee: row.fee, total: amount + row.fee };
+}
+
+export interface TxRecipient {
+  address: string;
+  // Sats the address got.
+  amount: number;
+}
+
+// The recipients of a payment with the exact amount each got: wallet-api's outbox row names its one destination. A
+// history row without an outbox row (older than the outbox keeps) names none, and a cancelling replacement pays only the
+// wallet itself; both show no recipient.
+export function txRecipients(row: PasskeyBitcoinHistoryRow, payment?: WalletBitcoinOutgoing): TxRecipient[] {
+  if (row.direction !== 'outgoing' || !payment || payment.replacesTxid || !payment.destination) return [];
+  return [{ address: payment.destination, amount: payment.amount }];
+}
+
+// One of the two transactions of a cancelled payment, as the page shows it.
+export interface CancelTx {
+  txid: string;
+  // Sats; undefined when the answer does not hold that transaction's outbox row.
+  fee?: number;
+  // The status text (a key of screens/home).
+  status: string;
+  // Unix seconds of its broadcast (or creation), null when unknown.
+  sent: number | null;
+}
+
+export interface CancelPair {
+  state: WalletBitcoinCancellationState;
+  original: CancelTx;
+  replacement: CancelTx;
+  // Sats the cancellation pays back to the wallet.
+  refund: number;
+}
+
+// The status of the cancelled payment per state of its cancellation: «Cancelling…» while the replacement waits,
+// «Cancelled» once it is in a block, «Confirmed» when the payment won; a refused cancellation leaves the payment's own
+// status.
+const ORIGINAL_STATUS: Record<WalletBitcoinCancellationState, string | undefined> = {
+  pending: CANCELLING_TITLE,
+  cancelled: OUTGOING_TITLES.replaced,
+  confirmedFirst: OUTGOING_TITLES.confirmed,
+  failed: undefined,
+};
+
+// The status of the cancelling replacement per state: unconfirmed while it waits, confirmed in a block, never sent when
+// the payment was confirmed first, refused by the node.
+const REPLACEMENT_STATUS: Record<WalletBitcoinCancellationState, string> = {
+  pending: 'Unconfirmed',
+  cancelled: OUTGOING_TITLES.confirmed,
+  confirmedFirst: OUTGOING_TITLES.failed,
+  failed: OUTGOING_TITLES.rejected,
+};
+
+// A replacement without the cancellation of its payment in the answer: its state from its own outbox status.
+function stateOf(replacement: WalletBitcoinOutgoing): WalletBitcoinCancellationState {
+  if (replacement.status === 'confirmed') return 'cancelled';
+  if (replacement.status === 'rejected' || replacement.status === 'failed') return 'failed';
+  return 'pending';
+}
+
+function seconds(at: string | null | undefined): number | null {
+  const ms = at ? Date.parse(at) : NaN;
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+function sentAt(payment: WalletBitcoinOutgoing | undefined): number | null {
+  return seconds(payment?.broadcastAt ?? payment?.createdAt);
+}
+
+// The original payment and its cancelling replacement, for a page of either: the payment with its `cancellation`, or
+// the replacement (`replacesTxid`) with the payment it cancels. `payments` are every outbox row of the answer
+// (`unresolvedPayment` and `outgoing`). Undefined for a payment without a cancellation.
+export function cancelPair(
+  payment: WalletBitcoinOutgoing | undefined,
+  payments: WalletBitcoinOutgoing[],
+): CancelPair | undefined {
+  if (!payment) return undefined;
+  let original: WalletBitcoinOutgoing | undefined;
+  let replacement: WalletBitcoinOutgoing | undefined;
+  let cancellation: Pick<WalletBitcoinCancellation, 'txid' | 'state' | 'fee' | 'refund'>;
+  let originalTxid: string;
+  if (payment.replacesTxid) {
+    replacement = payment;
+    originalTxid = payment.replacesTxid;
+    original = payments.find((candidate) => candidate.txid === originalTxid);
+    cancellation =
+      original?.cancellation?.txid === payment.txid
+        ? original.cancellation
+        : { txid: payment.txid, state: stateOf(payment), fee: payment.fee, refund: payment.amount };
+  } else {
+    if (!payment.cancellation) return undefined;
+    original = payment;
+    originalTxid = payment.txid;
+    cancellation = payment.cancellation;
+    const txid = cancellation.txid;
+    replacement = payments.find((candidate) => candidate.txid === txid);
+  }
+  const state = cancellation.state;
+  return {
+    state,
+    original: {
+      txid: originalTxid,
+      fee: original?.fee,
+      status: ORIGINAL_STATUS[state] ?? OUTGOING_TITLES[original?.status ?? 'broadcast'],
+      sent: sentAt(original),
+    },
+    replacement: {
+      txid: cancellation.txid,
+      fee: cancellation.fee,
+      status: REPLACEMENT_STATUS[state],
+      sent: sentAt(replacement),
+    },
+    refund: cancellation.refund,
+  };
+}

@@ -1,0 +1,171 @@
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import { cancelPair, txAmounts, txRecipients } from '../components/home/wallet/passkey-tx-breakdown';
+
+// A real cancelled payment (testnet fixture): 2000 sats plus a 141 sats fee, replaced by a cancellation with a 251 sats
+// fee that paid 38181 sats back to the wallet.
+const ORIGINAL_TXID = '49f1771699ef77d96ef9ff9e5e2336e2c48c7f5f506c8b238b4360edce491361';
+const REPLACEMENT_TXID = '34e76aa229157f3b81d62c68ae3c5f334832fd9b1e7aac3157296d9e0cf25746';
+const DESTINATION = 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq';
+
+function payment(patch: Partial<WalletBitcoinOutgoing> = {}): WalletBitcoinOutgoing {
+  return {
+    txid: ORIGINAL_TXID,
+    prepareId: 'prep-original',
+    status: 'replaced',
+    amount: 2000,
+    fee: 141,
+    destination: DESTINATION,
+    createdAt: '2026-12-08T10:00:00.000Z',
+    broadcastAt: '2026-12-08T10:00:05.000Z',
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: 1,
+    reason: null,
+    replacesTxid: null,
+    cancellable: false,
+    cancellation: { txid: REPLACEMENT_TXID, state: 'cancelled', fee: 251, refund: 38_181, reason: null },
+    ...patch,
+  };
+}
+
+function replacement(patch: Partial<WalletBitcoinOutgoing> = {}): WalletBitcoinOutgoing {
+  return payment({
+    txid: REPLACEMENT_TXID,
+    prepareId: 'prep-replacement',
+    status: 'confirmed',
+    amount: 38_181,
+    fee: 251,
+    destination: 'bc1qownaddress',
+    createdAt: '2026-12-08T10:20:00.000Z',
+    broadcastAt: '2026-12-08T10:20:02.000Z',
+    confirmedAt: '2026-12-08T10:30:00.000Z',
+    blockHeight: 980_199,
+    replacesTxid: ORIGINAL_TXID,
+    cancellation: null,
+    ...patch,
+  });
+}
+
+const row = (patch: Partial<Parameters<typeof txAmounts>[0]> = {}): Parameters<typeof txAmounts>[0] => ({
+  txid: ORIGINAL_TXID,
+  confirmed: false,
+  netAmount: -2141,
+  fee: 141,
+  direction: 'outgoing',
+  ...patch,
+});
+
+const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+
+describe('txAmounts: payment amount, network fee and total apart', () => {
+  it("takes the outbox row's exact amount and fee for a sent payment", () => {
+    expect(txAmounts(row(), payment())).toEqual({ amount: 2000, fee: 141, total: 2141 });
+    // The outbox row wins over the history row's net amount.
+    expect(txAmounts(row({ netAmount: -9999, fee: 1 }), payment())).toEqual({ amount: 2000, fee: 141, total: 2141 });
+  });
+
+  it('splits the net amount of a history row without an outbox row into payment and fee', () => {
+    expect(txAmounts(row())).toEqual({ amount: 2000, fee: 141, total: 2141 });
+    // A cancelling replacement as the outbox row: the history row decides.
+    expect(txAmounts(row(), replacement())).toEqual({ amount: 2000, fee: 141, total: 2141 });
+  });
+
+  it('gives no split where payment and fee cannot be told apart', () => {
+    expect(txAmounts(row({ direction: 'incoming', netAmount: 5000 }))).toBeUndefined();
+    expect(txAmounts(row({ direction: 'self', netAmount: -251, fee: 251 }), replacement())).toBeUndefined();
+    expect(txAmounts(row({ fee: null }))).toBeUndefined();
+    expect(txAmounts(row({ fee: undefined }))).toBeUndefined();
+    expect(txAmounts(row({ netAmount: -141 }))).toBeUndefined();
+    expect(txAmounts(row({ netAmount: -100 }))).toBeUndefined();
+  });
+});
+
+describe('txRecipients: the exact address and amount of each recipient', () => {
+  it("names the outbox row's destination with the amount it got", () => {
+    expect(txRecipients(row(), payment())).toEqual([{ address: DESTINATION, amount: 2000 }]);
+  });
+
+  it('names none without an outbox row, for a replacement, a received or self payment, or no destination', () => {
+    expect(txRecipients(row())).toEqual([]);
+    expect(txRecipients(row(), replacement())).toEqual([]);
+    expect(txRecipients(row({ direction: 'incoming' }), payment())).toEqual([]);
+    expect(txRecipients(row({ direction: 'self' }), payment())).toEqual([]);
+    expect(txRecipients(row(), payment({ destination: '' }))).toEqual([]);
+  });
+});
+
+describe('cancelPair: the original and the cancellation transaction of a cancelled payment', () => {
+  it('pairs the real cancelled payment with its replacement, with fees, statuses, dates and the refund', () => {
+    expect(cancelPair(payment(), [payment(), replacement()])).toEqual({
+      state: 'cancelled',
+      original: { txid: ORIGINAL_TXID, fee: 141, status: 'Cancelled', sent: at('2026-12-08T10:00:05.000Z') },
+      replacement: { txid: REPLACEMENT_TXID, fee: 251, status: 'Confirmed', sent: at('2026-12-08T10:20:02.000Z') },
+      refund: 38_181,
+    });
+  });
+
+  it('finds the same pair from the page of the replacement', () => {
+    expect(cancelPair(replacement(), [payment(), replacement()])).toEqual(
+      cancelPair(payment(), [payment(), replacement()]),
+    );
+  });
+
+  it.each([
+    ['pending', 'Cancelling…', 'Unconfirmed'],
+    ['cancelled', 'Cancelled', 'Confirmed'],
+    ['confirmedFirst', 'Confirmed', 'Could not be sent'],
+    ['failed', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network'],
+  ] as const)('names the statuses of a cancellation %s: %s and %s', (state, original, cancellation) => {
+    const paid = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state, fee: 251, refund: 38_181, reason: null },
+    });
+    const pair = cancelPair(paid, [paid]);
+    expect(pair?.state).toBe(state);
+    expect(pair?.original.status).toBe(original);
+    expect(pair?.replacement.status).toBe(cancellation);
+    // The replacement's outbox row is not in the answer: its date is unknown, its fee is the cancellation's.
+    expect(pair?.replacement).toEqual(expect.objectContaining({ fee: 251, sent: null }));
+  });
+
+  it('keeps the payment status of a refused cancellation', () => {
+    const queued = payment({
+      status: 'queued',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'failed', fee: 251, refund: 38_181, reason: 'x' },
+    });
+    expect(cancelPair(queued, [])?.original.status).toBe('Being sent');
+  });
+
+  it('derives the cancellation from the replacement when the answer lacks its payment', () => {
+    expect(cancelPair(replacement(), [replacement()])).toEqual({
+      state: 'cancelled',
+      original: { txid: ORIGINAL_TXID, fee: undefined, status: 'Cancelled', sent: null },
+      replacement: { txid: REPLACEMENT_TXID, fee: 251, status: 'Confirmed', sent: at('2026-12-08T10:20:02.000Z') },
+      refund: 38_181,
+    });
+    expect(cancelPair(replacement({ status: 'broadcast' }), [])?.state).toBe('pending');
+    expect(cancelPair(replacement({ status: 'queued' }), [])?.state).toBe('pending');
+    expect(cancelPair(replacement({ status: 'rejected' }), [])?.state).toBe('failed');
+    expect(cancelPair(replacement({ status: 'failed' }), [])?.state).toBe('failed');
+    // A payment whose newest cancellation is another replacement: this replacement's own state.
+    const other = payment({
+      cancellation: { txid: 'f'.repeat(64), state: 'pending', fee: 300, refund: 38_000, reason: null },
+    });
+    expect(cancelPair(replacement({ status: 'rejected' }), [other])).toEqual(
+      expect.objectContaining({ state: 'failed', refund: 38_181, original: expect.objectContaining({ fee: 141 }) }),
+    );
+  });
+
+  it('dates a transaction by its broadcast, else its creation, else not at all', () => {
+    const unsent = payment({ broadcastAt: null });
+    expect(cancelPair(unsent, [unsent])?.original.sent).toBe(at('2026-12-08T10:00:00.000Z'));
+    const broken = payment({ broadcastAt: null, createdAt: 'not a date' });
+    expect(cancelPair(broken, [broken])?.original.sent).toBeNull();
+  });
+
+  it('gives no pair without a payment or without a cancellation', () => {
+    expect(cancelPair(undefined, [])).toBeUndefined();
+    expect(cancelPair(payment({ cancellation: null }), [])).toBeUndefined();
+    expect(cancelPair(payment({ cancellation: undefined }), [])).toBeUndefined();
+  });
+});
