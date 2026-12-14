@@ -1320,10 +1320,44 @@ export const CASES = [
     world: change((w) => (w.statuses = [status('pending', 'waiting for: release review')])),
     final: 'success',
   },
+  // The link is compared only where it is the item's own (the run that decides a heavy suite); a link to the gate's own
+  // run (overall, not started, records) changes with every run and is not compared.
   {
-    name: 'the same state and text with another link is posted',
-    world: change((w) => (w.statuses = [status('success', SUCCESS_TEXT, CONTEXT, runUrl(7))])),
-    final: 'success',
+    name: 'statuses that link an earlier run of the gate are not posted again',
+    world: change((w) => {
+      w.statuses = passingStatuses().map((s) => (s.target_url === RUN_URL ? { ...s, target_url: runUrl(7) } : s));
+    }),
+    final: 'unchanged',
+    posts: 0,
+  },
+  {
+    name: 'a not started item that links an earlier run of the gate is not posted again',
+    world: change((w) => {
+      w.runs['visual.yml'] = [];
+      w.statuses = [status('pending', startText('visual.yml'), itemContext('visual.yml'), runUrl(7))];
+    }),
+    final: 'pending',
+    notPosted: [itemContext('visual.yml')],
+  },
+  {
+    name: 'a running item that links a run that no longer decides is posted with the deciding run',
+    world: change((w) => {
+      w.runs['visual.yml'] = [run(201, { status: 'in_progress', conclusion: null })];
+      w.statuses = [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(101))];
+    }),
+    final: 'pending',
+    items: [status('pending', 'running (attempt 1)', itemContext('visual.yml'), runUrl(201))],
+  },
+  {
+    name: 'a failed item that links a run that no longer decides is posted with the deciding run',
+    world: change((w) => {
+      w.runs['visual.yml'] = [run(201, { conclusion: 'failure' })];
+      w.statuses = [
+        status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(101)),
+      ];
+    }),
+    final: 'failure',
+    items: [status('failure', 'failed: failure; start a new run by hand', itemContext('visual.yml'), runUrl(201))],
   },
   {
     name: 'an item with the same state and text but the link of another run is posted again',
@@ -1485,6 +1519,10 @@ function judge(c, got) {
       if (item?.[key] !== want[key])
         problems.push(`${want.context} ${key} is "${item?.[key]}", expected "${want[key]}"`);
     }
+  }
+  for (const context of c.notPosted ?? []) {
+    if (byContext(context).length > 0)
+      problems.push(`${context} was posted again: ${JSON.stringify(byContext(context))}`);
   }
   if (c.posts !== undefined && got.statuses.length !== c.posts) {
     problems.push(`${got.statuses.length} statuses posted, expected ${c.posts}`);
@@ -1859,11 +1897,13 @@ export const MUTATIONS = [
     'true',
   ],
   ['the comparison with the newest status', `if [ "$same" = 'true' ]; then`, 'if false; then'],
-  ['the cut of the compared text', 'description="${4:0:140}" target=$5 same', 'description="$4" target=$5 same'],
+  ['the cut of the compared text', 'description="${4:0:140}" target=$5', 'description="$4" target=$5'],
   ['only the newest status of the context', ' | select(.context == $context)', ''],
   ['the state of a status', '.state == $state and ', ''],
   ['the text of a status', ' and .description == $description', ''],
-  ['the link of a status', ' and .target_url == $target', ''],
+  ['the own link of a status', ' and ($own == "false" or .target_url == $target)', ''],
+  ['only an own link is compared', '$own == "false" or ', ''],
+  ['an own link', '[ "$target" = "$RUN_URL" ] || own=true', 'true'],
   [
     'the end of judging after the overall status',
     `judging=''\necho "#\${NUMBER} \${head}: the release gate is`,

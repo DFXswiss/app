@@ -3,8 +3,7 @@
 # Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
-# overall (owner decision 2026-12-14: what a person sees on the release pull request is each suite's own state, and no
-# name there carries the protocol's code name):
+# overall, so a person sees each suite's own state there, and no name on it carries the protocol's code name:
 # - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
 #   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
 #   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
@@ -15,8 +14,8 @@
 #   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
 # - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
 #   `pending` otherwise, and `error` when a run stops on an error while it judges.
-# A status is posted only when its state, its (140-character) text or its link differs from the newest one of its
-# context. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
+# A status is posted only when its state, its (140-character) text or its own link (the run that decides a heavy suite)
+# differs from the newest one of its context; a link to the gate's own run is not compared, as it changes every run. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
 #
 # Fail closed:
 # - The required check of main is the commit status `release gate`, not a job of this workflow: a job that is skipped
@@ -221,15 +220,20 @@ jobs:
           runs_url="${RUN_URL%/*}"
 
           # Sets the status of a context, its text cut to the 140 characters GitHub keeps, unless the newest status of
-          # that context on the commit already has that state, that exact (cut) text and that link: a sweep every 15
-          # minutes must not re-post the same verdict until the commit reaches GitHub's cap of 1000 statuses. Every text
-          # is fixed here or built from checked numbers, file names and GitHub's own conclusion words.
+          # that context on the commit already has that state, that exact (cut) text and, for an own link, that link: a
+          # sweep every 15 minutes must not re-post the same verdict until the commit reaches GitHub's cap of 1000
+          # statuses. Every text is fixed here or built from checked numbers, file names and GitHub's own conclusion
+          # words.
           post() {
-            local sha=$1 name=$2 state=$3 description="${4:0:140}" target=$5 same
+            local sha=$1 name=$2 state=$3 description="${4:0:140}" target=$5 own=false same
+            # The link counts only where it is the item's own (the run that decides a heavy suite): a status that links
+            # this evaluation's run (the overall status, "not started", the records) would otherwise change with every
+            # run of the gate.
+            [ "$target" = "$RUN_URL" ] || own=true
             # The combined status lists the newest status of each context.
             same="$(gh api "repos/${REPO}/commits/${sha}/status?per_page=100" |
-              jq -r --arg context "$name" --arg state "$state" --arg description "$description" --arg target "$target" \
-                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description and .target_url == $target')"
+              jq -r --arg context "$name" --arg state "$state" --arg description "$description" --arg target "$target" --arg own "$own" \
+                '[(.statuses // [])[] | select(.context == $context)][0] // {} | .state == $state and .description == $description and ($own == "false" or .target_url == $target)')"
             if [ "$same" = 'true' ]; then
               echo "${sha} ${name}: already ${state} with this text and link; not posted again."
               return 0

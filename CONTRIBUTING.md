@@ -1885,10 +1885,9 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   then counts; and an edit within the same second as the comment's creation is invisible (`updated_at` has a
   resolution of one second); the gate cannot see either.
 
-- **Enforced by** the workflow `release-gate-main.yml`, named `release gate` (owner decision 2026-12-14, after heavy
-  runs started by hand did not show on DFXswiss/agent#1079 and its only status read failure while they ran: each item
-  shows its own state, and no name on a release pull request carries the protocol's code name). It sets commit
-  statuses on the head of the release pull request:
+- **Enforced by** the workflow `release-gate-main.yml`, named `release gate`: each item shows its own state,
+  and no name on a release pull request carries the protocol's code name. It sets commit statuses on the head of the
+  release pull request:
   - `release gate / <suite>` for each heavy suite of stage 3, by its workflow name (`Full-stack E2E`,
     `Visual regression`, `CodeQL Advanced`, `PR Review Bot`, `Handbook Build Check`), linked to the run that decides it:
     `pending` "not started - start by hand: gh workflow run <file> --ref staging ..." (with the inputs the suite
@@ -1908,9 +1907,10 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
     otherwise, and `error` when a run stops on an error while it judges.
 
   Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
-  the 140 characters GitHub keeps, and a status is posted only when its state, that text or its link differs from the
+  the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
+  decides a heavy suite; a link to the gate's own run changes with every run and is not compared) differs from the
   newest status of its context on the commit, so the sweep never re-posts the same verdict (GitHub keeps at most 1000
-  statuses per commit). On a `pull_request` event the job never ends green without a passing judgement: it fails when
+  statuses per commit) and a heavy suite's status never keeps the link of a run that no longer decides it. On a `pull_request` event the job never ends green without a passing judgement: it fails when
   the gate fails, when the head moved since the event, and when the pull request is closed, not into `main` or no
   release pull request by a case-sensitive comparison; while the gate is pending it cancels its own run, so that run
   shows `cancelled`, never `success` (and fails if the cancellation does not take effect). A person re-runs it once

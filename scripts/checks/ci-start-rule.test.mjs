@@ -59,7 +59,7 @@ export const CONTROL = {
 // The release gate into main (stage 3 of the A38 test and review protocol, CONTRIBUTING.md "Test and review
 // protocol"): a control workflow `release gate` that sets the commit status `release gate` on the head of the release
 // pull request staging -> main, and one status `release gate / <item>` per heavy suite (its workflow name) and review
-// (owner decision 2026-12-14: no name on a release pull request carries the protocol's code name). The required check
+// (no name on a release pull request carries the protocol's code name). The required check
 // of main is the status `release gate`, never a job: a skipped job counts as passed, a status that was never set does
 // not, so no job of any workflow is named like one of its statuses. Its pull_request trigger is filtered to main; its job resolve runs only for the
 // release pull request staging -> main, a release record comment on a pull request titled `Release: staging -> main`
@@ -433,7 +433,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': '65b5bf7be19371207d795ecaf46b7f0cb0ec47324624061d4e19245f68ac3012',
+  'release-gate-main.yml': '375cce6b1dae5d31d159ecbb04a8ba9d4577a34dc89e2f3b1af80449ebc9560a',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -1762,12 +1762,15 @@ export function docListProblems(text) {
   );
 }
 // The rule is stated without decision dates: the parts of CONTRIBUTING.md about it, each from its heading to the next
-// one named here, hold no date and no "decided by the owner on" / "owner decision of".
+// one named here, hold no date and no "decided by the owner" / "owner decision": who decided and when belongs into the
+// pull request, not into the rule. The release gate's section (Test and review protocol) and its workflow file follow
+// the same rule.
 export const RULE_DOC_SECTIONS = [
   ['### CI start rule', '### Every pull request is self-contained'],
   ['#### Updating baselines', '#### Passkey wallet coverage'],
+  ['### Test and review protocol', '### Test architecture'],
 ];
-export const DECISION_DATE = /\b\d{4}-\d{2}-\d{2}\b|decided by the owner on|owner decision of/i;
+export const DECISION_DATE = /\b\d{4}-\d{2}-\d{2}\b|decided by the owner|owner decision/i;
 export function docDateProblems(text) {
   const problems = [];
   for (const [start, end] of RULE_DOC_SECTIONS) {
@@ -2274,6 +2277,8 @@ export function problems(name, text, prNames = REAL_PR_WORKFLOW_NAMES) {
     if (taken) fail('l', `job ${id} carries the name ${taken} of a release gate status`);
   }
   if (name === RELEASE_GATE.file) {
+    const dated = DECISION_DATE.exec(text);
+    if (dated) fail('l', `the release gate names who decided or when (${dated[0]}); state the rule only`);
     releaseGateProblems(workflow, fail);
   } else if (
     !(name in STATUS_WRITERS) &&
@@ -2317,7 +2322,7 @@ export const scriptHeavy = (run) => (/^heavy='([^']*)'$/m.exec(String(run))?.[1]
 function releaseGateProblems(workflow, fail) {
   if (sortedJson(workflow?.permissions) !== '{}')
     fail('l', 'the release gate workflow must have exactly permissions: {}');
-  // No name on the release pull request carries the protocol's code name (owner decision 2026-12-14).
+  // No name on the release pull request carries the protocol's code name.
   if (workflow?.name !== RELEASE_GATE.name)
     fail('l', `the release gate workflow is named exactly ${RELEASE_GATE.name}`);
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {
@@ -4706,6 +4711,20 @@ export const MUTATIONS = [
     'start="gh workflow run ${file} --ref staging"\n',
     'start="gh workflow run ${file} --ref staging"\n            gh workflow run "$file" --ref staging\n',
     ['i', 'z'],
+  ],
+  [
+    'G25 release gate names a decision date',
+    'release-gate-main.yml',
+    '\nname: release gate\n',
+    '\n# Decided on 2026-12-14.\nname: release gate\n',
+    ['l', 'z'],
+  ],
+  [
+    'G26 release gate names who decided',
+    'release-gate-main.yml',
+    '\nname: release gate\n',
+    '\n# An owner decision.\nname: release gate\n',
+    ['l', 'z'],
   ],
   [
     'G23 release gate without its run number',
