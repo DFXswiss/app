@@ -17,8 +17,15 @@
  * (72 514.31 CHF/BTC); nothing is planted for it. Outcomes are checked on the screen first, then where they land:
  * wallet-api's value route, its outbox (`btc_outgoing_transaction`) and the chain.
  *
- * Not covered here (docs/test-architecture.md): EUR or USD (the display currency stays CHF), a stale price, the values
- * on mainnet (no `testValue`) or with a real price source, the values with a custom fee rate, and the loc app.
+ * Further cases: the amount typed in sats with its values and the rounding of the smallest amounts, for a PRF and for a
+ * password account (a passkey without PRF); the display currency EUR and then USD (Settings › Display) on a phone-wide
+ * screen; and a wallet-api without a stored price (503 `PricesNotSynced`), which shows no value and still sends. For that
+ * case the test deletes the stored prices of wallet-api in DEV (`price_quote`) while the price source fails, and puts
+ * them back through the sync service's job price-quotes once the source answers again: no screen of a visitor can empty
+ * them (README, "Writing passkey wallet tests").
+ *
+ * Not covered here (docs/test-architecture.md): a stale price (wallet-api answers `stale`, which the app does not
+ * show), the values on mainnet (no `testValue`) or with a real price source, and the loc app.
  */
 
 import { expect, test } from './fixtures';
@@ -31,6 +38,19 @@ import {
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
+import {
+  broadcastPayments,
+  confirmAndSend,
+  createWallet,
+  doneToDesk,
+  englishMoney,
+  fiatOf,
+  fund,
+  fundedWallet,
+  outbox,
+  preparedReview,
+  reviewFeeSats,
+} from './fixtures/passkey-send-flow';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   outgoingTransactions,
@@ -41,6 +61,8 @@ import {
   waitForSyncJobSuccess,
   walletAccountOfCredential,
   walletApiGet,
+  walletDb,
+  whilePriceSource,
 } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -158,5 +180,149 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     );
     expect(sent).toMatchObject({ amount: '15000', destination, fee: String(feeSats) });
     expect(await mempoolTxids()).toContain(sent.txid);
+  });
+
+  for (const kind of ['prf', 'password'] as const) {
+    test(`${kind} account: an amount typed in sats shows its value, rounded as wallet-api rounds it, and sends`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const { accountId } = await fundedWallet(page, `E2E sats value ${kind}`, kind);
+      const destination = await receiverAddress();
+      const step = await openSendAmount(page, destination);
+      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      const field = step.getByLabel('Amount (sats)');
+      const amountFiat = step.getByTestId('passkey-amount-fiat');
+
+      // The smallest amounts: 1 sat is CHF 0.0007, shown as 0.00; 7 sats are CHF 0.0051, rounded half-up to 0.01.
+      await field.fill('1');
+      await expect(amountFiat).toContainText('CHF 0.00', { timeout: 30_000 });
+      await field.fill('7');
+      await expect(amountFiat).toContainText(`CHF ${chfOf(7)}`, { timeout: 30_000 });
+      expect(chfOf(7)).toBe('0.01');
+      // More than 21 million BTC has no value: wallet-api refuses it, and the line goes.
+      await field.fill('2100000000000001');
+      await expect(amountFiat).toHaveCount(0, { timeout: 30_000 });
+      // A large amount with thousands: 123 456 789 sats are CHF 89 523.80.
+      await field.fill('123456789');
+      await expect(amountFiat).toContainText(`CHF ${englishMoney(chfOf(123_456_789))}`, { timeout: 30_000 });
+
+      // The payment in sats: the same values on the amount step, on «Check the payment» and on «Payment sent».
+      await field.fill('15000');
+      await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
+      await expect(amountFiat).toContainText('Test value at the Bitcoin price');
+      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = await preparedReview(page, accountId);
+      await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
+      await expect(review.getByTestId('passkey-review-fiat')).toContainText(`CHF ${chfOf(15_000)}`);
+      const fee = await reviewFeeSats(review);
+      await expect(review.getByTestId('passkey-review-fee-fiat')).toContainText(`CHF ${chfOf(fee)}`);
+      const done = await confirmAndSend(page, review);
+      await expect(done.getByText('15000 sats', { exact: true })).toBeVisible();
+      await expect(done.getByTestId('passkey-send-done-fiat')).toContainText(`CHF ${chfOf(15_000)}`);
+      const [sent] = await broadcastPayments(accountId);
+      expect(sent).toMatchObject({ amount: '15000', destination, fee: String(fee) });
+    });
+  }
+
+  test.describe('on a phone', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+
+    test('the display currency EUR, then USD: every value of the send flow is in that currency', async ({ page }) => {
+      test.setTimeout(600_000);
+      const { accountId } = await createWallet(page, 'E2E EUR USD wallet');
+      // Two coins, so the second payment needs no confirmation of the first one's change.
+      await fund(page, accountId, [200_000, 200_000], /^Total balance 290 \.06 CHF/);
+
+      for (const [currency, symbol, key] of [
+        ['EUR', '€', 'eur'],
+        ['USD', '$', 'usd'],
+      ] as const) {
+        // Settings › Display › Currency.
+        await page.getByRole('button', { name: 'Settings' }).click();
+        const choice = page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: currency });
+        await choice.click();
+        await expect(choice).toHaveAttribute('aria-pressed', 'true');
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+        // The desk's balance follows: 400 000 sats.
+        const [whole, cents] = fiatOf(400_000, key).split('.');
+        await expect(
+          page.getByRole('button', {
+            name: new RegExp(`^Total balance ${whole} \\.${cents} (${currency}|\\${symbol})`),
+          }),
+        ).toBeVisible({ timeout: 30_000 });
+
+        const destination = await receiverAddress();
+        const step = await openSendAmount(page, destination);
+        await step.getByLabel('Amount (BTC)').fill('0.00015');
+        const amountFiat = step.getByTestId('passkey-amount-fiat');
+        await expect(amountFiat).toContainText(`${symbol} ${fiatOf(15_000, key)}`, { timeout: 30_000 });
+        await expect(amountFiat).not.toContainText('CHF');
+        await step.getByRole('button', { name: 'Continue', exact: true }).click();
+        const review = await preparedReview(page, accountId);
+        await expect(review.getByTestId('passkey-review-fiat')).toContainText(`${symbol} ${fiatOf(15_000, key)}`);
+        const fee = await reviewFeeSats(review);
+        await expect(review.getByTestId('passkey-review-fee-fiat')).toContainText(`${symbol} ${fiatOf(fee, key)}`);
+        const done = await confirmAndSend(page, review);
+        await expect(done.getByTestId('passkey-send-done-fiat')).toContainText(`${symbol} ${fiatOf(15_000, key)}`);
+        const rows = await waitFor(
+          `the ${currency} payment to be broadcast`,
+          () => outbox(accountId),
+          (found) => found.some((row) => row.destination === destination && row.status === 'broadcast'),
+        );
+        expect(rows.find((row) => row.destination === destination)).toMatchObject({
+          amount: '15000',
+          fee: String(fee),
+        });
+        await doneToDesk(page, done);
+      }
+    });
+  });
+
+  test('without a stored price wallet-api values nothing, and the payment is sent all the same', async ({ page }) => {
+    test.setTimeout(600_000);
+    const { accountId } = await fundedWallet(page, 'E2E no price wallet');
+    const destination = await receiverAddress();
+    const step = await openSendAmount(page, destination);
+    const field = step.getByLabel('Amount (BTC)');
+    await field.fill('0.00015');
+    const amountFiat = step.getByTestId('passkey-amount-fiat');
+    await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
+
+    const stored = await walletDb<{ asset: string; currency: string }>(
+      `SELECT asset, currency FROM price_quote`,
+      [],
+      ENV,
+    );
+    expect(stored.length, 'wallet-api in DEV holds prices').toBeGreaterThan(0);
+    // While the source fails, the sync service cannot store a price again; whilePriceSource switches it back after.
+    await whilePriceSource('error', async () => {
+      await walletDb(`DELETE FROM price_quote`, [], ENV);
+      // The value route answers 503 PricesNotSynced: the amount step shows no value for a new amount.
+      await expect.poll(async () => (await valueRoute(16_000)).status, { timeout: 30_000 }).toBe(503);
+      await field.fill('0.00016');
+      await expect(amountFiat).toHaveCount(0);
+      // Past the debounce and the answer: still none.
+      await page.waitForTimeout(3_000);
+      await expect(amountFiat).toHaveCount(0);
+      // prepare answers without `fiat`: no value on the review, and the payment goes out.
+      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = await preparedReview(page, accountId);
+      await expect(review.getByText('0.00016 BTC', { exact: true })).toBeVisible();
+      await expect(review.getByTestId('passkey-review-fiat')).toHaveCount(0);
+      await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveCount(0);
+      const fee = await reviewFeeSats(review);
+      const done = await confirmAndSend(page, review);
+      await expect(done.getByText('0.00016 BTC', { exact: true })).toBeVisible();
+      await expect(done.getByTestId('passkey-send-done-fiat')).toHaveCount(0);
+      const [sent] = await broadcastPayments(accountId);
+      expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });
+      expect(await mempoolTxids()).toContain(sent.txid);
+    });
+    // The sync service stores the prices anew once the source answers.
+    await expect
+      .poll(async () => (await valueRoute(15_000)).status, { timeout: 180_000, intervals: [2_000] })
+      .toBe(200);
   });
 });

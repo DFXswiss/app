@@ -1,0 +1,230 @@
+/**
+ * The amount of a payment of the passkey wallet in BTC or sats against the real wallet-api (switch `walletBtcAmount` of
+ * the app, on in test.json): the visitor types the amount in BTC (the default) or in sats and switches between them;
+ * wallet-api always receives whole sats, and «Check the payment» and «Payment sent» show the amount in the unit chosen.
+ * The text is read on its digits only: '.' is always a decimal separator, ',' only where the app language or a language
+ * of the browser writes it so, and at most 8 decimals; anything else is no amount. Which amounts can be paid (dust, more
+ * than the wallet holds) is wallet-api's answer, in its words. Send everything pays the whole balance less the fee, and
+ * a new prepare frees the coins of the one before (wallet-api#135, wallet-api#94).
+ *
+ * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
+ * (compose.yml, "The hosted relying parties"), with a PRF passkey of the Chromium virtual authenticator and, where
+ * named, a passkey without PRF (a password account). The browser's language is en-US (test.use below), so in English
+ * only '.' separates decimals.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address, and the
+ * block that confirms it (fixtures/passkey-send-flow.ts). Outcomes are checked on the screen first, then where they
+ * land: wallet-api's prepared payments (`bitcoin_prepared_payment`), its outbox (`btc_outgoing_transaction`) and the
+ * chain.
+ */
+
+import { expect, test } from './fixtures';
+import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import {
+  broadcastPayments,
+  confirmAndSend,
+  ENV,
+  fundedWallet,
+  GERMAN_REVIEW,
+  outbox,
+  preparedPayments,
+  preparedReview,
+  reviewFeeSats,
+} from './fixtures/passkey-send-flow';
+import { openSendAmount } from './fixtures/passkey-wallet';
+import { bitcoinRpc, mempoolTxids, receivedSats, receiverAddress } from './fixtures/regtest';
+import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
+
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, locale: 'en-US' });
+
+test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  for (const kind of ['prf', 'password'] as const) {
+    test(`${kind} account: BTC switched to sats and back reaches wallet-api as whole sats, and review and result keep the unit`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const { accountId } = await fundedWallet(page, `E2E amount unit ${kind}`, kind);
+      const destination = await receiverAddress();
+      const step = await openSendAmount(page, destination);
+
+      // The amount step opens in BTC with the balance in BTC.
+      const btc = step.getByLabel('Amount (BTC)');
+      await expect(btc).toHaveValue('');
+      await expect(step.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
+      await btc.fill('0.00012345');
+      // The switch converts the digits exactly, both ways, and the balance follows the unit.
+      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      const sats = step.getByLabel('Amount (sats)');
+      await expect(sats).toHaveValue('12345');
+      await expect(step.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+      await step.getByRole('button', { name: 'sats, switch to BTC' }).click();
+      await expect(step.getByLabel('Amount (BTC)')).toHaveValue('0.00012345');
+      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+
+      // In sats: the review shows sats, and wallet-api prepared exactly 12 345 sats.
+      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+      let review = await preparedReview(page, accountId);
+      await expect(review.getByText('12345 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('0.00012345 BTC', { exact: true })).toHaveCount(0);
+      const [first] = await preparedPayments(accountId);
+      expect(first.amount).toBe('12345');
+
+      // Back keeps the amount in its unit; in BTC the review shows BTC and the result too.
+      await review.getByRole('button', { name: 'Back' }).click();
+      await expect(step.getByLabel('Amount (sats)')).toHaveValue('12345');
+      await step.getByRole('button', { name: 'sats, switch to BTC' }).click();
+      await expect(step.getByLabel('Amount (BTC)')).toHaveValue('0.00012345');
+      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+      review = await preparedReview(page, accountId);
+      await expect(review.getByText('0.00012345 BTC', { exact: true })).toBeVisible();
+      const fee = await reviewFeeSats(review);
+      const done = await confirmAndSend(page, review);
+      await expect(done.getByText('0.00012345 BTC', { exact: true })).toBeVisible();
+
+      // wallet-api got whole sats: its outbox, the mempool and the receiver hold 12 345 sats.
+      const [sent] = await broadcastPayments(accountId);
+      expect(sent).toMatchObject({ amount: '12345', destination, fee: String(fee) });
+      expect(await mempoolTxids()).toContain(sent.txid);
+      expect(await receivedSats(destination, 0)).toBe(12_345);
+    });
+  }
+
+  test('a text that is no BTC amount is refused, the smallest amounts are wallet-api answers in its words', async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    const { accountId } = await fundedWallet(page, 'E2E amount edges');
+    const destination = await receiverAddress();
+    const step = await openSendAmount(page, destination);
+    const field = step.getByLabel('Amount (BTC)');
+    const proceed = step.getByRole('button', { name: 'Continue', exact: true });
+
+    // No amount in English: a comma (the browser is en-US), nine decimals, two separators, a sign, an exponent, letters.
+    for (const text of ['0,0001', '0.000000001', '0.0.1', '-0.0001', '1e-4', 'abc', '.']) {
+      await field.fill(text);
+      await expect(proceed, `Continue for ${JSON.stringify(text)}`).toBeDisabled();
+      // Switching the unit clears a text that names no amount instead of reading it as another one.
+      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await expect(step.getByLabel('Amount (sats)')).toHaveValue('');
+      await step.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    }
+    // A leading separator and trailing zeros name the same amount: '.00015000' is 15 000 sats.
+    await field.fill('.00015000');
+    await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(step.getByLabel('Amount (sats)')).toHaveValue('15000');
+    await step.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    await expect(field).toHaveValue('0.00015');
+
+    // 293 sats are below the dust limit of the destination: wallet-api refuses them, nothing is prepared.
+    await field.fill('0.00000293');
+    await proceed.click();
+    const error = page.getByTestId('passkey-send-review-error');
+    await expect(error).toContainText('The payment could not be prepared', { timeout: 30_000 });
+    await expect(error).toContainText('The amount is too small to send. Enter a larger amount.');
+    await expect(error).not.toContainText('AmountBelowDust');
+    expect(await preparedPayments(accountId)).toHaveLength(0);
+
+    // 294 sats are the smallest payment: prepared and shown as 0.00000294 BTC.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await field.fill('0.00000294');
+    await proceed.click();
+    let review = await preparedReview(page, accountId);
+    await expect(review.getByText('0.00000294 BTC', { exact: true })).toBeVisible();
+    expect((await preparedPayments(accountId)).at(-1)?.amount).toBe('294');
+
+    // The whole balance is not enough with the fee: wallet-api says so, without Try again.
+    await review.getByRole('button', { name: 'Back' }).click();
+    await field.fill('0.002');
+    await proceed.click();
+    await expect(error).toContainText('Your balance is not enough for this (including the network fee).', {
+      timeout: 30_000,
+    });
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+
+    // Send everything pays the balance less the fee, shown in BTC.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await step.getByRole('button', { name: 'Send everything' }).click();
+    await expect(step.getByText('The network fee is taken from the amount.')).toBeVisible();
+    await proceed.click();
+    review = await preparedReview(page, accountId);
+    const fee = await reviewFeeSats(review);
+    const whole = (200_000 - fee).toString().padStart(9, '0');
+    const shown = `${whole.slice(0, -8)}.${whole.slice(-8)}`.replace(/0+$/, '');
+    await expect(review.getByText(`${shown} BTC`, { exact: true })).toBeVisible();
+
+    // wallet-api#135: Back and Send everything again prepares again; the first prepare no longer holds the coins.
+    await review.getByRole('button', { name: 'Back' }).click();
+    await proceed.click();
+    review = await preparedReview(page, accountId);
+    const prepared = await preparedPayments(accountId);
+    const [older, newest] = prepared.slice(-2);
+    expect(older.live, 'the earlier prepare of the whole balance is released').toBe(false);
+    expect(newest).toMatchObject({ live: true, submitted: false, amount: String(200_000 - fee) });
+    expect(prepared.filter((row) => row.live)).toHaveLength(1);
+
+    const done = await confirmAndSend(page, review);
+    await expect(done.getByText(`${shown} BTC`, { exact: true })).toBeVisible();
+    const [sent] = await broadcastPayments(accountId);
+    expect(sent).toMatchObject({ amount: String(200_000 - fee), fee: String(fee), destination });
+    // One output: the whole balance went, no change.
+    const tx = await bitcoinRpc<{ vout: unknown[] }>('getrawtransaction', [sent.txid, true]);
+    expect(tx.vout).toHaveLength(1);
+    expect(await receivedSats(destination, 0)).toBe(200_000 - fee);
+    await waitFor(
+      'no prepared payment of the account to be live',
+      () => preparedPayments(accountId),
+      (rows) => rows.every((row) => !row.live || row.submitted),
+    );
+    expect((await outbox(accountId)).map((row) => row.txid)).toEqual([sent.txid]);
+  });
+
+  test('in German the comma separates decimals, and the amount shows with the German separator', async ({ page }) => {
+    test.setTimeout(480_000);
+    const { accountId } = await fundedWallet(page, 'E2E amount German');
+    // Settings › Language: Deutsch.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Deutsch' }).click();
+    await expect(page.getByRole('button', { name: 'Daten neu laden' })).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeVisible();
+
+    const destination = await receiverAddress();
+    await page.getByRole('button', { name: 'Senden', exact: true }).click();
+    await page.getByRole('button', { name: 'Eingeben', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Adresse eingeben' });
+    await dialog.getByRole('textbox', { name: 'Bitcoin-Adresse' }).fill(destination);
+    await dialog.getByRole('button', { name: 'Weiter', exact: true }).click();
+    const step = page.getByTestId('passkey-send-amount');
+    const field = step.getByLabel('Betrag (BTC)');
+    await expect(step.getByText('Verfügbar 0,002 BTC', { exact: true })).toBeVisible();
+    const proceed = step.getByRole('button', { name: 'Weiter', exact: true });
+
+    // Both separators name the same amount; the switch writes the German one back.
+    for (const text of ['0,0001', '0.0001']) {
+      await field.fill(text);
+      await step.getByRole('button', { name: 'BTC, zu sats wechseln' }).click();
+      await expect(step.getByLabel('Betrag (Sats)')).toHaveValue('10000');
+      await step.getByRole('button', { name: 'sats, zu BTC wechseln' }).click();
+      await expect(field).toHaveValue('0,0001');
+    }
+    // Nine decimals stay no amount in German too.
+    await field.fill('0,000000001');
+    await expect(proceed).toBeDisabled();
+    await field.fill('0,0001');
+    await proceed.click();
+    const review = await preparedReview(page, accountId, GERMAN_REVIEW);
+    await expect(review.getByText('0,0001 BTC', { exact: true })).toBeVisible();
+    await review.getByRole('button', { name: 'Bestätigen und senden' }).click();
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByRole('status')).toHaveText('Zahlung gesendet', { timeout: 60_000 });
+    await expect(done.getByText('0,0001 BTC', { exact: true })).toBeVisible();
+    const [sent] = await broadcastPayments(accountId);
+    expect(sent).toMatchObject({ amount: '10000', destination });
+  });
+});
