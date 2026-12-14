@@ -384,7 +384,9 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
   the merged history loads its first page or failed; and while
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
-  sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
+  payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
+  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
