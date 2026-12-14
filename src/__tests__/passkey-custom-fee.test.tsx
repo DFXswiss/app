@@ -22,6 +22,7 @@ jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-t
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FeatureFlags } from '../config/feature-flags';
 import {
+  applicableCustomFeeRate,
   CUSTOM_APPLY_HINT,
   customFeeEntry,
   customFeeRate,
@@ -168,7 +169,8 @@ describe('the custom fee rate on "Check the payment"', () => {
       await confirm({ ...REVIEW, feeRate: rate ?? REVIEW.feeRate });
       return new Promise(() => undefined);
     });
-    await renderSend(send);
+    // Bounds as wide as the package's, so only the form of the text decides here.
+    await renderSend(send, async () => ({ ...FEES, custom: { min: 1, max: 1000 } }));
     await toReview();
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     const field = screen.getByLabelText('Fee rate (sat/vB)');
@@ -192,13 +194,16 @@ describe('the custom fee rate on "Check the payment"', () => {
       if (confirmShown && customFeeRate(shown) !== last) expect(confirmShown).toBeDisabled();
       fireEvent.click(apply());
       if (rate === 'refused') {
-        // Refused on the device in wallet-api's words: no prepare, the text stays, nothing can be confirmed.
-        expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+        // Refused at the field in wallet-api's words: no prepare, the text stays, the payment of the last applied
+        // rate stays on the review and cannot be confirmed while the field holds the refused text.
+        expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(PASSKEY_ERROR_FEE_RATE);
         expect(send).toHaveBeenCalledTimes(calls);
         expect(field).toHaveValue(shown);
-        expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+        expect(field).toHaveAttribute('aria-invalid', 'true');
+        expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
+        expect(screen.getByText('141 sats')).toBeInTheDocument();
+        expect(confirmButton()).toBeDisabled();
         expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-        last = undefined;
         continue;
       }
       // The same whole rate twice in a row prepares nothing again.
@@ -236,6 +241,9 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
     expect(send).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent(/^Custom$/);
+    // The payment summary stays.
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
     fireEvent.change(field, { target: { value: '12' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
@@ -393,22 +401,66 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(screen.queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
   });
 
-  it("shows wallet-api's refusal of a rate as final and keeps the fee choice to correct it", async () => {
+  it('refuses a rate outside the shown bounds at the field and keeps the payment summary', async () => {
+    FeatureFlags.walletCustomFee = true;
+    const { send, decisions } = reviewingSend([REVIEW, REVIEW]);
+    await renderSend(send, async () => ({ ...FEES, custom: { min: 1, max: 10 } }));
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    const field = screen.getByLabelText('Fee rate (sat/vB)');
+    fireEvent.change(field, { target: { value: '100' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+
+    // No request to wallet-api: the device knows the bounds.
+    expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(SENTENCE);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(`1 to 10 sat/vB ${SENTENCE}`);
+    // Amount, recipient and fee of the last valid rate stay; the field's rate is not that payment's, so Confirm and
+    // send is disabled and names the reason.
+    expect(screen.getByText('To')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
+    expect(confirmButton()).toHaveAccessibleDescription(SENTENCE);
+    fireEvent.click(confirmButton());
+    expect(decisions).toEqual([]);
+    // Editing the field clears the message.
+    fireEvent.change(field, { target: { value: '10' } });
+    expect(screen.queryByTestId('passkey-custom-fee-error')).not.toBeInTheDocument();
+    expect(field).not.toHaveAttribute('aria-invalid');
+    // Normal, the rate of the shown payment, makes it confirmable again without a new prepare.
+    fireEvent.change(field, { target: { value: '100' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await screen.findByTestId('passkey-custom-fee-error');
+    fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(confirmButton()).toBeEnabled();
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(decisions).toEqual([true]));
+  });
+
+  it("ends wallet-api's refusal of a rate at the field and keeps the payment summary", async () => {
     FeatureFlags.walletCustomFee = true;
     const { send } = reviewingSend([REVIEW, outOfRange(), CUSTOM_REVIEW, REVIEW]);
-    await renderSend(send);
+    // No bounds on the device: only wallet-api can refuse the rate.
+    await renderSend(send, async () => ({ rates: FEES.rates }));
     await toReview();
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '400' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
-    const alert = await screen.findByTestId('passkey-send-review-error');
-    expect(alert).toHaveTextContent('The payment could not be prepared');
-    expect(alert).toHaveTextContent(SENTENCE);
-    expect(alert).not.toHaveTextContent('FeeRateOutOfRange');
-    expect(alert).not.toHaveTextContent('Nothing was sent. Try again.');
+    const inline = await screen.findByTestId('passkey-custom-fee-error');
+    expect(inline).toHaveTextContent(SENTENCE);
+    expect(inline).not.toHaveTextContent('FeeRateOutOfRange');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('passkey-send-review-error')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+    // The payment of the last valid rate stays on the screen. Its review was declined for the refused rate, so it
+    // cannot be confirmed until a rate is applied again.
+    expect(screen.getByText('To')).toBeInTheDocument();
+    expect(screen.getByText('141 sats')).toBeInTheDocument();
+    expect(confirmButton()).toBeDisabled();
     // The fee choice stays with the refused rate in its field, so another one can be applied at once.
     expect(screen.getByRole('button', { name: /Custom/ })).toHaveAttribute('aria-pressed', 'true');
     // The refused rate is no rate of a payment: it stays in the field, not under Custom.
@@ -418,7 +470,9 @@ describe('the custom fee rate on "Check the payment"', () => {
     fireEvent.change(field, { target: { value: '12' } });
     // Enter in the field applies like Apply.
     fireEvent.keyDown(field, { key: 'Enter' });
-    await screen.findByRole('button', { name: 'Confirm and send' });
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    expect(screen.getByText('1692 sats')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-custom-fee-error')).not.toBeInTheDocument();
     expect(send).toHaveBeenNthCalledWith(
       3,
       { destination: ADDR, amount: '15000', feeRate: { custom: 12 } },
@@ -434,6 +488,38 @@ describe('the custom fee rate on "Check the payment"', () => {
     );
     await screen.findByRole('button', { name: 'Confirm and send' });
     expect(screen.getByRole('button', { name: 'Custom' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it("prepares the last valid rate again after wallet-api's refusal, since its review was declined", async () => {
+    FeatureFlags.walletCustomFee = true;
+    const { send, decisions } = reviewingSend([REVIEW, outOfRange(), REVIEW]);
+    await renderSend(send, async () => ({ rates: FEES.rates }));
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '400' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByTestId('passkey-custom-fee-error');
+    expect(confirmButton()).toBeDisabled();
+    // Normal is the rate of the shown payment, but that review is gone: choosing it prepares it again.
+    fireEvent.click(screen.getByRole('button', { name: /Normal/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '15000', feeRate: 'normal' },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(confirmButton()).toBeEnabled());
+    fireEvent.click(confirmButton());
+    await waitFor(() => expect(decisions).toEqual([false, true]));
+  });
+
+  it('checks a custom rate against the bounds the device knows', () => {
+    expect(applicableCustomFeeRate('5', { min: 1, max: 10 })).toBe(5);
+    expect(applicableCustomFeeRate('10', { min: 1, max: 10 })).toBe(10);
+    expect(applicableCustomFeeRate('100', { min: 1, max: 10 })).toBeUndefined();
+    expect(applicableCustomFeeRate('2', { min: 3, max: 10 })).toBeUndefined();
+    expect(applicableCustomFeeRate('2.5', { min: 1, max: 10 })).toBeUndefined();
+    expect(applicableCustomFeeRate('100')).toBe(100);
+    expect(applicableCustomFeeRate('1001')).toBeUndefined();
   });
 
   it('hides the fee choice after a refused choice, as before the switch', async () => {

@@ -496,7 +496,7 @@ stammen beide Werte aus der neuen Vorbereitung mit diesem Satz.
 
 Mit dem Schalter `walletCustomFee` (sein Wert je Umgebung steht in `src/config/features/`) hat **Network fee** eine
 vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine ganze Zahl (nur Ziffern; die App prüft
-keine Grenze) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem
+die Grenzen von wallet-api, wenn sie sie kennt) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem
 Feld, zum Beispiel **1 to 15 sat/vB** (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt).
 **Apply** bereitet die Zahlung mit dieser Rate neu vor,
 wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und **Network fee** in Sats, so wie wallet-api und
@@ -514,10 +514,13 @@ Wahl Fast, Normal und Slow wie bisher.
 
 ![Zahlungsprüfung auf dem Telefon mit 12 sat/vB](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied-chromium-darwin.png)
 
-Lehnt wallet-api die Rate ab (ausserhalb der Grenzen, `FeeRateOutOfRange`), steht **The payment could not be
-prepared** mit dem Satz von wallet-api, ohne **Try again**, weil wallet-api die Ablehnung endgültig nennt. Die Wahl
-der Gebühr bleibt mit dem Feld und der abgelehnten Zahl stehen, damit eine andere Rate oder Fast, Normal oder Slow
-gleich gewählt werden kann.
+Ist die Zahl keine ganze Zahl oder liegt sie ausserhalb der angezeigten Grenzen, steht unter dem Feld **This fee rate
+is not possible right now. Please enter a fee rate within the limits shown.**, ohne dass wallet-api gefragt wird.
+Lehnt wallet-api die Rate trotzdem ab (`FeeRateOutOfRange`), steht ihr Satz ebenso unter dem Feld. In beiden Fällen
+bleibt die Zahlung der letzten gültigen Rate mit Betrag, Empfänger und Netzwerkgebühr stehen, und **Confirm and send**
+ist deaktiviert, bis eine gültige Rate übernommen oder Fast, Normal oder Slow gewählt ist: so wird nie eine Zahlung mit
+einer anderen Gebühr gesendet als der, die im Feld steht. Hat wallet-api die Rate abgelehnt, bereitet auch die Wahl
+der vorigen Rate die Zahlung neu vor, weil ihre Prüfung schon verworfen ist.
 
 ![Desktop: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-darwin.png)
 

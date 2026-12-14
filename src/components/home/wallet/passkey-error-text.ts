@@ -524,6 +524,12 @@ function codesOf(error: unknown): string[] {
     .filter((code): code is string => code !== undefined);
 }
 
+// Whether an error is the refusal of a fee rate: wallet-api's FeeRateOutOfRange or the wallet package's own check,
+// also when another error wraps it.
+export function isFeeRateRefusal(error: unknown): boolean {
+  return codesOf(error).some((code) => code === 'FeeRateOutOfRange' || code === 'invalid-fee-rate');
+}
+
 // The outermost known code, except a deferring wrapper with a code below it that has a text.
 function chosenCode(codes: string[]): string | undefined {
   return codes.find(

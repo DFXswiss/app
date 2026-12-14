@@ -785,18 +785,21 @@ test.describe('Passkey wallet', () => {
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
 
+      // Above the shown bounds: refused at the field before wallet-api is asked; the payment at 12 sat/vB stays on the
+      // screen and cannot be confirmed until a rate is applied again.
       await field.fill('40');
       await review.getByRole('button', { name: 'Apply' }).click();
-      const notice = review.getByTestId('passkey-send-review-error');
-      await expect(notice).toContainText('The payment could not be prepared');
-      await expect(notice).toContainText(
+      const inline = review.getByTestId('passkey-custom-fee-error');
+      await expect(inline).toHaveText(
         'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
       );
-      await expect(notice).not.toContainText('FeeRateOutOfRange');
-      await expect(notice).not.toContainText('Nothing was sent. Try again.');
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+      await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       await expect(field).toHaveValue('40');
-      await expect(review.getByRole('button', { name: /Custom/ })).toHaveText('Custom');
+      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
+      await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
     });
