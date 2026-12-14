@@ -13,6 +13,7 @@ import {
 import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
+import { FeatureFlags } from '../config/feature-flags';
 import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
@@ -338,7 +339,8 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {session?.role === UserRole.ADMIN && (
+              {/* Switch staffHardwareKey: without it there are no entries, as there are no routes. */}
+              {FeatureFlags.staffHardwareKey && session?.role === UserRole.ADMIN && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Hardware keys')}
@@ -347,7 +349,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {readHardwareKeySession(session && getAuthToken())?.pending && (
+              {FeatureFlags.staffHardwareKey && readHardwareKeySession(session && getAuthToken())?.pending && (
                 <NavigationLink
                   icon={IconVariant.ACCOUNT}
                   label={translate('screens/hardware-key', 'Staff sign-in')}

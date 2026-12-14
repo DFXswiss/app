@@ -89,7 +89,7 @@ export function walletAnswers(
         return choice.switchChain?.() ?? { result: null };
       case 'wallet_addEthereumChain':
         return choice.addChain?.() ?? { result: null };
-      // web3 asks the wallet for the fee data before it hands over a transaction; there is no chain behind it
+      // fee data for a wallet library that asks for it before it hands over a transaction; there is no chain behind it
       case 'eth_gasPrice':
       case 'eth_maxPriorityFeePerGas':
         return { result: '0x3b9aca00' };

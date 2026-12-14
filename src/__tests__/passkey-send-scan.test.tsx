@@ -20,6 +20,17 @@ import {
   type SendProgress,
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
+import { FeatureFlags } from '../config/feature-flags';
+
+// The scanner cases reach the amount step in sats only (switch walletBtcAmount off);
+// passkey-send-amount-unit.test.tsx covers the amount step with it on.
+const btcAmountDefault = FeatureFlags.walletBtcAmount;
+beforeAll(() => {
+  FeatureFlags.walletBtcAmount = false;
+});
+afterAll(() => {
+  FeatureFlags.walletBtcAmount = btcAmountDefault;
+});
 
 const loadFees = () => Promise.resolve({ rates: { fast: 3, normal: 2, slow: 1 } });
 const send = jest.fn();

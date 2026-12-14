@@ -66,6 +66,7 @@ describe('ConfirmDialog loading close handling', () => {
     );
 
     const backdrop = document.querySelector('.fixed.inset-0') as HTMLElement;
+    fireEvent.mouseDown(backdrop);
     fireEvent.click(backdrop);
 
     expect(mockOnCancel).not.toHaveBeenCalled();
@@ -84,6 +85,7 @@ describe('ConfirmDialog loading close handling', () => {
 
     fireEvent.keyDown(document, { key: 'Escape' });
     const backdrop = document.querySelector('.fixed.inset-0') as HTMLElement;
+    fireEvent.mouseDown(backdrop);
     fireEvent.click(backdrop);
 
     expect(mockOnCancel).toHaveBeenCalledTimes(2);

@@ -516,12 +516,22 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
         </div>
       )}
       {showPreview && isLoaded && (
+        // The image viewer (CONTRIBUTING.md, "Overlays"): a dark backdrop the image sits on, a close control, Escape
+        // and a click beside the image close it.
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={fileName}
           className="fixed inset-0 bg-black bg-opacity-80 flex justify-center items-center z-50"
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) setShowPreview(false);
+          }}
         >
+          <PreviewEscape onClose={() => setShowPreview(false)} />
           <button
             className="absolute top-3 right-3 text-white pointer-events-auto"
+            aria-label={translate('general/actions', 'Close')}
             onClick={(e) => {
               e.stopPropagation();
               setShowPreview(false);
@@ -538,4 +548,16 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
       )}
     </>
   );
+}
+
+// Escape closes the open image viewer; mounted only while it is open.
+function PreviewEscape({ onClose }: { onClose: () => void }): null {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return null;
 }

@@ -45,6 +45,22 @@ async function expectParamStripped(page: Page, param: string, timeoutMs = 15000)
     .toBe(false);
 }
 
+const NO_STORED_LANGUAGE = { language: null, detector: null, linkLanguage: false };
+
+/** Every place the app kept the language on the device before languageFromAccount. */
+async function storedLanguage(
+  page: Page,
+): Promise<{ language: string | null; detector: string | null; linkLanguage: boolean }> {
+  return page.evaluate(() => {
+    const params = window.localStorage.getItem('dfx.srv.queryParams');
+    return {
+      language: window.localStorage.getItem('dfx.srv.language'),
+      detector: window.localStorage.getItem('i18nextLng'),
+      linkLanguage: params ? 'lang' in (JSON.parse(params) ?? {}) : false,
+    };
+  });
+}
+
 /** Open the top-right nav menu (hamburger / close icon in Navigation). */
 async function openNavMenu(page: Page): Promise<void> {
   await page.locator('div.absolute.right-4').click();
@@ -235,11 +251,13 @@ test.describe('Cross-cutting', () => {
       );
       expect(dbLang?.symbol, 'user_data language should persist as DE after switch').toBe('DE');
 
-      // Survives reload — UI still German, not only DB.
+      // Survives reload — UI still German, not only DB. With languageFromAccount (on in loc.json) the account is the
+      // only source: the device keeps no language.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
       await expect(page.getByText('Einstellungen', { exact: true }).first()).toBeVisible({ timeout: 20000 });
       await expect(page.getByText('Sprache', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
 
       // Switch back to English (second selectable language) and confirm UI + DB again.
       await selectSettingsDropdown(page, /^(Language|Sprache|Langue|Lingua)$/, enName);
@@ -254,6 +272,51 @@ test.describe('Cross-cutting', () => {
         [user.userDataId],
       );
       expect(dbLangEn?.symbol).toBe('EN');
+    });
+
+    // languageFromAccount (on in loc.json): the link's lang for its visit, else the account's language, else the
+    // browser's (en-US here); nothing of it is kept on the device. The home tiles show the language in their image.
+    test.describe('from the account', () => {
+      test.use({ locale: 'en-US' });
+
+      test('the language comes from the link, the account or the browser, and stays off the device', async ({
+        page,
+      }) => {
+        const user = await createUser({ tag: 'cc-lang-account', language: 'FR' });
+        const homeTile = (language: string) => page.locator(`img[src$="/kaufen_${language}.jpg"]`);
+
+        // A language an earlier version stored is removed at the start and does not apply.
+        await page.goto('/');
+        await page.evaluate(() => {
+          window.localStorage.setItem('dfx.srv.language', 'DE');
+          window.localStorage.setItem('i18nextLng', 'de');
+          window.localStorage.setItem('dfx.srv.queryParams', JSON.stringify({ lang: 'de' }));
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        await expect.poll(() => storedLanguage(page), { timeout: 15000 }).toEqual(NO_STORED_LANGUAGE);
+
+        // The link's language applies to its visit and is not kept for the next one.
+        await page.goto('/?lang=de');
+        await expect(homeTile('de')).toBeVisible({ timeout: 20000 });
+        await expectParamStripped(page, 'lang');
+        expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+        await page.goto('/');
+        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+
+        // Signed in, the account's language applies; after logout the browser's applies again.
+        await openScreen(page, '/settings', user.jwt);
+        await expect(page.getByText('Paramètres', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+        await expect(page.getByText('Langue', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+        expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+
+        await openNavMenu(page);
+        await page.getByRole('button', { name: 'Logout' }).click();
+        await expect.poll(async () => await authToken(page), { timeout: 15000 }).toBeFalsy();
+        await page.goto('/');
+        await expect(homeTile('en')).toBeVisible({ timeout: 20000 });
+        expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+      });
     });
   });
 
@@ -499,6 +562,58 @@ test.describe('Cross-cutting', () => {
       await expectParamStripped(page, 'session');
       await expectParamStripped(page, 'redirect');
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    });
+
+    // An absolute http(s) or protocol-relative redirect of another origin opens only its path in the app
+    // (redirectTarget in wallet.context.tsx); the customer never leaves the app's origin.
+    for (const { name, redirect } of [
+      { name: 'an absolute URL of another origin', redirect: 'https://other.example/settings' },
+      { name: 'a protocol-relative URL of another origin', redirect: '//other.example/settings' },
+      { name: 'an absolute URL with surrounding spaces', redirect: '  https://other.example/settings  ' },
+    ]) {
+      test(`redirect param with ${name} opens its path in the app and is stripped`, async ({ page, baseURL }) => {
+        const user = await createUser({ tag: 'cc-redir-abs', language: 'EN' });
+        const appOrigin = new URL(baseURL ?? '').origin;
+
+        await page.goto(`/?session=${encodeURIComponent(user.jwt)}&redirect=${encodeURIComponent(redirect)}`);
+        await page.waitForLoadState('domcontentloaded');
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `redirect=${JSON.stringify(redirect)} with valid session should land on /settings`,
+            timeout: 20000,
+          })
+          .toBe('/settings');
+        expect(new URL(page.url()).origin, 'the redirect must not leave the app origin').toBe(appOrigin);
+        expect(await authToken(page), 'the session must be set').toBe(user.jwt);
+        await expectParamStripped(page, 'session');
+        await expectParamStripped(page, 'redirect');
+        await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      });
+    }
+
+    // The router refuses a redirect with another scheme; wallet.context.tsx catches the rejection, so the
+    // customer stays on the landing page, logged in, without an unhandled rejection and without running the script.
+    test('redirect param with a javascript: URL stays on the landing page without a page error', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-redir-js', language: 'EN' });
+      const { pageErrors } = attachPageErrorCollectors(page);
+      const dialogs: string[] = [];
+      page.on('dialog', async (dialog) => {
+        dialogs.push(dialog.message());
+        await dialog.dismiss();
+      });
+
+      await gotoWithSession(page, '/?redirect=' + encodeURIComponent('javascript:alert(1)'), user.jwt);
+      await expectParamStripped(page, 'session');
+      await expectParamStripped(page, 'redirect');
+      // Give the post-login redirect step time to run (and to reject) before the assertions.
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
+
+      expect(normPath(new URL(page.url()).pathname), 'a javascript: redirect must keep the landing page').toBe('/');
+      expect(await authToken(page), 'the session must stay set').toBe(user.jwt);
+      expect(dialogs, 'the javascript: redirect must not run').toEqual([]);
+      expect(pageErrors, 'the refused redirect must not raise a page error').toEqual([]);
+      await expect(page.locator('img[alt="DFX"]')).toBeVisible({ timeout: 15000 });
     });
 
     // A redirect target stored by an earlier visit must not be inherited by a separate session launch;

@@ -56,6 +56,22 @@ function load(): { guard: Guard; session: Session; lock: Lock } {
   return loaded as { guard: Guard; session: Session; lock: Lock };
 }
 
+type Offline = typeof import('../components/home/wallet/passkey-offline');
+
+// As load(), with the display copy of the offline view of the same module state.
+function loadWithOffline(): { guard: Guard; session: Session; lock: Lock; offline: Offline } {
+  let loaded: { guard: Guard; session: Session; lock: Lock; offline: Offline } | undefined;
+  jest.isolateModules(() => {
+    loaded = {
+      guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
+      session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),
+      lock: jest.requireActual<Lock>('../components/home/wallet/passkey-lock'),
+      offline: jest.requireActual<Offline>('../components/home/wallet/passkey-offline'),
+    };
+  });
+  return loaded as { guard: Guard; session: Session; lock: Lock; offline: Offline };
+}
+
 function session(token = 'wallet-token'): OpenPasskey & { keys: { wipe: jest.Mock } } {
   return {
     token,
@@ -331,6 +347,97 @@ describe('passkey wallet guards', () => {
       store.setOpenPasskey(session());
       guard.installWalletGuards()();
       expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+    });
+
+    // Switch walletOfflineView: the offline view of a kept wallet (a restore that could not reach wallet-api shows the
+    // display copy without a session) locks after the same idle time; the lock removes the entry and the copy.
+    describe('the offline view of a kept wallet', () => {
+      const display = {
+        v: 2 as const,
+        accountId: 'account-1',
+        syncedAt: 1,
+        currency: 'CHF' as const,
+        network: 'regtest' as const,
+      };
+
+      it('runs the idle lock while the copy shows and locks with the reason idle when it fires', () => {
+        const { guard, offline, lock } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        expect(mockIdleLocks).toHaveLength(1);
+        expect(mockIdleLocks[0].options.delay).toBe(guard.WALLET_IDLE_MS);
+        // Another copy of the same kind starts no second lock.
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display: { ...display, syncedAt: 2 } });
+        expect(mockIdleLocks).toHaveLength(1);
+
+        mockIdleLocks[0].options.onIdle();
+        expect(offline.getWalletDisplay()).toBeUndefined();
+        expect(lock.getWalletLockReason()).toBe('idle');
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        uninstall();
+      });
+
+      it('stops it when a session opens, and runs none for the copy of an open session', () => {
+        const { guard, offline, session: store } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        store.setOpenPasskey(session());
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        // The session's own idle lock runs; its copy (with its token) starts no second one.
+        expect(mockIdleLocks).toHaveLength(2);
+        offline.showWalletDisplay({ token: 'wallet-token', display });
+        expect(mockIdleLocks).toHaveLength(2);
+        uninstall();
+      });
+
+      // Another tab's restore of the same entry would open the wallet beside this view, and this view's idle lock would
+      // then remove the entry that tab uses: the view holds the tab like an open wallet.
+      it('keeps the claim of the tab while the view shows, and gives it back when the view ends', async () => {
+        const { guard, offline } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        // The restore that found wallet-api unreachable claimed the tab, showed the view and ended.
+        await guard.claimWalletTab();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        guard.releaseWalletTab();
+        expect(guard.holdsWalletTab()).toBe(true);
+        expect(mockTabLocks[0].release).not.toHaveBeenCalled();
+        // Sign out or the idle lock end the view: the tab goes back.
+        offline.dropWalletDisplay();
+        expect(guard.holdsWalletTab()).toBe(false);
+        expect(mockTabLocks[0].release).toHaveBeenCalledTimes(1);
+        uninstall();
+      });
+
+      it('ends the view when another tab takes the wallet over, without touching the entry that tab uses', async () => {
+        const { guard, offline, lock, session: store } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        await guard.claimWalletTab();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        guard.releaseWalletTab();
+        const forget = jest.spyOn(lock, 'lockOfflineView');
+        mockTabLocks[0].lost.forEach((lost) => lost());
+        expect(offline.getWalletDisplay()).toBeUndefined();
+        expect(lock.getWalletLockReason()).toBe('other-tab');
+        expect(guard.holdsWalletTab()).toBe(false);
+        // Its idle lock stops: it can no longer remove the entry the other tab opened.
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        expect(forget).not.toHaveBeenCalled();
+        expect(store.getOpenPasskey()).toBeUndefined();
+        // No release: the other tab holds the lock now.
+        expect(mockTabLocks[0].release).not.toHaveBeenCalled();
+        uninstall();
+      });
+
+      it('stops it when the copy is dropped or the guards are uninstalled', () => {
+        const { guard, offline } = loadWithOffline();
+        const uninstall = guard.installWalletGuards();
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        offline.dropWalletDisplay();
+        expect(mockIdleLocks[0].stop).toHaveBeenCalledTimes(1);
+        offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+        uninstall();
+        expect(mockIdleLocks[1].stop).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });
