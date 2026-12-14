@@ -42,6 +42,7 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { HARDWARE_KEY_STAFF_WALLETS, ROLE_WALLET_INDEX } from './fixtures/test-data';
 import {
   createInvitationWallet,
   expectInviteKey,
@@ -199,6 +200,17 @@ async function expectSignedAsIssued(
 
 /** The description of the partner page `onramper` (src/config/feature-tree.ts). */
 const ONRAMPER_PAGE_TEXT = 'Buy and sell crypto directly into your wallet!';
+
+/**
+ * A wallet that signs up as a customer. A staff wallet of hardware-key.spec.ts signs in with a pending account token
+ * without an address, with which the address guard of /buy and /connect send each other the visitor without end.
+ */
+function customerWallet(index: number) {
+  if (index in HARDWARE_KEY_STAFF_WALLETS || (Object.values(ROLE_WALLET_INDEX) as number[]).includes(index)) {
+    throw new Error(`wallet ${index} is a staff wallet of the harness (fixtures/test-data.ts), not a customer`);
+  }
+  return testWallet(index);
+}
 
 /** The open command-line wallet form: enters the address, signs the text the page shows and logs in. */
 async function signInOnCommandLine(page: Page, walletAddress: string, privateKey: string): Promise<void> {
@@ -544,7 +556,7 @@ test.describe('Auth area e2e', () => {
   }) => {
     test.setTimeout(120000);
 
-    const wallet = testWallet(62);
+    const wallet = customerWallet(30);
     await page.goto('/?mode=onramper&blockchain=Ethereum&asset-in=CHF&asset-out=ETH&amount-in=250&lang=en');
     await page.waitForLoadState('networkidle');
 
@@ -640,7 +652,7 @@ test.describe('Auth area e2e', () => {
     }) => {
       test.setTimeout(120000);
 
-      const wallet = testWallet(service === 'buy' ? 63 : 64);
+      const wallet = customerWallet(service === 'buy' ? 31 : 32);
       await page.goto(`/${service}?mode=onramper&blockchain=Ethereum&lang=en`);
 
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/login');
