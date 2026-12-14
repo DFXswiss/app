@@ -64,7 +64,7 @@ describe('feature configuration files', () => {
   // this test has no allowlist and no skip. An activation or deactivation changes the line of the switch in stg.json and
   // in prd.json in the same pull request, one line per environment. The check compares the two files, never a value
   // with a copy; loc.json and test.json are not part of it.
-  it('gives Staging exactly the feature switches of Production', () => {
+  it('keeps the feature switches of Staging and Production identical', () => {
     const differences = stagingProductionDifferences(
       readConfigFile('stg') as Record<string, unknown>,
       readConfigFile('prd') as Record<string, unknown>,
@@ -72,8 +72,9 @@ describe('feature configuration files', () => {
 
     if (differences.length > 0) {
       throw new Error(
-        `The feature switches of Staging and Production must be identical; a difference is a bug. Set stg.json to the ` +
-          `value of prd.json, or switch both together. Differing switches:\n${differences.join('\n')}`,
+        `stg.json and prd.json must be identical; a difference is a bug. Fix it in a pull request of its own (see ` +
+          `CONTRIBUTING.md, "Staging and Production have identical feature switches"). Differing switches:\n` +
+          differences.join('\n'),
       );
     }
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
