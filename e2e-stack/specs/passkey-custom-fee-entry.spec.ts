@@ -4,13 +4,13 @@
  * (1.5, 2.5, 2,5), an exponent (1e2), a sign, letters, digits of another script and 0 stay in the field as typed and
  * are refused on the device in wallet-api's words; none of them is turned into the number its digits make, and none
  * reaches wallet-api. Spaces around a whole number are no part of it. Before the fix of this case the field dropped
- * every character but digits, so 1.5 became the rate 15 and was prepared (the highest rate of wallet-api's bounds on
- * regtest).
+ * every character but digits, so 1.5 became the rate 15 and was prepared.
  *
  * The case runs on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
  * of the Chromium virtual authenticator. The field needs no key and no login state, so a password account gets the same
- * field. Regtest has no fee estimates, so the bounds are wallet-api's fallback ones (1 to 15 sat/vB).
+ * field. The bounds are read from the review: wallet-api derives them from its fallback rates while the regtest node
+ * has no fee estimates, and from the node's estimates once enough payments were mined.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -115,7 +115,14 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const field = review.getByLabel('Fee rate (sat/vB)');
     const apply = review.getByRole('button', { name: 'Apply' });
     const custom = review.getByRole('button', { name: /^Custom/ });
-    await expect(review.getByText('1 to 15 sat/vB', { exact: true })).toBeVisible();
+    // wallet-api's bounds: 1 sat/vB to five times Fast, at least 10 (its fallback rates give 15, the node's estimates
+    // of a long run 100). The digits of most of the texts below lie inside them, so wallet-api would prepare them.
+    const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
+    const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
+    expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
+    const max = Math.min(1000, Math.max(10, 5 * fast));
+    await expect(review.getByText(`1 to ${max} sat/vB`, { exact: true })).toBeVisible();
+    expect(max, 'the digits of 1.5 lie inside the bounds').toBeGreaterThanOrEqual(15);
 
     // Nothing, or only spaces: nothing to apply.
     for (const text of ['', '   ']) {
@@ -124,7 +131,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     }
 
     // No rate: each stays as typed, is refused on the device, and no prepare reaches wallet-api. 1.5 is the case that
-    // turned into 15, the highest rate of the bounds here, and was prepared at it.
+    // turned into 15 and was prepared at it.
     for (const [text, digits] of [
       ['1.5', '15'],
       ['2.5', '25'],
@@ -148,7 +155,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(confirm).toHaveCount(0);
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
-    expect(await preparedRates(), 'nothing was prepared at a rate made of the digits').toEqual(['2']);
+    // Only the payment at Normal that opened the review was prepared, nothing at a rate made of the digits.
+    const normalText = (await review.getByRole('button', { name: /^Normal/ }).textContent()) ?? '';
+    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(normalText)?.[1]]);
 
     // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');
