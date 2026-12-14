@@ -22,7 +22,7 @@
   "walletOfflineView": false,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": false,
-  "walletPendingInvite": false,
+  "walletPendingInvite": true,
   "walletSeedImport": false,
   "staffHardwareKey": false,
   "optionalMails": false,
