@@ -58,6 +58,17 @@ async function expandWallet(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Hide wallet' }).first()).toBeVisible();
 }
 
+// With the asset list, an asset row expands to the address of its network.
+async function expandAsset(page: Page, name: string): Promise<void> {
+  const toggle = page
+    .getByTestId('passkey-asset-row')
+    .filter({ hasText: name })
+    .first()
+    .getByRole('button', { name: new RegExp(`^${name}`) });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 function region(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
 }
@@ -283,15 +294,32 @@ test.describe('Passkey wallet home states', () => {
 
   test('shows the reused-address hint when every address is used', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
-    await expandWallet(page);
+    await expandAsset(page, 'Bitcoin');
     await expect(page.getByTestId('passkey-address-reuse')).toBeVisible();
     await shot(page, 'passkey-home-address-reuse.png');
+  });
+
+  test('keeps the address inside the collapsed asset row and shows it once the row is expanded', async ({ page }) => {
+    await openLoadedWallet(page);
+    const row = page.getByTestId('passkey-asset-row').filter({ hasText: 'Bitcoin' });
+    // No address section of its own, and the row starts collapsed.
+    await expect(page.getByRole('heading', { name: 'Your wallet' })).toHaveCount(0);
+    await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('passkey-asset-address')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
+
+    await expandAsset(page, 'Bitcoin');
+    await expect(row.getByTestId('passkey-asset-address')).toContainText('Bitcoin Regtest');
+    // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
+    await expect(row.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
   });
 
   test('shows the copied-address toast', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openLoadedWallet(page);
-    await expandWallet(page);
+    await expandAsset(page, 'Bitcoin');
     await page.getByRole('button', { name: /^Copy address/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     await shot(page, 'passkey-home-address-copied.png');

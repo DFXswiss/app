@@ -26,6 +26,8 @@ interface PasskeyWalletCardProps {
   // wallet-api names no total while a wallet syncs: the card says so instead of "Not available yet".
   syncing?: boolean;
   expanded: boolean;
+  // False: the wallet has no details below the card, so the card offers no Show wallet.
+  collapsible?: boolean;
   busy?: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onSettings: () => void;
@@ -45,6 +47,7 @@ export default function PasskeyWalletCard({
   chartAlways,
   syncing,
   expanded,
+  collapsible = true,
   busy,
   onExpandedChange,
   onSettings,
@@ -132,7 +135,8 @@ export default function PasskeyWalletCard({
         )}
       </button>
       {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
-      <button
+      {collapsible && (
+        <button
         aria-expanded={expanded}
         aria-controls="passkey-wallet-details"
         className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
@@ -157,7 +161,8 @@ export default function PasskeyWalletCard({
             <path d="M6 9l6 6 6-6" />
           </svg>
         </span>
-      </button>
+        </button>
+      )}
     </header>
   );
 }
