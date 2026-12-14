@@ -23,12 +23,7 @@
 import type { Page } from '@playwright/test';
 import { expect, normPath, test } from './fixtures';
 import { testSwitch } from './fixtures/feature-switches';
-import {
-  expectDesk,
-  installPrfAuthenticator,
-  PASSKEY_PAGE_ORIGIN,
-  registerWallet,
-} from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, PASSKEY_PAGE_ORIGIN, registerWallet } from './fixtures/passkey-wallet';
 import { walletAccountOfCredential } from './fixtures/wallet-api';
 import { ensurePasskeyPage } from './passkey-virtual-authenticator';
 
@@ -54,7 +49,10 @@ async function openMenu(page: Page): Promise<ReturnType<Page['getByRole']>> {
 }
 
 /** Creates a wallet from the passkey login form the entry point opened, and checks it in wallet-api. */
-async function createWalletHere(page: Page, device: Awaited<ReturnType<typeof installPrfAuthenticator>>): Promise<void> {
+async function createWalletHere(
+  page: Page,
+  device: Awaited<ReturnType<typeof installPrfAuthenticator>>,
+): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30000 });
   await registerWallet(page);
   await expectDesk(page);
