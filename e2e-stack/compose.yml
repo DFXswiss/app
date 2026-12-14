@@ -668,9 +668,10 @@ services:
     healthcheck: *front-api-hosted-health
     restart: "no"
 
-  # The app built as scripts/build.sh stg and dev build it: API https://stg.api.dfx.swiss or
-  # https://dev.api.dfx.swiss, the public URL of that host, and its feature switches. Served on the hosted name
-  # through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
+  # The app built with the API and public URL scripts/build.sh stg and dev use: API https://stg.api.dfx.swiss or
+  # https://dev.api.dfx.swiss and the public URL of that host. Its feature switches are the tests' own set
+  # (src/config/features/test.json, images/frontend/Dockerfile), never stg.json or dev.json. Served on the hosted
+  # name through tls-edge and on http://localhost:3002 or :3003 through a forwarder in the tests container.
   frontend-stg:
     build:
       context: ..
@@ -678,7 +679,6 @@ services:
       args:
         REACT_APP_API_URL: https://stg.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://stg-app.dfx.swiss
-        REACT_APP_FEATURE_ENV: stg
     networks:
       - sandbox
     healthcheck:
@@ -695,7 +695,6 @@ services:
       args:
         REACT_APP_API_URL: https://dev.api.dfx.swiss
         REACT_APP_PUBLIC_URL: https://dev-app.dfx.swiss
-        REACT_APP_FEATURE_ENV: dev
     networks:
       - sandbox
     healthcheck:

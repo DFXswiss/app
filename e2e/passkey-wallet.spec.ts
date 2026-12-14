@@ -389,7 +389,7 @@ test.describe('Passkey wallet', () => {
     { width: 390, height: 560, tag: 'h560' },
   ];
 
-  // The amount in `unit`. BTC is the default of the switch walletBtcAmount (on in loc.json, which the gate builds
+  // The amount in `unit`. BTC is the default of the switch walletBtcAmount (on in test.json, which the gate builds
   // with); the unit button in the field switches to sats.
   async function fillAmount(amount: Locator, text: string, unit: 'btc' | 'sats' = 'btc'): Promise<void> {
     if (unit === 'sats') {
@@ -749,7 +749,7 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-review-sending'), review);
     });
 
-    // Switch walletCustomFee (on in loc.json): the fourth fee option, its field with wallet-api's bounds, the applied
+    // Switch walletCustomFee (on in test.json): the fourth fee option, its field with wallet-api's bounds, the applied
     // rate, and wallet-api's refusal of a rate above the bounds, which keeps the fee choice to correct it.
     test(`shows a custom fee rate on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
@@ -1049,7 +1049,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('passkey-test-value')).toBeVisible();
-    // The portfolio chart (switch walletPortfolio, on in loc.json) shows on the collapsed card.
+    // The portfolio chart (switch walletPortfolio, on in test.json) shows on the collapsed card.
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
     // The card header sits inside main, so it has no banner role.

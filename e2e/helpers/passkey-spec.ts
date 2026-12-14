@@ -686,7 +686,7 @@ export async function openSendAmount(page: Page): Promise<Locator> {
   await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
   const amount = page.getByTestId('passkey-send-amount');
   await expect(amount).toBeVisible();
-  // The gate builds with loc.json, where walletBtcAmount is on: the amount step opens in BTC.
+  // The gate builds with test.json, where walletBtcAmount is on: the amount step opens in BTC.
   await expect(amount.getByText('Available 0.0015 BTC', { exact: true })).toBeVisible();
   return amount;
 }

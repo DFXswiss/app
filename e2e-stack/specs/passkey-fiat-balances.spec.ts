@@ -1,5 +1,5 @@
 /**
- * EUR and CHF balances in the passkey wallet against the real wallet-api (switch fiatBalances, on in loc).
+ * EUR and CHF balances in the passkey wallet against the real wallet-api (switch fiatBalances, on in test.json).
  *
  * The real frontend, wallet-api with its own Postgres and the real DFX API: a new passkey wallet shows the EUR and CHF
  * section as wallet-api answers GET /v1/wallet/fiat from its database, and an action of that section signs in to the

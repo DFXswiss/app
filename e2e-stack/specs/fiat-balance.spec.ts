@@ -1,5 +1,5 @@
 /**
- * Fiat balance orders: /wallet/fiat-balance (switch fiatBalances, on in loc).
+ * Fiat balance orders: /wallet/fiat-balance (switch fiatBalances, on in test.json).
  *
  * The browser drives the real order page against the real DFX API and its database: the deposit details of a
  * currency, the refusal without verification, a buy and a payout that the API refuses without an available balance,
