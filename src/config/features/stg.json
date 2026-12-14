@@ -16,7 +16,7 @@
   "walletTradePages": true,
   "walletFiatValues": false,
   "walletCustomFee": false,
-  "walletBtcAmount": false,
+  "walletBtcAmount": true,
   "languageFromAccount": false,
   "walletBitcoinCancel": false,
   "walletOfflineView": false,
