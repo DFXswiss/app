@@ -265,8 +265,13 @@ export default function PaymentRoutesScreen(): JSX.Element {
     }
   }
 
+  // Payment links count as well: GET /v1/route lists a sell route only while it is active and its chain sellable, but
+  // the links of the account are listed regardless, and they must not hide behind "no payment routes yet".
   const hasRoutes =
-    paymentRoutes && Boolean(paymentRoutes?.buy.length || paymentRoutes?.sell.length || paymentRoutes?.swap.length);
+    paymentRoutes &&
+    Boolean(
+      paymentRoutes?.buy.length || paymentRoutes?.sell.length || paymentRoutes?.swap.length || paymentLinks?.length,
+    );
 
   const title = updateGlobalConfig
     ? 'Default configuration'
