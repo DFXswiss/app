@@ -166,17 +166,6 @@ export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest):
   };
 }
 
-// A sell signs without the desk's review screen, so the PSBT must stay inside what wallet-api
-// itself quotes. Both limits are taken from the PSBT, not from the prepare response: its fee may not
-// exceed `fast` × transactionVsize() with 72-byte signatures, and it may not exceed MAX_FEE_SHARE of
-// the amount. The 72-byte vsize is the one wallet-api prices on (a sell prepares at `normal`,
-// often equal to `fast` on mainnet), so a fee wallet-api quotes at a rate up to `fast` passes. The cap
-// is on that upper bound, so the rate the signed transaction really pays can be above `fast`: every
-// byte a signature comes out shorter than 72 makes the transaction 0.25 vB smaller, per input. A
-// typical 71-byte signature saves 0.25 vB per input, more is rare; at `fast` that is a fraction of a
-// sat/vB above it. Fails closed when the fast rate is not a usable number or an output address has no
-// known script type, and (through sendReview) when the outputs do not pay exactly the request. Returns
-// the review it checked (its fee rate uses the same 72-byte vsize, as on the confirm screen).
 // The part of a prepared payment's fee that pays for unconfirmed parents (wallet-api's `packageFee`, child pays for
 // parent), with the vsize of those parents; 0 when the payment spends no unconfirmed output. @dfx.swiss/wallet has
 // already checked it against the PSBT, the requested rate and the mempool limits; its type may not name it yet.
@@ -190,6 +179,20 @@ export function packageFeeOf(prepared: PreparedBitcoinSend): { fee: BigNumber; a
   return { fee, ancestorVsize };
 }
 
+// A sell signs without the desk's review screen, so the PSBT must stay inside what wallet-api
+// itself quotes. Every limit is taken from the PSBT, not from the prepare response, except the part
+// for unconfirmed parents (packageFeeOf), which @dfx.swiss/wallet has bounded already: the fee minus
+// packageFee.fee may not exceed `fast` × transactionVsize() with 72-byte signatures, packageFee.fee
+// may not exceed `fast` × packageFee.ancestorVsize, and the whole fee (packageFee.fee included) may
+// not exceed MAX_FEE_SHARE of the amount. The 72-byte vsize is the one wallet-api prices on (a sell
+// prepares at `normal`, often equal to `fast` on mainnet), so a fee wallet-api quotes at a rate up to
+// `fast` passes. The cap is on that upper bound, so the rate the signed transaction really pays can be
+// above `fast`: every byte a signature comes out shorter than 72 makes the transaction 0.25 vB smaller,
+// per input. A typical 71-byte signature saves 0.25 vB per input, more is rare; at `fast` that is a
+// fraction of a sat/vB above it. Fails closed when the fast rate is not a usable number or an output
+// address has no known script type, and (through sendReview) when the outputs do not pay exactly the
+// request. Returns the review it checked (its fee rate uses the same 72-byte vsize, as on the confirm
+// screen).
 export function checkPaymentFee(prepared: PreparedBitcoinSend, request: SendRequest, fees: SendFees): SendReview {
   const review = sendReview(prepared, request);
   const fast = new BigNumber(fees.rates.fast);
