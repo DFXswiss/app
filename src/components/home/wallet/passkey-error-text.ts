@@ -90,7 +90,7 @@ export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
-// The passkey confirmation of a transaction (switch walletPasskeyPerTransaction): the texts the gate throws
+// The passkey confirmation of a transaction (wallet-api feature transactionPasskeyConfirmation): the texts the gate throws
 // (passkey-transaction-gate.ts, repeated here as above, a test pins them) and wallet-api's refusals at submit.
 export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
 export const PASSKEY_ERROR_CONFIRMATION_FAILED =
@@ -307,8 +307,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
-  // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (an app with its switch
-  // walletPasskeyPerTransaction off) and one whose confirmation wallet-api refused. Nothing was queued either way.
+  // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (wallet-api switched the
+  // feature on after this tab read it as off; the next payment reads it again) and one whose confirmation wallet-api
+  // refused. Nothing was queued either way.
   TransactionConfirmationRequired: PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   TransactionConfirmationInvalid: PASSKEY_ERROR_CONFIRMATION_FAILED,
 };
@@ -329,9 +330,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // The passkey confirmation was begun for another payment than the one this device signs (DFXswiss/packages#351):
   // no ceremony ran, nothing was signed, and the payment was released.
   'confirmation-mismatch': PASSKEY_ERROR_CONFIRMATION_FAILED,
-  // BitcoinSend with the passkey gate (switch walletPasskeyPerTransaction) refuses to sign a payment its gate did not
-  // confirm (DFXswiss/packages#351): nothing was signed or sent.
+  // BitcoinSend with the passkey gate refuses to sign a payment its gate did not confirm, or whose PSBT changed after
+  // the gate (DFXswiss/packages#351, #358): nothing was signed or sent.
   'confirmation-required': PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // wallet-api refused the begin because its feature transactionPasskeyConfirmation is off now (DFXswiss/packages#358):
+  // no ceremony ran, nothing was signed, the payment was released; the next payment reads the feature again.
+  'confirmation-unavailable': PASSKEY_ERROR_CONFIRMATION_FAILED,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
   // A confirmation without the passkey of the session: refused before anything is sent.

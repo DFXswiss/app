@@ -66,10 +66,24 @@ export function walletAnswerText(error: unknown): string {
   return paymentRefusal(error)?.userMessage ?? passkeyMessage(error);
 }
 
+// wallet-api's refusals of the passkey confirmation at submit. Their sentence says that nothing was sent, which holds only
+// when no earlier attempt of the payment was lost: after one, the package keeps the outcome unknown (`submit-unknown`,
+// DFXswiss/packages#358), because that attempt may have been queued and used the confirmation up.
+const CONFIRMATION_REFUSALS = new Set(['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']);
+
+// The code of wallet-api's refusal a submit failure (an object, submitFailureCode) carries.
+function refusalCode(error: unknown): string | undefined {
+  const code = (error as { refusal?: { code?: unknown } | null }).refusal?.code;
+  return typeof code === 'string' ? code : undefined;
+}
+
 export function paymentFailure(error: unknown): PaymentFailure {
   const code = submitFailureCode(error);
   const refusal = paymentRefusal(error);
-  if (code === 'submit-unknown') return { text: refusal?.userMessage ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
+  if (code === 'submit-unknown') {
+    const sentence = CONFIRMATION_REFUSALS.has(refusalCode(error) ?? '') ? undefined : refusal?.userMessage;
+    return { text: sentence ?? PAYMENT_MAY_HAVE_BEEN_SENT, retry: true };
+  }
   if (refusal) return { text: refusal.userMessage, retry: code === 'submit-refused' && refusal.retryable };
   if (code === 'submit-refused') return { text: PAYMENT_REFUSED, retry: false };
   return { text: passkeyMessage(error), retry: false };

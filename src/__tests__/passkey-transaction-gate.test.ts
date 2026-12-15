@@ -9,24 +9,32 @@ import {
   PASSKEY_CONFIRMATION_CANCELLED,
   PASSKEY_CONFIRMATION_FAILED,
   PASSKEY_CONFIRMATION_NO_PASSKEY,
+  TRANSACTION_CONFIRMATION_FEATURE,
   confirmTransactionWithPasskey,
-  refuseWithoutPasskey,
+  forgetTransactionConfirmationState,
+  rememberWalletConfig,
+  transactionConfirmationOn,
   type TransactionGateAuth,
 } from '../components/home/wallet/passkey-transaction-gate';
 
-// The passkey gate of a transaction (switch walletPasskeyPerTransaction): wallet-api's ceremony bound to the prepared
-// payment, the ceremony of this device alone while wallet-api's switch is off, and the texts of a cancelled and a
-// failed ceremony, which say that nothing was sent.
+// The passkey gate of a transaction. Its only switch is wallet-api's feature transactionPasskeyConfirmation (features of
+// GET /v1/wallet/config, an absent switch is off): on, wallet-api's ceremony bound to the prepared payment; off, no
+// confirmation and nothing else. The texts of a cancelled and a failed ceremony say that nothing was sent.
 
 // What BitcoinSend hands the gate: the prepared payment and the txid it computed from the PSBT it checked.
 const payment = { blockchain: 'BitcoinRegtest' as const, prepareId: 'p-1', txid: 'ab'.repeat(32) };
 const confirmation = { challengeId: 'c', response: { id: 'AQID' } } as never;
+const families = { bitcoin: true, spark: false, evm: false };
 
-function gateAuth(overrides: Partial<Record<keyof TransactionGateAuth, jest.Mock>> = {}) {
+function gateAuth(on: boolean | Error, confirm?: jest.Mock | null) {
   return {
-    confirmTransaction: overrides.confirmTransaction ?? jest.fn(async () => confirmation),
-    confirmOnDevice: overrides.confirmOnDevice ?? jest.fn(async () => undefined),
-  };
+    featureOn: jest.fn(async () => {
+      if (on instanceof Error) throw on;
+      return on;
+    }),
+    forgetFeature: jest.fn(),
+    ...(confirm === null ? {} : { confirmTransaction: confirm ?? jest.fn(async () => confirmation) }),
+  } as TransactionGateAuth & { featureOn: jest.Mock; forgetFeature: jest.Mock; confirmTransaction?: jest.Mock };
 }
 
 const featureOff = Object.assign(new Error('WalletFeatureDisabled'), {
@@ -38,8 +46,8 @@ const notAllowed = Object.assign(new Error('The operation either timed out or wa
 });
 
 describe('confirmTransactionWithPasskey', () => {
-  it('answers wallet-api’s confirmation of exactly the prepared payment', async () => {
-    const auth = gateAuth();
+  it('answers wallet-api’s confirmation of exactly the prepared payment while the feature is on', async () => {
+    const auth = gateAuth(true);
     await expect(confirmTransactionWithPasskey(auth, payment)).resolves.toBe(confirmation);
     // The txid goes to the ceremony, which refuses a challenge that is not bound to exactly this transaction.
     expect(auth.confirmTransaction).toHaveBeenCalledWith({
@@ -47,44 +55,48 @@ describe('confirmTransactionWithPasskey', () => {
       prepareId: 'p-1',
       txid: 'ab'.repeat(32),
     });
-    expect(auth.confirmOnDevice).not.toHaveBeenCalled();
+    expect(auth.forgetFeature).not.toHaveBeenCalled();
   });
 
-  it('confirms on this device alone while wallet-api’s switch is off, and answers no confirmation', async () => {
-    const auth = gateAuth({ confirmTransaction: jest.fn(async () => Promise.reject(featureOff)) });
-    await expect(confirmTransactionWithPasskey(auth, payment)).resolves.toBeUndefined();
-    expect(auth.confirmOnDevice).toHaveBeenCalledTimes(1);
+  it('changes nothing while the feature is off: no ceremony, no confirmation, also without the session passkey', async () => {
+    for (const confirm of [undefined, null]) {
+      const auth = gateAuth(false, confirm);
+      await expect(confirmTransactionWithPasskey(auth, payment)).resolves.toBeUndefined();
+      expect(auth.confirmTransaction?.mock.calls ?? []).toHaveLength(0);
+    }
   });
 
-  it.each<[string, unknown, string]>([
-    ['the cancelled ceremony', notAllowed, PASSKEY_CONFIRMATION_CANCELLED],
-    ['the package’s cancelled ceremony', { code: 'ceremony-cancelled' }, PASSKEY_CONFIRMATION_CANCELLED],
-    ['a timed out ceremony', { name: 'TimeoutError' }, PASSKEY_CONFIRMATION_CANCELLED],
-    ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED],
-    ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED],
-    ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY],
-    ['a refused begin', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_CONFIRMATION_FAILED],
-    ['no answer', new Error('network'), PASSKEY_CONFIRMATION_FAILED],
-    ['nothing at all', undefined, PASSKEY_CONFIRMATION_FAILED],
-  ])('fails with its own text for %s of wallet-api’s ceremony', async (_case, error, text) => {
-    const auth = gateAuth({ confirmTransaction: jest.fn(async () => Promise.reject(error)) });
+  it('signs nothing when the state of the feature cannot be read', async () => {
+    const auth = gateAuth(new Error('offline'));
+    await expect(confirmTransactionWithPasskey(auth, payment)).rejects.toThrow(PASSKEY_CONFIRMATION_FAILED);
+    expect(auth.confirmTransaction).not.toHaveBeenCalled();
+  });
+
+  it('refuses every payment of a session that does not know its passkey while the feature is on', async () => {
+    await expect(confirmTransactionWithPasskey(gateAuth(true, null), payment)).rejects.toThrow(
+      PASSKEY_CONFIRMATION_NO_PASSKEY,
+    );
+  });
+
+  it.each<[string, unknown, string, boolean]>([
+    ['the cancelled ceremony', notAllowed, PASSKEY_CONFIRMATION_CANCELLED, false],
+    ['the package’s cancelled ceremony', { code: 'ceremony-cancelled' }, PASSKEY_CONFIRMATION_CANCELLED, false],
+    ['a superseded ceremony', { code: 'ceremony-superseded' }, PASSKEY_CONFIRMATION_CANCELLED, false],
+    ['an aborted ceremony', { name: 'AbortError' }, PASSKEY_CONFIRMATION_CANCELLED, false],
+    ['a timed out ceremony', { name: 'TimeoutError' }, PASSKEY_CONFIRMATION_CANCELLED, false],
+    ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
+    ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED, false],
+    ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY, false],
+    ['a refused begin', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_CONFIRMATION_FAILED, false],
+    // wallet-api switched the feature off after the gate read it as on: fail closed, read it again next time.
+    ['the feature switched off (package)', { code: 'confirmation-unavailable' }, PASSKEY_CONFIRMATION_FAILED, true],
+    ['the feature switched off (wallet-api)', featureOff, PASSKEY_CONFIRMATION_FAILED, true],
+    ['no answer', new Error('network'), PASSKEY_CONFIRMATION_FAILED, false],
+    ['nothing at all', undefined, PASSKEY_CONFIRMATION_FAILED, false],
+  ])('fails with its own text for %s of wallet-api’s ceremony', async (_case, error, text, forgets) => {
+    const auth = gateAuth(true, jest.fn(async () => Promise.reject(error)));
     await expect(confirmTransactionWithPasskey(auth, payment)).rejects.toThrow(text);
-    expect(auth.confirmOnDevice).not.toHaveBeenCalled();
-  });
-
-  it.each<[string, unknown, string]>([
-    ['the cancelled ceremony', notAllowed, PASSKEY_CONFIRMATION_CANCELLED],
-    ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED],
-  ])('fails with its own text for %s of the device ceremony', async (_case, error, text) => {
-    const auth = gateAuth({
-      confirmTransaction: jest.fn(async () => Promise.reject(featureOff)),
-      confirmOnDevice: jest.fn(async () => Promise.reject(error)),
-    });
-    await expect(confirmTransactionWithPasskey(auth, payment)).rejects.toThrow(text);
-  });
-
-  it('refuses every payment of a session that does not know its passkey', async () => {
-    await expect(refuseWithoutPasskey()).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+    expect(auth.forgetFeature).toHaveBeenCalledTimes(forgets ? 1 : 0);
   });
 
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {
@@ -100,5 +112,61 @@ describe('confirmTransactionWithPasskey', () => {
     expect(passkeyErrorText({ statusCode: 400, code: 'TransactionConfirmationInvalid' })).toBe(
       PASSKEY_ERROR_CONFIRMATION_FAILED,
     );
+    expect(passkeyErrorText({ code: 'confirmation-unavailable' })).toBe(PASSKEY_ERROR_CONFIRMATION_FAILED);
+  });
+});
+
+describe('the state of wallet-api’s feature per session', () => {
+  const token = 'gate-token';
+  beforeEach(() => forgetTransactionConfirmationState(token));
+
+  it('reads transactionPasskeyConfirmation of the config, an absent switch as off', async () => {
+    expect(TRANSACTION_CONFIRMATION_FEATURE).toBe('transactionPasskeyConfirmation');
+    for (const [features, on] of [
+      [{ transactionPasskeyConfirmation: true }, true],
+      [{ transactionPasskeyConfirmation: false }, false],
+      [{}, false],
+      [undefined, false],
+    ] as const) {
+      forgetTransactionConfirmationState(token);
+      const load = jest.fn(async () => ({ families, ...(features ? { features } : {}) }));
+      await expect(transactionConfirmationOn(token, load)).resolves.toBe(on);
+    }
+  });
+
+  it('keeps the answer the desk saw, without a request, until it is forgotten', async () => {
+    rememberWalletConfig(token, { families, features: { transactionPasskeyConfirmation: true } });
+    const load = jest.fn(async () => ({ families, features: { transactionPasskeyConfirmation: false } }));
+    await expect(transactionConfirmationOn(token, load)).resolves.toBe(true);
+    expect(load).not.toHaveBeenCalled();
+    rememberWalletConfig(token, { families });
+    await expect(transactionConfirmationOn(token, load)).resolves.toBe(false);
+    forgetTransactionConfirmationState(token);
+    load.mockResolvedValueOnce({ families, features: { transactionPasskeyConfirmation: true } });
+    await expect(transactionConfirmationOn(token, load)).resolves.toBe(true);
+    await expect(transactionConfirmationOn(token, load)).resolves.toBe(true);
+    expect(load).toHaveBeenCalledTimes(1);
+    // Kept per session: another session reads its own.
+    await expect(transactionConfirmationOn('other-token', load)).resolves.toBe(false);
+    forgetTransactionConfirmationState('other-token');
+  });
+
+  it('keeps no failed load, and a later answer is not replaced by an older failure', async () => {
+    const load = jest.fn();
+    load.mockRejectedValueOnce(new Error('offline'));
+    await expect(transactionConfirmationOn(token, load)).rejects.toThrow('offline');
+    load.mockResolvedValueOnce({ families, features: { transactionPasskeyConfirmation: true } });
+    await expect(transactionConfirmationOn(token, load)).resolves.toBe(true);
+
+    // A load that fails after the desk handed over a newer answer leaves that answer in place.
+    forgetTransactionConfirmationState(token);
+    let fail: (error: Error) => void = () => undefined;
+    load.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+    const pending = transactionConfirmationOn(token, load);
+    rememberWalletConfig(token, { families, features: { transactionPasskeyConfirmation: false } });
+    fail(new Error('offline'));
+    await expect(pending).rejects.toThrow('offline');
+    await expect(transactionConfirmationOn(token, load)).resolves.toBe(false);
+    expect(load).toHaveBeenCalledTimes(3);
   });
 });

@@ -26,8 +26,8 @@ export const PASSKEY_PAYMENT_IN_FLIGHT =
 // Submits the kept signed transaction of a failed payment again under its prepareId, as BitcoinSend documents
 // for both codes; it never prepares a new payment. A new BitcoinSend does not know that an earlier attempt had an
 // unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes. The
-// passkey confirmation of the payment (switch walletPasskeyPerTransaction) goes with it as it was: the same signed
-// payment needs no second ceremony, and wallet-api answers a payment it queued already without one.
+// passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation) goes with it as it was: the same
+// signed payment needs no second ceremony, and wallet-api answers a payment it queued already without one.
 export async function passkeyResubmit(failure: unknown): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const code = submitFailureCode(failure);
   const kept = failure as Partial<BitcoinSubmitFailure>;

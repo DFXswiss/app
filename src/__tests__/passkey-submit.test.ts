@@ -79,6 +79,29 @@ describe('passkey submit failure', () => {
     });
   });
 
+  it('never says that nothing was sent when the confirmation was refused after a lost answer', () => {
+    for (const code of ['TransactionConfirmationRequired', 'TransactionConfirmationInvalid']) {
+      const refusal = { code, userMessage: 'Not valid. Nothing was sent.', retryable: false };
+      // The earlier attempt may have been queued: the outcome stays unknown, the same payment is offered again.
+      expect(paymentFailure(submitError('submit-unknown', refusal))).toEqual({
+        text: PAYMENT_MAY_HAVE_BEEN_SENT,
+        retry: true,
+      });
+      // Without a lost answer wallet-api's sentence holds: nothing was queued.
+      expect(paymentFailure(submitError('submit-refused', refusal))).toEqual({
+        text: 'Not valid. Nothing was sent.',
+        retry: false,
+      });
+    }
+    // Another refusal with a code keeps its sentence; a refusal whose code is no text is read as none.
+    expect(
+      paymentFailure(submitError('submit-unknown', { code: 'SpendLockBusy', userMessage: 'Busy.', retryable: true })),
+    ).toEqual({ text: 'Busy.', retry: true });
+    expect(
+      paymentFailure(submitError('submit-unknown', { code: 403, userMessage: 'Busy.', retryable: true })),
+    ).toEqual({ text: 'Busy.', retry: true });
+  });
+
   it("shows wallet-api's sentence for a refused submit and retries only where wallet-api allows it", () => {
     expect(paymentFailure(submitError('submit-refused', { userMessage: 'Wait.', retryable: true }))).toEqual({
       text: 'Wait.',

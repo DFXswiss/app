@@ -371,7 +371,7 @@ describe('Cancel payment on the transaction page', () => {
   it.each([PASSKEY_ERROR_CONFIRMATION_CANCELLED, PASSKEY_ERROR_CONFIRMATION_FAILED])(
     'shows "%s" when the passkey gate stops the cancellation, and offers no Try again',
     async (text) => {
-      // The gate of BitcoinSend (switch walletPasskeyPerTransaction) failed after the review: nothing was signed and the
+      // The gate of BitcoinSend (wallet-api transactionPasskeyConfirmation) failed after the review: nothing was signed and the
       // SDK released the prepared cancellation.
       mockSend.mockRejectedValueOnce(new Error(text));
       await renderPage();
@@ -931,7 +931,7 @@ describe('the texts of Cancel payment', () => {
       ...Object.values(CANCELLATION_TEXTS),
       ...CODES.map((code) => WALLET_API_ERROR_TEXTS[code] as string),
       PASSKEY_ERROR_CANCEL_MISMATCH,
-      // The passkey gate of a transaction (switch walletPasskeyPerTransaction) and wallet-api's refusals of a submit
+      // The passkey gate of a transaction (wallet-api transactionPasskeyConfirmation) and wallet-api's refusals of a submit
       // without a valid confirmation.
       PASSKEY_ERROR_CONFIRMATION_CANCELLED,
       PASSKEY_ERROR_CONFIRMATION_FAILED,

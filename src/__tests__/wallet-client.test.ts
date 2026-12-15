@@ -7,7 +7,6 @@ const mockAuth = {
   exportMnemonic: jest.fn(),
   seedPasswordAssertion: jest.fn(),
   transactionConfirmation: jest.fn(),
-  deviceConfirmation: jest.fn(),
 };
 const mockPasswordWallet = {
   state: jest.fn(),
@@ -40,6 +39,9 @@ const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unkno
 const mockAuthCreated = jest.fn((_deps: unknown) => undefined);
 const mockCeremoniesCreated = jest.fn((_env: unknown) => undefined);
 const mockSendCreated = jest.fn((_deps: unknown) => undefined);
+// BitcoinSend.submit of the sends the client builds, and wallet-api's GET /v1/wallet/config.
+const mockSendSubmit = jest.fn();
+const mockConfig = jest.fn();
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
@@ -65,7 +67,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
   BitcoinSend: function BitcoinSend(deps: unknown) {
     mockSendCreated(deps);
-    return { deps };
+    return { deps, submit: (...args: unknown[]) => mockSendSubmit(...args) };
   },
   PasswordWallet: function PasswordWallet(deps: unknown, session: unknown) {
     mockPasswordWalletCreated(deps, session);
@@ -99,10 +101,14 @@ jest.mock('@dfx.swiss/core', () => ({
       logout: mockApiLogout,
       sessionReloadSecret: mockReloadSecret,
       bitcoinAccount: mockBitcoinAccount,
+      config: mockConfig,
     };
     mockWalletApiCreated(http, api);
     return api;
   },
+  // As @dfx.swiss/core defines it (its ES module build is not transformed here): an absent switch is off.
+  isWalletFeatureEnabled: (config: { features?: Record<string, unknown> } | undefined, feature: string) =>
+    config?.features?.[feature] === true,
 }));
 
 jest.mock('../components/home/wallet/passkey-host', () => ({
@@ -112,7 +118,12 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import { PASSKEY_CONFIRMATION_NO_PASSKEY } from '../components/home/wallet/passkey-transaction-gate';
+import {
+  forgetTransactionConfirmationState,
+  PASSKEY_CONFIRMATION_FAILED,
+  PASSKEY_CONFIRMATION_NO_PASSKEY,
+  rememberWalletConfig,
+} from '../components/home/wallet/passkey-transaction-gate';
 import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -120,7 +131,6 @@ import { FeatureFlags } from '../config/feature-flags';
 const switchedOn = FeatureFlags.walletManagement;
 const dataCentralDefault = FeatureFlags.walletDataCentral;
 const configuredSeedImport = FeatureFlags.walletSeedImport;
-const configuredPerTransaction = FeatureFlags.walletPasskeyPerTransaction;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -148,8 +158,8 @@ describe('createWalletClient', () => {
     // They open the imported wallets (switch walletSeedImport on, whatever src/config/features/ holds); the case of the
     // switch off sets it itself.
     FeatureFlags.walletSeedImport = true;
-    // The sends below are the ones without the passkey gate; the switch's own cases set it themselves.
-    FeatureFlags.walletPasskeyPerTransaction = false;
+    // No state of wallet-api's transactionPasskeyConfirmation is known before a case sets one.
+    forgetTransactionConfirmationState('wallet-token');
   });
 
   afterAll(() => {
@@ -157,7 +167,6 @@ describe('createWalletClient', () => {
     FeatureFlags.walletManagement = switchedOn;
     FeatureFlags.walletDataCentral = dataCentralDefault;
     FeatureFlags.walletSeedImport = configuredSeedImport;
-    FeatureFlags.walletPasskeyPerTransaction = configuredPerTransaction;
   });
 
   describe('switch walletDataCentral on', () => {
@@ -881,66 +890,116 @@ describe('createWalletClient', () => {
       api: mockWalletApiCreated.mock.calls[0][1],
       keys,
       token: 'wallet-token',
+      confirmTransaction: expect.any(Function),
     });
   });
 
-  describe('the passkey gate of every transaction (switch walletPasskeyPerTransaction)', () => {
+  // The only switch is wallet-api's feature transactionPasskeyConfirmation (features of GET /v1/wallet/config); the
+  // app has none of its own. Every case sets the config answer itself.
+  describe('the passkey gate of every transaction (wallet-api transactionPasskeyConfirmation)', () => {
     // What BitcoinSend hands its gate: the prepared payment and the txid computed from the checked PSBT.
     const payment = { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) };
     const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+    const families = { bitcoin: true, spark: false, evm: false };
+    const configOf = (on?: boolean) => ({ families, ...(on === undefined ? {} : { features: { transactionPasskeyConfirmation: on } }) });
     const gateOf = (call: number) =>
-      (mockSendCreated.mock.calls[call][0] as { confirmTransaction?: (payment: unknown) => Promise<unknown> })
+      (mockSendCreated.mock.calls[call][0] as { confirmTransaction: (payment: unknown) => Promise<unknown> })
         .confirmTransaction;
 
-    it('gives the wallet send and the imported-wallet send no gate while the switch is off', () => {
+    it.each([
+      ['off', false],
+      ['absent (an older wallet-api)', undefined],
+    ])('changes nothing while the feature is %s: no ceremony, no confirmation', async (_name, on) => {
+      mockConfig.mockResolvedValue(configOf(on));
       const client = createWalletClient();
       client.bitcoinSend(session, keys);
       client.importSend(session, { keys: { opened: true } } as never);
-      expect(gateOf(0)).toBeUndefined();
-      expect(gateOf(1)).toBeUndefined();
+      for (const call of [0, 1]) await expect(gateOf(call)(payment)).resolves.toBeUndefined();
       expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      // The state is kept for the session: the second payment asked no config again.
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+      // A session without its passkey pays as before while the feature is off.
+      client.bitcoinSend({ ...session, credentialId: undefined }, keys);
+      await expect(gateOf(2)(payment)).resolves.toBeUndefined();
     });
 
-    it('gates every BitcoinSend with the session passkey bound to the prepared payment while the switch is on', async () => {
-      FeatureFlags.walletPasskeyPerTransaction = true;
+    it('adds no request while the desk has loaded the config already', async () => {
+      rememberWalletConfig('wallet-token', configOf(false) as never);
+      createWalletClient().bitcoinSend(session, keys);
+      await expect(gateOf(0)(payment)).resolves.toBeUndefined();
+      expect(mockConfig).not.toHaveBeenCalled();
+    });
+
+    it('gates every BitcoinSend with the session passkey bound to the prepared payment while the feature is on', async () => {
+      mockConfig.mockResolvedValue(configOf(true));
       mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
       const client = createWalletClient();
       client.bitcoinSend(session, keys);
       client.importSend(session, { keys: { opened: true } } as never);
       for (const call of [0, 1]) {
-        await expect(gateOf(call)?.(payment)).resolves.toBe(confirmation);
+        await expect(gateOf(call)(payment)).resolves.toBe(confirmation);
       }
       expect(mockAuth.transactionConfirmation).toHaveBeenCalledWith(
         'wallet-token',
         { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) },
         credentialBytes('AQID'),
       );
-      expect(mockAuth.deviceConfirmation).not.toHaveBeenCalled();
       // A password session confirms with the same passkey ceremony: no password is asked.
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
     });
 
-    it('confirms on this device alone while wallet-api answers its switch off, and sends no confirmation', async () => {
-      FeatureFlags.walletPasskeyPerTransaction = true;
-      mockAuth.transactionConfirmation.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
-      mockAuth.deviceConfirmation.mockResolvedValue(undefined);
+    it('signs nothing while the config cannot be loaded, and loads it again for the next payment', async () => {
+      mockConfig.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(configOf(true));
+      mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
       const client = createWalletClient();
       client.bitcoinSend(session, keys);
-      await expect(gateOf(0)?.(payment)).resolves.toBeUndefined();
-      // Pinned to the passkey of the session, as the bound ceremony.
-      expect(mockAuth.deviceConfirmation).toHaveBeenCalledWith(credentialBytes('AQID'));
+      await expect(gateOf(0)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_FAILED);
+      expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      await expect(gateOf(0)(payment)).resolves.toBe(confirmation);
+      expect(mockConfig).toHaveBeenCalledTimes(2);
     });
 
-    it('refuses every payment of a session that does not know its passkey, with a text that says what to do', async () => {
-      FeatureFlags.walletPasskeyPerTransaction = true;
+    it('fails closed when wallet-api refuses the begin because the feature went off, and reads it again next time', async () => {
+      rememberWalletConfig('wallet-token', configOf(true) as never);
+      mockAuth.transactionConfirmation.mockRejectedValueOnce({ code: 'confirmation-unavailable' });
+      mockConfig.mockResolvedValue(configOf(false));
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      await expect(gateOf(0)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_FAILED);
+      // The next payment reads the config again and, with the feature off now, goes as before.
+      await expect(gateOf(0)(payment)).resolves.toBeUndefined();
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the config again after wallet-api refused a submit without a confirmation', async () => {
+      rememberWalletConfig('wallet-token', configOf(false) as never);
+      const refused = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationRequired' } };
+      mockSendSubmit.mockRejectedValueOnce(refused).mockRejectedValueOnce({ code: 'submit-refused' });
+      mockSendSubmit.mockResolvedValueOnce({ txid: 't' });
+      mockConfig.mockResolvedValue(configOf(true));
+      mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+      const client = createWalletClient();
+      const send = client.bitcoinSend(session, keys);
+      await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(refused);
+      expect(mockSendSubmit).toHaveBeenCalledWith('prepared', 'signed');
+      await expect(gateOf(0)(payment)).resolves.toBe(confirmation);
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+      // Any other failure keeps the state; a success passes through.
+      await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toEqual({ code: 'submit-refused' });
+      await expect(send.submit('prepared' as never, 'signed' as never)).resolves.toEqual({ txid: 't' });
+      await gateOf(0)(payment);
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses every payment of a session that does not know its passkey while the feature is on', async () => {
+      mockConfig.mockResolvedValue(configOf(true));
       const client = createWalletClient();
       client.bitcoinSend({ ...session, credentialId: undefined }, keys);
       client.importSend({ ...session, credentialId: undefined }, { keys: { opened: true } } as never);
       for (const call of [0, 1]) {
-        await expect(gateOf(call)?.(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+        await expect(gateOf(call)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
       }
       expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
-      expect(mockAuth.deviceConfirmation).not.toHaveBeenCalled();
     });
 
     it('keeps the passkey the package names in its result for the session', async () => {

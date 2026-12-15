@@ -29,8 +29,8 @@ type SubmitFailure = {
   prepared: PreparedBitcoinCancel;
   signed: Parameters<BitcoinSend['submit']>[1];
   refusal?: { retryable?: boolean };
-  // The passkey confirmation the replacement was signed after (switch walletPasskeyPerTransaction): Try again sends
-  // the same one, so the same signed replacement needs no second ceremony.
+  // The passkey confirmation the replacement was signed after (wallet-api transactionPasskeyConfirmation): Try again
+  // sends the same one, so the same signed replacement needs no second ceremony.
   confirmation?: WalletTransactionConfirmation;
 };
 

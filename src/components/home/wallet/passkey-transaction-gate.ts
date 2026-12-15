@@ -1,16 +1,20 @@
-import type { WalletTransactionConfirmation } from '@dfx.swiss/core';
+import { isWalletFeatureEnabled, type WalletConfig, type WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
 import { passkeyErrorCode } from './passkey-error-text';
 
-// The passkey confirmation of every transaction of the passkey wallet (switch walletPasskeyPerTransaction, wallet-api
-// transactionPasskeyConfirmation), the owner's order of 2026-12-15: "wenn ich eine transaktion mache, will ich immer mit
-// passkey bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen". It is the one gate of the wallet:
-// `@dfx.swiss/wallet`'s BitcoinSend runs it (`confirmTransaction`) after the customer confirmed the final review and
-// before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX and
-// the replacement that cancels a payment. Without its success for exactly that prepared payment nothing is signed, and
-// BitcoinSend releases the prepared payment on wallet-api. A password wallet confirms with its passkey alone, like a
-// PRF wallet: no password is asked while the wallet is open (CONTRIBUTING.md, "Password wallets are equal to PRF
-// wallets", item 5).
+// The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
+// transaktion mache, will ich immer mit passkey bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen".
+// Its only switch is wallet-api's feature transactionPasskeyConfirmation (owner rule of 2026-12-15: a feature switch
+// never exists twice; the app has no switch of its own for it and follows wallet-api). It is the one gate of the
+// wallet: `@dfx.swiss/wallet`'s BitcoinSend runs it (`confirmTransaction`) after the customer confirmed the final review
+// and before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX
+// and the replacement that cancels a payment. While wallet-api has the feature on, nothing is signed without the
+// gate's success for exactly that prepared payment, and BitcoinSend releases the prepared payment when it fails. While
+// it is off, the gate answers no confirmation and the payment goes as it went before. A password wallet confirms with
+// its passkey alone, like a PRF wallet: no password is asked while the wallet is open (CONTRIBUTING.md, "Password
+// wallets are equal to PRF wallets", item 5).
+
+export const TRANSACTION_CONFIRMATION_FEATURE = 'transactionPasskeyConfirmation';
 
 // The texts of a ceremony that did not confirm the payment (passkey-error-text.ts repeats them, a test pins them).
 export const PASSKEY_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
@@ -20,13 +24,43 @@ export const PASSKEY_CONFIRMATION_FAILED = 'Your passkey could not confirm this.
 export const PASSKEY_CONFIRMATION_NO_PASSKEY =
   'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.';
 
-// What the gate needs of the wallet client: the ceremony wallet-api binds to the prepared payment (`POST
-// prepare/:prepareId/confirm/begin`, then the assertion of the session's passkey, refused unless its challenge is bound
-// to exactly this `prepareId` and `txid`), and a ceremony of this device alone for a wallet-api whose switch is off.
-// Both are pinned to the passkey of the session.
+// The state of wallet-api's feature per wallet session token, as the last answer of GET /v1/wallet/config this tab saw
+// says (isWalletFeatureEnabled: an absent switch is off). The desk hands over the config it loads anyway
+// (rememberWalletConfig), so a payment from the desk adds no request. Before any answer was seen (a sale or a page
+// opened directly, a reload), the gate loads the config itself when the payment reaches it; a load that fails confirms
+// nothing, so a payment is never signed without the gate while wallet-api may have the feature on. A refusal that shows
+// the state changed (the begin refused because the feature is off, a submit refused because it is on) forgets it, so
+// the next payment reads the config again.
+const featureStates = new Map<string, Promise<boolean>>();
+
+export function rememberWalletConfig(token: string, config: WalletConfig): void {
+  featureStates.set(token, Promise.resolve(isWalletFeatureEnabled(config, TRANSACTION_CONFIRMATION_FEATURE)));
+}
+
+export function forgetTransactionConfirmationState(token: string): void {
+  featureStates.delete(token);
+}
+
+export function transactionConfirmationOn(token: string, loadConfig: () => Promise<WalletConfig>): Promise<boolean> {
+  const known = featureStates.get(token);
+  if (known) return known;
+  const load = loadConfig().then((config) => isWalletFeatureEnabled(config, TRANSACTION_CONFIRMATION_FEATURE));
+  featureStates.set(token, load);
+  // A failed load is not kept: the next payment tries again.
+  load.catch(() => {
+    if (featureStates.get(token) === load) featureStates.delete(token);
+  });
+  return load;
+}
+
+// What the gate needs of the wallet client: the state of wallet-api's feature, and the ceremony wallet-api binds to the
+// prepared payment (`POST prepare/:prepareId/confirm/begin`, then the assertion of the session's passkey, refused unless
+// its challenge is bound to exactly this `prepareId` and `txid`), pinned to the passkey of the session; absent when the
+// session does not know that passkey.
 export interface TransactionGateAuth {
-  confirmTransaction(payment: ConfirmableBitcoinPayment): Promise<WalletTransactionConfirmation>;
-  confirmOnDevice(): Promise<void>;
+  featureOn(): Promise<boolean>;
+  forgetFeature(): void;
+  confirmTransaction?: (payment: ConfirmableBitcoinPayment) => Promise<WalletTransactionConfirmation>;
 }
 
 const CANCELLED = new Set([
@@ -37,15 +71,27 @@ const CANCELLED = new Set([
   'TimeoutError',
 ]);
 
+// wallet-api refused the begin because its feature is off now (the package's fail-closed code, or wallet-api's own
+// refusal from a package that passes it on).
+const FEATURE_OFF = new Set(['confirmation-unavailable', 'WalletFeatureDisabled']);
+
 // The gate itself, for the payment BitcoinSend hands it: its blockchain, prepareId and the txid this device computed
-// from the PSBT it checked. It answers the confirmation wallet-api checks at submit, or, while wallet-api's switch is
-// off (its begin answers 403 WalletFeatureDisabled), a confirmation of this device alone and no field at submit. A
+// from the PSBT it checked. With wallet-api's feature off it answers no confirmation (nothing changes); with it on it
+// answers the confirmation wallet-api checks at submit. A state that cannot be read, a session without its passkey, a
 // cancelled ceremony and every other failure end in a text of their own; BitcoinSend then releases the prepared payment
 // and signs nothing.
 export async function confirmTransactionWithPasskey(
   auth: TransactionGateAuth,
   payment: ConfirmableBitcoinPayment,
 ): Promise<WalletTransactionConfirmation | undefined> {
+  let on: boolean;
+  try {
+    on = await auth.featureOn();
+  } catch {
+    throw new Error(PASSKEY_CONFIRMATION_FAILED);
+  }
+  if (!on) return undefined;
+  if (!auth.confirmTransaction) throw new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
   try {
     return await auth.confirmTransaction({
       blockchain: payment.blockchain,
@@ -53,19 +99,9 @@ export async function confirmTransactionWithPasskey(
       txid: payment.txid,
     });
   } catch (error) {
-    if (passkeyErrorCode(error) !== 'WalletFeatureDisabled') throw gateError(error);
-  }
-  try {
-    await auth.confirmOnDevice();
-    return undefined;
-  } catch (error) {
+    if (FEATURE_OFF.has(passkeyErrorCode(error) ?? '')) auth.forgetFeature();
     throw gateError(error);
   }
-}
-
-// The gate of a session that does not know its passkey: it confirms nothing, so the payment is released unsigned.
-export async function refuseWithoutPasskey(): Promise<never> {
-  throw new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
 }
 
 // No `cause`: the screen shows the code of a cause before an app text (passkeyErrorText), and these texts say what
