@@ -71,8 +71,8 @@ export interface CancelPair {
 }
 
 // The status of the cancelled payment per state of its cancellation: «Cancelling…» while the replacement waits,
-// «Cancelled» once it is in a block, «Confirmed» when the payment won; a refused cancellation leaves the payment's own
-// status.
+// «Cancelled» once it is in a block, «Confirmed» when the payment (or its faster version) won; a refused cancellation
+// leaves the payment's own status.
 const ORIGINAL_STATUS: Record<WalletBitcoinCancellationState, string | undefined> = {
   pending: CANCELLING_TITLE,
   cancelled: OUTGOING_TITLES.replaced,
@@ -114,6 +114,9 @@ export function cancelPair(
   payment: WalletBitcoinOutgoing | undefined,
   payments: WalletBitcoinOutgoing[],
   shownState?: WalletBitcoinCancellationState,
+  // A faster version of the payment that waits or is in a block (speedUpOf): the first card shows it instead of the
+  // payment, with its own fee and status, so the page never calls the replaced payment confirmed.
+  faster?: WalletBitcoinOutgoing,
 ): CancelPair | undefined {
   if (!payment) return undefined;
   let original: WalletBitcoinOutgoing | undefined;
@@ -137,13 +140,18 @@ export function cancelPair(
     replacement = payments.find((candidate) => candidate.txid === txid);
   }
   const state = shownState ?? cancellation.state;
+  const first = faster ?? original;
   return {
     state,
     original: {
-      txid: originalTxid,
-      fee: original?.fee,
-      status: ORIGINAL_STATUS[state] ?? OUTGOING_TITLES[original?.status ?? 'broadcast'],
-      sent: sentAt(original),
+      txid: faster ? faster.txid : originalTxid,
+      fee: first?.fee,
+      // A refused cancellation leaves the first transaction as it is: «Unconfirmed» while it is broadcast, as the cards
+      // of a speed-up call it, so one transaction never shows two states on one page; else wallet-api's status.
+      status:
+        ORIGINAL_STATUS[state] ??
+        (first === undefined || first.status === 'broadcast' ? 'Unconfirmed' : OUTGOING_TITLES[first.status]),
+      sent: sentAt(first),
     },
     replacement: {
       txid: cancellation.txid,

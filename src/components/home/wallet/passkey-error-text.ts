@@ -119,9 +119,24 @@ export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
 // outbox row of the blockchain (also of another account, for example the recipient's), so the text names no wallet.
 export const PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD =
   'Another payment already spends part of this transaction, so it cannot be sped up now.';
-// PaymentNotFound of a speed-up: an unconfirmed outgoing transaction that was not sent through wallet-api for this account.
+// PaymentNotFound of a speed-up: the route finds no payment of the account with this txid, and an account answer puts
+// the reason on every unconfirmed outgoing row without an outbox row among the (at most 50) rows it lists, so also on a
+// payment this app sent behind 50 newer ones. The sentence claims no origin.
 export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
-  'This transaction was not sent from this app, so it cannot be sped up here.';
+  'This transaction cannot be sped up here: it is not among the recent payments this wallet sent.';
+// AncestryUnknown of a child: the incoming transaction depends on unconfirmed transactions wallet-api does not store
+// (it stores only transactions of watched addresses), so it cannot compute what the package pays. Waiting for a sync
+// does not help; a confirmation of those transactions does. Follow-up for wallet-api: answer it on the history row.
+export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
+  'This transaction depends on unconfirmed transactions of the sender that this wallet cannot pay for. It can be sped up once they are confirmed.';
+// ParentIsOutgoingPayment: the incoming transaction is a payment another wallet of the same account sent (wallet-api asks
+// account-wide); that wallet speeds it up as its own payment.
+export const PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT =
+  'This transaction was sent from another wallet of your account. Speed it up there.';
+// TooManyAddresses: the account asks for more addresses than wallet-api follows for one account (1,000); waiting does
+// not help.
+export const PASSKEY_ERROR_TOO_MANY_ADDRESSES =
+  'This wallet has used more addresses than the service can follow for one account. Please contact support.';
 // PsbtTooLarge of a speed-up: the coins it would add (outgoing) or the transaction it pays for (incoming) do not fit
 // the size of one prepared transaction.
 export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =
@@ -252,7 +267,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   SubmitPayloadInvalid: null,
   // Too many submits in a short time (429); BitcoinSend retries it and then reports submit-unknown.
   SubmitRateLimited: PASSKEY_ERROR_RATE_LIMITED,
-  TooManyAddresses: null,
+  TooManyAddresses: PASSKEY_ERROR_TOO_MANY_ADDRESSES,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
@@ -275,8 +290,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // is still being sent; submit answers PaymentNotSubmitted when the signed transaction never arrived (nothing sent).
   PaymentNotSubmitted: PASSKEY_ERROR_NOT_SENT,
   PaymentUnresolved: PASSKEY_ERROR_PAYMENT_IN_FLIGHT,
-  // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can
-  // send it, so the general sentence shows and the code goes to the diagnostic.
+  // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; the app sends only the
+  // addresses of the passkey wallet's own account answer (send, Cancel payment, Speed up), so only an app error can send
+  // it, and the general sentence shows and the code goes to the diagnostic.
   AddressesOfSeveralWallets: null,
   // Imported seeds and key slots (M-03): the app does not offer these yet; their own texts come with those changes.
   // Until then the general sentence shows and the code goes to the diagnostic. The last passkey (M-05): the block
@@ -341,9 +357,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
   // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350). PaymentSpentOnward also counts a
-  // payment that is only prepared, so it has its own text; ParentIsOutgoingPayment only follows a request of the wrong
-  // route, which this app does not build, so the general sentence shows and the code goes to the diagnostic. Codes the
-  // send or cancel flow answers too and that mean something else for a speed-up are in SPEED_UP_ERROR_TEXTS.
+  // payment that is only prepared, so it has its own text. ParentIsOutgoingPayment answers an incoming row of this wallet
+  // that another wallet of the same account sent (the account answer lists outbox rows per wallet, the route asks
+  // account-wide). Codes the send or cancel flow answers too and that mean something else for a speed-up are in
+  // SPEED_UP_ERROR_TEXTS.
   SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PaymentAlreadyConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
   PaymentSpentOnward: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
@@ -353,11 +370,11 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   ParentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   ParentConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
   ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
-  ParentIsOutgoingPayment: null,
+  ParentIsOutgoingPayment: PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT,
   OutputNotSpendable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
-  AncestryUnknown: PASSKEY_ERROR_SYNCING,
+  AncestryUnknown: PASSKEY_ERROR_SPEED_UP_ANCESTRY,
   ParentFeeSufficient: PASSKEY_ERROR_SPEED_UP_RATE_PAID,
   PaymentSpedUp: PASSKEY_ERROR_SPEED_UP_SPED_UP,
   // Also listed by the @dfx.swiss/core of DFXswiss/packages#350, which the speed-up needs: the passkey confirmation of a

@@ -667,7 +667,7 @@ describe('PasskeyTxDetail', () => {
     // Nothing came back when the payment beat its cancellation or the network refused the cancellation.
     it.each([
       ['confirmedFirst', 'confirmed', 'failed', 'Confirmed', 'Could not be sent'],
-      ['failed', 'broadcast', 'rejected', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network'],
+      ['failed', 'broadcast', 'rejected', 'Unconfirmed', 'Refused by the Bitcoin network'],
     ])(
       'shows no refund for a cancellation %s, from the page of the payment and of the cancellation',
       async (state, paymentStatus, replacementStatus, originalTitle, replacementTitle) => {

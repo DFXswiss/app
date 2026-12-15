@@ -121,7 +121,7 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
     ['pending', 'Cancelling…', 'Unconfirmed', 38_181],
     ['cancelled', 'Cancelled', 'Confirmed', 38_181],
     ['confirmedFirst', 'Confirmed', 'Could not be sent', undefined],
-    ['failed', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network', undefined],
+    ['failed', 'Unconfirmed', 'Refused by the Bitcoin network', undefined],
   ] as const)(
     'names the statuses of a cancellation %s: %s and %s, refund %s',
     (state, original, cancellation, refund) => {

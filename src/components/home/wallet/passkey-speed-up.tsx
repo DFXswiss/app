@@ -3,7 +3,12 @@ import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '
 import { useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
-import { passkeyErrorCode, speedUpErrorMessage } from './passkey-error-text';
+import {
+  PASSKEY_ERROR_FEE_RATE,
+  PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW as SPEED_UP_RATE_TOO_LOW,
+  passkeyErrorCode,
+  speedUpErrorMessage,
+} from './passkey-error-text';
 import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
@@ -50,6 +55,23 @@ export const SPEED_UP_RATE_RAISED =
 // for. The review stays open with the rate field and prepares nothing until a higher rate is applied.
 export const SPEED_UP_RATE_PAID =
   'This transaction already pays {{rate}} sat/vB or more. Enter a higher fee rate to speed it up.';
+// The refusals of a prepare that depend on the rate asked for (rateRefusal): the review stays open with the rate field
+// and the sentence, which names that rate. Each says a lower rate may help only where a lower rate can.
+// FeeRateTooLow a second time (the first prepares at wallet-api's `min` by itself): the lowest rate it names.
+export const SPEED_UP_RATE_MIN = 'This speed-up needs at least {{rate}} sat/vB. Enter this fee rate or a higher one.';
+// InsufficientFunds (planSpeedUp): change and confirmed coins do not cover the fee at this rate; a lower rate costs less.
+export const SPEED_UP_RATE_FUNDS =
+  'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.';
+// SpeedUpSendsEverything: no change, and no confirmed coin worth more than its own network fee at this rate (wallet-api
+// leaves such coins out by the rate). Whether a lower rate helps depends on coins the customer cannot see: no advice.
+export const SPEED_UP_RATE_EVERYTHING =
+  'At {{rate}} sat/vB this payment cannot be sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.';
+// PsbtTooLarge of a payment's speed-up (planSpeedUp): the coins the fee at this rate needs do not fit one transaction.
+export const SPEED_UP_RATE_TOO_LARGE =
+  'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet. A lower fee rate may need fewer coins.';
+// OutputBelowCost of a child: the fee at this rate would leave less than the smallest output; a lower rate costs less.
+export const SPEED_UP_RATE_TOO_SMALL =
+  'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.';
 export const SPEED_UP_CONFIRM = 'Speed up';
 export const SPEED_UP_KEEP = 'Keep as it is';
 export const SPEED_UP_RETRY = 'Try again';
@@ -217,11 +239,37 @@ type Note = { text: string; values?: Record<string, string | number> };
 type Step =
   | { status: 'preparing' }
   | { status: 'review'; prepared: PreparedBitcoinSpeedUp; rate: number }
-  // The rate asked for is already paid (ParentFeeSufficient): only the rate field, nothing prepared.
+  // wallet-api refused the rate asked for (rateRefusal): only the rate field and the refusal, nothing prepared.
   | { status: 'rate'; rate: number }
   | { status: 'sending'; prepared: PreparedBitcoinSpeedUp; rate: number }
-  | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
-  | { status: 'error'; message: string };
+  // A submit that may be tried again: Try again, or keep the transaction as it is.
+  | { status: 'submit-failed'; failure: SubmitFailure; message: string };
+
+// The refusal of a prepare at `rate` that another rate may avoid, as the sentence the rate step shows above the field
+// (every code of the two prepare routes is classified in the pull request text); undefined for a refusal that does not
+// depend on the rate, which ends the review. PsbtTooLarge depends on the rate only for a payment (more coins for a
+// higher fee); for an incoming transaction it is the size of that transaction (childInputs).
+export function rateRefusal(
+  error: unknown,
+  direction: BitcoinSpeedUpTarget['direction'],
+  rate: string,
+): { text: string; values?: Record<string, string> } | undefined {
+  const code = passkeyErrorCode(error);
+  const min = lowestReplacementRate(error);
+  if (code === 'FeeRateTooLow')
+    return min === undefined ? { text: SPEED_UP_RATE_TOO_LOW } : { text: SPEED_UP_RATE_MIN };
+  if (code === 'FeeRateOutOfRange') return { text: PASSKEY_ERROR_FEE_RATE };
+  const texts: Record<string, string> = {
+    ParentFeeSufficient: SPEED_UP_RATE_PAID,
+    InsufficientFunds: SPEED_UP_RATE_FUNDS,
+    SpeedUpSendsEverything: SPEED_UP_RATE_EVERYTHING,
+    OutputBelowCost: SPEED_UP_RATE_TOO_SMALL,
+    ...(direction === 'outgoing' ? { PsbtTooLarge: SPEED_UP_RATE_TOO_LARGE } : {}),
+  };
+  return code !== undefined && Object.prototype.hasOwnProperty.call(texts, code)
+    ? { text: texts[code], values: { rate } }
+    : undefined;
+}
 
 interface Context {
   addresses: string[];
@@ -246,6 +294,7 @@ export default function PasskeySpeedUp({
   onClose,
   onSent,
   onRefused,
+  onEnded,
 }: {
   target: BitcoinSpeedUpTarget;
   send: BitcoinSend;
@@ -255,6 +304,9 @@ export default function PasskeySpeedUp({
   onClose: () => void;
   onSent: () => void;
   onRefused: () => void;
+  // The review ended with a refusal that no rate and no second try changes: the page shows the sentence in its place
+  // (CONTRIBUTING.md, "Navigation: the way back": no Close at the bottom).
+  onEnded: (message: string) => void;
 }): JSX.Element {
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const [entry, setEntry] = useState('');
@@ -270,6 +322,8 @@ export default function PasskeySpeedUp({
   onSentRef.current = onSent;
   const onRefusedRef = useRef(onRefused);
   onRefusedRef.current = onRefused;
+  const onEndedRef = useRef(onEnded);
+  onEndedRef.current = onEnded;
   const alive = useRef(true);
   const context = useRef<Context>();
   // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
@@ -286,20 +340,35 @@ export default function PasskeySpeedUp({
     if (shown) await release(shown.prepare.prepareId);
   }
 
-  function failed(error: unknown): void {
+  // A refusal: at `rate` (a prepare) one that depends on the rate keeps the review open with the rate field; a submit
+  // that may be tried again offers Try again; every other one ends the review, and the page shows its sentence.
+  function failed(error: unknown, rate?: number): void {
     const code = passkeyErrorCode(error);
     if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) onRefusedRef.current();
     const failure = submitFailure(error);
     if (failure) {
-      setStep({
-        status: 'submit-failed',
-        failure,
-        message: failure.code === 'submit-unknown' ? SPEED_UP_MAY_BE_SENT : refusedText(error),
-        retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
-      });
+      if (failure.code === 'submit-unknown' || failure.refusal?.retryable === true) {
+        setStep({
+          status: 'submit-failed',
+          failure,
+          message: failure.code === 'submit-unknown' ? SPEED_UP_MAY_BE_SENT : refusedText(error),
+        });
+      } else {
+        onEndedRef.current(refusedText(error));
+      }
       return;
     }
-    setStep({ status: 'error', message: speedUpErrorMessage(error) });
+    const shownRate = rate === undefined ? undefined : feeRateText(rate, separator);
+    const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate);
+    if (refusal && rate !== undefined) {
+      const min = lowestReplacementRate(error);
+      const asked = min === undefined ? rate : sendableFeeRate(min);
+      setEntry(feeRateText(asked, separator));
+      setNote(min === undefined ? refusal : { ...refusal, values: { rate: feeRateText(asked, separator) } });
+      setStep({ status: 'rate', rate: asked });
+      return;
+    }
+    onEndedRef.current(speedUpErrorMessage(error));
   }
 
   // Prepares the speed-up at `rate` and shows it, with `shownNote` once it is shown. A FeeRateTooLow of wallet-api
@@ -328,13 +397,6 @@ export default function PasskeySpeedUp({
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!alive.current) return;
-      if (passkeyErrorCode(error) === 'ParentFeeSufficient') {
-        // Nothing to prepare at this rate: the field stays open for a higher one.
-        setEntry(feeRateText(rate, separator));
-        setNote({ text: SPEED_UP_RATE_PAID, values: { rate: feeRateText(rate, separator) } });
-        setStep({ status: 'rate', rate });
-        return;
-      }
       const min = lowestReplacementRate(error);
       if (raise && min !== undefined && min > rate) {
         const lowest = sendableFeeRate(min);
@@ -346,7 +408,7 @@ export default function PasskeySpeedUp({
         );
         return;
       }
-      failed(error);
+      failed(error, rate);
     }
   }
 
@@ -429,7 +491,7 @@ export default function PasskeySpeedUp({
         await prepare(rate, false, { text: SPEED_UP_CHANGED });
         return;
       }
-      failed(error);
+      failed(error, rate);
     } finally {
       hold();
     }
@@ -475,23 +537,22 @@ export default function PasskeySpeedUp({
           {t(SPEED_UP_PREPARING)}
         </p>
       )}
-      {(step.status === 'error' || step.status === 'submit-failed') && (
+      {step.status === 'submit-failed' && (
         <>
           <p role="alert" className="py-3 text-dfxRed-150">
             {t(step.message)}
           </p>
+          {/* The two choices of a decision: submit the same speed-up again, or keep the transaction as it is. */}
           <div className="grid gap-2">
-            {step.status === 'submit-failed' && step.retry && (
-              <button
-                type="button"
-                className={`${button} bg-dfxBlue-800 text-white`}
-                onClick={() => void retry(step.failure)}
-              >
-                {t(SPEED_UP_RETRY)}
-              </button>
-            )}
+            <button
+              type="button"
+              className={`${button} bg-dfxBlue-800 text-white`}
+              onClick={() => void retry(step.failure)}
+            >
+              {t(SPEED_UP_RETRY)}
+            </button>
             <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
-              {t('Close')}
+              {t(SPEED_UP_KEEP)}
             </button>
           </div>
         </>

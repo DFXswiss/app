@@ -68,18 +68,22 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  PASSKEY_ERROR_FEE_RATE,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  PASSKEY_ERROR_SPEED_UP_ANCESTRY,
+  PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT,
   PASSKEY_ERROR_SPEED_UP_CHAIN,
   PASSKEY_ERROR_SPEED_UP_CONFIRMED,
-  PASSKEY_ERROR_SPEED_UP_FUNDS,
   PASSKEY_ERROR_SPEED_UP_MISMATCH,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW,
+  PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW as SPEED_UP_RATE_TOO_LOW_TEXT,
   PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PASSKEY_ERROR_SPEED_UP_TOO_LARGE,
   PASSKEY_ERROR_FALLBACK,
@@ -88,6 +92,7 @@ import {
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
   CANCEL_PAYMENT,
+  CANCELLING_TITLE,
   cancelTxid,
   outgoingOfHistoryRow,
   pendingBitcoinRow,
@@ -96,6 +101,7 @@ import {
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeySpeedUp, {
   lowestReplacementRate,
+  rateRefusal,
   sameSpeedUp,
   shownFigures,
   SPEED_UP_ADDITIONAL_FEE,
@@ -106,7 +112,12 @@ import PasskeySpeedUp, {
   SPEED_UP_EXPIRED,
   SPEED_UP_INCOMING_HINT,
   SPEED_UP_KEEP,
+  SPEED_UP_RATE_EVERYTHING,
+  SPEED_UP_RATE_FUNDS,
+  SPEED_UP_RATE_MIN,
   SPEED_UP_RATE_PAID,
+  SPEED_UP_RATE_TOO_LARGE,
+  SPEED_UP_RATE_TOO_SMALL,
   SPEED_UP_MAY_BE_SENT,
   SPEED_UP_NEW_RATE,
   SPEED_UP_NOT_SENT,
@@ -532,6 +543,20 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.queryByText(SPEED_UP_CHANGED)).not.toBeInTheDocument();
   });
 
+  // The confirmation prepares again: a refusal there that depends on the rate (the coins changed meanwhile) keeps the
+  // review open with the rate field, for the rate asked; nothing is signed.
+  it('keeps the rate field when the confirmation’s prepare is refused for the rate', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'InsufficientFunds'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.getByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '10'))).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+  });
+
   it('names a real mismatch when the device refuses the prepare after a refused confirmation as well', async () => {
     await renderPage();
     await openReview();
@@ -541,11 +566,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(mockSign).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_MISMATCH);
+    // The review ends: the page shows the refusal in its place, and no Close at the bottom (the way back is at the top
+    // left, CONTRIBUTING.md "Navigation: the way back").
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_MISMATCH);
     expect(screen.queryByText(SPEED_UP_CHANGED)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await settle();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    // Speed up again starts afresh, without the sentence of the review that ended.
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
   it('suggests the lowest rate wallet-api names when the fast rate is too low, without a note', async () => {
@@ -608,8 +638,11 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 30 }),
     );
-    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW);
-    expect(screen.queryByText(/needs at least/)).not.toBeInTheDocument();
+    // A second refusal of the raised rate keeps the rate field with the lowest rate it names, prepares nothing more.
+    expect(screen.getByText(SPEED_UP_RATE_MIN.replace('{{rate}}', '40'))).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('40');
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+    expect(screen.queryByText(/figures below are prepared/)).not.toBeInTheDocument();
   });
 
   // wallet-api reports the rate of the prepared fee (`feeRateOf(fee, vsize)`): the fee is rounded up to whole satoshis and
@@ -676,18 +709,129 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
   });
 
-  it.each([
-    ['PsbtTooLarge', PASSKEY_ERROR_SPEED_UP_TOO_LARGE],
-    ['InsufficientFunds', PASSKEY_ERROR_SPEED_UP_FUNDS],
-    ['TooManyUnconfirmedAncestors', PASSKEY_ERROR_SPEED_UP_CHAIN],
-    ['PaymentNotFound', PASSKEY_ERROR_SPEED_UP_NOT_FOUND],
-    ['SpeedUpSendsEverything', PASSKEY_ERROR_SPEED_UP_NO_FUNDS],
-    ['PaymentSpentOnward', PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD],
-  ])('names the refusal %s with the text that is true for a speed-up', async (code, text) => {
-    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(code === 'PaymentNotFound' ? 404 : 422, code));
-    await renderPage();
-    await openReview();
-    expect(screen.getByRole('alert')).toHaveTextContent(text);
+  // Every refusal code the two prepare routes answer (wallet-api develop: the guards and the prepare budget,
+  // speedUpRate, prepareSpeedUp and prepareChildPaysForParent with assertChainSynced, assertAddressesSynced,
+  // speedUpRefusal, the parent's checks, planSpeedUp, childInputs and planChildPaysForParent): a refusal that depends on
+  // the rate asked for keeps the review open with the rate field and says it for that rate; every other one ends the
+  // review, and the page shows its sentence. The table of the pull request text lists the same rows.
+  const PREPARE_REFUSALS: [BitcoinSpeedUpTarget['direction'], string, number, 'rate' | 'end', string][] = [
+    // Rate-dependent.
+    ['outgoing', 'FeeRateTooLow', 422, 'rate', SPEED_UP_RATE_MIN.replace('{{rate}}', '10')],
+    ['outgoing', 'FeeRateOutOfRange', 422, 'rate', PASSKEY_ERROR_FEE_RATE],
+    ['outgoing', 'InsufficientFunds', 422, 'rate', SPEED_UP_RATE_FUNDS.replace('{{rate}}', '10')],
+    ['outgoing', 'SpeedUpSendsEverything', 422, 'rate', SPEED_UP_RATE_EVERYTHING.replace('{{rate}}', '10')],
+    ['outgoing', 'PsbtTooLarge', 422, 'rate', SPEED_UP_RATE_TOO_LARGE.replace('{{rate}}', '10')],
+    ['incoming', 'FeeRateOutOfRange', 422, 'rate', PASSKEY_ERROR_FEE_RATE],
+    ['incoming', 'OutputBelowCost', 422, 'rate', SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '10')],
+    ['incoming', 'ParentFeeSufficient', 422, 'rate', SPEED_UP_RATE_PAID.replace('{{rate}}', '10')],
+    // Not rate-dependent: the review ends.
+    ['outgoing', 'PaymentNotFound', 404, 'end', PASSKEY_ERROR_SPEED_UP_NOT_FOUND],
+    ['outgoing', 'SpeedUpNotPossible', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
+    ['outgoing', 'PaymentAlreadyConfirmed', 409, 'end', PASSKEY_ERROR_SPEED_UP_CONFIRMED],
+    ['outgoing', 'PaymentCancelled', 409, 'end', 'This payment was cancelled. The amount is back in your wallet.'],
+    ['outgoing', 'PaymentNotBroadcast', 409, 'end', speedUpErrorMessage({ code: 'PaymentNotBroadcast' })],
+    ['outgoing', 'CancelPending', 409, 'end', speedUpErrorMessage({ code: 'CancelPending' })],
+    ['outgoing', 'PaymentSpentOnward', 409, 'end', PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD],
+    ['outgoing', 'PaymentNotReplaceable', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
+    ['outgoing', 'TooManyUnconfirmedAncestors', 422, 'end', PASSKEY_ERROR_SPEED_UP_CHAIN],
+    ['incoming', 'ParentNotFound', 404, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
+    ['incoming', 'ParentConfirmed', 409, 'end', PASSKEY_ERROR_SPEED_UP_CONFIRMED],
+    ['incoming', 'ParentReplaced', 409, 'end', speedUpErrorMessage({ code: 'ParentReplaced' })],
+    ['incoming', 'ParentIsOutgoingPayment', 409, 'end', PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT],
+    ['incoming', 'OutputNotSpendable', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
+    ['incoming', 'OutputAlreadySpent', 409, 'end', PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT],
+    ['incoming', 'AncestryUnknown', 422, 'end', PASSKEY_ERROR_SPEED_UP_ANCESTRY],
+    ['incoming', 'PsbtTooLarge', 422, 'end', PASSKEY_ERROR_SPEED_UP_TOO_LARGE],
+    ['incoming', 'TooManyUnconfirmedAncestors', 422, 'end', PASSKEY_ERROR_SPEED_UP_CHAIN],
+    // Common to both routes.
+    ...(['outgoing', 'incoming'] as const).flatMap((direction) =>
+      (
+        [
+          ['PaymentUnresolved', 409],
+          ['AccountSyncPending', 409],
+          ['TooManyAddresses', 409],
+          ['PrepareRateLimited', 429],
+          ['ChainSyncStale', 503],
+          ['FeeEstimatesStale', 503],
+          ['FeeEstimatesUnavailable', 503],
+          ['SpendLockBusy', 503],
+          ['WalletFeatureDisabled', 403],
+          ['WalletFamilyDisabled', 403],
+          ['SessionRequired', 401],
+          ['SessionInvalid', 401],
+          ['FeeRateChoiceInvalid', 400],
+          ['AddressInvalid', 400],
+          ['AddressesOfSeveralWallets', 400],
+          ['DerivationUnknown', 422],
+          ['BadRequest', 400],
+        ] as const
+      ).map(
+        ([code, status]) =>
+          [direction, code, status, 'end', speedUpErrorMessage({ code })] as [
+            BitcoinSpeedUpTarget['direction'],
+            string,
+            number,
+            'end',
+            string,
+          ],
+      ),
+    ),
+  ];
+
+  it.each(PREPARE_REFUSALS)(
+    '%s, refusal %s (%s) of the first prepare: %s',
+    async (direction, code, status, kind, text) => {
+      const incoming = {
+        txid: PARENT,
+        confirmed: false,
+        height: null,
+        time: null,
+        netAmount: 60_000,
+        fee: null,
+        direction: 'incoming',
+        speedUp: { possible: true },
+      };
+      if (direction === 'incoming') mockReceiveAccount.mockResolvedValue(account([incoming], []));
+      mockPrepareSpeedUp.mockRejectedValueOnce(refusal(status, code, code === 'FeeRateTooLow' ? { min: 10 } : {}));
+      await renderPage(direction === 'incoming' ? PARENT : P);
+      await openReview();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+      if (kind === 'rate') {
+        const review = screen.getByTestId('passkey-speed-up');
+        expect(within(review).getByText(text)).toBeInTheDocument();
+        expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+        expect(within(review).getByText('1 to 100 sat/vB')).toBeInTheDocument();
+        expect(within(review).getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+        // Another rate prepares again.
+        mockPrepareSpeedUp.mockResolvedValueOnce(
+          direction === 'incoming' ? preparedChild({ feeRate: 5 }, 'cp-2') : prepared({ feeRate: 5 }, 'su-2'),
+        );
+        fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '5' } });
+        fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+        await settle();
+        expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+          expect.anything(),
+          expect.objectContaining({ feeRateSatPerVb: 5 }),
+        );
+        expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+      } else {
+        expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+        expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(text);
+      }
+    },
+  );
+
+  it('classifies a refusal by the rate only where another rate can change it', () => {
+    const at = (code: string, direction: BitcoinSpeedUpTarget['direction'] = 'outgoing', extra = {}) =>
+      rateRefusal({ code, ...extra }, direction, '7');
+    expect(at('FeeRateTooLow')).toEqual({ text: SPEED_UP_RATE_TOO_LOW_TEXT });
+    expect(at('FeeRateTooLow', 'outgoing', { min: 8 })).toEqual({ text: SPEED_UP_RATE_MIN });
+    expect(at('PsbtTooLarge')).toEqual({ text: SPEED_UP_RATE_TOO_LARGE, values: { rate: '7' } });
+    expect(at('PsbtTooLarge', 'incoming')).toBeUndefined();
+    expect(at('AncestryUnknown', 'incoming')).toBeUndefined();
+    expect(rateRefusal(undefined, 'outgoing', '7')).toBeUndefined();
   });
 
   it('prepares anew for an applied rate and asks for the high fee to be confirmed', async () => {
@@ -898,12 +1042,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     }
   });
 
-  it('shows a suggested rate wallet-api refuses without a usable lowest rate as a refusal', async () => {
-    for (const answer of [refusal(422, 'FeeRateTooLow'), refusal(422, 'FeeRateTooLow', { min: 5 })]) {
+  it('keeps the rate field for a suggested rate wallet-api refuses without a usable lowest rate', async () => {
+    for (const [answer, text, value] of [
+      [refusal(422, 'FeeRateTooLow'), PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW, '10'],
+      [refusal(422, 'FeeRateTooLow', { min: 5 }), SPEED_UP_RATE_MIN.replace('{{rate}}', '5'), '5'],
+    ] as const) {
       mockPrepareSpeedUp.mockRejectedValueOnce(answer);
       const view = await renderPage();
       await openReview();
-      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW);
+      expect(screen.getByText(text)).toBeInTheDocument();
+      expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue(value);
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
       mockPrepareSpeedUp.mockClear();
       view.unmount();
@@ -2001,8 +2149,8 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       destination: OWN,
       amount: 58_336,
       replacesTxid: CHILD,
+      // wallet-api stores no parentTxid on a speed-up; it names the child it replaces.
       replacementKind: 'speedUp',
-      parentTxid: PARENT,
       currentTxid: txid,
       ...api('SpeedUpNotPossible', false),
       ...change,
@@ -2018,7 +2166,7 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       amount: 56_336,
       status,
       replacesTxid: CHILD,
-      replacementKind: null,
+      replacementKind: 'cancel',
       currentTxid: X,
       ...api('SpeedUpNotPossible', false),
     });
@@ -2334,7 +2482,8 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       [
         kid({ status: 'replaced', currentTxid: E, ...DONE }),
         kidFaster(E, { status: 'confirmed', blockHeight: 121 }),
-        kidFaster(F, { status: 'replaced' }),
+        // A newer faster version still sent after an older one is in a block ends `rejected` (followChain).
+        kidFaster(F, { status: 'rejected' }),
       ],
       [chainOf(E, 3_000, 121)],
       CHILD_TEXTS.after,
@@ -2351,7 +2500,7 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       PARENT_DONE,
       [
         kid({ status: 'replaced', currentTxid: F, ...DONE }),
-        kidFaster(E, { status: 'replaced' }),
+        kidFaster(E, { status: 'rejected' }),
         kidFaster(F, { status: 'confirmed', blockHeight: 120 }),
       ],
       [chainOf(F, 4_000, 120)],
@@ -2435,6 +2584,72 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       0,
       null,
       'cancelled',
+      [0, 0],
+      null,
+    ],
+    // A cancellation and a faster version of the child meet: the version in a block wins, also while the outbox still
+    // says the cancellation waits; the cancellation in a block wins while the outbox still says it waits.
+    [
+      'child sped up, its faster version confirmed before the cancellation',
+      true,
+      PARENT_DONE,
+      [
+        kid({ status: 'replaced', currentTxid: E, cancellation: cancellationOf('confirmedFirst'), ...DONE }),
+        kidFaster(E, { status: 'confirmed', blockHeight: 121 }),
+        kidCancel('rejected'),
+      ],
+      [chainOf(E, 3_000, 121)],
+      CHILD_TEXTS.after,
+      [E, 'Confirmed', E_FEE],
+      0,
+      SPEED_UP_TEXTS.spedUp,
+      'confirmedFirst',
+      [0, 0],
+      null,
+    ],
+    [
+      'child sped up and being cancelled, its faster version in the same block (outbox behind)',
+      true,
+      PARENT_DONE,
+      [
+        kid({ currentTxid: E, cancellation: cancellationOf('pending'), ...api('CancelPending', false) }),
+        kidFaster(E),
+        kidCancel('broadcast'),
+      ],
+      [chainOf(E, 3_000, 120)],
+      CHILD_TEXTS.together,
+      [E, 'Confirmed', E_FEE],
+      0,
+      SPEED_UP_TEXTS.spedUp,
+      'confirmedFirst',
+      [0, 0],
+      null,
+    ],
+    [
+      'child being cancelled, the cancellation in a block (outbox behind)',
+      true,
+      PARENT_DONE,
+      [kid({ cancellation: cancellationOf('pending'), ...api('CancelPending', false) }), kidCancel('broadcast')],
+      [chainOf(X, 2_000, 121)],
+      CHILD_TEXTS.cancelled,
+      [CHILD, 'Cancelled', C_FEE],
+      0,
+      null,
+      'cancelled',
+      [0, 0],
+      null,
+    ],
+    [
+      'child being cancelled, the child in a block (outbox behind)',
+      true,
+      PARENT_DONE,
+      [kid({ cancellation: cancellationOf('pending'), ...api('CancelPending', false) }), kidCancel('broadcast')],
+      [chainOf(CHILD, 1_664, 121)],
+      CHILD_TEXTS.after,
+      [CHILD, 'Confirmed', C_FEE],
+      0,
+      CHILD_OWN_TEXTS.after,
+      'confirmedFirst',
       [0, 0],
       null,
     ],
@@ -2542,311 +2757,623 @@ describe('the incoming side: an incoming payment and its child, every reachable 
   });
 });
 
-describe('the outgoing side: a payment, its faster versions and its cancellation, every reachable combination', () => {
+describe('the outgoing side: a payment or a child, its faster versions and its cancellation, every reachable combination', () => {
   const S_FEE = '0.0000141 BTC';
   const T_FEE = '0.0000282 BTC';
-  const newer = (change: Partial<WalletBitcoinOutgoing> = {}) =>
-    faster({
-      txid: T,
-      prepareId: 'prep-t',
-      fee: 2_820,
-      createdAt: '2026-12-15T00:02:00.000Z',
-      currentTxid: T,
-      ...change,
-    });
-  const cancelRow = (status: WalletBitcoinOutgoing['status']) =>
-    payment({
-      txid: X,
-      prepareId: 'prep-x',
-      fee: 2_000,
-      createdAt: '2026-12-15T00:04:00.000Z',
-      destination: OWN,
-      amount: 98_000,
-      status,
-      replacesTxid: P,
-      replacementKind: null,
-      currentTxid: X,
-      ...api('SpeedUpNotPossible', false),
-    });
+  const SENT_WAITING = 'Unconfirmed';
   const DONE = api('PaymentAlreadyConfirmed', false);
   const CANCEL_WAITS = api('CancelPending', false);
-
-  // [row, outbox rows, chain rows, sentence, card of the faster version, cancellation note, offers, reason]
-  // Not reachable: a faster version or a cancellation of a payment that was never broadcast (queued, refused, not sent).
-  const rows: [
+  const CANCELLED = api('PaymentCancelled', false);
+  type Own = keyof typeof CHILD_OWN_TEXTS;
+  // [row, outbox rows, chain rows, sentence (null: the child's own sentence `own`, or none), card of the faster version,
+  //  cancellation note, first card of the cancellation pair (txid, status), offers, reason, the child's own sentence]
+  type Row = [
     string,
     WalletBitcoinOutgoing[],
     ReturnType<typeof chainOf>[],
     string | null,
     Card | null,
     keyof typeof CANCELLATION_TEXTS | null,
+    readonly [string, string] | null,
     Offers,
     string | null,
-  ][] = [
-    [
-      'queued',
-      [payment({ status: 'queued', ...api('PaymentNotBroadcast', false) })],
-      [],
-      null,
-      null,
-      null,
-      [0, 0],
-      null,
-    ],
-    ['broadcast', [payment()], [chainOf(P, 282, null, 'outgoing')], null, null, null, [1, 1], null],
-    [
-      'broadcast, cancellation waits',
-      [payment({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
-      [],
-      null,
-      null,
-      'pending',
-      [0, 0],
-      null,
-    ],
-    [
-      'broadcast, cancellation waits, the payment in a block (outbox behind)',
-      [payment({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
-      [chainOf(P, 282, 120, 'outgoing')],
-      null,
-      null,
-      'confirmedFirst',
-      [0, 0],
-      null,
-    ],
-    [
-      'broadcast, cancellation refused',
-      [payment({ cancellation: cancellationOf('failed') }), cancelRow('rejected')],
-      [chainOf(P, 282, null, 'outgoing')],
-      null,
-      null,
-      'failed',
-      [1, 1],
-      null,
-    ],
-    [
-      'broadcast, one faster version waits',
-      [payment({ currentTxid: S }), faster()],
-      [chainOf(S, 1_410, null, 'outgoing')],
-      SPEED_UP_TEXTS.pending,
-      [S, 'Unconfirmed', S_FEE],
-      null,
-      [1, 1],
-      null,
-    ],
-    [
-      'broadcast, one faster version queued',
-      [payment({ currentTxid: S, ...api('PaymentNotBroadcast', false) }), faster({ status: 'queued' })],
-      [chainOf(P, 282, null, 'outgoing')],
-      SPEED_UP_TEXTS.pending,
-      [S, 'Unconfirmed', S_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'broadcast, one faster version waits, cancellation waits',
-      [
-        payment({ currentTxid: S, cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
-        faster(),
-        cancelRow('broadcast'),
-      ],
-      [],
-      null,
-      null,
-      'pending',
-      [0, 0],
-      null,
-    ],
-    [
-      'broadcast, two faster versions, the newer waits',
-      [payment({ currentTxid: T }), faster(), newer()],
-      [chainOf(T, 2_820, null, 'outgoing')],
-      SPEED_UP_TEXTS.pending,
-      [T, 'Unconfirmed', T_FEE],
-      null,
-      [1, 1],
-      null,
-    ],
-    [
-      'broadcast, two faster versions, the newer refused, the older waits',
-      [payment({ currentTxid: S }), faster(), newer({ status: 'rejected' })],
-      [chainOf(S, 1_410, null, 'outgoing')],
-      SPEED_UP_TEXTS.pending,
-      [S, 'Unconfirmed', S_FEE],
-      null,
-      [1, 1],
-      null,
-    ],
-    [
-      'broadcast, the faster version refused',
-      [payment(), faster({ status: 'rejected' })],
-      [chainOf(P, 282, null, 'outgoing')],
-      SPEED_UP_TEXTS.failed,
-      [S, 'Refused by the Bitcoin network', S_FEE],
-      null,
-      [1, 1],
-      null,
-    ],
-    [
-      'broadcast, the faster version not sent',
-      [payment(), faster({ status: 'failed' })],
-      [chainOf(P, 282, null, 'outgoing')],
-      SPEED_UP_TEXTS.notSent,
-      [S, 'Could not be sent', S_FEE],
-      null,
-      [1, 1],
-      null,
-    ],
-    [
-      'broadcast, the faster version in a block (outbox behind)',
-      [payment({ currentTxid: S }), faster()],
-      [chainOf(S, 1_410, 121, 'outgoing')],
-      SPEED_UP_TEXTS.spedUp,
-      [S, 'Confirmed', S_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'replaced, one faster version confirmed',
-      [payment({ status: 'replaced', currentTxid: S, ...DONE }), faster({ status: 'confirmed', blockHeight: 121 })],
-      [chainOf(S, 1_410, 121, 'outgoing')],
-      SPEED_UP_TEXTS.spedUp,
-      [S, 'Confirmed', S_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'replaced, two faster versions, the older confirmed',
-      [
-        payment({ status: 'replaced', currentTxid: S, ...DONE }),
-        faster({ status: 'confirmed', blockHeight: 121 }),
-        newer({ status: 'replaced' }),
-      ],
-      [chainOf(S, 1_410, 121, 'outgoing')],
-      SPEED_UP_TEXTS.spedUp,
-      [S, 'Confirmed', S_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'replaced, two faster versions, the newer confirmed',
-      [
-        payment({ status: 'replaced', currentTxid: T, ...DONE }),
-        faster({ status: 'replaced' }),
-        newer({ status: 'confirmed', blockHeight: 121 }),
-      ],
-      [chainOf(T, 2_820, 121, 'outgoing')],
-      SPEED_UP_TEXTS.spedUp,
-      [T, 'Confirmed', T_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'replaced, cancellation confirmed',
-      [
-        payment({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...api('PaymentCancelled', false) }),
-        cancelRow('confirmed'),
-      ],
-      [chainOf(X, 2_000, 121)],
-      null,
-      null,
-      'cancelled',
-      [0, 0],
-      null,
-    ],
-    [
-      'replaced, the faster version refused, cancellation confirmed',
-      [
-        payment({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...api('PaymentCancelled', false) }),
-        faster({ status: 'rejected' }),
-        cancelRow('confirmed'),
-      ],
-      [chainOf(X, 2_000, 121)],
-      null,
-      null,
-      'cancelled',
-      [0, 0],
-      null,
-    ],
-    [
-      'confirmed',
-      [payment({ status: 'confirmed', blockHeight: 120, ...DONE })],
-      [chainOf(P, 282, 120, 'outgoing')],
-      null,
-      null,
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'confirmed, the faster version refused',
-      [payment({ status: 'confirmed', blockHeight: 120, ...DONE }), faster({ status: 'rejected' })],
-      [chainOf(P, 282, 120, 'outgoing')],
-      SPEED_UP_TEXTS.confirmedFirst,
-      [S, 'Not confirmed', S_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'confirmed, the faster version still waits (outbox behind)',
-      [payment({ status: 'confirmed', blockHeight: 120, ...DONE }), faster()],
-      [chainOf(P, 282, 120, 'outgoing')],
-      SPEED_UP_TEXTS.confirmedFirst,
-      [S, 'Not confirmed', S_FEE],
-      null,
-      [0, 0],
-      null,
-    ],
-    [
-      'confirmed before its cancellation',
-      [
-        payment({ status: 'confirmed', blockHeight: 120, cancellation: cancellationOf('confirmedFirst'), ...DONE }),
-        cancelRow('rejected'),
-      ],
-      [chainOf(P, 282, 120, 'outgoing')],
-      null,
-      null,
-      'confirmedFirst',
-      [0, 0],
-      null,
-    ],
-    [
-      'refused by the network',
-      [payment({ status: 'rejected', ...api('SpeedUpNotPossible', false) })],
-      [],
-      null,
-      null,
-      null,
-      [0, 0],
-      PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
-    ],
-    [
-      'not sent',
-      [payment({ status: 'failed', ...api('SpeedUpNotPossible', false) })],
-      [],
-      null,
-      null,
-      null,
-      [0, 0],
-      PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
-    ],
+    Own | null,
   ];
 
-  it.each(rows)(
-    '%s: what the payment page says and offers',
-    async (_row, outbox, chain, text, card, note, offers, reason) => {
+  // The rows of a payment (P to the recipient) or of a child (P, a transfer to the wallet itself that pays for an
+  // incoming payment the loaded history does not hold): wallet-api speeds up and cancels both alike. Its faster
+  // versions (S, then T) and its cancellation (X) are replacements of P without `parentTxid` and with `replacementKind`
+  // `speedUp` or `cancel`, as wallet-api answers them. "Outbox behind": the chain view has a transaction in a block that
+  // wallet-api's outbox still sends (its chain sync and its outbox follow in separate jobs); everything else is "in step".
+  // Not reachable: a faster version or a cancellation of a payment that was never broadcast (queued, refused, not sent);
+  // a cancellation after a version is in a block (cancelRefusal); a faster version while a cancellation waits
+  // (speedUpRefusal: CancelPending); a payment `confirmed` while its faster version is still sent (followChain ends it
+  // `rejected` in the same step); a newer faster version still sent after an older one is in a block (ended `rejected`).
+  function rowsOf(kind: 'payment' | 'child'): Row[] {
+    const child = kind === 'child';
+    const P_FEE = child ? 1_664 : 282;
+    const pay = (change: Partial<WalletBitcoinOutgoing> = {}) =>
+      payment({
+        ...(child ? { parentTxid: PARENT, destination: OWN, amount: 58_336, fee: P_FEE } : {}),
+        ...change,
+      });
+    const fast = (change: Partial<WalletBitcoinOutgoing> = {}) =>
+      faster({ ...(child ? { destination: OWN, amount: 58_336 } : {}), ...change });
+    const newer = (change: Partial<WalletBitcoinOutgoing> = {}) =>
+      fast({
+        txid: T,
+        prepareId: 'prep-t',
+        fee: 2_820,
+        createdAt: '2026-12-15T00:02:00.000Z',
+        currentTxid: T,
+        ...change,
+      });
+    const cancelRow = (status: WalletBitcoinOutgoing['status']) =>
+      payment({
+        txid: X,
+        prepareId: 'prep-x',
+        fee: 2_000,
+        createdAt: '2026-12-15T00:04:00.000Z',
+        destination: OWN,
+        amount: 56_336,
+        status,
+        replacesTxid: P,
+        replacementKind: 'cancel',
+        currentTxid: X,
+        ...api('SpeedUpNotPossible', false),
+      });
+    const direction = child ? 'self' : 'outgoing';
+    const chainP = (height: number | null) => chainOf(P, P_FEE, height, direction);
+    const chainS = (height: number | null) => chainOf(S, 1_410, height, direction);
+    const chainT = (height: number | null) => chainOf(T, 2_820, height, direction);
+    const chainX = (height: number | null) => chainOf(X, 2_000, height);
+    const own = (key: Own) => (child ? key : null);
+    return [
+      // No faster version.
+      [
+        'queued',
+        [pay({ status: 'queued', ...api('PaymentNotBroadcast', false) })],
+        [],
+        null,
+        null,
+        null,
+        null,
+        [0, 0],
+        null,
+        own('pending'),
+      ],
+      ['broadcast', [pay()], [chainP(null)], null, null, null, null, [1, 1], null, own('pending')],
+      [
+        'broadcast, in a block (outbox behind)',
+        [pay()],
+        [chainP(120)],
+        null,
+        null,
+        null,
+        null,
+        [0, 0],
+        null,
+        own('confirmed'),
+      ],
+      [
+        'broadcast, cancellation waits',
+        [pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
+        [chainX(null)],
+        null,
+        null,
+        'pending',
+        [P, CANCELLING_TITLE],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, cancellation waits, the payment in a block (outbox behind)',
+        [pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
+        [chainP(120)],
+        null,
+        null,
+        'confirmedFirst',
+        [P, 'Confirmed'],
+        [0, 0],
+        null,
+        own('confirmed'),
+      ],
+      [
+        'broadcast, cancellation waits, the cancellation in a block (outbox behind)',
+        [pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
+        [chainX(121)],
+        null,
+        null,
+        'cancelled',
+        [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, cancellation confirmed',
+        [pay({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...CANCELLED }), cancelRow('confirmed')],
+        [chainX(121)],
+        null,
+        null,
+        'cancelled',
+        [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'confirmed before its cancellation',
+        [
+          pay({ status: 'confirmed', blockHeight: 120, cancellation: cancellationOf('confirmedFirst'), ...DONE }),
+          cancelRow('rejected'),
+        ],
+        [chainP(120)],
+        null,
+        null,
+        'confirmedFirst',
+        [P, 'Confirmed'],
+        [0, 0],
+        null,
+        own('confirmed'),
+      ],
+      [
+        'broadcast, cancellation refused',
+        [pay({ cancellation: cancellationOf('failed') }), cancelRow('rejected')],
+        [chainP(null)],
+        null,
+        null,
+        'failed',
+        [P, SENT_WAITING],
+        [1, 1],
+        null,
+        own('pending'),
+      ],
+      [
+        'broadcast, cancellation refused, the payment in a block (outbox behind)',
+        [pay({ cancellation: cancellationOf('failed') }), cancelRow('rejected')],
+        [chainP(120)],
+        null,
+        null,
+        'confirmedFirst',
+        [P, 'Confirmed'],
+        [0, 0],
+        null,
+        own('confirmed'),
+      ],
+      // One faster version that waits.
+      [
+        'broadcast, one faster version waits',
+        [pay({ currentTxid: S }), fast()],
+        [chainS(null)],
+        SPEED_UP_TEXTS.pending,
+        [S, 'Unconfirmed', S_FEE],
+        null,
+        null,
+        [1, 1],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version queued',
+        [pay({ currentTxid: S, ...api('PaymentNotBroadcast', false) }), fast({ status: 'queued' })],
+        [chainP(null)],
+        SPEED_UP_TEXTS.pending,
+        [S, 'Unconfirmed', S_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version in a block (outbox behind)',
+        [pay({ currentTxid: S }), fast()],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version waits, cancellation waits',
+        [
+          pay({ currentTxid: S, cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          fast(),
+          cancelRow('broadcast'),
+        ],
+        [chainX(null)],
+        null,
+        null,
+        'pending',
+        [P, CANCELLING_TITLE],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version waits, cancellation waits, the faster version in a block (outbox behind)',
+        [
+          pay({ currentTxid: S, cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          fast(),
+          cancelRow('broadcast'),
+        ],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        'confirmedFirst',
+        [S, 'Confirmed'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version waits, cancellation waits, the cancellation in a block (outbox behind)',
+        [
+          pay({ currentTxid: S, cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          fast(),
+          cancelRow('broadcast'),
+        ],
+        [chainX(121)],
+        null,
+        null,
+        'cancelled',
+        [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, the faster version still sent, cancellation confirmed',
+        [
+          pay({ status: 'replaced', currentTxid: S, cancellation: cancellationOf('cancelled'), ...CANCELLED }),
+          fast(),
+          cancelRow('confirmed'),
+        ],
+        [chainX(121)],
+        null,
+        null,
+        'cancelled',
+        [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version waits, cancellation refused',
+        [pay({ currentTxid: S, cancellation: cancellationOf('failed') }), fast(), cancelRow('rejected')],
+        [chainS(null)],
+        SPEED_UP_TEXTS.pending,
+        [S, 'Unconfirmed', S_FEE],
+        'failed',
+        [S, SENT_WAITING],
+        [1, 1],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version waits, cancellation refused, the faster version in a block (outbox behind)',
+        [pay({ currentTxid: S, cancellation: cancellationOf('failed') }), fast(), cancelRow('rejected')],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        'confirmedFirst',
+        [S, 'Confirmed'],
+        [0, 0],
+        null,
+        null,
+      ],
+      // One faster version in a block.
+      [
+        'replaced, one faster version confirmed',
+        [pay({ status: 'replaced', currentTxid: S, ...DONE }), fast({ status: 'confirmed', blockHeight: 121 })],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, one faster version confirmed before the cancellation',
+        [
+          pay({ status: 'replaced', currentTxid: S, cancellation: cancellationOf('confirmedFirst'), ...DONE }),
+          fast({ status: 'confirmed', blockHeight: 121 }),
+          cancelRow('rejected'),
+        ],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        'confirmedFirst',
+        [S, 'Confirmed'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, two faster versions, the older confirmed',
+        [
+          pay({ status: 'replaced', currentTxid: S, ...DONE }),
+          fast({ status: 'confirmed', blockHeight: 121 }),
+          newer({ status: 'rejected' }),
+        ],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, two faster versions, the newer confirmed',
+        [
+          pay({ status: 'replaced', currentTxid: T, ...DONE }),
+          fast({ status: 'rejected' }),
+          newer({ status: 'confirmed', blockHeight: 121 }),
+        ],
+        [chainT(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [T, 'Confirmed', T_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      // Two faster versions on their way.
+      [
+        'broadcast, two faster versions, the newer waits',
+        [pay({ currentTxid: T }), fast(), newer()],
+        [chainT(null)],
+        SPEED_UP_TEXTS.pending,
+        [T, 'Unconfirmed', T_FEE],
+        null,
+        null,
+        [1, 1],
+        null,
+        null,
+      ],
+      [
+        'broadcast, two faster versions, the newer refused, the older waits',
+        [pay({ currentTxid: S }), fast(), newer({ status: 'rejected' })],
+        [chainS(null)],
+        SPEED_UP_TEXTS.pending,
+        [S, 'Unconfirmed', S_FEE],
+        null,
+        null,
+        [1, 1],
+        null,
+        null,
+      ],
+      // One faster version refused or not sent.
+      [
+        'broadcast, the faster version refused',
+        [pay(), fast({ status: 'rejected' })],
+        [chainP(null)],
+        SPEED_UP_TEXTS.failed,
+        [S, 'Refused by the Bitcoin network', S_FEE],
+        null,
+        null,
+        [1, 1],
+        null,
+        null,
+      ],
+      [
+        'broadcast, the faster version not sent',
+        [pay(), fast({ status: 'failed' })],
+        [chainP(null)],
+        SPEED_UP_TEXTS.notSent,
+        [S, 'Could not be sent', S_FEE],
+        null,
+        null,
+        [1, 1],
+        null,
+        null,
+      ],
+      [
+        'broadcast, the faster version refused, cancellation waits',
+        [
+          pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          fast({ status: 'rejected' }),
+          cancelRow('broadcast'),
+        ],
+        [chainX(null)],
+        null,
+        null,
+        'pending',
+        [P, CANCELLING_TITLE],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, the faster version refused, cancellation waits, the payment in a block (outbox behind)',
+        [
+          pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+          fast({ status: 'rejected' }),
+          cancelRow('broadcast'),
+        ],
+        [chainP(120)],
+        SPEED_UP_TEXTS.confirmedFirst,
+        [S, 'Not confirmed', S_FEE],
+        'confirmedFirst',
+        [P, 'Confirmed'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, the faster version refused, cancellation confirmed',
+        [
+          pay({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...CANCELLED }),
+          fast({ status: 'rejected' }),
+          cancelRow('confirmed'),
+        ],
+        [chainX(121)],
+        null,
+        null,
+        'cancelled',
+        [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'confirmed, the faster version refused, before the cancellation',
+        [
+          pay({ status: 'confirmed', blockHeight: 120, cancellation: cancellationOf('confirmedFirst'), ...DONE }),
+          fast({ status: 'rejected' }),
+          cancelRow('rejected'),
+        ],
+        [chainP(120)],
+        SPEED_UP_TEXTS.confirmedFirst,
+        [S, 'Not confirmed', S_FEE],
+        'confirmedFirst',
+        [P, 'Confirmed'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, the faster version refused, cancellation refused',
+        [pay({ cancellation: cancellationOf('failed') }), fast({ status: 'rejected' }), cancelRow('rejected')],
+        [chainP(null)],
+        SPEED_UP_TEXTS.failed,
+        [S, 'Refused by the Bitcoin network', S_FEE],
+        'failed',
+        [P, SENT_WAITING],
+        [1, 1],
+        null,
+        null,
+      ],
+      // The payment itself in a block, or ended.
+      [
+        'confirmed',
+        [pay({ status: 'confirmed', blockHeight: 120, ...DONE })],
+        [chainP(120)],
+        null,
+        null,
+        null,
+        null,
+        [0, 0],
+        null,
+        own('confirmed'),
+      ],
+      [
+        'confirmed, the faster version refused',
+        [pay({ status: 'confirmed', blockHeight: 120, ...DONE }), fast({ status: 'rejected' })],
+        [chainP(120)],
+        SPEED_UP_TEXTS.confirmedFirst,
+        [S, 'Not confirmed', S_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'broadcast, one faster version waits, the payment in a block (outbox behind)',
+        [pay({ currentTxid: S }), fast()],
+        [chainP(120)],
+        SPEED_UP_TEXTS.confirmedFirst,
+        [S, 'Not confirmed', S_FEE],
+        null,
+        null,
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'refused by the network',
+        [pay({ status: 'rejected', ...api('SpeedUpNotPossible', false) })],
+        [],
+        null,
+        null,
+        null,
+        null,
+        [0, 0],
+        PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+        own('refused'),
+      ],
+      [
+        'not sent',
+        [pay({ status: 'failed', ...api('SpeedUpNotPossible', false) })],
+        [],
+        null,
+        null,
+        null,
+        null,
+        [0, 0],
+        PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+        own('notSent'),
+      ],
+    ];
+  }
+
+  it.each([
+    ...rowsOf('payment').map((row) => ['payment', ...row] as const),
+    ...rowsOf('child').map((row) => ['child', ...row] as const),
+  ])(
+    '%s, %s: what its page says and offers',
+    async (kind, _row, outbox, chain, text, card, note, cancelFirst, offers, reason, own) => {
       mockReceiveAccount.mockResolvedValue(account(chain, outbox));
       await renderPage(P);
-      expectState(text);
+      expectState(text ?? (kind === 'child' && own !== null ? CHILD_OWN_TEXTS[own] : null));
       expectCard(card);
       expectNote(note);
+      if (cancelFirst === null) {
+        expect(screen.queryByTestId('passkey-cancel-txs')).not.toBeInTheDocument();
+      } else {
+        const first = within(screen.getByTestId('passkey-cancel-txs')).getByTestId('passkey-tx-original');
+        expect(first).toHaveTextContent(cancelFirst[0]);
+        expect(within(first).getByTestId('passkey-tx-original-status')).toHaveTextContent(cancelFirst[1]);
+        // The faster version stands first where it waits or won; never the replaced payment as «Confirmed».
+        expect(first).toHaveTextContent(cancelFirst[0] === S ? SPED_UP_TX : 'Original transaction');
+        // With the faster version's own fee: the fee really paid by the transaction that stands there.
+        if (cancelFirst[0] === S) expect(first).toHaveTextContent(S_FEE);
+      }
+      // The same txid never shows two different states on one page.
+      const states = new Map<string, string>();
+      for (const item of screen.queryAllByTestId(/^passkey-tx-(original|replacement)$/)) {
+        const txid = [P, S, T, X].find((candidate) => item.textContent?.includes(candidate)) as string;
+        const status = within(item).getByTestId(/-status$/).textContent as string;
+        expect(states.get(txid) ?? status).toBe(status);
+        states.set(txid, status);
+      }
       expectOffers(offers, reason);
     },
   );
+
+  it('titles the page after the cancellation in a block while the outbox still says it waits, and keeps reading', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+    try {
+      mockReceiveAccount.mockResolvedValue(
+        account(
+          [chainOf(X, 2_000, 121)],
+          [
+            payment({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+            payment({ txid: X, replacesTxid: P, replacementKind: 'cancel', status: 'broadcast', fee: 2_000 }),
+          ],
+        ),
+      );
+      await renderPage(P);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Cancelled');
+      await act(async () => {
+        jest.advanceTimersByTime(TX_REFRESH_MS);
+      });
+      await settle();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
