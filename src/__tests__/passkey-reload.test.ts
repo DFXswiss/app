@@ -1317,6 +1317,17 @@ describe('passkey-reload', () => {
       });
     });
 
+    // Invariant B: the offline view of this tab's reload holds that entry, so its lock ends the session at once.
+    it("the lock of the offline view of this tab's reload ends that session at once", async () => {
+      const end = plant('offline-view');
+      onOpen.reloadedEntry.mockReturnValue(end);
+      await forgetRestoredEntry('offline-view', end);
+      await settle(() => mockLogout.mock.calls.length > 0);
+      expect(stored()).toBeUndefined();
+      expect(mockLogout.mock.calls).toEqual([['offline-view']]);
+      expect(delay.pending()).toBe(0);
+    });
+
     // Invariant A: an entry that is no record names no token; the restore holds the wallet's Web Lock, so it goes.
     it('the restore of the reload removes an entry that is no record and ends nothing', async () => {
       const end = plant('replaced-below');
@@ -1530,6 +1541,22 @@ describe('passkey-reload', () => {
         expect(delay.pending()).toBe(0);
       });
 
+      it('writes nothing over an entry when another tab set its marker while the reload secret was fetched', async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        let secretAnswer: (value: unknown) => void = () => undefined;
+        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        const keeping = keepOpenPasskey(prfSession());
+        await settle(() => mockReloadSecret.mock.calls.length > 0);
+        // The other tab's sign-in set its marker; its entry follows.
+        const other = String(Date.now() + 7_200_000);
+        window.localStorage.setItem(RELOAD_MARKER, other);
+        secretAnswer({ secret: SECRET });
+        await keeping;
+        expect(stored()?.token).toBe('closed-tab-a');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(other);
+        expect(delay.pending()).toBe(0);
+      });
+
       it('leaves an entry another tab kept while the reload secret was fetched, and its marker', async () => {
         await openedBesideAHoldingTab('closed-tab-a');
         let secretAnswer: (value: unknown) => void = () => undefined;
@@ -1723,6 +1750,20 @@ describe('passkey-reload', () => {
           expect(stored()?.token).toBe('other-tab-paying');
           expect(delay.pending()).toBe(0);
           expect(mockLogout).not.toHaveBeenCalled();
+        });
+
+        // Invariant A: the retry cannot tell entries apart here, but the entry of the session this page keeps is its own.
+        it('never removes the entry of the session this page keeps', async () => {
+          await unreadableOpeningWithoutDevice('before-keep');
+          const session = prfSession();
+          await keepOpenPasskey(session);
+          expect(stored()?.token).toBe(session.token);
+          online();
+          await settle(() => mockDeviceLoads > 0 && mockStore.get.mock.calls.length > 2);
+          await settle();
+          expect(stored()?.token).toBe(session.token);
+          expect(mockLogout).not.toHaveBeenCalled();
+          await forgetOpenPasskey(session.token);
         });
 
         it('ends nothing when the delay is over while that token is the stored entry again', async () => {
