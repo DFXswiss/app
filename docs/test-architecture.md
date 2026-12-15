@@ -1369,11 +1369,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   read yet or a failed read) is Jest only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`,
   `passkey-outgoing.test.tsx`, `passkey-desk.test.tsx`), because no wallet-api of the harness runs with it off
   (`passkey-speed-up-switch.spec.ts` reads wallet-api's config and checks the position it finds); the visual states
-  answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`); the business history of
-  DFX, its receipts and the CoinTracking exports of a sped-up payment are not covered, because the harness's wallet-api
-  holds no DFX transactions for these wallets, so the history cases read the Bitcoin history, the balance and
-  the payments wallet-api merges into it; a run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of
-  DFXswiss/packages#350. A reload that keeps the wallet (switch
+  answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
+  CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` with the fee really paid under the txid of the
+  version in the block) and of a child (one `Other Fee` of its fee next to the `Deposit` of the incoming payment) run in
+  `passkey-speed-up-history.spec.ts` against wallet-api in DEV, whose `dfxHistory`, `businessReceipts` and
+  `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
+  run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
+  (pinned since `d90823a`). A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
