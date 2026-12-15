@@ -54,6 +54,18 @@ describe('useBankTxAssignment', () => {
     });
   });
 
+  it('assignBankTxToBuy calls PUT bankTx/:id/assign with the buy id only', async () => {
+    const { result } = renderHook(() => useBankTxAssignment());
+    await result.current.assignBankTxToBuy(227507, 1018324);
+
+    expect(mockCall).toHaveBeenCalledTimes(1);
+    expect(mockCall).toHaveBeenCalledWith({
+      url: 'bankTx/227507/assign',
+      method: 'PUT',
+      data: { buyId: 1018324 },
+    });
+  });
+
   it('AssignableBankTxTypes excludes the three unassigned markers Pending, GSheet, Unknown', () => {
     expect(AssignableBankTxTypes).not.toContain('Pending');
     expect(AssignableBankTxTypes).not.toContain('GSheet');
