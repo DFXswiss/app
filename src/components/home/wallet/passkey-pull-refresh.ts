@@ -109,7 +109,9 @@ export function usePullToRefresh(
   useEffect(() => {
     if (!enabled) return;
     const box = scroller?.current ?? document.documentElement;
-    const overscroll = box.style.overscrollBehaviorY;
+    // An element without the style reads '' in a browser; a DOM without the property (jsdom) reads undefined, which
+    // would be written back as a value of its own.
+    const overscroll = box.style.overscrollBehaviorY || '';
     box.style.overscrollBehaviorY = 'contain';
     let start: { x: number; y: number } | undefined;
     let pulling = false;
