@@ -127,7 +127,7 @@ function renderFlow() {
   );
 }
 
-async function connectB(): Promise<void> {
+async function openPage(): Promise<void> {
   await act(async () => {
     renderFlow();
   });
@@ -135,18 +135,27 @@ async function connectB(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+}
+
+async function connectB(): Promise<void> {
   await act(async () => {
     await content?.connect();
   });
 }
 
-// the wallet and the key the sign-in of B sent, whichever way it went to the API
-function sentByB(): { wallet?: string; inviteKey?: string } {
+async function openPageAndConnectB(): Promise<void> {
+  await openPage();
+  await connectB();
+}
+
+// what the sign-in of B sent next to its credentials, whichever way it went to the API
+function sentByB(): { wallet?: string; refcode?: string; recommendationCode?: string; inviteKey?: string } {
   const plain = mockAuthenticate.mock.calls.find(([address]) => address === B_ADDRESS);
-  if (plain) return { wallet: plain[4] };
   const withChallenge = mockAuthenticateWithChallenge.mock.calls.find(([address]) => address === B_ADDRESS);
-  if (!withChallenge) throw new Error('B did not sign in');
-  return { wallet: withChallenge[4], inviteKey: withChallenge[10] };
+  const call = plain ?? withChallenge;
+  if (!call) throw new Error('B did not sign in');
+  const sent = { wallet: call[4], refcode: call[5], recommendationCode: call[7] };
+  return plain ? sent : { ...sent, inviteKey: call[10] };
 }
 
 describe('the connect flow over a live session of another account (SEC-275)', () => {
@@ -178,36 +187,71 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     FeatureFlags.walletPendingInvite = pendingInviteSwitch;
   });
 
+  const NOTHING = { wallet: undefined, refcode: undefined, recommendationCode: undefined };
+
   it('sends B no invite an earlier visit stored on the device (walletPendingInvite off)', async () => {
     FeatureFlags.walletPendingInvite = false;
     localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
 
-    await connectB();
+    await openPageAndConnectB();
 
     expect(mockLogout).toHaveBeenCalled();
-    expect(sentByB()).toEqual({ wallet: undefined });
+    expect(sentByB()).toEqual(NOTHING);
   });
 
   it('sends B no key an earlier visit left on the device (walletPendingInvite on)', async () => {
     FeatureFlags.walletPendingInvite = true;
     localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
 
-    await connectB();
+    await openPageAndConnectB();
 
-    expect(sentByB()).toEqual({ wallet: undefined });
+    expect(sentByB()).toEqual(NOTHING);
     expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
   });
 
+  // the API sees only `wallet`: a stored `wallet` of an earlier visit is the same invitation
   it.each([false, true])(
-    'sends B the invitation of this page load own link (walletPendingInvite %p)',
+    'sends B no wallet, ref code or recommendation code an earlier visit stored (walletPendingInvite %p)',
+    async (pendingInvite) => {
+      FeatureFlags.walletPendingInvite = pendingInvite;
+      localStorage.setItem(
+        QUERY_PARAMS_KEY,
+        JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC-EARLIER' }),
+      );
+
+      await openPageAndConnectB();
+
+      expect(sentByB()).toEqual(NOTHING);
+    },
+  );
+
+  it.each([false, true])(
+    'sends B what this page load own link brought (walletPendingInvite %p)',
     async (pendingInvite) => {
       FeatureFlags.walletPendingInvite = pendingInvite;
       localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
-      window.history.pushState({}, '', '/?invite=Partner');
+      window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
 
+      await openPageAndConnectB();
+
+      const link = { wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' };
+      expect(sentByB()).toEqual(pendingInvite ? { ...link, inviteKey: KEY } : link);
+    },
+  );
+
+  // the first reviewer's probe: A opens the link, A's session expires, B connects
+  it.each([false, true])(
+    'sends B nothing of the link A opened once A session expired (walletPendingInvite %p)',
+    async (pendingInvite) => {
+      FeatureFlags.walletPendingInvite = pendingInvite;
+      window.history.pushState({}, '', '/?invite=Partner');
+      await openPage();
+
+      // the SDK keeps the expired session set, no longer logged in
+      await act(async () => mockAuthStore.set({ session: A, isLoggedIn: false }));
       await connectB();
 
-      expect(sentByB()).toEqual(pendingInvite ? { wallet: 'Partner', inviteKey: KEY } : { wallet: 'Partner' });
+      expect(sentByB()).toEqual(NOTHING);
     },
   );
 });

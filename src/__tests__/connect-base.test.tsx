@@ -12,11 +12,13 @@ const mockOnCancel = jest.fn();
 const mockOnSwitch = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockSession: { address?: string } | undefined;
+// the SDK keeps an expired session set with isLoggedIn false
+let mockLoggedIn = false;
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { ETHEREUM: 'Ethereum', POLYGON: 'Polygon', BITCOIN: 'Bitcoin' },
   useAuthContext: () => ({ session: mockSession }),
-  useSessionContext: () => ({ logout: mockLogout }),
+  useSessionContext: () => ({ logout: mockLogout, isLoggedIn: mockLoggedIn }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => ({
@@ -114,6 +116,7 @@ beforeEach(() => {
   contentProps = undefined;
   mockActiveWallet = undefined;
   mockSession = undefined;
+  mockLoggedIn = false;
   mockGetAccount.mockResolvedValue({ address: '0xabc' });
   mockLogin.mockResolvedValue(undefined);
   mockSetSession.mockResolvedValue(undefined);
@@ -379,16 +382,18 @@ describe('ConnectBase login', () => {
     expect(mockOnLogin).toHaveBeenCalled();
   });
 
-  // SEC-275: a login that logs out a session replaces it, and the wallet context then sends only the invitation of this
-  // page load's own link
+  // SEC-275: a login that logs out a live session replaces it, and the wallet context then sends only what this page
+  // load's own link brought; an expired session (set, not logged in) is replaced by nothing
   it.each([
     ['another wallet is active', WalletType.WALLET_CONNECT, { address: '0xabc' }, true],
     ['the address differs from the session', WalletType.META_MASK, { address: '0xdef' }, true],
     ['the session has no address', WalletType.META_MASK, {}, true],
+    ['the session has expired', WalletType.META_MASK, { address: '0xdef' }, false],
     ['there is no session', WalletType.META_MASK, undefined, false],
   ])('logs out and logs in again when %s', async (_case, activeWallet, session, replacesSession) => {
     mockActiveWallet = activeWallet;
     mockSession = session;
+    mockLoggedIn = replacesSession;
     await renderReady();
 
     await act(() => content().connect());

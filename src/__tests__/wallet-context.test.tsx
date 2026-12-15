@@ -107,7 +107,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     params: mockAppParams,
     isWidget: mockIsWidget,
     inviteKeyForSignIn: mockInviteKeyForSignIn,
-    inviteForSignIn: () => mockAppParams.invite,
+    signInParams: () => mockAppParams,
     inviteRedeemed: mockInviteRedeemed,
   }),
 }));

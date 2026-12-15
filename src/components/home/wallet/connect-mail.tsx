@@ -1,4 +1,4 @@
-import { ApiError, Utils, Validations, useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { ApiError, Utils, Validations, useSessionContext } from '@dfx.swiss/react';
 import {
   Form,
   StyledButton,
@@ -10,7 +10,6 @@ import {
 import { useState, type JSX } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation } from 'react-router-dom';
-import { useAppParams } from 'src/hooks/app-params.hook';
 import { useAppHandlingContext } from '../../../contexts/app-handling.context';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useWalletContext } from '../../../contexts/wallet.context';
@@ -43,19 +42,16 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   const { translate, translateError } = useSettingsContext();
   const { requestMailLoginCode, signInWithMail } = useMailSignIn();
   const { setSession } = useWalletContext();
-  const { logout } = useSessionContext();
+  const { logout, isLoggedIn } = useSessionContext();
   const { navigate } = useNavigation();
-  const { session } = useAuthContext();
-  const { redirectPath, isWidget, widgetPersonalIban, inviteKeyForSignIn, inviteForSignIn, inviteRedeemed } =
+  const { redirectPath, isWidget, widgetPersonalIban, inviteKeyForSignIn, signInParams, inviteRedeemed } =
     useAppHandlingContext();
   const { search, pathname } = useLocation();
-  const appParams = useAppParams();
-  const { recommendationCode } = appParams;
-  // SEC-275: a mail sign-in that replaces a session (also an expired one; the code login logs it out at the end)
-  // carries only this page load's own invitation, never one an earlier visit or the identity of that session stored
-  const replacesSession = !isConnect && Boolean(session);
-  const sentWallet = (): string | undefined =>
-    walletParam({ wallet: appParams.wallet, invite: inviteForSignIn(replacesSession) });
+  // SEC-275: a mail sign-in that replaces a live session (the code login logs it out at the end) carries only what this
+  // page load's own link brought, never what an earlier visit or the identity of that session stored; the wallet, the
+  // invite in its place and the recommendation code are read when the request is sent
+  const replacesSession = !isConnect && isLoggedIn;
+  const sent = () => signInParams(replacesSession);
   // the key of an invite the DFX API keeps (walletPendingInvite): the mail sign-in sends it as well, also when it starts
   // while the invite of the link is still being handed to the API
   const sentInviteKey = async (): Promise<string | undefined> =>
@@ -97,7 +93,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
     if (isWidget) {
       // The code's validity starts when it is requested, not when the response arrives.
       const requestedAt = Date.now();
-      requestMailLoginCode(mail, redirectUri, recommendationCode, sentWallet(), inviteKey)
+      requestMailLoginCode(mail, redirectUri, sent().recommendationCode, walletParam(sent()), inviteKey)
         .then(({ secret }) => setCodeMode({ mail, secret, requestedAt, inviteKey }))
         .catch((error: ApiError) => setError(error.statusCode === 429 ? TOO_MANY_ATTEMPTS : GENERIC_ERROR))
         .finally(() => setIsLoading(false));
@@ -106,7 +102,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
 
     // The sign-in completes when the mail link is opened, also in another browser; a key this browser still holds then
     // is deleted at its next start, when the DFX API reports the invite as redeemed.
-    signInWithMail(mail, redirectUri, recommendationCode, sentWallet(), inviteKey)
+    signInWithMail(mail, redirectUri, sent().recommendationCode, walletParam(sent()), inviteKey)
       .then(() => setMailSent(true))
       .catch((error: ApiError) => setError(error.message ?? 'Unknown error'))
       .finally(() => setIsLoading(false));
@@ -115,7 +111,13 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   async function resendCode(mail: string): Promise<number> {
     const inviteKey = await sentInviteKey();
     const requestedAt = Date.now();
-    const { secret } = await requestMailLoginCode(mail, redirectUri, recommendationCode, sentWallet(), inviteKey);
+    const { secret } = await requestMailLoginCode(
+      mail,
+      redirectUri,
+      sent().recommendationCode,
+      walletParam(sent()),
+      inviteKey,
+    );
     setCodeMode({ mail, secret, requestedAt, inviteKey });
     return requestedAt;
   }

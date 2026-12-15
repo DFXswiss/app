@@ -41,7 +41,7 @@ export function ConnectBase({
   autoConnect,
 }: Props): JSX.Element {
   const { login, setSession, switchBlockchain, activeWallet } = useWalletContext();
-  const { logout } = useSessionContext();
+  const { logout, isLoggedIn } = useSessionContext();
   const { session } = useAuthContext();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -120,9 +120,10 @@ export function ConnectBase({
       return switchBlockchain(account.blockchain);
     }
 
-    // SEC-275: a sign-in that logs out a session (also an expired one) and signs in at once carries only this page load's
-    // own invitation, never one an earlier visit or the identity of that session stored.
-    const replacesSession = !isConnect && Boolean(session);
+    // SEC-275: a sign-in that logs out a live session and signs in at once carries only what this page load's own link
+    // brought, never what an earlier visit or the identity of that session stored. An expired session has ended its
+    // invitation already (app-handling.context.tsx), so a sign-in after it replaces nothing.
+    const replacesSession = !isConnect && isLoggedIn;
     if (!isConnect) {
       await logout();
     }

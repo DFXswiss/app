@@ -169,13 +169,49 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
       mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
       const result = await renderProvider();
-      expect(ctx.inviteForSignIn()).toBe('Earlier');
-      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+      expect(ctx.signInParams().invite).toBe('Earlier');
+      expect(ctx.signInParams(true).invite).toBeUndefined();
 
       await setAuth(result, { isInitialized: true, session: undefined });
 
-      expect(ctx.inviteForSignIn()).toBeUndefined();
-      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+      expect(ctx.signInParams().invite).toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBeUndefined();
+    });
+
+    // what a sign-in sends next to the invite: the API takes `wallet` (with `invite` in its place), `refcode` and the
+    // recommendation code, so a stored `wallet` of an earlier visit would be the same invitation
+    it('gives a sign-in that replaces the session no wallet or codes an earlier visit stored', async () => {
+      const earlier = { wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC-EARLIER' };
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify(earlier));
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      expect(ctx.signInParams()).toEqual({ ...earlier, invite: undefined });
+
+      expect(ctx.signInParams(true)).toEqual({
+        wallet: undefined,
+        refcode: undefined,
+        recommendationCode: undefined,
+        invite: undefined,
+      });
+
+      await setAuth(result, { isInitialized: true, session: undefined });
+      expect(ctx.signInParams(true).wallet).toBeUndefined();
+    });
+
+    it('gives a sign-in that replaces the session what this page load own link brought, also after the logout', async () => {
+      window.history.pushState({}, '', '/buy?wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK&invite=Partner');
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: undefined });
+
+      expect(ctx.signInParams().invite).toBeUndefined();
+      expect(ctx.signInParams(true)).toEqual({
+        wallet: 'Link',
+        refcode: 'REF-LINK',
+        recommendationCode: 'REC-LINK',
+        invite: 'Partner',
+      });
     });
 
     it('ends it when the session expires during the visit: the SDK keeps it set, no longer logged in', async () => {
@@ -246,7 +282,10 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
 
       // A's session expired while the app was closed; B signs up on the same device
       it('ends the invite an earlier visit stored, so the next account signs up without it', async () => {
-        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        localStorage.setItem(
+          QUERY_PARAMS_KEY,
+          JSON.stringify({ invite: 'Partner', wallet: 'Stored', assetOut: 'BTC' }),
+        );
         mockAuth = { isInitialized: false, session: undefined };
         const result = await renderProvider();
         expect(walletParam(ctx.params)).toBe('Partner');
@@ -254,8 +293,9 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
 
         expect(ctx.params.invite).toBeUndefined();
-        expect(walletParam(ctx.params)).toBe('Stored');
-        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+        // the stored wallet is the same invitation for the API (SEC-275)
+        expect(walletParam(ctx.params)).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ assetOut: 'BTC' });
       });
 
       it('keeps the invite of this page load through a failed first sign-in for the retry', async () => {
@@ -289,6 +329,37 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
 
         expect(walletParam(ctx.params)).toBe('Partner');
         expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      });
+
+      // a stored `wallet` of A's visit is an invitation as well: the API sees only `wallet`
+      it('ends the wallet and codes an earlier visit stored and keeps its other parameters', async () => {
+        localStorage.setItem(
+          QUERY_PARAMS_KEY,
+          JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC', assetOut: 'BTC' }),
+        );
+        mockAuth = { isInitialized: false, session: undefined };
+        const result = await renderProvider();
+        expect(walletParam(ctx.params)).toBe('Earlier');
+
+        await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+
+        expect(ctx.signInParams()).toEqual({
+          wallet: undefined,
+          refcode: undefined,
+          recommendationCode: undefined,
+          invite: undefined,
+        });
+        expect(ctx.params.assetOut).toBe('BTC');
+        expect(storedQueryParams()).toEqual({ assetOut: 'BTC' });
+      });
+
+      it('removes stored parameters that held only an earlier wallet', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier' }));
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBeUndefined();
+        expect(storedQueryParams()).toBeUndefined();
       });
 
       it('leaves the parameters alone when there is no invitation', async () => {
@@ -389,7 +460,7 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       await settle();
 
       await expect(ctx.inviteKeyForSignIn(true)).resolves.toBeUndefined();
-      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBeUndefined();
     });
 
     // the connect flow logs the session out and signs the next account in at once (connect-base.tsx)
@@ -402,14 +473,14 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
 
       await setAuth(result, { isInitialized: true, session: undefined });
 
-      expect(ctx.inviteForSignIn()).toBeUndefined();
-      expect(ctx.inviteForSignIn(true)).toBe('Partner');
+      expect(ctx.signInParams().invite).toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBe('Partner');
       await expect(ctx.inviteKeyForSignIn(true)).resolves.toBe(KEY);
       expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
 
       // the sign-in that carried it ends it for good
       await setAuth(result, { isInitialized: true, session: { account: 2, address: '0xb' } });
-      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBeUndefined();
       await expect(ctx.inviteKeyForSignIn(true)).resolves.toBeUndefined();
     });
 

@@ -220,7 +220,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     params: appParams,
     isWidget,
     inviteKeyForSignIn,
-    inviteForSignIn,
+    signInParams,
     inviteRedeemed,
   } = useAppHandlingContext();
   const { getSignInfo, authenticate: authenticateWithChallenge } = useSignInChallenge();
@@ -445,10 +445,11 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // app's own call, as one with a challenge does. A sign-in that starts while the invite of the link is still being
     // handed to the API (a link or widget with invite, address and signature) waits for the key.
     const sentInviteKey = isPendingInviteOn() ? await inviteKeyForSignIn(replacesSession) : undefined;
-    // SEC-275: the invite is read when the sign-in is sent, not taken from the render before a logout that ended it; a
-    // sign-in that replaces a session sends only this page load's own invitation.
-    const sentInvite = inviteForSignIn(replacesSession);
-    const sentWallet = walletParam({ wallet: appParams.wallet, invite: sentInvite });
+    // SEC-275: the wallet, invite, ref code and recommendation code are read when the sign-in is sent, not taken from the
+    // render before a logout that ended them; a sign-in that replaces a live session sends only what this page load's
+    // own link or widget brought.
+    const sent = signInParams(replacesSession);
+    const sentWallet = walletParam(sent);
 
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
@@ -460,9 +461,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         key,
         undefined,
         sentWallet,
-        appParams.refcode,
+        sent.refcode,
         authWallet,
-        appParams.recommendationCode,
+        sent.recommendationCode,
         browserLanguage,
       );
     } else {
@@ -472,9 +473,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         key,
         undefined,
         sentWallet,
-        appParams.refcode,
+        sent.refcode,
         authWallet,
-        appParams.recommendationCode,
+        sent.recommendationCode,
         browserLanguage,
         challenge,
         sentInviteKey,
@@ -486,7 +487,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Without the DFX API keeping it: the passkey wallet's own account has signed in with the invitation, and the API
     // has decided on it, so the open wallet no longer signs in for it alone. Any sign-in carries the invitation, and the
     // change of the DFX session it brings ends it (SEC-275, app-handling.context.tsx).
-    if (!isPendingInviteOn() && wallet === WalletType.PASSKEY && sentInvite) markInviteDelivered(sentInvite);
+    if (!isPendingInviteOn() && wallet === WalletType.PASSKEY && sent.invite) markInviteDelivered(sent.invite);
     return session;
   }
 

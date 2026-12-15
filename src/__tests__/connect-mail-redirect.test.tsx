@@ -10,15 +10,14 @@ const mockWidgetPersonalIban = jest.fn();
 const mockNavigate = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockUseLocation = jest.fn();
-// the DFX session of the auth context, and the invitation this page load's own link brought (SEC-275)
-let mockAuthSession: { account: number } | undefined;
-let mockLinkInvite: string | undefined;
+// a live DFX session, and what this page load's own link brought for a sign-in (SEC-275)
+let mockLoggedIn = false;
+let mockLinkParams: Record<string, string | undefined> = {};
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: { createRules: () => ({}) },
   Validations: { Required: undefined, Mail: undefined, Custom: () => undefined },
-  useSessionContext: () => ({ logout: jest.fn() }),
-  useAuthContext: () => ({ session: mockAuthSession }),
+  useSessionContext: () => ({ logout: jest.fn(), isLoggedIn: mockLoggedIn }),
   // the mail sign-in without the key of a pending invite stays the SDK's
   useApi: () => ({ call: jest.fn() }),
   useAuth: () => ({
@@ -61,8 +60,8 @@ jest.mock('../contexts/app-handling.context', () => ({
     widgetPersonalIban: mockWidgetPersonalIban(),
     // no pending invite: the mail sign-in stays the SDK's
     inviteKeyForSignIn: () => Promise.resolve(undefined),
-    // a sign-in that replaces a session sends only this page load's own invitation (app-handling.context.tsx)
-    inviteForSignIn: (replacesSession?: boolean) => (replacesSession ? mockLinkInvite : mockUseAppParams()?.invite),
+    // a sign-in that replaces a session sends only what this page load's own link brought (app-handling.context.tsx)
+    signInParams: (replacesSession?: boolean) => (replacesSession ? mockLinkParams : mockUseAppParams()),
   }),
 }));
 
@@ -108,8 +107,8 @@ describe('ConnectMail login redirect', () => {
     mockWidgetPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue({ wallet: undefined, recommendationCode: undefined });
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/connect' });
-    mockAuthSession = undefined;
-    mockLinkInvite = undefined;
+    mockLoggedIn = false;
+    mockLinkParams = {};
     onCancel = jest.fn();
 
     locationStub = {
@@ -338,37 +337,40 @@ describe('ConnectMail login redirect', () => {
     expect(mockSignInWithMail.mock.calls[0][3]).toBe('Partner');
   });
 
-  // SEC-275: a mail sign-in over a session (the code login logs it out at the end) replaces that session, so it sends
-  // only the invitation of this page load's own link, never one an earlier visit or the signed-in identity stored
-  describe('over a session of another account', () => {
+  // SEC-275: a mail sign-in over a live session (the code login logs it out at the end) replaces that session, so it
+  // sends only what this page load's own link brought, never what an earlier visit or the signed-in identity stored
+  describe('over a live session of another account', () => {
     beforeEach(() => {
-      mockAuthSession = { account: 1 };
+      mockLoggedIn = true;
       mockRedirectPath.mockReturnValue('/buy');
-      mockUseAppParams.mockReturnValue({ wallet: 'DFX', invite: 'Earlier', recommendationCode: undefined });
+      mockUseAppParams.mockReturnValue({ wallet: 'Earlier', invite: 'Invited', recommendationCode: 'REC-EARLIER' });
     });
 
-    it('sends no invite an earlier visit stored', async () => {
+    it('sends no wallet, invite or recommendation code an earlier visit stored', async () => {
       renderConnectMail();
       await submitNext();
 
-      expect(mockSignInWithMail.mock.calls[0][3]).toBe('DFX');
+      expect(mockSignInWithMail.mock.calls[0][2]).toBeUndefined();
+      expect(mockSignInWithMail.mock.calls[0][3]).toBeUndefined();
     });
 
-    it('sends the invite of this page load own link, also with a code request', async () => {
-      mockLinkInvite = 'Partner';
+    it('sends what this page load own link brought, also with a code request', async () => {
+      mockLinkParams = { wallet: 'Link', invite: 'Partner', recommendationCode: 'REC-LINK' };
       mockIsWidget.mockReturnValue(true);
 
       renderConnectMail();
       await submitNext(mockRequestMailLoginCode);
 
+      expect(mockRequestMailLoginCode.mock.calls[0][2]).toBe('REC-LINK');
       expect(mockRequestMailLoginCode.mock.calls[0][3]).toBe('Partner');
     });
 
-    it('sends the invitation as before when it connects to the session instead of replacing it', async () => {
+    it('sends the stored values as before when it connects to the session instead of replacing it', async () => {
       renderConnectMail(true);
       await submitNext();
 
-      expect(mockSignInWithMail.mock.calls[0][3]).toBe('Earlier');
+      expect(mockSignInWithMail.mock.calls[0][2]).toBe('REC-EARLIER');
+      expect(mockSignInWithMail.mock.calls[0][3]).toBe('Invited');
     });
   });
 
