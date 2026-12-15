@@ -2523,8 +2523,10 @@ the same limit, counted from the user's last activity, also when the page is hid
 (`document.hidden` false); an open page, a hidden tab, a timer, polling or the live stream are no activity. The page
 that holds the open wallet of the entry writes the time of that activity to the localStorage key
 `dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
-every tab); a sign-in writes it too, a restore does not. With the same write it sends wallet-api the activity signal
-(`POST wallet/session/activity`), the only request besides the sign-in that wallet-api counts as use of the session. A
+every tab); a sign-in writes it too, a restore does not. Every page with an open wallet session, with or without a
+kept entry and with `walletReload` on or off, sends wallet-api the activity signal (`POST wallet/session/activity`) once
+when a sign-in opens the wallet and then on activity, at most every 30 seconds; a restore sends none. It is the only
+request besides the sign-in that wallet-api counts as use of the session. A
 hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
 idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
 whose last activity is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no such time (an entry of an earlier
@@ -2540,13 +2542,16 @@ its 12 hours pass; wallet-api has no idle expiry of the whole session.
 
 A password wallet kept with "Keep the wallet unlocked" has no reload secret: the device keeps a data key, and the
 ciphertext it opens comes from wallet-api (`GET wallet/seed`). The app's own idle check of the entry rests on the
-browser's clock and storage only, so wallet-api holds the limit there too: once a request finds the session idle for 15
-minutes, that route refuses the session for good (401), also after later activity, and the restore removes the entry,
-ends the session and shows Log in. Such a wallet therefore never reopens over a reload after the idle limit without a
-new passkey sign-in, whatever the browser's clock or storage say, and it never opens while wallet-api cannot be reached
-(the restore keeps the entry, shows at most the read-only offline view, and asks for the passkey). Until the wallet-api
-of DFXswiss/wallet-api#182 is deployed, only the browser's clock and storage hold the 15 minutes for such a wallet. A
-change that keeps the
+browser's clock and storage only, so wallet-api holds the limit there too, for every session that has sent the activity
+signal (this app sends it when the sign-in opens the wallet, before the session can go idle): once a request finds such
+a session idle for 15 minutes, that route refuses it for good (401), also after later activity, and the restore removes
+the entry, ends the session and shows Log in. Such a wallet therefore never reopens over a reload after the idle limit
+without a new passkey sign-in, whatever the browser's clock or storage say, and it never opens while wallet-api cannot
+be reached (the restore keeps the entry, shows at most the read-only offline view, and asks for the passkey). The cost
+for honest users: after a real idle time of 15 minutes, also with the page open in the background, a password change,
+an export of the words or an import with the password needs a new sign-in. wallet-api keeps the seed of a session that
+never signalled (an app without the signal), so both rollout orders are safe; until this app and DFXswiss/wallet-api#182
+are both deployed, only the browser's clock and storage hold the 15 minutes for such a wallet. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session or its idle limit, or keeps it after a lock breaks this rule.
 

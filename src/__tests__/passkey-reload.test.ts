@@ -1112,6 +1112,13 @@ describe('passkey-reload', () => {
     // Lets the signal's dynamic loads run; a real timer, since some tests fix Date.now.
     const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
     const hidden = (value: boolean) => jest.spyOn(document, 'hidden', 'get').mockReturnValue(value);
+    // A sign-in opens `session` on this page: its entry is kept and its sign-in signal sent; the mock then starts empty.
+    const openKept = async (session: OpenPasskey) => {
+      setOpenPasskey(session);
+      await settle(() => stored() !== undefined && mockActivity.mock.calls.length > 0);
+      await flush();
+      mockActivity.mockClear();
+    };
 
     it('is the idle lock of the open wallet, 15 minutes', () => {
       expect(RELOAD_IDLE_MS).toBe(WALLET_IDLE_MS);
@@ -1232,7 +1239,9 @@ describe('passkey-reload', () => {
       expect(active()).toBe(String(now));
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
-      expect(mockActivity).not.toHaveBeenCalled();
+      // Only the sign-in signalled wallet-api; the open page by itself sent nothing.
+      expect(mockActivity).toHaveBeenCalledTimes(1);
+      expect(mockActivity).toHaveBeenCalledWith(session.token);
     });
 
     it.each(ACTIVITY_EVENTS)(
@@ -1243,7 +1252,7 @@ describe('passkey-reload', () => {
         const now = 1_800_000_000_000;
         const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
         const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
-        await keepOpenPasskey(session);
+        await openKept(session);
         clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
         act(name);
         expect(active()).toBe(String(now + RELOAD_ACTIVE_STEP_MS));
@@ -1259,7 +1268,7 @@ describe('passkey-reload', () => {
       const now = 1_800_000_000_000;
       const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
       const session = prfSession(jwt({ exp: now / 1000 + 3 * 3600 }));
-      await keepOpenPasskey(session);
+      await openKept(session);
       // Within the step of the sign-in: nothing.
       clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS - 1);
       act('keydown');
@@ -1287,7 +1296,7 @@ describe('passkey-reload', () => {
       const now = 1_800_000_000_000;
       const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
       const session = prfSession(jwt({ exp: now / 1000 + 6 * 3600 }));
-      await keepOpenPasskey(session);
+      await openKept(session);
       hidden(true);
       for (let t = RELOAD_ACTIVE_STEP_MS; t <= 3 * 3_600_000; t += RELOAD_ACTIVE_STEP_MS) {
         clock.mockReturnValue(now + t);
@@ -1353,8 +1362,6 @@ describe('passkey-reload', () => {
       window.localStorage.removeItem(RELOAD_MARKER);
       act();
       expect(active()).toBe(String(now + RELOAD_IDLE_MS - RELOAD_ACTIVE_STEP_MS));
-      await flush();
-      expect(mockActivity).toHaveBeenCalledTimes(1);
       // A page that holds no kept entry (another tab holds it, or none) writes nothing.
       await forgetOpenPasskey();
       window.localStorage.setItem(RELOAD_MARKER, String(now + 3_600_000));
@@ -1362,8 +1369,83 @@ describe('passkey-reload', () => {
       clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
       act();
       expect(active()).toBe(String(now));
+      // No wallet session is open on this page: no signal either.
       await flush();
-      expect(mockActivity).toHaveBeenCalledTimes(1);
+      expect(mockActivity).not.toHaveBeenCalled();
+    });
+
+    it('signals for every open session also while walletReload is off, and keeps no time of activity', async () => {
+      installReloadPersistence()();
+      FeatureFlags.walletReload = false;
+      installReloadPersistence();
+      try {
+        const now = 1_800_000_000_000;
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+        const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
+        setOpenPasskey(session);
+        // The sign-in signals at once; a change of the same session is no new opening.
+        await settle(() => mockActivity.mock.calls.length > 0);
+        setOpenPasskey({ ...session });
+        clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
+        act('keydown');
+        await settle(() => mockActivity.mock.calls.length > 1);
+        await flush();
+        expect(mockActivity.mock.calls).toEqual([[session.token], [session.token]]);
+        // Hidden: nothing.
+        hidden(true);
+        clock.mockReturnValue(now + 2 * RELOAD_ACTIVE_STEP_MS);
+        act();
+        await flush();
+        expect(mockActivity).toHaveBeenCalledTimes(2);
+        expect(active()).toBeNull();
+        expect(stored()).toBeUndefined();
+      } finally {
+        setOpenPasskey(undefined);
+        installReloadPersistence()();
+        FeatureFlags.walletReload = true;
+        installReloadPersistence();
+      }
+    });
+
+    it('signals for an open session whose entry could not be written, and on a clock set back', async () => {
+      installReloadPersistence()();
+      installReloadPersistence();
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      mockStore.set.mockRejectedValue(new Error('quota'));
+      const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
+      setOpenPasskey(session);
+      await settle(() => mockActivity.mock.calls.length > 0);
+      await flush();
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
+      act();
+      // A clock set back signals at once.
+      clock.mockReturnValue(now - 60_000);
+      act();
+      await settle(() => mockActivity.mock.calls.length > 2);
+      expect(mockActivity).toHaveBeenCalledTimes(3);
+      expect(active()).toBeNull();
+      setOpenPasskey(undefined);
+    });
+
+    it('sends no signal when a restore opens the kept session, only on the activity after it', async () => {
+      installReloadPersistence()();
+      installReloadPersistence();
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      await keepOpenPasskey(prfSession(jwt({ exp: now / 1000 + 3600 })));
+      clock.mockReturnValue(now + 60_000);
+      const restored = await restoreOpenPasskey();
+      expect(restored).toBeDefined();
+      setOpenPasskey(restored);
+      await flush();
+      expect(mockActivity).not.toHaveBeenCalled();
+      act();
+      await settle(() => mockActivity.mock.calls.length > 0);
+      expect(mockActivity).toHaveBeenCalledWith(restored?.token);
+      setOpenPasskey(undefined);
     });
 
     it('ignores a refused or failed activity signal (a wallet-api without the route answers 404)', async () => {
@@ -1372,8 +1454,8 @@ describe('passkey-reload', () => {
       const now = 1_800_000_000_000;
       const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
       const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
-      await keepOpenPasskey(session);
       mockActivity.mockRejectedValue(Object.assign(new Error('not found'), { statusCode: 404 }));
+      await openKept(session);
       clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
       act();
       await settle(() => mockActivity.mock.calls.length > 0);
