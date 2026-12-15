@@ -110,6 +110,60 @@ describe('hardware-key helper client', () => {
     expect(HELPER_PROBE_TIMEOUT_MS).toBeLessThan(5000);
   });
 
+  // the time limit holds until the body is read: a helper that sends its headers and then stalls does not answer
+  describe('a body that never arrives', () => {
+    const stalled = (status: number): Response =>
+      ({ ok: status >= 200 && status < 300, status, json: () => new Promise(() => undefined) }) as Response;
+    // moves the fake clock and lets the promises that follow from it settle
+    const advance = async (ms: number) => {
+      jest.advanceTimersByTime(ms);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    };
+
+    it.each([
+      ['the status', () => getHelperStatus(), 5000],
+      ['the probe', () => getHelperStatus(HELPER_PROBE_TIMEOUT_MS), HELPER_PROBE_TIMEOUT_MS],
+      ['a signature', () => signWithHelper('text', 'login@api.dfx.swiss'), 5000],
+      ['the attestation', () => getHelperAttestation(), 5000],
+    ])('ends %s as unreachable once the time is up', async (_case, call, timeoutMs) => {
+      jest.useFakeTimers();
+      mockFetch.mockResolvedValue(stalled(200));
+
+      let settled = false;
+      const result = (call as () => Promise<unknown>)().catch((e) => e);
+      void result.then(() => (settled = true));
+      // the headers arrive at once; only the body stalls
+      await advance(0);
+      await advance((timeoutMs as number) - 1);
+      expect(settled).toBe(false);
+      await advance(1);
+
+      await expect(result).resolves.toMatchObject({ kind: 'unreachable' });
+    });
+
+    it('keeps a refusal whose body stalls a refusal, without a code', async () => {
+      jest.useFakeTimers();
+      mockFetch.mockResolvedValue(stalled(400));
+
+      const result = signWithHelper('text', 'enrollment@api.dfx.swiss').catch((e) => e);
+      // the headers of the refusal arrive at once; only its body stalls
+      await advance(0);
+      await advance(5000);
+
+      const error = await result;
+      expect(error).toMatchObject({ kind: 'denied' });
+      expect(error.code).toBeUndefined();
+    });
+
+    it('leaves no timer behind once the answer is read', async () => {
+      jest.useFakeTimers();
+      mockFetch.mockResolvedValue(response(200, { version: '1', keyPresent: true }));
+
+      await expect(getHelperStatus()).resolves.toMatchObject({ keyPresent: true });
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
   it('reports an error status of the status route as refused', async () => {
     mockFetch.mockResolvedValue(response(409, { message: 'no key' }));
 

@@ -37,7 +37,11 @@ function StaffHomeRedirect(): null {
 
   useEffect(() => {
     if (!isInitialized) return;
-    if (!isLoggedIn) return navigate('/login', { setRedirect: true });
+    // navigate returns a Promise since React Router 7: an effect must not return it, React would call it as cleanup
+    if (!isLoggedIn) {
+      navigate('/login', { setRedirect: true });
+      return;
+    }
     navigate(hardwareKeyTarget(state) ?? staffHome(session?.role), { replace: true });
   }, [isInitialized, isLoggedIn, session, navigate, state]);
 

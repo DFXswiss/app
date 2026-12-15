@@ -16,8 +16,9 @@ export interface HardwareKeyHelperStatus {
   keyPresent: boolean;
   publicKey?: string;
   fingerprint?: string;
-  // the namespaces the helper signs in, and the version of its contract with the API (DFXServer/intern#671); a helper
-  // from before that contract names neither
+  // the namespaces the helper signs in (the API's challenge names the namespace of its purpose), and the version of the
+  // helper's contract with the API; a helper from before that contract names neither, signs in the login namespace only
+  // and refuses every other namespace with 400 {"error": "namespace_refused"}
   namespaces?: string[];
   contractVersion?: number;
 }
@@ -55,16 +56,21 @@ export class HardwareKeyHelperError extends Error {
   }
 }
 
-// The error code a refusing helper names in its JSON body, if any.
-async function refusalCode(response: Response): Promise<string | undefined> {
+// The error code a refusing helper names in its JSON body, if any; none when the body is unreadable or does not arrive
+// before the deadline of the request.
+async function refusalCode(response: Response, deadline: Promise<never>): Promise<string | undefined> {
   try {
-    const { error } = (await response.json()) as { error?: unknown };
+    const { error } = (await Promise.race([response.json(), deadline])) as { error?: unknown };
     return typeof error === 'string' ? error : undefined;
   } catch {
     return undefined;
   }
 }
 
+const notAnswering = () => new HardwareKeyHelperError('unreachable', 'The local signing helper does not answer');
+
+// One time limit for the whole answer, its headers and its body: a helper that sends the headers and then stalls counts
+// as not answering, like one that sends nothing.
 async function request<T>(
   path: string,
   refusal: 'refused' | 'denied',
@@ -72,34 +78,51 @@ async function request<T>(
   timeoutMs = HELPER_TIMEOUT_MS,
 ): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      controller.abort();
+      reject(notAnswering());
+    }, timeoutMs);
+  });
+  // the deadline is only awaited inside a race; once the answer is complete nobody waits for it
+  deadline.catch(() => undefined);
 
-  let response: Response;
   try {
-    response = await fetch(`${HARDWARE_KEY_HELPER_URL}${path}`, {
-      ...init,
-      cache: 'no-store',
-      credentials: 'omit',
-      signal: controller.signal,
-    });
-  } catch {
-    throw new HardwareKeyHelperError('unreachable', 'The local signing helper does not answer');
+    let response: Response;
+    try {
+      response = await Promise.race([
+        fetch(`${HARDWARE_KEY_HELPER_URL}${path}`, {
+          ...init,
+          cache: 'no-store',
+          credentials: 'omit',
+          signal: controller.signal,
+        }),
+        deadline,
+      ]);
+    } catch {
+      throw notAnswering();
+    }
+
+    if (!response.ok) {
+      throw new HardwareKeyHelperError(
+        refusal,
+        `The local signing helper answered with status ${response.status}`,
+        await refusalCode(response, deadline),
+      );
+    }
+
+    let body: T;
+    try {
+      body = (await Promise.race([response.json(), deadline])) as T;
+    } catch (e) {
+      // the body did not arrive in time (the deadline): the helper does not answer
+      if (e instanceof HardwareKeyHelperError) throw e;
+      throw new HardwareKeyHelperError('invalid', 'The local signing helper answered with an unreadable body');
+    }
+    return body;
   } finally {
     clearTimeout(timeout);
-  }
-
-  if (!response.ok) {
-    throw new HardwareKeyHelperError(
-      refusal,
-      `The local signing helper answered with status ${response.status}`,
-      await refusalCode(response),
-    );
-  }
-
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new HardwareKeyHelperError('invalid', 'The local signing helper answered with an unreadable body');
   }
 }
 

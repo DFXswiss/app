@@ -57,10 +57,10 @@ const HELPER = 'http://127.0.0.1:48217';
  * What the stand-in helper answers; a case may change it while the page runs (plug in another key, quit). The modes
  * follow the helper's answers: running with the key, not running, running without a key, refusing a signature (the
  * helper refuses a request of a foreign origin, a foreign namespace or a message off its allowlist with an error
- * status), failing its status route, and the helper from before the contract of DFXServer/intern#671 ('outdated'): its
- * status names neither namespaces nor a contract version, and it signs in the login namespace only, refusing every other
- * one with 400 namespace_refused. 'refuse-enrollment'
- * names both namespaces in its status and still refuses every namespace but the login one when asked to sign.
+ * status), failing its status route, and a helper from before the namespace contract ('outdated'): a current helper
+ * lists the namespaces it signs in and its contract version in GET /status; the outdated one lists neither, signs in the
+ * login namespace only and refuses every other one with 400 {"error": "namespace_refused"}. 'refuse-enrollment' lists
+ * both namespaces in its status and still refuses every namespace but the login one when asked to sign.
  */
 export interface FakeHelperState {
   key: FakeHardwareKey;
@@ -71,7 +71,7 @@ export interface FakeHelperState {
 }
 
 const LOGIN_NAMESPACE = 'login@api.dfx.swiss';
-// the namespaces of the API's contract (DFXServer/intern#671) that a current helper names in its status
+// the namespaces of the API's challenges (login and registration) that a current helper lists in its status
 const HELPER_NAMESPACES = [LOGIN_NAMESPACE, 'enrollment@api.dfx.swiss'] as const;
 
 /**
