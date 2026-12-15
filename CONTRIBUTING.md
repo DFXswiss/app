@@ -590,9 +590,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   no e-mail account and no request goes to the e-mail routes. When the app has it on and wallet-api has its feature
   `emailPasswordLogin` (or `passwordWallet`) off, the routes answer 403 `WalletFeatureDisabled` and the step says that the
   e-mail sign-in is not available. `src/__tests__/passkey-email.test.tsx`, `src/__tests__/connect-passkey-email.test.tsx`,
-  `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-reload.test.ts` and
-  `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, `e2e/passkey-email.spec.ts` the steps with
-  answers of its own, and `e2e-stack/specs/passkey-email.spec.ts` the account against wallet-api with the switch on.
+  `src/__tests__/wallet-client-email.test.ts` and `src/__tests__/passkey-reload.test.ts` test both positions,
+  `src/__tests__/passkey-email-screens.test.tsx` and `src/__tests__/passkey-desk.test.tsx` the screens of such an
+  account, `e2e/passkey-email.spec.ts` the steps with answers of its own, and `e2e-stack/specs/passkey-email.spec.ts` the
+  account against wallet-api with the switch on.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

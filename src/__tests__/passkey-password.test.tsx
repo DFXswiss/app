@@ -349,7 +349,8 @@ describe('PasskeyPasswordSheet', () => {
 
     await fill();
 
-    expect(onChange).toHaveBeenCalledWith('old password 1', GOOD);
+    // No address: the account is a password wallet of a passkey, not an e-mail account.
+    expect(onChange).toHaveBeenCalledWith('old password 1', GOOD, undefined);
     expect(screen.getByRole('status')).toHaveTextContent('The password was changed.');
     expect(screen.getByLabelText('New password')).toHaveValue('');
   });
