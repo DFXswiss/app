@@ -109,7 +109,8 @@ async function walletWithPayment(page: Page, name: string): Promise<{ txid: stri
 async function businessHistoryOn(page: Page): Promise<boolean> {
   // The merged history needs the app switch and the loc app's wallet-api feature dfxHistory, read at runtime.
   const app = followSwitch('walletBusinessHistory');
-  if (app && followWalletApiFeature(await walletApiFeatures(), 'dfxHistory')) return true;
+  const api = followWalletApiFeature(await walletApiFeatures(), 'dfxHistory');
+  if (app && api) return true;
   const requests = recordRequests(page, ['/v1/wallet/history', '/v1/wallet/dfx-link']);
   await installPrfAuthenticator(page);
   await openWallet(page);
@@ -217,7 +218,10 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('the entry page downloads the PDF receipt wallet-api renders for the payment', async ({ page }) => {
     test.setTimeout(360_000);
-    if (!(await businessHistoryOn(page)) || !(await businessReceiptsOn())) return;
+    // Both followed in every position (no short circuit).
+    const historyOn = await businessHistoryOn(page);
+    const receiptsOn = await businessReceiptsOn();
+    if (!historyOn || !receiptsOn) return;
     test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid, received } = await walletWithPayment(page, 'E2E business receipt wallet');
     // The receipt values the payment at a price wallet-api stored; the sync service stores one per run of this job.
@@ -232,7 +236,10 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('both CoinTracking exports of the history hold the payment', async ({ page }) => {
     test.setTimeout(360_000);
-    if (!(await businessHistoryOn(page)) || !(await businessReceiptsOn())) return;
+    // Both followed in every position (no short circuit).
+    const historyOn = await businessHistoryOn(page);
+    const receiptsOn = await businessReceiptsOn();
+    if (!historyOn || !receiptsOn) return;
     test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid } = await walletWithPayment(page, 'E2E business export wallet');
     // The exports are in the wallet settings, not on the home page.

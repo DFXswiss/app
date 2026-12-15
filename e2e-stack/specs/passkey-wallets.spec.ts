@@ -633,8 +633,9 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // key, which only a passkey sign-in gives (CONTRIBUTING.md, "Reload of the passkey wallet"), so Settings offers no
     // "Manage wallets" in the restored session. Without the kept wallet a reload asks for the passkey.
     const signIns = countPasskeySignIns(page);
-    const kept =
-      followSwitch('walletReload') && followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret');
+    const reloadSwitch = followSwitch('walletReload');
+    const reloadSecret = followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret');
+    const kept = reloadSwitch && reloadSecret;
     await page.reload();
     if (kept) {
       await expectDesk(page);

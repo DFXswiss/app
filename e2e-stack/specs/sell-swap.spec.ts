@@ -1952,8 +1952,10 @@ test.describe('Sell + Swap e2e', () => {
     // A case of the pending invite (walletInvitation with walletPendingInvite). In another position of the two switches
     // the link proves what the app does with it there: walletInvitation off, nothing of the invite reaches the DFX API
     // or the device; walletPendingInvite off, the device keeps the invite as before and asks the invite routes nothing.
+    // Both are recorded in every position (no short circuit).
     const invitation = followSwitch('walletInvitation');
-    if (!invitation || !followSwitch('walletPendingInvite')) {
+    const pending = followSwitch('walletPendingInvite');
+    if (!invitation || !pending) {
       const traffic = recordInvitationTraffic(page);
       await page.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
       await page.waitForLoadState('networkidle');

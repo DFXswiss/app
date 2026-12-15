@@ -234,7 +234,8 @@ async function cancelOn(page: Page, txid: string): Promise<boolean> {
   const app = followSwitch('walletBitcoinCancel');
   // wallet-api's feature bitcoinCancel, read in the pair: while it is off wallet-api names no payment cancellable and
   // refuses the cancel route, so the payment's page offers no Cancel payment either.
-  if (app && followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel')) return true;
+  const api = followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel');
+  if (app && api) return true;
   const payment = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, payment);
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
@@ -256,7 +257,8 @@ async function cancelOn(page: Page, txid: string): Promise<boolean> {
  */
 async function expectCancelOffered(page: Page): Promise<void> {
   const app = followSwitch('walletBitcoinCancel');
-  if (app && followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel')) {
+  const api = followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel');
+  if (app && api) {
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible({ timeout: 30_000 });
     return;
   }
@@ -539,7 +541,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const opaque = await opaqueLinks();
     // The merged history's entry needs the app switch walletBusinessHistory and the pair's wallet-api feature dfxHistory.
     const appMerged = followSwitch('walletBusinessHistory');
-    const mergedEntry = opaque && appMerged && followWalletApiFeature(await walletApiFeatures(ENV), 'dfxHistory');
+    const apiMerged = followWalletApiFeature(await walletApiFeatures(ENV), 'dfxHistory');
+    const mergedEntry = opaque && appMerged && apiMerged;
     const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
     await expect(async () => {
       await page.reload();

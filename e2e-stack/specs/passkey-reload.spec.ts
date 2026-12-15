@@ -224,10 +224,12 @@ async function newWallet(
 
 /**
  * The switch walletOfflineView with walletReload on: while it is off the desk keeps no display copy beside the reload
- * entry, and a reload while wallet-api cannot be reached shows no offline view. Returns whether the case goes on.
+ * entry, and a reload while wallet-api cannot be reached shows no offline view. `offlineView` is the switch's position,
+ * recorded by the case before newWallet (followSwitch), so it is recorded also while walletReload is off. Returns
+ * whether the case goes on.
  */
-async function offlineViewOn(page: Page): Promise<boolean> {
-  if (followSwitch('walletOfflineView')) return true;
+async function offlineViewOn(page: Page, offlineView: boolean): Promise<boolean> {
+  if (offlineView) return true;
   // A settled state first: the kept entry is written and the desk's data loaded (the total shows), after which the switch
   // on would write the display copy; the copy stays absent over a few seconds.
   await waitForKeptEntry(page);
@@ -287,7 +289,11 @@ async function newPasswordWallet(page: Page, name: string): Promise<{ accountId:
   const passwordAnswers = recordPasswordAnswers(page);
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);
-  if (!followSwitch('passwordWallet')) {
+  // All three recorded in every position, before any of them ends the case (no short circuit).
+  const appPassword = followSwitch('passwordWallet');
+  const apiPassword = followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet');
+  const reload = followSwitch('walletReload');
+  if (!appPassword) {
     await startRegistration(page, name);
     await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
       timeout: 30_000,
@@ -298,12 +304,11 @@ async function newPasswordWallet(page: Page, name: string): Promise<{ accountId:
     await expectWalletApiSideOff('passwordWallet', ENV);
     return { accountId: '', on: false };
   }
-  if (!followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet')) {
+  if (!apiPassword) {
     await startRegistration(page, name);
     await expectPasswordAccountRefused(page, passwordAnswers, ENV, PASSWORD);
     return { accountId: '', on: false };
   }
-  const reload = followSwitch('walletReload');
   if (reload) {
     await registerPasswordWallet(page, name, PASSWORD, true);
   } else {
@@ -502,8 +507,10 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    // Recorded in every position, also while walletReload is off (no short circuit).
+    const offlineView = followSwitch('walletOfflineView');
     const { address, on } = await newWallet(page, 'E2E offline wallet');
-    if (!on || !(await offlineViewOn(page))) return;
+    if (!on || !(await offlineViewOn(page, offlineView))) return;
     expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).not.toBeNull();
 
     // The copy holds what the desk showed and nothing of the session: no token, no words, no address.
@@ -550,8 +557,10 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    // Recorded in every position, also while walletReload is off (no short circuit).
+    const offlineView = followSwitch('walletOfflineView');
     const { on } = await newWallet(page, 'E2E offline sign-out wallet');
-    if (!on || !(await offlineViewOn(page))) return;
+    if (!on || !(await offlineViewOn(page, offlineView))) return;
     await expect.poll(async () => (await keptDisplay(page)) !== undefined, { timeout: 30_000 }).toBe(true);
 
     await setWalletApiReachable(false, ENV);

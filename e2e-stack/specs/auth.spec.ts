@@ -395,8 +395,11 @@ async function signInByMailThroughInvitation(
  *   referrer's invitation.
  */
 async function pendingInviteOn(page: Page, walletName: string, referrer: { userDataId: number }): Promise<boolean> {
+  // Both are recorded in every position (no short circuit), so the switch report sees walletPendingInvite also while
+  // walletInvitation is off.
   const invitation = followSwitch('walletInvitation');
-  if (invitation && followSwitch('walletPendingInvite')) return true;
+  const pending = followSwitch('walletPendingInvite');
+  if (invitation && pending) return true;
   const traffic = recordInvitationTraffic(page);
   await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
   await page.waitForLoadState('networkidle');

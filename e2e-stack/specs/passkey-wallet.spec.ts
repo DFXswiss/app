@@ -974,8 +974,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     // account requests (60 a minute per account): wallet-api answers 429 AccountRateLimited, and the next opening of
     // the wallet (a reload that restores it, or the login) gets no account answer and so no receive index. The device
     // guesses no address.
-    const restores =
-      followSwitch('walletReload') && followWalletApiFeature(await walletApiFeatures(), 'sessionReloadSecret');
+    const reloadSwitch = followSwitch('walletReload');
+    const reloadSecret = followWalletApiFeature(await walletApiFeatures(), 'sessionReloadSecret');
+    const restores = reloadSwitch && reloadSecret;
     await page.reload();
     if (restores) await expectDesk(page);
     else await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
@@ -1751,8 +1752,11 @@ const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
  * `pending` false: the sign-in names the invitation wallet without an invite key, as before walletPendingInvite.
  */
 function invitationSwitches(): { invitation: boolean; pending: boolean } {
+  // Both are recorded in every position (no short circuit), so the switch report sees walletPendingInvite also while
+  // walletInvitation is off.
   const invitation = followSwitch('walletInvitation');
-  return { invitation, pending: invitation && followSwitch('walletPendingInvite') };
+  const pendingSwitch = followSwitch('walletPendingInvite');
+  return { invitation, pending: invitation && pendingSwitch };
 }
 
 /** The invite key of a sign-in body while walletPendingInvite is on, none while it is off. */

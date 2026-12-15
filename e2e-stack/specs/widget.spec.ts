@@ -489,9 +489,12 @@ test.describe('Widget mode — invitation attribute', () => {
     );
     trackRow('user_data', user.userDataId);
     const sent = response.request().postDataJSON() as { wallet?: unknown; inviteKey?: unknown };
+    // Both switches are recorded in every position (no early return before walletPendingInvite).
+    const invitation = followSwitch('walletInvitation');
+    const pending = followSwitch('walletPendingInvite');
     // Switch walletInvitation off: the widget reads no `invite` attribute; the sign-up names no invitation wallet and
     // carries no key, nothing reaches the invite routes, and the account becomes no invitation.
-    if (!followSwitch('walletInvitation')) {
+    if (!invitation) {
       expect(sent.wallet).not.toBe(walletName);
       expect(sent.inviteKey).toBeUndefined();
       expect(inviteRequests, 'requests to the invite routes').toEqual([]);
@@ -502,7 +505,7 @@ test.describe('Widget mode — invitation attribute', () => {
     expect(sent).toMatchObject({ wallet: walletName });
     // walletPendingInvite: the sign-up waits for the key of the invite the widget handed to the DFX API and sends it;
     // while it is off the sign-up names the invitation wallet without a key, as before.
-    if (followSwitch('walletPendingInvite')) expect(sent.inviteKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    if (pending) expect(sent.inviteKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
     else expect(sent.inviteKey).toBeUndefined();
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
 

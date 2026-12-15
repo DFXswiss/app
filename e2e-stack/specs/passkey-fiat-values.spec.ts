@@ -138,19 +138,23 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     const amount = await openSendAmount(page, destination);
     const shownAmount = await fillSendAmount(amount, 15_000);
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
+    // Recorded in every position (no short circuit): walletBtcAmount, and walletFiatAmount, which acts only together
+    // with walletBtcAmount and walletFiatValues.
+    const btcUnit = followSwitch('walletBtcAmount');
+    const fiatAmount = followSwitch('walletFiatAmount');
     if (shown) {
       await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
       await expect(amountFiat).toContainText('≈');
       await expect(amountFiat).toContainText('Test value at the Bitcoin price');
-      if (followSwitch('walletBtcAmount')) {
+      if (btcUnit) {
         await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
         await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
         await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
         // walletFiatAmount (only with walletBtcAmount and walletFiatValues): while it is on, with wallet-api's price
         // the chip offers CHF, EUR and USD before BTC again, and the way back gives the same sats; while it is off the
         // chip switches BTC and sats only.
-        const units = followSwitch('walletFiatAmount')
-          ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
+        const units = fiatAmount
+          ?['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
           : ['sats, switch to BTC'];
         for (const name of units) {
           await amount.getByRole('button', { name }).click();
@@ -162,10 +166,9 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
       // A moment for the debounced value request the switch would send.
       await page.waitForTimeout(2_000);
       await expect(amountFiat).toHaveCount(0);
-      if (fiat && followSwitch('walletBtcAmount')) {
+      if (fiat && btcUnit) {
         // App on, wallet-api's fiatValues off: without wallet-api's price the chip offers no currency (walletFiatAmount
         // in either position), only BTC and sats, and the way back gives the same BTC.
-        followSwitch('walletFiatAmount');
         await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
         await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
         await expect(amount.getByRole('button', { name: /^sats, switch to (CHF|EUR|USD)$/ })).toHaveCount(0);
