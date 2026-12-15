@@ -339,7 +339,10 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
-const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
+// 392 sats over 110 vB (one P2WPKH input, one P2WPKH output), reported as 3.6 sat/vB: wallet-api rounds fee ÷ vsize up
+// to 0.1 sat/vB, and @dfx.swiss/wallet refuses a reported rate that the fee does not pay (`cancel-mismatch`).
+const CANCEL_FEE = 392;
+const CANCEL_FEE_RATE = 3.6;
 
 // The payment a cancellation replaces, as wallet-api sends it signed (`originalTransaction`): the input of the
 // cancellation below, SEND_AMOUNT to SEND_DESTINATION and the change back to `own`, at SEND_FEE. Its witness is a
@@ -383,7 +386,7 @@ export function preparedCancel(txid: string, own: string, originalTransaction?: 
     refundAddress: own,
     refund,
     fee: CANCEL_FEE,
-    feeRate: 4,
+    feeRate: CANCEL_FEE_RATE,
     vsize: 110,
     originalFee: SEND_FEE,
     ...(originalTransaction === undefined ? {} : { originalTransaction }),

@@ -1330,7 +1330,11 @@ test.describe('Passkey cancel payment', () => {
       fee: 282,
       direction: 'outgoing',
     };
-    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] } });
+    // The cancellation is prepared, so its review offers Keep payment.
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'ok',
+    });
     const list = page.getByTestId('passkey-outgoing');
     const row = list.getByRole('button', { name: /Sent, waiting for confirmation/ });
     await expect(row).toBeVisible();
