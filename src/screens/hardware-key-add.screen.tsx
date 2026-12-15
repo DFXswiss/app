@@ -34,7 +34,9 @@ interface StepContent {
 // (/hardware-key) offers only the confirmation with the registered YubiKey and names this page.
 export default function HardwareKeyAddScreen(): JSX.Element {
   const { translate } = useSettingsContext();
-  useLayoutOptions({ title: translate(NS, 'Add a further YubiKey') });
+  // The step heading below is the page heading (its first state reads like the title): the wallet design draws no
+  // second one from the title.
+  useLayoutOptions({ title: translate(NS, 'Add a further YubiKey'), hasPageHeading: true });
   const add = useHardwareKeyAdd();
   const content = useStepContent(add);
   const headingRef = useRef<HTMLHeadingElement>(null);
