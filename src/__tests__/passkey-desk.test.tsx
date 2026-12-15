@@ -922,31 +922,109 @@ describe('PasskeyDesk', () => {
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1', { state: { payment: true } });
     });
 
-    it('opens Cancel payment by the historyId, and offers none for a payment without one', async () => {
+    it('opens a cancellable payment by the historyId, from its row and from its pending history row', async () => {
       const cancelDefault = FeatureFlags.walletBitcoinCancel;
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
       try {
-        withRows([], [{ ...sending('p1', SENDING_ID), cancellable: true }]);
+        // The payment's unconfirmed row of the Bitcoin history carries the same historyId as its outgoing row.
+        withRows(
+          [
+            {
+              txid: 'p1',
+              historyId: SENDING_ID,
+              confirmed: false,
+              time: null,
+              netAmount: -5141,
+              direction: 'outgoing',
+            },
+          ],
+          [{ ...sending('p1', SENDING_ID), cancellable: true }],
+        );
         open();
         const first = await renderDesk();
+        const list = await screen.findByTestId('passkey-outgoing');
+        // The home page offers no Cancel payment: it is on the payment's transaction page only.
+        expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
         mockNavigate.mockClear();
-        fireEvent.click(
-          within(await screen.findByTestId('passkey-outgoing')).getByRole('button', { name: 'Cancel payment' }),
-        );
-        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { cancel: true } });
+        fireEvent.click(within(list).getByRole('button'));
+        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
+        mockNavigate.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: /Sent Bitcoin/ }));
+        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
+        expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/p1/);
         first.unmount();
 
         withRows([], [{ ...sending('p1'), cancellable: true }]);
         await renderDesk();
-        const list = await screen.findByTestId('passkey-outgoing');
-        expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+        const without = await screen.findByTestId('passkey-outgoing');
+        expect(within(without).queryByRole('button')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
       } finally {
         (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = cancelDefault;
       }
     });
   });
 
-  it('opens Cancel payment of a payment wallet-api calls cancellable on its transaction page', async () => {
+  it('opens a pending payment of the merged history on its Bitcoin page, and every other entry on its own', async () => {
+    const original = FeatureFlags.walletBitcoinCancel;
+    (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+    try {
+      const sent = {
+        txid: 'c1',
+        prepareId: 'prep-c1',
+        status: 'broadcast',
+        amount: 5000,
+        fee: 141,
+        destination: PAY,
+        createdAt: '2026-12-08T00:00:00.000Z',
+        broadcastAt: '2026-12-08T00:00:01.000Z',
+        confirmedAt: null,
+        blockHeight: null,
+        attempts: 1,
+        reason: null,
+        replacesTxid: null,
+        cancellable: true,
+        cancellation: null,
+      };
+      mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+        ...(await account(2)(body)),
+        outgoing: [sent],
+      }));
+      const entry = (id: string, state: string, txId: string) => ({
+        id,
+        kind: 'send',
+        state,
+        time: '2026-12-08T00:00:01.000Z',
+        legs: [{ assetId: 'bitcoin:BTC', amount: '0.00005', direction: 'out' }],
+        chainTxIds: [{ networkId: 'bitcoin', txId }],
+      });
+      withBusinessHistory(
+        jest.fn().mockResolvedValue({
+          entries: [entry('c-bitcoin-c1', 'pending', 'c1'), entry('c-bitcoin-old', 'completed', 'old')],
+          nextCursor: null,
+        }),
+      );
+      open();
+      await renderDesk();
+      await screen.findByTestId('passkey-outgoing');
+      expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+      // The history rows ("Sent"), not the row of Outgoing payments ("Sent, waiting for confirmation").
+      const rows = await screen.findAllByRole('button', { name: /^Sent(?!,)/ });
+      expect(rows).toHaveLength(2);
+      expect(rows[0]).toHaveTextContent('Pending');
+      mockNavigate.mockClear();
+      // The pending entry is the payment of Outgoing payments: its Bitcoin page, the only place of Cancel payment.
+      fireEvent.click(rows[0]);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { payment: true } });
+      mockNavigate.mockClear();
+      fireEvent.click(rows[1]);
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-old');
+    } finally {
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+    }
+  });
+
+  it('opens a payment wallet-api calls cancellable on its transaction page, with no Cancel payment at home', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
     (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
     try {
@@ -974,9 +1052,11 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       const list = await screen.findByTestId('passkey-outgoing');
+      expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
+      expect(within(list).getAllByRole('button')).toHaveLength(1);
       mockNavigate.mockClear();
-      fireEvent.click(within(list).getByRole('button', { name: 'Cancel payment' }));
-      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { cancel: true } });
+      fireEvent.click(within(list).getByRole('button'));
+      expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { payment: true } });
     } finally {
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
     }
@@ -2484,6 +2564,7 @@ describe('PasskeyDesk', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).toBeEnabled();
     await click('Settings');
     const settingsAfterSend = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', settingsAfterSend);
     expect(within(settingsAfterSend).getByRole('button', { name: 'Use another passkey' })).toBeEnabled();
     expect(within(settingsAfterSend).getByRole('button', { name: 'Block passkey' })).toBeEnabled();
 
@@ -3622,6 +3703,7 @@ describe('PasskeyDesk', () => {
     mockClient.revoke.mockResolvedValue(undefined);
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -3641,6 +3723,7 @@ describe('PasskeyDesk', () => {
     mockClient.forgetOnDevice.mockRejectedValueOnce(new Error('blocked'));
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -3667,6 +3750,8 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Imported wallets' })).not.toBeInTheDocument());
 
     await click('Settings');
+
+    await click('Danger zone');
     await click('Block passkey');
     expect(await screen.findByRole('note')).toHaveTextContent(
       'After this, DFX can no longer open these imported wallets: Old wallet.',
@@ -3685,6 +3770,7 @@ describe('PasskeyDesk', () => {
     open(ring(), { imports: imports as unknown as OpenPasskey['imports'], slotCredentialId: 'slot-cred' });
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     expect(screen.getByText('Checking imported wallets…')).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
@@ -3696,6 +3782,7 @@ describe('PasskeyDesk', () => {
 
     imports.onlySlotOf.mockImplementation(() => Promise.reject(new Error('offline')));
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     expect(await screen.findByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
   });
@@ -3721,6 +3808,8 @@ describe('PasskeyDesk', () => {
     await start();
     await click('Settings');
     const settings = screen.getByRole('dialog', { name: 'Settings' });
+    // The danger zone opens while the wallet is busy; its row stays disabled.
+    await click('Danger zone', settings);
     expect(within(settings).getByRole('button', { name: 'Use another passkey' })).toBeDisabled();
     expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeDisabled();
     await end();
@@ -3762,6 +3851,7 @@ describe('PasskeyDesk', () => {
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
 
       // The block sheet is the one of before: no check, no note about imported wallets.
+      await click('Danger zone');
       await click('Block passkey');
       expect(screen.queryByText('Checking imported wallets…')).not.toBeInTheDocument();
       expect(screen.queryByRole('note')).not.toBeInTheDocument();
@@ -3790,6 +3880,7 @@ describe('PasskeyDesk', () => {
     async function openBlockSheet(): Promise<HTMLElement> {
       await renderDesk();
       await click('Settings');
+      await click('Danger zone');
       await click('Block passkey');
       return screen.getByRole('dialog', { name: 'Block passkey' });
     }
@@ -3976,6 +4067,7 @@ describe('PasskeyDesk', () => {
       await click('Cancel');
       mockClient.credentials.mockReturnValueOnce(new Promise(() => undefined));
       await click('Settings');
+      await click('Danger zone');
       await click('Block passkey');
       await act(async () =>
         answer([
@@ -3997,6 +4089,7 @@ describe('PasskeyDesk', () => {
       expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
       await click('Done');
       await click('Settings');
+      await click('Danger zone');
       await click('Block passkey');
       expect(screen.getByLabelText('I understand that this cannot be undone.')).not.toBeChecked();
       expect(mockClient.revoke).not.toHaveBeenCalled();
@@ -4094,6 +4187,7 @@ describe('PasskeyDesk', () => {
     mockClient.revoke.mockResolvedValue(undefined);
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -4108,6 +4202,7 @@ describe('PasskeyDesk', () => {
     mockClient.revoke.mockRejectedValueOnce(new DOMException('denied', 'NotAllowedError'));
     await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');
@@ -4130,6 +4225,7 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       await click('Settings');
+      await click('Advanced');
       await click(/Open your wallet outside DFX/);
       const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
@@ -4171,6 +4267,7 @@ describe('PasskeyDesk', () => {
     open(keys);
     await renderDesk();
     await click('Settings');
+    await click('Advanced');
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
@@ -4185,6 +4282,7 @@ describe('PasskeyDesk', () => {
     open();
     const first = await renderDesk();
     await click('Settings');
+    await click('Advanced');
     await click(/Open your wallet outside DFX/);
     const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
@@ -4197,6 +4295,7 @@ describe('PasskeyDesk', () => {
     open(undefined, { keys: undefined });
     await renderDesk();
     await click('Settings');
+    await click('Advanced');
     await click(/Open your wallet outside DFX/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
@@ -4212,10 +4311,34 @@ describe('PasskeyDesk', () => {
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).getByRole('button', { name: /Export recovery phrase/ })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+      // Advanced holds only that entry, so it is not shown either.
+      expect(within(settings).queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
     } finally {
       FeatureFlags.walletExit = original;
     }
+  });
+
+  it('closes Advanced and the danger zone again each time the settings open', async () => {
+    open();
+    await renderDesk();
+    await click('Settings');
+    let settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
+    await click('Advanced', settings);
+    await click('Danger zone', settings);
+    expect(within(settings).getByRole('button', { name: /Open your wallet outside DFX/ })).toBeInTheDocument();
+    expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
+    await click('Settings');
+    settings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settings).getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(settings).getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
   });
 
   it('copies an address, reports a missing clipboard and hides the toast after four seconds', async () => {
@@ -4362,6 +4485,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', dialog);
 
     // All three clicks land before the busy state renders, so their buttons are still enabled; only
     // the first one starts.
@@ -4473,6 +4597,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     const settings = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', settings);
     const session = getOpenPasskey() as OpenPasskey;
     const operation = new Promise(() => undefined);
     // The clicks share this turn with the reservation, before the disabled state is painted.
@@ -4519,6 +4644,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Settings');
     const settings = screen.getByRole('dialog', { name: 'Settings' });
+    await click('Danger zone', settings);
     const sellOperation = new Promise(() => undefined);
 
     await act(async () => {
@@ -4568,6 +4694,7 @@ describe('PasskeyDesk', () => {
     open(keys);
     const view = await renderDesk();
     await click('Settings');
+    await click('Danger zone');
     await click('Block passkey');
     fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
     await click('Block');

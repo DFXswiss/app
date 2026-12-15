@@ -73,7 +73,8 @@ export default function PasskeyBusinessHistory({
   reload = 0,
   onShown,
 }: {
-  onOpen: (id: string) => void;
+  // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page.
+  onOpen: (id: string, entry?: BusinessEntry) => void;
   fallback: JSX.Element;
   reload?: number;
   onShown?: (shown: ShownHistoryList) => void;
@@ -174,7 +175,12 @@ export default function PasskeyBusinessHistory({
           hasMore: Boolean(cursor),
           loadMore: cursor ? () => loadMore(cursor) : undefined,
         }}
-        onOpen={onOpen}
+        onOpen={(id) =>
+          onOpen(
+            id,
+            view.entries.find((entry) => entry.id === id),
+          )
+        }
       />
     </>
   );
