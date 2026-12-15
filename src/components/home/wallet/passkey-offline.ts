@@ -71,17 +71,21 @@ export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHis
 // The rows of the merged history as its list shows them, without the entry id and without empty fields. The pending
 // label only of a pending row: the list shows it nowhere else.
 export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
-  return rows.map(({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel }) => ({
-    type,
-    title,
-    date,
-    amount,
-    direction,
-    fiatValue,
-    ...(pending !== undefined && { pending }),
-    ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
-    ...(statusLabel !== undefined && { statusLabel }),
-  }));
+  return rows.map(
+    ({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel, onchain }) => ({
+      type,
+      title,
+      date,
+      amount,
+      direction,
+      fiatValue,
+      ...(pending !== undefined && { pending }),
+      ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
+      ...(statusLabel !== undefined && { statusLabel }),
+      // The chain icon of a transaction on the blockchain, offline as online (switch walletOnchainIcon).
+      ...(onchain === true && { onchain }),
+    }),
+  );
 }
 
 // The asset rows as the list reads them, without the rest of wallet-api's registry and portfolio records.
@@ -125,8 +129,10 @@ export function formatSyncedTime(syncedAt: number, locale: string): string {
 // The messages a browser gives a request that got no answer (fetch rejects with a TypeError): Chromium, Firefox, Safari.
 const NETWORK_FAILURE =
   /^(Failed to fetch|NetworkError when attempting to fetch resource\.|Load failed|Network request failed)$/;
-// The statuses of a request that got no answer from wallet-api itself: a timeout or a gateway without an answer.
-const NO_ANSWER_STATUS = [408, 502, 503, 504];
+// The statuses of a request that got no answer from wallet-api itself: no HTTP answer at all (0: the wallet client,
+// DfxHttpClient of @dfx.swiss/core, turns a fetch that rejects into `ApiException(0, 'Network error: …')`, so the
+// browser's own error never reaches the caller), a timeout, or a gateway without an answer.
+const NO_ANSWER_STATUS = [0, 408, 502, 503, 504];
 
 // wallet-api could not be reached: the request failed in the network, timed out or a gateway had no answer from it.
 // Any other error (a refusal of wallet-api, a check of this device such as a receive-address mismatch) is not.

@@ -4,6 +4,7 @@ const mockGetAccount = jest.fn();
 const mockGetFees = jest.fn();
 const mockGetBalanceHistory = jest.fn();
 const mockGetPriceHistory = jest.fn();
+const mockGetFiatBalances = jest.fn();
 const mockUseWalletApi = jest.fn();
 const mockConnect = jest.fn();
 const mockDisconnect = jest.fn();
@@ -202,6 +203,8 @@ import {
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
+import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
+import { walletAnswerText } from '../components/home/wallet/passkey-submit';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -212,16 +215,21 @@ const onRevoked = jest.fn();
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
 // (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
 // (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on. The asset
-// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions.
+// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions. The settings groups are
+// open (walletSettingsGroups off); the block "PasskeyDesk settings in groups that open in place" switches it on, and
+// passkey-settings-sheet.test.tsx covers the sheet in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
+  FeatureFlags.walletSettingsGroups = false;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
   FeatureFlags.walletSeedImport = true;
+  // The home's reload button and pull to reload: the block "the reload of the home" switches them on.
+  FeatureFlags.walletPullToRefresh = false;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -468,7 +476,13 @@ describe('PasskeyDesk', () => {
       getBitcoinFees: mockGetFees,
       getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
       getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+      getFiatBalances: () => mockGetFiatBalances(),
     }));
+    // wallet-api has the fiat balances switched off unless a case says otherwise, so the section stays away.
+    mockGetFiatBalances.mockReset();
+    mockGetFiatBalances.mockRejectedValue(
+      Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403, code: 'WalletFeatureDisabled' }),
+    );
     mockGetBalanceHistory.mockReset();
     mockGetBalanceHistory.mockImplementation(balanceHistory);
     mockGetPriceHistory.mockReset();
@@ -565,6 +579,273 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  // Switch walletPullToRefresh: in the installed app the reload button of the home and pull to reload run the reload of
+  // «Reload data» (passkey-pull-refresh.ts, passkey-pull-indicator.tsx); a browser tab has neither.
+  describe('the reload of the home', () => {
+    const standaloneQuery = '(display-mode: standalone)';
+    let standalone = true;
+    const matchMedia = window.matchMedia;
+    // The layout's scroll box (`.dfx-wallet-scroll`), which the wallet screens get as scrollRef.
+    let scrollBox: HTMLDivElement;
+
+    beforeEach(() => {
+      FeatureFlags.walletPullToRefresh = true;
+      standalone = true;
+      scrollBox = document.createElement('div');
+      document.documentElement.style.overscrollBehaviorY = '';
+      window.matchMedia = ((query: string) => ({
+        matches: standalone && query === standaloneQuery,
+        media: query,
+        onchange: null,
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      })) as unknown as typeof window.matchMedia;
+    });
+
+    afterEach(() => {
+      window.matchMedia = matchMedia;
+      FeatureFlags.walletOfflineView = false;
+      // A display copy a case with walletOfflineView wrote stays in this module's memory otherwise.
+      dropWalletDisplay();
+    });
+
+    async function renderHome() {
+      const view = await renderDesk({ scrollRef: { current: scrollBox } });
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      return view;
+    }
+
+    function overscroll(): string {
+      // jsdom has no overscroll-behavior: an element never set reads undefined, as a browser's reads ''.
+      return scrollBox.style.overscrollBehaviorY || '';
+    }
+
+    function reloadButton(): HTMLElement {
+      return screen.getByRole('button', { name: 'Reload wallet' });
+    }
+
+    function touch(type: string, target: EventTarget, clientY?: number): void {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'touches', { value: clientY === undefined ? [] : [{ clientX: 0, clientY }] });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    }
+
+    function pull(target: EventTarget, to: number): void {
+      touch('touchstart', target, 0);
+      touch('touchmove', target, to);
+    }
+
+    async function release(target: EventTarget): Promise<void> {
+      touch('touchend', target);
+      await act(async () => undefined);
+    }
+
+    it('has neither the reload button nor pull to reload in a browser tab', async () => {
+      standalone = false;
+      open();
+      await renderHome();
+      expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
+      expect(overscroll()).toBe('');
+      const card = totalButton();
+      pull(card, 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it('reloads balance and history from the reload button as Reload data does, and spins while it runs', async () => {
+      open();
+      await renderHome();
+      expect(mockGetConfig).toHaveBeenCalledTimes(1);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      // The scroll box keeps its overscroll to itself, not the document.
+      expect(overscroll()).toBe('contain');
+      expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
+
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await click('Reload wallet');
+      // The reload of «Reload data»: the config and the account again, the total cleared until the answer.
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      expect(totalButton()).not.toHaveTextContent('12.00 CHF');
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
+      expect(reloadButton()).toBeDisabled();
+      expect(reloadButton().querySelector('svg')).toHaveClass('motion-safe:animate-spin');
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'reloading');
+      // A second click while it runs starts nothing.
+      fireEvent.click(reloadButton());
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+
+      await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      expect(reloadButton()).toBeEnabled();
+      expect(reloadButton().querySelector('svg')).not.toHaveClass('motion-safe:animate-spin');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      // The settings' Reload data asks exactly the same.
+      await click('Settings');
+      await click('Reload data');
+      expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+      expect(mockGetConfig).toHaveBeenCalledTimes(3);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+    });
+
+    const failure = Object.assign(new Error('busy'), {
+      statusCode: 503,
+      code: 'WalletApiBusy',
+      userMessage: 'The wallet is busy. Try again in a moment.',
+    });
+
+    it('shows a failed reload of the reload button as a toast', async () => {
+      open();
+      await renderHome();
+      mockGetAccount.mockRejectedValueOnce(failure);
+      await click('Reload wallet');
+      expect(await screen.findByText(walletAnswerText(failure))).toBeInTheDocument();
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      expect(reloadButton()).toBeEnabled();
+    });
+
+    it('shows nothing for a failed reload the visitor left for another page', async () => {
+      open();
+      await renderHome();
+      let refuse: (error: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+      await click('Reload wallet');
+      await browse('/wallet/receive');
+      await act(async () => refuse(failure));
+      expect(screen.queryByText(walletAnswerText(failure))).not.toBeInTheDocument();
+      await browse('/wallet');
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('changes nothing on the screen when the desk is gone before its reload ends', async () => {
+      open();
+      const view = await renderHome();
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await click('Reload wallet');
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        view.unmount();
+        await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+        expect(overscroll()).toBe('');
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+      }
+    });
+
+    it('follows no pull while the browser is offline', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        open();
+        await renderHome();
+        act(() => {
+          window.dispatchEvent(new Event('offline'));
+        });
+        expect(overscroll()).toBe('');
+        const card = totalButton();
+        pull(card, 400);
+        expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+        await release(card);
+        expect(mockGetAccount).toHaveBeenCalledTimes(1);
+
+        onLine.mockReturnValue(true);
+        act(() => {
+          window.dispatchEvent(new Event('online'));
+        });
+        expect(overscroll()).toBe('contain');
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it('keeps the pull when wallet-api could not be reached and the desk has no copy to show offline', async () => {
+      // walletOfflineView on, but no successful load wrote a display copy: the desk shows the normal home, and a pull
+      // there reloads like its button. passkey-offline.test.tsx covers the offline view of a kept copy.
+      FeatureFlags.walletOfflineView = true;
+      mockGetConfig.mockRejectedValueOnce(Object.assign(new Error('no answer'), { statusCode: 504 }));
+      open();
+      await renderDesk({ scrollRef: { current: scrollBox } });
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(overscroll()).toBe('contain');
+      const card = totalButton();
+      pull(card, 400);
+      await release(card);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    });
+
+    it('reloads on a pull past the threshold in the installed app and ignores pulls while the reload runs', async () => {
+      open();
+      await renderHome();
+      expect(overscroll()).toBe('contain');
+      const card = totalButton();
+
+      // Too short a pull: the indicator follows and closes again, nothing is loaded.
+      pull(card, 40);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'pulling');
+      expect(screen.getByText('Pull down to reload')).toBeInTheDocument();
+      await release(card);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      pull(card, 400);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'armed');
+      expect(screen.getByText('Release to reload')).toBeInTheDocument();
+      await release(card);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'reloading');
+      expect(screen.getByText('Reloading…')).toBeInTheDocument();
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
+
+      // A pull while the reload runs is ignored.
+      pull(card, 400);
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+
+      await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+      await waitFor(() => expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument());
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+
+      // A sheet over the home ends pull to reload.
+      await click('Settings');
+      expect(overscroll()).toBe('');
+      pull(document.body, 400);
+      await release(document.body);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('has no reload button and follows no pull with the switch off', async () => {
+      FeatureFlags.walletPullToRefresh = false;
+      open();
+      await renderHome();
+      expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
+      expect(overscroll()).toBe('');
+      const card = totalButton();
+      pull(card, 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('keeps total and chart while the balance chart of a live event loads, and when that read fails', async () => {
     open();
     await renderDesk();
@@ -611,6 +892,17 @@ describe('PasskeyDesk', () => {
     await click('Show wallet');
     expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
     expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('loads nothing in the background when the desk is gone before the first load that a live event waited for ends', async () => {
+    let finishFirst: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
+    open();
+    const view = await renderDesk();
+    await act(async () => publishLiveVersion());
+    view.unmount();
+    await act(async () => finishFirst({ families: { bitcoin: true, evm: false, spark: false } }));
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
   });
 
   it('shows the failure of a reload when a live event arrives meanwhile, then loads once in the background', async () => {
@@ -764,6 +1056,9 @@ describe('PasskeyDesk', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).getByRole('heading', { name: 'Export' })).toBeInTheDocument();
+      // Export starts closed (owner order of 2026-12-15).
+      expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+      fireEvent.click(within(settings).getByRole('button', { name: 'Export' }));
       expect(within(settings).getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
       await act(async () =>
         fireEvent.click(within(settings).getByRole('button', { name: 'Export without the DFX account (CSV)' })),
@@ -784,7 +1079,9 @@ describe('PasskeyDesk', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       const settings = screen.getByRole('dialog', { name: 'Settings' });
-      expect(within(settings).queryByRole('heading', { name: 'Export' })).not.toBeInTheDocument();
+      // Export holds the recovery phrase in every case, but no CoinTracking export without the merged history.
+      fireEvent.click(within(settings).getByRole('button', { name: 'Export' }));
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
     });
   });
@@ -1903,6 +2200,7 @@ describe('PasskeyDesk', () => {
 
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
+      await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
     });
   });
@@ -3665,6 +3963,7 @@ describe('PasskeyDesk', () => {
       expect.objectContaining({ stage: 'Capability', prf: true, os: 'iOS 18', recorded: true }),
     );
 
+    await click('Export', dialog);
     await click(/Export recovery phrase/, dialog);
     expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
     await confirmWarningsAndReveal();
@@ -3722,9 +4021,9 @@ describe('PasskeyDesk', () => {
     expect(renewed.wipe).not.toHaveBeenCalled();
     expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
 
-    // The button under the form; the header button closes the same way.
+    // The X at the top left, the sheet's only Close.
     await act(async () => {
-      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     });
     expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
 
@@ -3745,6 +4044,7 @@ describe('PasskeyDesk', () => {
       .mockResolvedValueOnce(['alpha', 'beta']);
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     const dialog = wordsDialog();
     within(dialog)
@@ -3780,6 +4080,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     const dialog = wordsDialog();
     const boxes = within(dialog).getAllByRole('checkbox');
@@ -3804,6 +4105,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     within(wordsDialog())
       .getAllByRole('checkbox')
@@ -3812,6 +4114,7 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     within(wordsDialog())
       .getAllByRole('checkbox')
@@ -3823,6 +4126,7 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     within(wordsDialog())
@@ -3838,6 +4142,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     const dialog = wordsDialog();
@@ -3856,6 +4161,7 @@ describe('PasskeyDesk', () => {
     open(undefined, { keys: undefined });
     const first = await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
@@ -3864,6 +4170,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await act(async () => {
       setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined });
@@ -4000,6 +4307,34 @@ describe('PasskeyDesk', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
+  });
+
+  describe('PasskeyDesk settings in groups that open in place (switch walletSettingsGroups on)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletSettingsGroups = true;
+    });
+
+    it('signs out from its own tile at the bottom, without opening a group', async () => {
+      const keys = ring();
+      open(keys);
+      await renderDesk();
+      await click('Settings');
+      expect(screen.getByRole('button', { name: 'Help' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+      await click('Sign out');
+      expect(keys.wipe).toHaveBeenCalledTimes(1);
+      expect(getWalletLockReason()).toBe('signed-out');
+      setWalletLockReason(undefined);
+    });
+
+    it('links the DFX FAQ on docs.dfx.swiss from the Support row, never a page of the main app', async () => {
+      open();
+      await renderDesk();
+      await click('Settings');
+      const support = screen.getByRole('link', { name: /Support for your questions/ });
+      expect(support.getAttribute('href')).toMatch(/^https:\/\/docs\.dfx\.swiss\/(de|en|fr|it)\/faq\.html$/);
+      expect(support).toHaveAttribute('target', '_blank');
+    });
   });
 
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
@@ -4154,6 +4489,7 @@ describe('PasskeyDesk', () => {
       await click('Settings');
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).queryByRole('button', { name: /^Imported wallets/ })).not.toBeInTheDocument();
+      await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
 
       // The block sheet is the one of before: no check, no note about imported wallets.
@@ -4481,6 +4817,7 @@ describe('PasskeyDesk', () => {
     expect(mockClient.credentials).toHaveBeenCalledWith(session);
     expect(within(dialog).getByText('Passkeys on this account: 1.')).toBeInTheDocument();
 
+    await click('Export', dialog);
     await click(/Export recovery phrase/, dialog);
     await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledWith(session);
@@ -4531,7 +4868,7 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       await click('Settings');
-      await click('Advanced');
+      await click('Export');
       await click(/Open your wallet outside DFX/);
       const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
@@ -4573,7 +4910,7 @@ describe('PasskeyDesk', () => {
     open(keys);
     await renderDesk();
     await click('Settings');
-    await click('Advanced');
+    await click('Export');
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
@@ -4588,12 +4925,12 @@ describe('PasskeyDesk', () => {
     open();
     const first = await renderDesk();
     await click('Settings');
-    await click('Advanced');
+    await click('Export');
     await click(/Open your wallet outside DFX/);
     const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
     await act(async () => {
-      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     first.unmount();
@@ -4601,7 +4938,7 @@ describe('PasskeyDesk', () => {
     open(undefined, { keys: undefined });
     await renderDesk();
     await click('Settings');
-    await click('Advanced');
+    await click('Export');
     await click(/Open your wallet outside DFX/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
@@ -4615,9 +4952,9 @@ describe('PasskeyDesk', () => {
       await renderDesk();
       await click('Settings');
       const settings = screen.getByRole('dialog', { name: 'Settings' });
+      await click('Export', settings);
       expect(within(settings).getByRole('button', { name: /Export recovery phrase/ })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-      // Advanced holds only that entry, so it is not shown either.
       expect(within(settings).queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
     } finally {
@@ -4625,14 +4962,14 @@ describe('PasskeyDesk', () => {
     }
   });
 
-  it('closes Advanced and the danger zone again each time the settings open', async () => {
+  it('closes Export and the danger zone again each time the settings open', async () => {
     open();
     await renderDesk();
     await click('Settings');
     let settings = screen.getByRole('dialog', { name: 'Settings' });
     expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
-    await click('Advanced', settings);
+    await click('Export', settings);
     await click('Danger zone', settings);
     expect(within(settings).getByRole('button', { name: /Open your wallet outside DFX/ })).toBeInTheDocument();
     expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeInTheDocument();
@@ -4641,7 +4978,7 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
     await click('Settings');
     settings = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(settings).getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(settings).getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(settings).getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
@@ -4695,6 +5032,7 @@ describe('PasskeyDesk', () => {
     const session = open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
@@ -4756,6 +5094,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
@@ -4777,6 +5116,7 @@ describe('PasskeyDesk', () => {
       setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: ring() as never });
     });
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    await click('Export');
     await click(/Export recovery phrase/);
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
@@ -5024,6 +5364,267 @@ describe('PasskeyDesk', () => {
     await waitFor(() => expect(keys.wipe).toHaveBeenCalledTimes(1));
     expect(getOpenPasskey()).toBeUndefined();
     expect(onRevoked).toHaveBeenCalledTimes(1);
+  });
+
+  // A password wallet is a full passkey wallet: the section, its DFX sign-in and its actions are the same for a
+  // session the password opened (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+  describe.each([
+    ['a PRF session', () => open()],
+    [
+      'a password session',
+      () =>
+        open(ring(), {
+          accountId: 'account-1',
+          password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+        }),
+    ],
+  ])('fiat balances with %s', (_kind, openSession) => {
+    // The app has no switch for the balances: wallet-api reports its own switch fiatBalances in GET /v1/wallet/config.
+    const offerFiat = (fiatBalances: boolean) =>
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { fiatBalances },
+      });
+    const syncedAt = '2026-12-08T08:00:00.000Z';
+    const fiat = {
+      state: 'ok',
+      syncedAt,
+      balances: [
+        {
+          currency: 'EUR',
+          available: '50.00',
+          reserved: '10.00',
+          pending: '0.00',
+          total: '60.00',
+          state: 'ok',
+          syncedAt,
+        },
+        {
+          currency: 'CHF',
+          available: '0.00',
+          reserved: '0.00',
+          pending: '5.00',
+          total: '0.00',
+          state: 'ok',
+          syncedAt,
+        },
+      ],
+    };
+
+    it('shows the EUR and CHF balances of wallet-api while the switch is on', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      openSession();
+      await renderDesk();
+
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+      expect(within(section).getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00');
+      expect(within(section).getByTestId('passkey-fiat-available-CHF')).toHaveTextContent('CHF 0.00');
+    });
+
+    it('signs in to DFX with the keys of the open wallet and then opens the order page of the action', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      const session = openSession();
+      await renderDesk();
+
+      await click('Pay out EUR');
+
+      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      // As path and search, so the router hook lets this action and currency win over any left in the URL.
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/wallet/fiat-balance',
+        search: '?action=payout&currency=EUR',
+      });
+      expect(routerLocation.pathname).toBe('/wallet/fiat-balance');
+      expect(routerLocation.search).toBe('?action=payout&currency=EUR');
+    });
+
+    it('shows the action that waits for the DFX sign-in and a failed sign-in in the section', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      let fail: (error: Error) => void = () => undefined;
+      mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+      openSession();
+      await renderDesk();
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+
+      await click('Deposit CHF');
+      const waiting = within(section).getByRole('button', { name: 'Deposit CHF' });
+      expect(waiting).toHaveTextContent('Opening…');
+      expect(waiting).toHaveAttribute('aria-busy', 'true');
+      expect(within(section).getByRole('button', { name: 'Buy EUR' })).toBeDisabled();
+      expect(within(section).getByRole('button', { name: 'Buy EUR' })).toHaveTextContent('Buy');
+
+      await act(async () => fail(new Error('Signature rejected')));
+      expect(mockNavigate).not.toHaveBeenCalledWith(expect.objectContaining({ pathname: '/wallet/fiat-balance' }));
+      expect(within(section).getByTestId('passkey-fiat-dfx')).toHaveTextContent('DFX could not be reached');
+      expect(within(section).getByRole('button', { name: 'Deposit CHF' })).toHaveTextContent('Deposit');
+      expect(within(section).getByRole('button', { name: 'Deposit CHF' })).toBeEnabled();
+
+      // A new attempt clears the failure; a bank tile's sign-in is not the section's.
+      await click('Buy EUR');
+      expect(within(section).queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/wallet/fiat-balance',
+        search: '?action=buy&currency=EUR',
+      });
+    });
+
+    it('does not show the failed sign-in of a bank tile in the section', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      openSession();
+      await renderDesk();
+      await click('Pay out EUR');
+      expect(mockNavigate).toHaveBeenCalledWith({
+        pathname: '/wallet/fiat-balance',
+        search: '?action=payout&currency=EUR',
+      });
+
+      await browse('/wallet');
+      // Another DFX session is open now, so the sell page signs in itself, and that sign-in fails.
+      mockOwnSession = false;
+      mockConnect.mockRejectedValueOnce(new Error('Signature rejected'));
+      await browse('/wallet/sell');
+      expect(within(page('Sell')).getByRole('alert')).toHaveTextContent('DFX could not be reached');
+      await browse('/wallet');
+      expect(screen.queryByTestId('passkey-fiat-dfx')).not.toBeInTheDocument();
+    });
+
+    it('keeps the newest load when an older one answers later', async () => {
+      offerFiat(true);
+      let late: (value: unknown) => void = () => undefined;
+      let lateFail: (reason: unknown) => void = () => undefined;
+      mockGetFiatBalances
+        .mockImplementationOnce(() => new Promise((resolve) => (late = resolve)))
+        .mockImplementationOnce(() => Promise.resolve(fiat))
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => (lateFail = reject)))
+        .mockImplementationOnce(() => Promise.resolve(fiat));
+      openSession();
+      await renderDesk();
+      expect(screen.getByText('Loading balances…')).toBeInTheDocument();
+
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+      await act(async () => late({ ...fiat, balances: [], state: 'notLinked' }));
+      expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00');
+      expect(screen.queryByTestId('passkey-fiat-state')).not.toBeInTheDocument();
+
+      await click('Settings');
+      await click('Reload data');
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(4));
+      await act(async () => lateFail(new Error('late')));
+      expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00');
+      expect(screen.queryByText('Balances are not available right now.')).not.toBeInTheDocument();
+    });
+
+    it('shows a failed load in the section only and loads again on Reload data', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockRejectedValueOnce(new Error('wallet-api offline'));
+      openSession();
+      await renderDesk();
+
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+      expect(within(section).getByRole('alert')).toHaveTextContent('Balances are not available right now.');
+      expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
+
+      mockGetFiatBalances.mockResolvedValueOnce(fiat);
+      await click('Settings');
+      await click('Reload data');
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+    });
+
+    // A reload whose config answer fails starts no fiat load: the section shows the failure instead of loading forever.
+    it('shows the balances as failed when the config of a reload does not answer', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      openSession();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+
+      mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+      await click('Settings');
+      await click('Reload data');
+
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+      await waitFor(() =>
+        expect(within(section).getByRole('alert')).toHaveTextContent('Balances are not available right now.'),
+      );
+      expect(screen.queryByText('Loading balances…')).not.toBeInTheDocument();
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+    });
+
+    it('hides the section while wallet-api has the balances switched off', async () => {
+      offerFiat(true);
+      openSession();
+      await renderDesk();
+
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+    });
+
+    it('drops an answer that arrives after the desk is gone', async () => {
+      offerFiat(true);
+      let answer: (value: unknown) => void = () => undefined;
+      let fail: (reason: unknown) => void = () => undefined;
+      mockGetFiatBalances
+        .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+        .mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+      openSession();
+      const first = await renderDesk();
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+      first.unmount();
+      await act(async () => answer(fiat));
+
+      const second = await renderDesk();
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+      second.unmount();
+      await act(async () => fail(new Error('late')));
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+    });
+
+    it('neither asks wallet-api nor shows the section while its config reports the switch off', async () => {
+      offerFiat(false);
+      openSession();
+      await renderDesk();
+
+      expect(mockGetFiatBalances).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Loading balances…')).not.toBeInTheDocument();
+    });
+
+    // An older wallet-api answers without `features`: an absent switch counts as off.
+    it('neither asks wallet-api nor shows the section while its config does not report the switch', async () => {
+      openSession();
+      await renderDesk();
+
+      expect(mockGetConfig).toHaveBeenCalled();
+      expect(mockGetFiatBalances).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+    });
+
+    // The section waits for the config answer: before it, nothing of the balances shows and nothing is asked.
+    it('shows nothing of the balances before the config answer', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetConfig.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      openSession();
+      await renderDesk();
+
+      expect(mockGetFiatBalances).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+
+      await act(async () =>
+        answer({ families: { bitcoin: true, evm: false, spark: false }, features: { fiatBalances: true } }),
+      );
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+    });
   });
 
   describe('invitation link', () => {

@@ -899,9 +899,7 @@ export default function PasskeyWalletsSheet({
             busy={passwordBusy}
             error={passwordError}
             onSubmit={(password) => void unlockAndAdd(password)}
-            onCancel={() => setAskPassword(undefined)}
-            cancelLabel={t('Back')}
-            cancelDisabled={passwordBusy}
+            back={{ label: t('Back'), onClick: () => setAskPassword(undefined), disabled: passwordBusy }}
             accountId={session.accountId}
           />
         </>
@@ -1271,9 +1269,6 @@ export default function PasskeyWalletsSheet({
         )}
         <button className={`${primary} mt-5`} onClick={() => show({ name: 'add' })}>
           {t('Add wallet')}
-        </button>
-        <button className={`${secondary} mt-3`} onClick={onClose}>
-          {t('Close')}
         </button>
       </>
     );

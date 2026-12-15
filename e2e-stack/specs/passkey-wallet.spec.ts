@@ -69,6 +69,9 @@ import {
   waitForRow,
 } from './fixtures';
 import type { Page } from '@playwright/test';
+import { apiGet, apiPut } from './fixtures/api-client';
+import { loginAs } from './fixtures/auth';
+import { testSwitch } from './fixtures/feature-switches';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -80,6 +83,7 @@ import {
   loginWallet,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   openWallet,
   recoveryWords,
   registerWallet,
@@ -592,7 +596,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
   });
 
-  test('wallet-api decides which amount can be paid: more than the balance and 0 are refused in its words', async ({
+  test('which amount can be paid: more than the balance, an amount without room for the fee and 0 are refused', async ({
     page,
   }) => {
     test.setTimeout(240_000);
@@ -608,8 +612,11 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // The send panel does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds),
-    // and «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // With the switch walletFiatAmount (test switch set) the amount step refuses more than the balance on the device
+    // (#2003): its sentence shows, Continue stays disabled and nothing goes to wallet-api. Without the switch the send
+    // panel does not compare the amount with the balance. Either way wallet-api decides what the balance cannot pay with
+    // the fee: it refuses the payment (InsufficientFunds), and «Check the payment» shows its sentence for the visitor;
+    // the code never shows and nothing can be confirmed.
     // (The wallet's sell page checks the amount against the balance without the fee, a declared deviation of app#2017;
     // see "a sell above the wallet balance" below.)
     // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
@@ -617,6 +624,15 @@ test.describe('Passkey wallet with wallet-api', () => {
     await amount.getByLabel('Amount (BTC)').fill('0.009');
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
+    if (testSwitch('walletFiatAmount')) {
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
+        'Your balance is not enough for this (including the network fee).',
+      );
+      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      // 49 990 of the 50 000 sats: within the balance, so the device lets it through, but no fee fits beside it.
+      await amount.getByLabel('Amount (sats)').fill('49990');
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+    }
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const refused = page.getByTestId('passkey-send-review-error');
     await expect(refused).toContainText('The payment could not be prepared', { timeout: 30_000 });
@@ -769,6 +785,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       { timeout: 30_000 },
     );
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     const sample = await accountRequest;
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
@@ -800,6 +817,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('AccountRateLimited')).toHaveCount(0);
     // Reload data while wallet-api still refuses: the settings show the same sentence, never the code.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     const alert = settings.getByRole('alert');
@@ -822,6 +840,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
     await page.waitForTimeout(61_000);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
@@ -988,6 +1007,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 1.')).toBeVisible({ timeout: 30_000 });
 
@@ -1011,6 +1031,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await registerWallet(page, 'E2E failure record wallet');
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
 
     // For a moment wallet-api cannot store a diagnostic: a constraint that every new row breaks makes its insert fail,
     // and wallet-api answers 500 InternalServerError, a code without a sentence of its own.
@@ -1070,6 +1091,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
     await expect(warnings).toHaveCount(6);
@@ -1137,6 +1159,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     page.on('requestfailed', ended);
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();
@@ -1231,7 +1254,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
@@ -1322,6 +1345,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await registerWallet(page, 'E2E ultra wallet');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
     await expect(page).toHaveURL(/\/wallet\/ultra(\?|$)/);
     const ultra = walletPage(page, 'DFX Ultra');
@@ -1530,6 +1554,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
     // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
@@ -1664,7 +1689,10 @@ test.describe('Passkey wallet through an invitation link', () => {
 // blockchain address is shown on them. Planted starting state: the KYC level, personal data and deposit limit of the
 // account the wallet's sign-in opened (no public endpoint sets them), an unused BitcoinRegtest deposit address for
 // the sell (the stack seeds EVM deposits only and has no regtest node in the DFX API), and the IBAN added through the
-// API before a reload, so the session loads it.
+// API before a reload, so the session loads it. The sell cases need an API whose loc environment sells BitcoinRegtest
+// (DFXswiss/backend#6889). The case of the notices closes regtest BTC for buy and sell through the API's own admin
+// endpoint (which empties its asset cache, DFXswiss/backend#6890) and opens it again afterwards; the harness runs
+// serially.
 test.describe('Passkey wallet: own buy and sell pages', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -1742,12 +1770,40 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     return quotes;
   }
 
+  type RegtestBtcFlags = { id: number; buyable: boolean; sellable: boolean };
+
+  /** The stored flags of regtest BTC, the only asset of the wallet's chain (the API's answer also folds in its
+   *  environment's sell switch, so a restore takes the row, not the answer). */
+  async function storedRegtestBtc(): Promise<RegtestBtcFlags> {
+    const [row] = await queryRows<RegtestBtcFlags>(
+      `SELECT id, buyable, sellable FROM asset WHERE "uniqueName" = 'BitcoinRegtest/BTC'`,
+    );
+    if (!row) throw new Error('The stack has no BitcoinRegtest/BTC asset');
+    return row;
+  }
+
+  /** Regtest BTC as the DFX API reports it. */
+  async function reportedRegtestBtc(): Promise<{ buyable: boolean; sellable: boolean } | undefined> {
+    const assets = await apiGet<{ blockchain: string; name: string; buyable: boolean; sellable: boolean }[]>(
+      'asset?blockchains=BitcoinRegtest',
+    );
+    return assets.find((asset) => asset.blockchain === 'BitcoinRegtest' && asset.name === 'BTC');
+  }
+
+  /**
+   * Sets buy and sell of regtest BTC through the API's admin endpoint, which also empties the API's asset cache
+   * (DFXswiss/backend#6890), so the next asset list shows the new flags at once.
+   */
+  async function setRegtestBtc(jwt: string, id: number, flags: { buyable: boolean; sellable: boolean }): Promise<void> {
+    await apiPut(`asset/${id}`, flags, { jwt });
+  }
+
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
     page,
   }) => {
-    test.setTimeout(360_000);
+    test.setTimeout(420_000);
     await setWalletApiReachable(true);
-    await installPrfAuthenticator(page);
+    const device = await installPrfAuthenticator(page);
     const signIns: string[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
@@ -1807,6 +1863,14 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expectDesk(page);
 
+    // The sell of 0.001 BTC must lie within the balance: above it the sell page shows no payment text (#2051, "a sell
+    // above the wallet balance" below). The wallet is paid only now, after the buy's sign-in checks.
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
     // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
     await addSellMail(userDataId);
     const deposit = await seedRegtestDeposit();
@@ -1830,6 +1894,59 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
     await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
     expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  test('the buy and sell pages say they are not available while the DFX API trades nothing on the wallet chain', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E closed trade wallet');
+    await openReceiveAddress(page);
+
+    // Starting state: the API buys and sells no regtest BTC, the only asset of the wallet's chain.
+    const { jwt } = await loginAs('Admin');
+    const btc = await storedRegtestBtc();
+    await setRegtestBtc(jwt, btc.id, { buyable: false, sellable: false });
+    try {
+      expect(await reportedRegtestBtc()).toMatchObject({ buyable: false, sellable: false });
+      const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
+      const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
+
+      // Buy: the tile signs in and opens the page, which says so instead of an empty form.
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+      const buy = walletPage(page, 'Buy');
+      await expect(buy.getByTestId('wallet-trade-unavailable')).toHaveText(
+        'Buying into this wallet is not available yet.',
+        { timeout: 60_000 },
+      );
+      await expect(buy.getByRole('heading', { name: 'You spend' })).toHaveCount(0);
+      await buy.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+      await backToDesk(page, 'Receive');
+
+      // Sell: the same, and also after a reload.
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+      const notice = () => walletPage(page, 'Sell').getByTestId('wallet-trade-unavailable');
+      await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
+      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
+      await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
+
+      expect(buyQuotes).toEqual([]);
+      expect(sellQuotes).toEqual([]);
+      expect(await shownAddresses(page)).toEqual([]);
+    } finally {
+      await setRegtestBtc(jwt, btc.id, { buyable: btc.buyable, sellable: btc.sellable });
+    }
   });
 
   test("/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before", async ({

@@ -5,6 +5,7 @@
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
     "passkey-offline.spec.ts",
+    "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts"
   ],
@@ -459,6 +460,30 @@
       "description": "Total balance says syncing instead of a zero"
     },
     {
+      "id": "card-reload-running",
+      "source": "src/components/home/wallet/passkey-wallet-card.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-reload-button-reloading",
+      "description": "Installed app, switch walletPullToRefresh: the reload button beside Settings spins while the reload runs"
+    },
+    {
+      "id": "pull-pulling",
+      "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-pulling",
+      "description": "Installed app: a pull down at the top of the home, before the threshold"
+    },
+    {
+      "id": "pull-armed",
+      "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-armed",
+      "description": "Installed app: a pull past the threshold, Release to reload"
+    },
+    {
+      "id": "pull-reloading",
+      "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-reloading",
+      "description": "Installed app: the reload of a pull runs"
+    },
+    {
       "id": "assets-syncing",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
@@ -613,6 +638,12 @@
       "source": "src/components/home/wallet/passkey-dfx-logo.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
       "description": "DFX logo on the wallet card"
+    },
+    {
+      "id": "onchain-icon",
+      "source": "src/components/home/wallet/passkey-onchain-icon.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-expanded",
+      "description": "Small chain icon (switch walletOnchainIcon) beside the network of the receive address and the title of the wallet's own blockchain transactions"
     },
     {
       "id": "history-loading",
@@ -783,10 +814,10 @@
       "description": "Danger zone opened: Block passkey"
     },
     {
-      "id": "settings-advanced",
+      "id": "settings-export",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-advanced",
-      "description": "Advanced opened: Open your wallet outside DFX"
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-export",
+      "description": "Export opened: Export recovery phrase and Open your wallet outside DFX"
     },
     {
       "id": "settings-reload",
@@ -1795,6 +1826,54 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-submit-unknown",
       "description": "The payment may have been sent (phone)"
+    },
+    {
+      "id": "fiat-balances",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-balances",
+      "description": "The EUR and CHF balances with available, reserved and pending amounts"
+    },
+    {
+      "id": "fiat-stale",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-stale",
+      "description": "Fiat balances whose last sync is older than its limit"
+    },
+    {
+      "id": "fiat-not-linked",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-linked",
+      "description": "Fiat balances before a DFX account is linked"
+    },
+    {
+      "id": "fiat-not-synced",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-not-synced",
+      "description": "Fiat balances before the first sync has finished"
+    },
+    {
+      "id": "fiat-loading",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-loading",
+      "description": "The fiat balance section while wallet-api has not answered"
+    },
+    {
+      "id": "fiat-failed",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-failed",
+      "description": "The fiat balance section when wallet-api did not answer with balances"
+    },
+    {
+      "id": "fiat-opening",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-opening",
+      "description": "A fiat balance action while its DFX sign-in runs"
+    },
+    {
+      "id": "fiat-dfx-error",
+      "source": "src/components/home/wallet/passkey-fiat-balances.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-fiat-dfx-error",
+      "description": "The fiat balance section after the DFX sign-in of an action failed"
     },
     {
       "id": "hardware-closed",

@@ -79,6 +79,8 @@ export const DESK_CHALLENGE = {
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // wallet-api's switches; a switch it does not report counts as off.
+  features?: Record<string, boolean>;
 }
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
@@ -403,6 +405,10 @@ export interface DeskRouteOptions {
   // The passkey answers its second PRF output and the session names its account, so the device holds the slot key
   // that encrypts private keys of the wallet list (see openDesk).
   slotKey?: boolean;
+  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all; GET /v1/wallet/config then reports
+  // wallet-api's switch fiatBalances on (the app has no switch of its own for the balances). Without it the config
+  // does not report the switch, GET /v1/wallet/fiat answers that it is off, and the desk shows no balance section.
+  fiatBalances?: Record<string, unknown> | 'fail' | 'hold';
   // wallet-api's feature fiatValues is on: GET prices/btc/value answers SEND_FIAT_VALUE and prepare carries
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
@@ -410,12 +416,14 @@ export interface DeskRouteOptions {
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
-// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer.
+// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer. Each fee value is SEND_FEE sats at the
+// price its amount value names for SEND_AMOUNT sats, rounded to 2 decimals (282 × 108.77 ÷ 50 000 = 0.6135 → 0.61),
+// because the review keeps a currency's values only while they fit the verified sats (withPrepareFiat).
 export const SEND_FIAT_VALUE = '108.77';
 export const SEND_PREPARE_FIAT = {
-  chf: { amount: '108.77', fee: '0.32' },
-  eur: { amount: '116.68', fee: '0.34' },
-  usd: { amount: '135.35', fee: '0.40' },
+  chf: { amount: '108.77', fee: '0.61' },
+  eur: { amount: '116.68', fee: '0.66' },
+  usd: { amount: '135.35', fee: '0.76' },
   sourceTime: '2026-12-11T12:00:00.000Z',
   stale: false,
   // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
@@ -424,6 +432,21 @@ export const SEND_PREPARE_FIAT = {
 
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
 export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
+
+// wallet-api's answer while its fiatBalances switch is off.
+export const FIAT_BALANCES_OFF = {
+  statusCode: 403,
+  code: 'WalletFeatureDisabled',
+  message: 'WalletFeatureDisabled',
+};
+
+// The answer of GET /v1/wallet/config: the case's config, with wallet-api's switch fiatBalances on where the case
+// answers the fiat balances.
+function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
+  const config = options.config ?? BITCOIN_ONLY;
+  if (!options.fiatBalances) return config;
+  return { ...config, features: { ...config.features, fiatBalances: true } };
+}
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
@@ -440,7 +463,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
@@ -552,6 +575,15 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
       });
     }
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      if (options.fiatBalances === 'hold') return;
+      if (options.fiatBalances === 'fail') {
+        return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
+      }
+      return options.fiatBalances
+        ? fulfillJson(route, options.fiatBalances)
+        : fulfillJson(route, FIAT_BALANCES_OFF, 403);
+    }
     if (method === 'GET' && path.endsWith('/prices/btc/value')) {
       if (!options.fiat) {
         const off = { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' };
@@ -575,6 +607,22 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     }
     return fulfillJson(route, { statusCode: 404, code: 'NotFound', message: 'Not mocked' }, 404);
   });
+}
+
+/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
+export type SettingsGroup = 'Security' | 'Export' | 'Help';
+
+/**
+ * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
+ * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ */
+export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible();
+  const toggle = sheet.getByRole('button', { name: group, exact: true });
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
 export async function openDesk(

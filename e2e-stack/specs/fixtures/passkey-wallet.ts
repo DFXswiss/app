@@ -34,6 +34,17 @@ export type VirtualPasskeyDevice = {
   addPasskey(passkey: Omit<StoredPasskey, 'signCount'> & { signCount?: number }): Promise<void>;
   /** Removes every passkey of the device. */
   clear(): Promise<void>;
+  /**
+   * Whether the device confirms the user from now on. Off, every ceremony fails as when the visitor cancels the
+   * browser's passkey dialog (NotAllowedError), and no passkey is created.
+   */
+  setUserVerified(verified: boolean): Promise<void>;
+  /**
+   * The base64url credential ids of every passkey a ceremony created on this device since it was installed, in order
+   * (Chromium's `WebAuthn.credentialAdded`), also of a passkey removed afterwards (the wallet package drops a passkey
+   * that holds no wallet).
+   */
+  createdCredentialIds(): string[];
 };
 
 function base64UrlOfBase64(value: string): string {
@@ -69,9 +80,22 @@ export async function installPrfAuthenticator(
       ...stored,
       credentialId: base64UrlOfBase64(stored.credentialId),
     }));
+  // Every passkey a ceremony creates, recorded as the authenticator adds it (the event carries the new credential).
+  const created: string[] = [];
+  (
+    cdp as unknown as {
+      on(
+        event: 'WebAuthn.credentialAdded',
+        listener: (params: { authenticatorId: string; credential: { credentialId: string } }) => void,
+      ): void;
+    }
+  ).on('WebAuthn.credentialAdded', (params) => {
+    if (params.authenticatorId === authenticatorId) created.push(base64UrlOfBase64(params.credential.credentialId));
+  });
   return {
     authenticatorId,
     passkeys,
+    createdCredentialIds: () => [...created],
     async onlyCredentialId() {
       const stored = await passkeys();
       expect(stored, 'the virtual authenticator holds exactly one passkey').toHaveLength(1);
@@ -85,6 +109,9 @@ export async function installPrfAuthenticator(
     },
     async clear() {
       await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    },
+    async setUserVerified(verified) {
+      await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
     },
   };
 }
@@ -150,12 +177,29 @@ export async function loginWallet(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
+/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
+export type SettingsGroup = 'Security' | 'Export' | 'Help';
+
 /**
- * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
- * would open is removed), and the login form shows.
+ * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
+ * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ */
+export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible({ timeout: 30_000 });
+  const toggle = sheet.getByRole('button', { name: group, exact: true });
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * Settings › Help › Use another passkey: ends the open wallet in this browser, also for the next load (the session a
+ * reload would open is removed), and the login form shows.
  */
 export async function signOutWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Use another passkey' }).click();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
@@ -184,10 +228,11 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
   const started = Date.now();
   for (;;) {
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
     if (await shown.isVisible()) return;
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
@@ -208,6 +253,7 @@ export function walletPage(page: Page, title: string): Locator {
  */
 export async function recoveryWords(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Export');
   await page.getByRole('button', { name: 'Export recovery phrase' }).click();
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   await expect(warnings).toHaveCount(6);
@@ -218,7 +264,7 @@ export async function recoveryWords(page: Page): Promise<string> {
   const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   return mnemonic;
 }
 

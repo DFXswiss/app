@@ -337,6 +337,15 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
+    // wallet-api with its fiatBalances switch off: the config does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' },
+        403,
+      );
+    }
     // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
     // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).
     if (path.includes('/wallet/history') || path.includes('/wallet/dfx-link')) {
@@ -397,7 +406,8 @@ export async function openDesk(
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
 // index 0 is used), and no EVM or Spark row.
 export async function expectBitcoinOnlyRows(page: Page): Promise<void> {
-  const rows = page.locator('li [title]');
+  // The address carries its full value as title; the on-chain chain icon beside the network has a title too.
+  const rows = page.locator('li [title]:not([data-testid="passkey-onchain-icon"])');
   await expect(rows).toHaveCount(1);
   expect(await rows.first().getAttribute('title')).toMatch(BCRT1_ADDRESS);
   await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();
@@ -941,9 +951,11 @@ export async function repaintVisibleStage(stage: Locator): Promise<void> {
 // the content block to the top of the first button is the button area's pt-6 (24px), at most 32px.
 // Pinning the buttons to the bottom of the screen leaves the empty height of the screen there.
 export async function expectButtonsFollowContent(page: Page): Promise<void> {
+  // By name, not by position: a step with a way back has its back row first (CONTRIBUTING.md, "Navigation: the way
+  // back"), before the content and the buttons.
   const gap = await page.locator('[data-testid=passkey-flow]').evaluate((flow) => {
-    const lastContent = flow.firstElementChild?.lastElementChild ?? null;
-    const button = flow.children[1]?.querySelector('button') ?? null;
+    const lastContent = flow.querySelector(':scope > [data-testid=passkey-flow-content]')?.lastElementChild ?? null;
+    const button = flow.querySelector(':scope > [data-testid=passkey-flow-actions] button');
     if (lastContent === null || button === null) return null;
     return button.getBoundingClientRect().top - lastContent.getBoundingClientRect().bottom;
   });

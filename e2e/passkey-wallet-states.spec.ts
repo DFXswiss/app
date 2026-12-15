@@ -11,6 +11,7 @@ import {
   fulfillJson,
   installLoginRoutes,
   openDesk,
+  openSettingsGroup,
   registerThroughGuidance,
   type DeskHistoryRow,
   type DeskRouteOptions,
@@ -581,6 +582,7 @@ test.describe('DFX Ultra states', () => {
   async function openUltra(page: Page): Promise<Locator> {
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
     const ultra = region(page, 'DFX Ultra');
     await expect(ultra.getByRole('button', { name: 'Choose your setup' })).toBeVisible();
@@ -618,6 +620,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await overrideAccount(page, failAccount);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     // wallet-api's sentence, never its code.
     const alert = page.getByRole('dialog', { name: 'Settings' }).getByRole('alert');
@@ -631,6 +634,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await page.route('**/v1/wallet/**/credentials', () => undefined);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByRole('button', { name: 'Reload data' })).toBeDisabled();
     await shot(page, 'passkey-settings-busy.png');
@@ -638,6 +642,7 @@ test.describe('Passkey sheet states', () => {
 
   async function confirmWords(page: Page): Promise<void> {
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const boxes = page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
@@ -774,6 +779,127 @@ test.describe('Passkey payments in the history', () => {
     // A tap on the row opens the payment's transaction page.
     await history.getByRole('button', { name: /Being sent/ }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
+  });
+});
+
+type FiatState = 'ok' | 'stale' | 'notLinked' | 'notSynced';
+
+// GET /v1/wallet/fiat as wallet-api answers it (amounts as decimal strings with two places). The fixture shows a
+// reservation in EUR and pending sale proceeds in CHF; notLinked and notSynced come with syncedAt null and no balances.
+function fiatBalances(state: FiatState): Record<string, unknown> {
+  if (state === 'notLinked' || state === 'notSynced') return { state, syncedAt: null, balances: [] };
+  const syncedAt = '2026-12-08T08:00:00.000Z';
+  return {
+    state,
+    syncedAt,
+    balances: [
+      {
+        currency: 'EUR',
+        available: '1250.00',
+        reserved: '200.00',
+        pending: '0.00',
+        total: '1450.00',
+        state,
+        syncedAt,
+      },
+      {
+        currency: 'CHF',
+        available: '80.50',
+        reserved: '0.00',
+        pending: '120.00',
+        total: '80.50',
+        state,
+        syncedAt,
+      },
+    ],
+  };
+}
+
+const FIAT_NOTES: { state: Exclude<FiatState, 'ok'>; text: string; name: string }[] = [
+  { state: 'stale', text: 'These balances may not be up to date.', name: 'passkey-fiat-stale.png' },
+  {
+    state: 'notLinked',
+    text: 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.',
+    name: 'passkey-fiat-not-linked.png',
+  },
+  { state: 'notSynced', text: 'Your balances are being loaded.', name: 'passkey-fiat-not-synced.png' },
+];
+
+test.describe('Passkey fiat balances', () => {
+  test('shows the EUR and CHF balances with their actions', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    const section = region(page, 'Cash balances');
+    await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
+    const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+    await expect(payOut).toBeVisible();
+    // The page scrolls inside its container: both rows and their actions are in the picture only once the last action
+    // of the section is scrolled into view.
+    await payOut.scrollIntoViewIfNeeded();
+    await shot(page, 'passkey-fiat-balances.png');
+  });
+
+  for (const note of FIAT_NOTES) {
+    test(`explains the state ${note.state}`, async ({ page }) => {
+      await openLoadedWallet(page, { fiatBalances: fiatBalances(note.state) });
+      const section = region(page, 'Cash balances');
+      await expect(section.getByTestId('passkey-fiat-state')).toHaveText(note.text);
+      const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+      await expect(payOut).toBeVisible();
+      // The note, both rows and their actions in the picture.
+      await payOut.scrollIntoViewIfNeeded();
+      await shot(page, note.name);
+    });
+  }
+
+  test('shows the section while wallet-api has not answered', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: 'hold' });
+    await expect(region(page, 'Cash balances').getByText('Loading balances…', { exact: true })).toBeVisible();
+    await shot(page, 'passkey-fiat-loading.png');
+  });
+
+  test('shows balances that wallet-api could not answer', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: 'fail' });
+    await expect(region(page, 'Cash balances').getByRole('alert')).toHaveText('Balances are not available right now.');
+    await shot(page, 'passkey-fiat-failed.png');
+  });
+
+  // The DFX sign-in of an action: the DFX API (every /v1 route outside /v1/wallet/, and /v2) never answers, so the
+  // clicked action stays in its pending state.
+  test('shows the action whose DFX sign-in runs', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await new Promise<void>(() => undefined);
+    });
+    await page.route('**/v2/**', async () => new Promise<void>(() => undefined));
+    const section = region(page, 'Cash balances');
+    const deposit = section.getByRole('button', { name: 'Deposit EUR', exact: true });
+    await deposit.click();
+    await expect(deposit).toHaveText('Opening…');
+    await expect(deposit).toHaveAttribute('aria-busy', 'true');
+    await expect(section.getByRole('button', { name: 'Buy EUR', exact: true })).toBeDisabled();
+    await shot(page, 'passkey-fiat-opening.png');
+  });
+
+  // The DFX API refuses the sign-in: the section says so, the wallet stays as it is, the actions can try again.
+  test('shows a failed DFX sign-in in the section', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('ok') });
+    const refused = { statusCode: 400, code: 'PasskeyInvalid', message: 'DFX sign-in failed.' };
+    await page.route('**/v1/**', async (route) => {
+      if (new URL(route.request().url()).pathname.includes('/wallet/')) await route.fallback();
+      else await fulfillJson(route, refused, 400);
+    });
+    await page.route('**/v2/**', (route) => fulfillJson(route, refused, 400));
+    const section = region(page, 'Cash balances');
+    // The desk stays on the address it was opened at; no order page opens.
+    const deskUrl = page.url();
+    await section.getByRole('button', { name: 'Deposit EUR', exact: true }).click();
+    const notice = section.getByTestId('passkey-fiat-dfx');
+    await expect(notice).toContainText('DFX could not be reached');
+    await expect(notice).toContainText('Your wallet is fine. Try again in a moment.');
+    await expect(section.getByRole('button', { name: 'Deposit EUR', exact: true })).toBeEnabled();
+    await expect(page).toHaveURL(deskUrl);
+    await shot(page, 'passkey-fiat-dfx-error.png');
   });
 });
 
@@ -1163,6 +1289,7 @@ test.describe('Passkey business history', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+    await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     await expect(settings.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
     await expect(settings.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
@@ -1174,6 +1301,7 @@ test.describe('Passkey business history', () => {
     business.mode.getCoinTrackingExport = 'fail';
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
+    await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     await expect(settings.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-export-error.png');
@@ -1356,6 +1484,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // Back home, the row opens the same page again.
@@ -1561,6 +1690,7 @@ test.describe('Hardware wallets', () => {
     await openLoadedWallet(page);
     await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
@@ -1584,6 +1714,7 @@ test.describe('Hardware wallets', () => {
     await openLoadedWallet(page);
     await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
 
@@ -1619,6 +1750,7 @@ test.describe('Hardware wallets', () => {
       fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Failed' }, 500),
     );
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(
       page.getByText('Your hardware wallet accounts could not be loaded. Try again later.', { exact: true }),

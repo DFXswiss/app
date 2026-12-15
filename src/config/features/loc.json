@@ -27,11 +27,13 @@
   "lastPasskeyWarning": true,
   "walletPendingInvite": true,
   "walletSeedImport": true,
-  "staffHardwareKey": true,
   "optionalMails": true,
   "complianceOrganizationEdit": true,
+  "walletSettingsGroups": true,
   "complianceCustomerBankData": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
-  "walletAssetIcons": true
+  "walletPullToRefresh": true,
+  "walletAssetIcons": true,
+  "walletOnchainIcon": true
 }

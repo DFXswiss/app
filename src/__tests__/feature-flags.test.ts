@@ -198,13 +198,15 @@ describe('exactFeatureFlags', () => {
       walletOpaqueTxIds: true,
       lastPasskeyWarning: false,
       walletPendingInvite: true,
-      staffHardwareKey: false,
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
       walletEntryPoints: false,
       walletLiveUpdates: false,
+      walletPullToRefresh: true,
       walletAssetIcons: false,
+      walletOnchainIcon: false,
+      walletSettingsGroups: true,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -242,13 +244,15 @@ describe('checkedFeatureFlags', () => {
       walletOpaqueTxIds: false,
       lastPasskeyWarning: true,
       walletPendingInvite: false,
-      staffHardwareKey: true,
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      walletPullToRefresh: false,
       walletAssetIcons: true,
+      walletOnchainIcon: true,
+      walletSettingsGroups: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -281,13 +285,15 @@ describe('checkedFeatureFlags', () => {
       walletOpaqueTxIds: false,
       lastPasskeyWarning: true,
       walletPendingInvite: false,
-      staffHardwareKey: true,
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      walletPullToRefresh: false,
       walletAssetIcons: true,
+      walletOnchainIcon: true,
+      walletSettingsGroups: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -436,11 +442,6 @@ describe('checkedFeatureFlags', () => {
       'a configuration without the walletOfflineView switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletOfflineView').map((name) => [name, true])),
       'Feature configuration of test does not set walletOfflineView to true or false',
-    ],
-    [
-      'a configuration without the staff hardware key switch',
-      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'staffHardwareKey').map((name) => [name, true])),
-      'Feature configuration of test does not set staffHardwareKey to true or false',
     ],
     [
       'a configuration without the walletReload switch',
