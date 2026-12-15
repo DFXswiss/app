@@ -85,21 +85,32 @@ export const stackJob = ({ branch = 'staging', app = HEAD, api = 'a'.repeat(40) 
   `Full-stack E2E (branch ${branch}, app ${app}, api ${api}, wallet-api ${'b'.repeat(40)}, front-api ${'e'.repeat(40)})`;
 export const botTitle = (number = PR, base = 'main') => `PR Review Bot #${number} into ${base}`;
 const TITLES = { 'full-stack-e2e.yml': stackTitle(), 'pr-review-bot.yml': botTitle() };
+// The full-stack E2E of the switch set prd: a suite of its own in the gate, read from the runs of full-stack-e2e.yml,
+// whose run name and summary job name end in ` switch set prd`. The worlds keep its runs under PRD, apart from the runs
+// of the set test, so a case that replaces the runs of the set test leaves the run of the set prd as it was.
+const PRD = 'full-stack-e2e.yml:prd';
+const PRD_NAME = 'full-stack-e2e.yml (switch set prd)';
+export const prdTitle = (inputs) => `${stackTitle(inputs)} switch set prd`;
+export const prdJob = (heads) => `${stackJob(heads)} switch set prd`;
 
 // A world in which the gate passes; each case changes one part.
 export function passingWorld() {
   return {
     list: [{ number: PR, head: { ref: 'staging', repo: { full_name: REPO } } }],
     pull: { state: 'open', base: { ref: 'main' }, head: { ref: 'staging', sha: HEAD, repo: { full_name: REPO } } },
-    runs: Object.fromEntries(
-      HEAVY.map((file, index) => [file, [run(100 + index, { display_title: TITLES[file] ?? `${file} run` })]]),
-    ),
+    runs: {
+      ...Object.fromEntries(
+        HEAVY.map((file, index) => [file, [run(100 + index, { display_title: TITLES[file] ?? `${file} run` })]]),
+      ),
+      [PRD]: [run(105, { display_title: prdTitle() })],
+    },
     jobs: {
       100: [job('Resolve heads'), job('Shard 1'), job(stackJob())],
       101: [job('Visual shard 1/10'), job('Visual regression')],
       102: [job('Analyze (actions)'), job('Analyze (javascript-typescript)')],
       103: [job('review')],
       104: [job('Build handbook image + container smoke')],
+      105: [job('Resolve heads'), job('Shard 1'), job(prdJob())],
     },
     comments: [
       comment('alice', `The release review of ${HEAD} found no defect.\n${record('release-review')}`),
@@ -133,8 +144,10 @@ function prepareRun(world, env) {
   put(`repos/${REPO}/pulls/${PR}`, world.pull);
   const head = world.pull.head.sha;
   for (const file of HEAVY) {
+    // GitHub lists the runs of both switch sets of full-stack-e2e.yml together.
+    const prd = world.runs[PRD] ?? [];
     put(`repos/${REPO}/actions/workflows/${file}/runs?head_sha=${head}&event=workflow_dispatch&per_page=100`, {
-      workflow_runs: world.runs[file] ?? [],
+      workflow_runs: [...(world.runs[file] ?? []), ...(file === 'full-stack-e2e.yml' ? prd : [])],
     });
   }
   for (const [id, jobs] of Object.entries(world.jobs)) {
@@ -357,6 +370,87 @@ export const CASES = [
       w.jobs[200] = [job('Resolve heads'), job(stackJob())];
     }),
     final: 'success',
+  },
+  // The full-stack E2E of the switch set prd is a suite of its own: a run of the set test never stands in for it, and
+  // it never stands in for a run of the set test.
+  {
+    name: 'no full-stack run of the switch set prd fails',
+    world: withRun(PRD, []),
+    final: 'failure',
+    missing: PRD_NAME,
+  },
+  {
+    name: 'a full-stack run of the switch set test with the app override = this head does not count for the set prd',
+    world: change((w) => {
+      w.runs['full-stack-e2e.yml'] = [run(100, { display_title: stackTitle({ app: HEAD }) })];
+      w.runs[PRD] = [];
+    }),
+    final: 'failure',
+    missing: PRD_NAME,
+  },
+  {
+    name: 'a full-stack run of the switch set prd does not count for the set test',
+    world: change((w) => {
+      w.runs['full-stack-e2e.yml'] = [];
+      w.runs[PRD] = [run(105, { display_title: prdTitle() }), run(205, { display_title: prdTitle({ app: HEAD }) })];
+      w.jobs[205] = [job('Resolve heads'), job(prdJob())];
+    }),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
+  },
+  {
+    name: 'a full-stack run of the switch set prd of another app commit fails',
+    world: withJobs(105, [job('Resolve heads'), job(prdJob({ app: OLD }))]),
+    final: 'failure',
+    missing: PRD_NAME,
+  },
+  {
+    name: 'a full-stack run of the switch set prd with a failed job fails',
+    world: withJobs(105, [job('Resolve heads'), job('Shard 1', 'failure'), job(prdJob())]),
+    final: 'failure',
+    missing: PRD_NAME,
+  },
+  ...[
+    ['on branch develop', { branch: 'develop' }],
+    ['with a wallet-api override', { walletApi: '107' }],
+    ['with an app override of another commit', { app: OLD }],
+  ].map(([what, title]) => ({
+    name: `a full-stack run of the switch set prd ${what} fails, whatever its summary job says`,
+    world: withRun(PRD, [run(105, { display_title: prdTitle(title) })]),
+    final: 'failure',
+    missing: PRD_NAME,
+  })),
+  {
+    name: 'a full-stack run of the switch set prd with the app override = this head passes',
+    world: withRun(PRD, [run(105, { display_title: prdTitle({ app: HEAD }) })]),
+    final: 'success',
+  },
+  {
+    name: 'a newer failed full-stack run of the switch set prd fails, whatever an older success says',
+    world: withRun(PRD, [
+      run(105, { display_title: prdTitle() }),
+      run(205, { display_title: prdTitle(), conclusion: 'failure' }),
+    ]),
+    final: 'failure',
+    missing: PRD_NAME,
+  },
+  {
+    name: 'a running full-stack run of the switch set prd fails while the set test passed',
+    world: change((w) =>
+      w.runs[PRD].push(run(205, { display_title: prdTitle(), status: 'in_progress', conclusion: null })),
+    ),
+    final: 'failure',
+    missing: PRD_NAME,
+  },
+  {
+    name: 'a newer successful full-stack run of the switch set prd does not hide a failed run of the set test',
+    world: change((w) => {
+      w.runs['full-stack-e2e.yml'].push(run(200, { display_title: stackTitle(), conclusion: 'failure' }));
+      w.runs[PRD] = [run(300, { display_title: prdTitle() })];
+      w.jobs[300] = w.jobs[105];
+    }),
+    final: 'failure',
+    missing: 'full-stack-e2e.yml',
   },
   // Review 1 (wallet-api): only the newest counted run at the head decides, and a counted run that has not completed
   // fails the suite; no older success hides a failed, cancelled, queued or running newer run.
@@ -1083,12 +1177,8 @@ export const CASES = [
     world: change((w) => {
       w.runs = {};
       w.comments = [];
-      w.statuses = [
-        status(
-          'failure',
-          `Missing on this head: ${HEAVY.join(' ')} release-review cloudflare-security-review`.slice(0, 140),
-        ),
-      ];
+      const all = [...HEAVY, PRD_NAME, 'release-review', 'cloudflare-security-review'];
+      w.statuses = [status('failure', `Missing on this head: ${all.join(' ')}`.slice(0, 140))];
     }),
     final: 'unchanged',
   },
@@ -1363,6 +1453,18 @@ export const MUTATIONS = [
     '.name | contains($prefix | sub("^Full-stack E2E \\\\(branch staging, "; ""))',
   ],
   ['the run names of the full-stack run', 'full-stack-e2e.yml)\n', 'full-stack-e2e-unknown.yml)\n'],
+  [
+    'the switch set prd of the full-stack run',
+    'for suite in $heavy full-stack-e2e.yml:prd; do',
+    'for suite in $heavy; do',
+  ],
+  ['the run name suffix of the switch set prd', "suffix=' switch set prd'", "suffix=''"],
+  [
+    'the suffix of the run name without an app override',
+    'backend -)\\($suffix)", "Full-stack',
+    'backend -)", "Full-stack',
+  ],
+  ['the suffix of the run name with the app override', 'backend -)\\($suffix)"]', 'backend -)"]'],
   ['the run name of the review bot', 'pr-review-bot.yml) titles=', 'pr-review-bot-unknown.yml) titles='],
   ['the run name filter', ' and ($titles == null or (.display_title as $t | $titles | any(.[]; . == $t)))', ''],
   [
@@ -1498,6 +1600,11 @@ export const CAUGHT_BY = {
   'the app commit of the full-stack run': 'a full-stack run of another app commit fails',
   'the branch in the summary job of the full-stack run': 'a full-stack run whose summary job names another branch fails',
   'the run names of the full-stack run': 'a full-stack run on branch develop fails, whatever its summary job says',
+  'the switch set prd of the full-stack run': 'no full-stack run of the switch set prd fails',
+  'the run name suffix of the switch set prd': 'no full-stack run of the switch set prd fails',
+  'the suffix of the run name without an app override': 'no full-stack run of the switch set prd fails',
+  'the suffix of the run name with the app override':
+    'a full-stack run of the switch set test with the app override = this head does not count for the set prd',
   'the run name of the review bot':
     'a run with another run name neither counts nor blocks, also when newer, failed or running',
   'the run name filter': 'a full-stack run on branch develop fails, whatever its summary job says',

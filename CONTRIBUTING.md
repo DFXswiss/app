@@ -2147,7 +2147,10 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   has a skip it proves legitimate). The full-stack E2E counts only on branch `staging` without an override but
   `app` = the head: its run name is `Full-stack E2E (branch staging, app -, wallet-api -, front-api -, backend -)` (or
   `app <head>`), and its summary job `Full-stack E2E (branch staging, app <head>, api <sha>, wallet-api <sha>,
-front-api <sha>)` names every commit that ran. The review bot counts only for this pull request into `main`: its run
+front-api <sha>)` names every commit that ran. It counts once per switch set ("The switch set of a run"): the set
+  `test` under these names, the set `prd` (`-f switch_set=prd`) under the same names followed by ` switch set prd`;
+  each set is a suite of its own, and a run of one set never counts for the other. The review bot counts only for this
+  pull request into `main`: its run
   name is `PR Review Bot #<number> into main`. And a release review record and a Cloudflare security review record
   count as passed. Otherwise it sets `failure` naming what is missing, and `error` when a run stops on an error while
   it judges. Every description is cut to the 140 characters GitHub keeps, and a status is posted only when its state or
