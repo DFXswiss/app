@@ -295,6 +295,30 @@ export async function refuseReplacementsOf(txid: string, deltaSats = 1_000_000):
 }
 
 /**
+ * Keeps `txid` out of the blocks this node mines while it stays in the mempool: the node counts its fee as lowered by
+ * `deltaSats` (`prioritisetransaction` with a negative delta), so its chunk pays less than the block minimum and the
+ * block template leaves it out. A case uses it to confirm another coin of the wallet (a block) while a payment of the
+ * wallet still waits. It also makes a replacement of `txid` easier, never harder. Returns a function that takes the
+ * delta back; call it in a `finally`, because the delta outlives the case on the node all cases share.
+ */
+export async function keepOutOfBlocks(txid: string, deltaSats = 100_000_000): Promise<() => Promise<void>> {
+  await bitcoinRpc<boolean>('prioritisetransaction', [txid, 0, -deltaSats]);
+  let released = false;
+  return async () => {
+    if (released) return;
+    released = true;
+    await bitcoinRpc<boolean>('prioritisetransaction', [txid, 0, deltaSats]);
+  };
+}
+
+/** The txids of the transactions of the newest block. */
+export async function newestBlockTxids(): Promise<string[]> {
+  const hash = await bitcoinRpc<string>('getbestblockhash');
+  const block = await bitcoinRpc<{ tx: string[] }>('getblock', [hash, 1]);
+  return block.tx;
+}
+
+/**
  * The sender replaces its payment `txid` of the funding wallet with one at `feeRate` sat/vB (`bumpfee`): the same
  * recipient and amount, a higher fee from the sender's change. The node takes it whether the payment signalled BIP-125
  * or not (full RBF), and evicts the payment and every unconfirmed child of it, a child of the receiving wallet as well.

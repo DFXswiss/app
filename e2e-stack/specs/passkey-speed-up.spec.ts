@@ -1,0 +1,384 @@
+/**
+ * Speed up an unconfirmed outgoing payment of the passkey wallet against the real wallet-api (app switch
+ * `walletBitcoinSpeedUp`, on in test.json; wallet-api's feature `bitcoinSpeedUp`, DFXswiss/wallet-api#172, on only in its
+ * `dev` environment): wallet-api prepares a replacement with a higher fee that pays the same recipient the same amount,
+ * the device checks it (`@dfx.swiss/wallet` of DFXswiss/packages#350) and signs it after the click on Speed up, and the
+ * sync service sends it. The node then holds the replacement instead of the payment; once a block holds it, the page
+ * says that the payment was confirmed with the higher fee. Each case runs for a PRF wallet and for a password wallet.
+ *
+ * The cases run on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV (fixtures/speed-up.ts).
+ * A run needs wallet-api at the head of DFXswiss/wallet-api#172 (or its develop once merged) and an app build with the
+ * released packages of DFXswiss/packages#350; the first case checks that `bitcoinSpeedUp` is on before any screen.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: payments from the funding wallet of the regtest chain to the wallet, the payments the wallet
+ * sends at 1 sat/vB so they wait, and the blocks the tests mine; `keepOutOfBlocks` (fixtures/mempool.ts) keeps a payment
+ * of the wallet out of a block that confirms another coin. Outcomes are checked on the screen first, then where they
+ * land: wallet-api's outbox (`btc_outgoing_transaction` with `replacement_kind`), the node's mempool and the chain.
+ *
+ * Not covered here (docs/test-architecture.md, "Speed up"): a replacement mined while wallet-api's outbox still says
+ * queued (the sync service cannot be stopped per test), and hardware wallets (no speed-up there).
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { ensureConfirmedCoins, inMempool, keepOutOfBlocks, mempoolEntry, spentOutpoints } from './fixtures/mempool';
+import { expectDesk } from './fixtures/passkey-wallet';
+import { mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
+import {
+  applyReviewRate,
+  confirmSpeedUp,
+  createWallet,
+  ENV,
+  fundConfirmed,
+  kindName,
+  livePrepares,
+  openOutgoing,
+  openSpeedUpReview,
+  outbox,
+  outboxRow,
+  rateOfShown,
+  reopenOutgoing,
+  reviewBounds,
+  reviewValue,
+  satsOfShown,
+  sendAtRate,
+  speedUpFeatureOn,
+  TEXT,
+  totalBalance,
+  WALLET_KINDS,
+  type WalletKind,
+} from './fixtures/speed-up';
+import { setWalletApiReachable, waitFor, waitForAccountSynced } from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+const FUNDING = 200_000;
+const PAYMENT_BTC = '0.0005';
+const PAYMENT_SATS = 50_000;
+/** The rate of the waiting payment and the rate the cases choose for the speed-up. */
+const SLOW = 1;
+const FASTER = 5;
+
+/** A wallet of `kind` with one confirmed coin of FUNDING that sent PAYMENT_SATS at SLOW: the payment waits. */
+async function walletWithSlowPayment(
+  page: Page,
+  kind: WalletKind,
+  name: string,
+): Promise<{ accountId: string; txid: string; fee: number; destination: string }> {
+  await ensureConfirmedCoins(2, 1_000_000);
+  const accountId = await createWallet(page, kind, name);
+  await fundConfirmed(page, accountId, [FUNDING]);
+  const destination = await receiverAddress();
+  const { txid, fee } = await sendAtRate(page, accountId, destination, { btc: PAYMENT_BTC, rate: SLOW });
+  expect(await inMempool(txid)).toBe(true);
+  return { accountId, txid, fee, destination };
+}
+
+/** Speeds the open page's payment up at `rate` and returns the replacement wallet-api broadcast. */
+async function speedUpAt(page: Page, accountId: string, original: string, rate: number) {
+  const review = await openSpeedUpReview(page, reopenOutgoing);
+  await applyReviewRate(review, rate);
+  const fee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
+  const known = new Set((await outbox(accountId)).map((row) => row.txid));
+  await confirmSpeedUp(page, review);
+  const replacement = await outboxRow(
+    accountId,
+    'the speed-up to be broadcast',
+    (row) => !known.has(row.txid) && row.status === 'broadcast',
+  );
+  expect(replacement).toMatchObject({ replaces_txid: original, replacement_kind: 'speedUp' });
+  // The device never signs more than the review showed.
+  expect(Number(replacement.fee)).toBeLessThanOrEqual(fee);
+  return replacement;
+}
+
+test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test('wallet-api in DEV has bitcoinSpeedUp on', async () => {
+    expect(await speedUpFeatureOn()).toBe(true);
+  });
+
+  for (const kind of WALLET_KINDS) {
+    test(`${kindName(kind)} wallet: a payment with change is sped up with the same recipient and amount, then confirmed`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const { accountId, txid, fee, destination } = await walletWithSlowPayment(page, kind, `E2E speed-up ${kind}`);
+      await openOutgoing(page);
+
+      // The review shows what the device checked: the recipient and the amount of the payment, unchanged; the rate
+      // paid now; the fast rate suggested; and the replacement's floor as the lowest rate.
+      const review = await openSpeedUpReview(page, reopenOutgoing);
+      await expect(review.getByRole('heading', { name: TEXT.titleOutgoing })).toBeVisible();
+      await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
+      expect(satsOfShown(await reviewValue(review, 'Amount').textContent())).toBe(PAYMENT_SATS);
+      expect(Math.round(rateOfShown(await reviewValue(review, 'Current fee rate').textContent()))).toBe(SLOW);
+      const bounds = await reviewBounds(review);
+      expect(bounds.min).toBeGreaterThan(SLOW);
+      await expect(review.getByText(TEXT.hint)).toHaveCount(0);
+
+      await applyReviewRate(review, FASTER);
+      const shownFee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
+      expect(satsOfShown(await reviewValue(review, 'Additional network fee').textContent())).toBe(shownFee - fee);
+      expect(satsOfShown(await reviewValue(review, 'Stays in your wallet').textContent())).toBe(
+        FUNDING - PAYMENT_SATS - shownFee,
+      );
+      await confirmSpeedUp(page, review);
+
+      // wallet-api's outbox: the replacement replaces the payment as a speed-up, to the same recipient, the same amount.
+      const replacement = await outboxRow(
+        accountId,
+        'the speed-up to be broadcast',
+        (row) => row.replaces_txid === txid && row.status === 'broadcast',
+      );
+      expect(replacement).toMatchObject({
+        replacement_kind: 'speedUp',
+        destination,
+        amount: String(PAYMENT_SATS),
+        fee: String(shownFee),
+      });
+      // The node took the replacement at the chosen rate and evicted the payment.
+      expect(await inMempool(txid)).toBe(false);
+      const entry = await mempoolEntry(replacement.txid);
+      expect(entry.fee).toBe(shownFee);
+      expect(entry.fee / entry.vsize).toBeGreaterThanOrEqual(FASTER - 0.1);
+
+      // The page shows the speed-up under way, once, with both transactions; Cancel payment stays where wallet-api
+      // allows it.
+      await expect(async () => {
+        await reopenOutgoing(page);
+        await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(TEXT.pending, { timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(TEXT.speedingUp);
+      await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+      await expect(page.getByTestId('passkey-tx-recipient')).toContainText(destination);
+
+      // A block holds the replacement: the page says the payment was confirmed with the higher fee.
+      await mineBlocks(1);
+      await outboxRow(
+        accountId,
+        'the speed-up to be confirmed',
+        (row) => row.txid === replacement.txid && row.status === 'confirmed',
+      );
+      await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(TEXT.spedUp, { timeout: 90_000 });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+      expect(await receivedSats(destination, 1)).toBe(PAYMENT_SATS);
+
+      // The desk: no outgoing payment any more, and the balance pays the amount and the fee really paid, once.
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expectDesk(page);
+      await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      await expect(totalBalance(page, FUNDING - PAYMENT_SATS - shownFee)).toBeVisible({ timeout: 90_000 });
+    });
+
+    test(`${kindName(kind)} wallet: a payment that sent everything is refused, then paid by a coin that arrived since`, async ({
+      page,
+    }) => {
+      test.setTimeout(540_000);
+      await ensureConfirmedCoins(2, 1_000_000);
+      const accountId = await createWallet(page, kind, `E2E speed-up all ${kind}`);
+      const address = await fundConfirmed(page, accountId, [FUNDING]);
+      const destination = await receiverAddress();
+      const { txid } = await sendAtRate(page, accountId, destination, { everything: true, rate: SLOW });
+      await openOutgoing(page);
+
+      // The fee could only come out of the recipient's amount, which a speed-up never changes: the page names the
+      // reason instead of the button, or the review names it on the click.
+      const reason = page.getByTestId('passkey-speed-up-reason');
+      const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
+      await expect(reason.or(button)).toBeVisible({ timeout: 60_000 });
+      if (await button.isVisible()) {
+        await button.click();
+        await expect(page.getByTestId('passkey-speed-up').getByRole('alert')).toHaveText(TEXT.noFunds, {
+          timeout: 30_000,
+        });
+        await page.getByTestId('passkey-speed-up').getByRole('button', { name: 'Close' }).click();
+      } else {
+        await expect(reason).toHaveText(TEXT.noFunds);
+      }
+      expect((await outbox(accountId)).filter((row) => row.replaces_txid === txid)).toHaveLength(0);
+
+      // A new coin arrives and is confirmed while the payment still waits (kept out of the block): the speed-up adds
+      // it and pays the higher fee from it; the recipient still gets everything the payment sent.
+      const release = await keepOutOfBlocks(txid);
+      try {
+        await payTo(address, 100_000);
+        await mineBlocks(1);
+        expect(await inMempool(txid)).toBe(true);
+      } finally {
+        await release();
+      }
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      const [payment] = await outbox(accountId);
+      const replacement = await speedUpAt(page, accountId, txid, FASTER);
+      expect(replacement.amount).toBe(payment.amount);
+      expect(replacement.destination).toBe(destination);
+      expect((await spentOutpoints(replacement.txid)).length).toBeGreaterThan((await spentOutpoints(txid)).length);
+    });
+
+    test(`${kindName(kind)} wallet: further inputs pay a fee the change cannot, and insufficient funds are named`, async ({
+      page,
+    }) => {
+      test.setTimeout(540_000);
+      await ensureConfirmedCoins(2, 1_000_000);
+      const accountId = await createWallet(page, kind, `E2E speed-up inputs ${kind}`);
+      const address = await fundConfirmed(page, accountId, [30_000]);
+      const destination = await receiverAddress();
+      // 28 000 of 30 000 at 1 sat/vB: about 1 850 sats of change stay, too little for a high rate.
+      const { txid } = await sendAtRate(page, accountId, destination, { btc: '0.00028', rate: SLOW });
+      await openOutgoing(page);
+
+      // Without other coins a rate whose fee the change cannot pay is refused before anything is signed.
+      let review = await openSpeedUpReview(page, reopenOutgoing);
+      const { max } = await reviewBounds(review);
+      await applyReviewRate(review, Math.min(100, max));
+      await expect(review.getByRole('alert')).toHaveText(TEXT.noFunds, { timeout: 30_000 });
+      await review.getByRole('button', { name: 'Close' }).click();
+      expect((await outbox(accountId)).filter((row) => row.replaces_txid === txid)).toHaveLength(0);
+      expect(await livePrepares(accountId, txid)).toBe(0);
+
+      // A confirmed coin arrives while the payment waits: the replacement spends it as a further input.
+      const release = await keepOutOfBlocks(txid);
+      try {
+        await payTo(address, 100_000);
+        await mineBlocks(1);
+      } finally {
+        await release();
+      }
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      review = await openSpeedUpReview(page, reopenOutgoing);
+      await applyReviewRate(review, 20);
+      await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
+      const known = new Set((await outbox(accountId)).map((row) => row.txid));
+      await confirmSpeedUp(page, review);
+      const replacement = await outboxRow(
+        accountId,
+        'the speed-up to be broadcast',
+        (row) => !known.has(row.txid) && row.status === 'broadcast',
+      );
+      const [original, faster] = await Promise.all([spentOutpoints(txid), spentOutpoints(replacement.txid)]);
+      // It spends every input of the payment and the new coin.
+      for (const input of original) expect(faster).toContainEqual(input);
+      expect(faster.length).toBe(original.length + 1);
+      expect(replacement.amount).toBe('28000');
+    });
+
+    test(`${kindName(kind)} wallet: twice in a row, then cancelled; and a cancelled payment is never sped up`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up twice ${kind}`);
+      await openOutgoing(page);
+
+      // Twice in a row: each replacement replaces the payment, the second one evicts the first.
+      const first = await speedUpAt(page, accountId, txid, FASTER);
+      const second = await speedUpAt(page, accountId, txid, FASTER * 2);
+      expect(await inMempool(first.txid)).toBe(false);
+      expect(await inMempool(second.txid)).toBe(true);
+      expect(Number(second.fee)).toBeGreaterThan(Number(first.fee));
+
+      // After a speed-up, Cancel payment stays where wallet-api says the payment can be cancelled.
+      const cancel = page.getByRole('button', { name: TEXT.cancelPayment });
+      await expect(async () => {
+        try {
+          await expect(cancel).toBeVisible({ timeout: 10_000 });
+        } catch (error) {
+          await reopenOutgoing(page);
+          throw error;
+        }
+      }).toPass({ timeout: 120_000 });
+      await cancel.click();
+      const cancelReview = page.getByTestId('passkey-cancel-payment');
+      await cancelReview.getByRole('button', { name: TEXT.cancelPayment }).click();
+      await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
+        timeout: 60_000,
+      });
+      const cancellation = await outboxRow(
+        accountId,
+        'the cancellation to be broadcast',
+        (row) => row.replacement_kind === 'cancel' && row.status === 'broadcast',
+      );
+      expect(cancellation.replaces_txid).toBe(txid);
+      expect(await inMempool(second.txid)).toBe(false);
+
+      // A payment with a cancellation on its way is never sped up: no button, whatever happens next.
+      await expect(async () => {
+        await reopenOutgoing(page);
+        await expect(page.getByTestId('passkey-cancellation')).toBeVisible({ timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+      await mineBlocks(1);
+      await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+        timeout: 90_000,
+      });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+    });
+
+    test(`${kindName(kind)} wallet: cancelled first, the payment offers no speed-up`, async ({ page }) => {
+      test.setTimeout(480_000);
+      const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E cancel then speed-up ${kind}`);
+      await openOutgoing(page);
+      const cancel = page.getByRole('button', { name: TEXT.cancelPayment });
+      await expect(cancel).toBeVisible({ timeout: 60_000 });
+      await cancel.click();
+      await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: TEXT.cancelPayment }).click();
+      await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
+        timeout: 60_000,
+      });
+      await outboxRow(accountId, 'the cancellation to be broadcast', (row) => row.replaces_txid === txid);
+      await expect(async () => {
+        await reopenOutgoing(page);
+        await expect(page.getByTestId('passkey-cancellation')).toBeVisible({ timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-speed-up-reason')).toHaveCount(0);
+      expect((await outbox(accountId)).filter((row) => row.replacement_kind === 'speedUp')).toHaveLength(0);
+    });
+
+    test(`${kindName(kind)} wallet: the rate stays within its bounds, and a high fee needs the confirmation`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up bounds ${kind}`);
+      await openOutgoing(page);
+      const review = await openSpeedUpReview(page, reopenOutgoing);
+      const bounds = await reviewBounds(review);
+      const confirm = review.getByRole('button', { name: TEXT.speedUp, exact: true });
+
+      // Below the floor (the rate paid now) and above the maximum: refused on the device, nothing prepared anew.
+      for (const rate of [SLOW, bounds.max + 1]) {
+        await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+        await review.getByRole('button', { name: 'Apply' }).click();
+        await expect(review.getByRole('alert')).toHaveText(TEXT.rateRange(...bounds.text));
+        await expect(confirm).toBeDisabled();
+      }
+      // The maximum is allowed, after the high-fee confirmation.
+      await review.getByLabel('Fee rate (sat/vB)').fill(String(bounds.max));
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(reviewValue(review, 'New fee rate')).toContainText(`${bounds.max} sat/vB`, { timeout: 30_000 });
+      const highFee = review.getByLabel(TEXT.highFeeConfirm);
+      await expect(highFee).toBeVisible();
+      await expect(confirm).toBeDisabled();
+      await highFee.check();
+      await expect(confirm).toBeEnabled();
+
+      // Keep as it is releases the prepared speed-up: nothing was sent.
+      await review.getByRole('button', { name: TEXT.keep }).click();
+      await expect(review).toHaveCount(0);
+      await waitFor(
+        'the prepared speed-up to be released',
+        () => livePrepares(accountId, txid),
+        (live) => live === 0,
+      );
+      expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+    });
+  }
+});
