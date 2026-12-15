@@ -709,11 +709,26 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
+      // More than the balance (0.0015 BTC) is refused at the amount step itself (exceedsBalance, switch
+      // walletFiatAmount, on in test.json): the inline message, Continue disabled, wallet-api not asked.
+      const continueButton = amount.getByRole('button', { name: 'Continue', exact: true });
+      const sendCount = () =>
+        page.evaluate(() => (window as unknown as HistoryWindow).__dfxHandbookPasskeySendCount ?? 0);
       await fillAmount(amount, '0.009');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
+        'Your balance is not enough for this (including the network fee).',
+      );
+      await expect(continueButton).toBeDisabled();
+      expect(await sendCount()).toBe(0);
+      // The whole balance passes the amount step but leaves nothing for the fee: wallet-api refuses it (the mock
+      // answers InsufficientFunds), and the review shows its sentence.
+      await fillAmount(amount, '0.0015');
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+      await continueButton.click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
+      expect(await sendCount()).toBe(1);
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
       await expect(notice).not.toContainText('InsufficientFunds');
       const name =
