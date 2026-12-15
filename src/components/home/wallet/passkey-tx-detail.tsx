@@ -26,6 +26,7 @@ import {
   childOutcome,
   childOwnText,
   childState,
+  confirmedVersion,
   CONFIRMED_WITHOUT_SPEED_UP,
   INCOMING_TX,
   isCancellationRow,
@@ -117,10 +118,11 @@ function outgoingTime(payment: WalletBitcoinOutgoing): number | null {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
 }
 
-export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHistoryRow {
+export function outgoingRow(payment: WalletBitcoinOutgoing, ofChild = false): PasskeyBitcoinHistoryRow {
   // A cancelling replacement and a child that pays for an incoming payment (wallet-api's bitcoinSpeedUp) pay the wallet
-  // itself: only their fee leaves the wallet, as in wallet-api's history. A speed-up is still the payment to its recipient.
-  const toSelf = isCancellationRow(payment) || isChildRow(payment);
+  // itself: only their fee leaves the wallet, as in wallet-api's history; so does a faster version of a child (`ofChild`).
+  // A speed-up of a payment is still the payment to its recipient.
+  const toSelf = ofChild || isCancellationRow(payment) || isChildRow(payment);
   return {
     txid: payment.txid,
     confirmed: payment.status === 'confirmed',
@@ -368,15 +370,21 @@ export default function PasskeyTxDetail({
   // wallet-api's bitcoinSpeedUp: the speed-up of the payment, unless a cancellation of it is on its way or done (then the
   // cancellation decides, as before). A chain row in a block names the version that won.
   const cancelling = payment?.cancellation?.state === 'pending' || payment?.cancellation?.state === 'cancelled';
-  const speedUp = cancelling ? undefined : speedUpOf(payment, payments, row?.confirmed ? row.txid : undefined);
   const history = view.status === 'found' ? view.history : [];
+  // Any chain row in a block of a version of the payment, also on the page of another version (confirmedVersion).
+  const versionInBlock = confirmedVersion(payment, payments, history) ?? (row?.confirmed ? row.txid : undefined);
+  const speedUp = cancelling ? undefined : speedUpOf(payment, payments, versionInBlock);
+  // Nothing is offered once a version is in a block, whatever the outbox still says.
+  const settled = versionInBlock !== undefined;
   // With a faster version on its way or in a block, every figure and date of the page is that version's (the version
   // that counts): its chain row when the history holds it, else its outbox row. Headline, network fee, total, date,
   // block height and transaction ID then belong to one transaction; the cards below show both.
   const liveVersion =
     speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : undefined;
+  // A faster version of a child pays the wallet itself, as the child does.
   const shownRow = liveVersion
-    ? (history.find((candidate) => candidate.txid === liveVersion.txid) ?? outgoingRow(liveVersion))
+    ? (history.find((candidate) => candidate.txid === liveVersion.txid) ??
+      outgoingRow(liveVersion, isChildRow(payment as WalletBitcoinOutgoing)))
     : row;
   // The child that pays for an incoming transaction shown here (not for a payment of the account).
   // A child is in a block once its chain row is (wallet-api's outbox may lag behind it); its height is the chain row's,
@@ -391,8 +399,9 @@ export default function PasskeyTxDetail({
       : undefined;
   // The page of a child of this wallet: its own state and the incoming payment it pays for (when the loaded history
   // holds it). A child that was itself replaced pays for nothing any more and says nothing of it.
+  // While the child itself is sped up, its speed-up says what happens (the block of the speed-up below).
   const ownState =
-    row && payment && isChildRow(payment) ? (row.confirmed ? 'confirmed' : childState(payment)) : undefined;
+    row && payment && isChildRow(payment) && !speedUp ? (row.confirmed ? 'confirmed' : childState(payment)) : undefined;
   const ownChild = ownState && payment ? { state: ownState, child: payment } : undefined;
   const parent = ownChild && history.find((candidate) => candidate.txid === ownChild.child.parentTxid);
   const ownChildText =
@@ -418,18 +427,17 @@ export default function PasskeyTxDetail({
   // Cancel payment is offered only while wallet-api answers that the payment can be cancelled, and never next to a chain
   // row in a block (the outbox may lag behind it); the review opens on it.
   const cancellable =
-    view.status === 'found' && !view.row.confirmed && payment !== undefined && offersCancel(payment)
-      ? payment
-      : undefined;
-  // Speed up (wallet-api's bitcoinSpeedUp) with the gates of Cancel payment: an unconfirmed row and wallet-api's answer
-  // that it is possible now (`speedUp.possible`): for a payment of the account by a replacement, for any other
-  // transaction that pays the wallet (incoming, or a transfer of its own not sent here) by a child. Never after a
-  // cancellation. Where wallet-api says no and its reason helps the customer, the page shows that reason instead.
+    view.status === 'found' && !settled && payment !== undefined && offersCancel(payment) ? payment : undefined;
+  // Speed up (wallet-api's bitcoinSpeedUp) with the gates of Cancel payment: no version in a block and wallet-api's answer
+  // that it is possible now (`speedUp.possible`): for a payment of the account by a replacement (also a child of this
+  // wallet, which wallet-api sends and speeds up like any payment), for any other transaction that pays the wallet
+  // (incoming, or a transfer of its own not sent here) by a child. Never after a cancellation. Where wallet-api says no
+  // and its reason helps the customer, the page shows that reason instead.
   const speedUpOffer: BitcoinSpeedUpTarget | undefined =
-    !row || row.confirmed || cancelling
+    !row || settled || cancelling
       ? undefined
       : payment
-        ? !isCancellationRow(payment) && !isChildRow(payment) && offersSpeedUp(payment.speedUp)
+        ? !isCancellationRow(payment) && offersSpeedUp(payment.speedUp)
           ? { direction: 'outgoing', txid: payment.txid }
           : undefined
         : row.direction !== 'outgoing' && offersSpeedUp(row.speedUp)
@@ -437,16 +445,10 @@ export default function PasskeyTxDetail({
           : undefined;
   // A child of this wallet already pays for the incoming transaction: its state says enough (its outputs are spent by
   // that child, so wallet-api's OutputAlreadySpent would read as if the amount had been sent elsewhere). The reason shows
-  // only on an unconfirmed row that is no replacement: a cancelling replacement and a child of this wallet say what they
-  // are themselves (the cancellation note; the child's own state, CHILD_OWN_TEXTS); a faster version stands for its
-  // payment, `payment`.
+  // only while no version is in a block and on no cancelling replacement, which says what it is itself; a faster version
+  // stands for its payment, `payment`.
   const speedUpReason =
-    row &&
-    !row.confirmed &&
-    !speedUpOffer &&
-    !cancelling &&
-    !child &&
-    !(payment && (isCancellationRow(payment) || isChildRow(payment)))
+    row && !settled && !speedUpOffer && !cancelling && !child && !(payment && isCancellationRow(payment))
       ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)
       : undefined;
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).

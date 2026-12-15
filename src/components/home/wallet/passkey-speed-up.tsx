@@ -46,6 +46,10 @@ export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them
 // prepared fee, which it rounds up to whole satoshis and the rate to 0.1 again, so it may be a step above: both are true.
 export const SPEED_UP_RATE_RAISED =
   'This speed-up needs at least {{rate}} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.';
+// ParentFeeSufficient of a child: the incoming transaction with its unconfirmed ancestors already pays the rate asked
+// for. The review stays open with the rate field and prepares nothing until a higher rate is applied.
+export const SPEED_UP_RATE_PAID =
+  'This transaction already pays {{rate}} sat/vB or more. Enter a higher fee rate to speed it up.';
 export const SPEED_UP_CONFIRM = 'Speed up';
 export const SPEED_UP_KEEP = 'Keep as it is';
 export const SPEED_UP_RETRY = 'Try again';
@@ -126,32 +130,72 @@ export async function speedUpCurrency(): Promise<WalletCurrency> {
   }
 }
 
-// The same speed-up as the one shown: the second prepare of the confirmation must pay exactly the shown fee and send
-// the same amount to the same address, with the same amount staying in the wallet. Anything else is shown anew. For a
-// payment, recipient and amount are also the ones this device proved (`destination`, `amount`).
-export function sameSpeedUp(next: PreparedBitcoinSpeedUp, shown: PreparedBitcoinSpeedUp): boolean {
-  const proven =
-    next.direction !== 'outgoing' ||
-    shown.direction !== 'outgoing' ||
-    (next.destination === shown.destination && next.amount === shown.amount);
-  return (
-    proven &&
-    next.direction === shown.direction &&
-    next.prepare.fee === shown.prepare.fee &&
-    next.prepare.destination === shown.prepare.destination &&
-    next.prepare.amount === shown.prepare.amount &&
-    next.prepare.remaining === shown.prepare.remaining
-  );
+// One row of the review's figures: its label, what kind of value it shows, the value, and its value in the display
+// currency where it has one. The review renders exactly these rows (SpeedUpFigures), and the confirmation compares
+// exactly these rows (sameSpeedUp), so no shown figure can be left out of the comparison.
+export interface ShownFigure {
+  label: string;
+  kind: 'rate' | 'btc' | 'address';
+  value: string;
+  fiat?: string;
+}
+
+// The review's figures of a prepared speed-up: what is paid now, the new rate and fees, for a payment the recipient and
+// amount this device proved (`destination`, `amount` of the checked speed-up, never wallet-api's figures), and what
+// stays in the wallet; the new total fee and the amount also in the display currency (speedUpFiat).
+export function shownFigures(prepared: PreparedBitcoinSpeedUp, currency: WalletCurrency | undefined): ShownFigure[] {
+  const p = prepared.prepare;
+  const fiat = speedUpFiat(prepared, currency);
+  const rows: ShownFigure[] = [
+    { label: SPEED_UP_CURRENT_RATE, kind: 'rate', value: String(p.currentFeeRate) },
+    { label: SPEED_UP_NEW_RATE, kind: 'rate', value: String(p.feeRate) },
+    { label: SPEED_UP_ADDITIONAL_FEE, kind: 'btc', value: String(p.additionalFee) },
+    { label: SPEED_UP_TOTAL_FEE, kind: 'btc', value: String(p.fee), fiat: fiat?.fee },
+  ];
+  if (prepared.direction === 'outgoing') {
+    rows.push(
+      { label: SPEED_UP_RECIPIENT, kind: 'address', value: prepared.destination },
+      { label: SPEED_UP_AMOUNT, kind: 'btc', value: prepared.amount.toString(), fiat: fiat?.amount },
+    );
+  }
+  rows.push({ label: SPEED_UP_REMAINING, kind: 'btc', value: String(p.remaining) });
+  return rows;
+}
+
+// The version a speed-up replaces or pays for: the payment's live version (outgoing) or the parent (incoming).
+function replacedVersion(prepared: PreparedBitcoinSpeedUp): string | undefined {
+  const p = prepared.prepare as { currentTxid?: string; parentTxid?: string };
+  return p.currentTxid ?? p.parentTxid;
+}
+
+// The same speed-up as the one shown: every figure the review shows is the same (shownFigures, also the values in the
+// display currency and the test-value hint), of the same direction, replacing the same version, with the same output to
+// the same address. Anything else is shown anew before anything is signed.
+export function sameSpeedUp(
+  next: PreparedBitcoinSpeedUp,
+  shown: PreparedBitcoinSpeedUp,
+  currency?: WalletCurrency,
+): boolean {
+  const key = (prepared: PreparedBitcoinSpeedUp) =>
+    JSON.stringify({
+      direction: prepared.direction,
+      replaced: replacedVersion(prepared),
+      destination: prepared.prepare.destination,
+      amount: prepared.prepare.amount,
+      figures: shownFigures(prepared, currency),
+      testValue: speedUpFiat(prepared, currency)?.testValue === true,
+    });
+  return key(next) === key(shown);
 }
 
 // The rates the field accepts: wallet-api's limits of the prepare (`feeRateLimits`), else of `GET fees`. The lowest rate
 // a replacement may pay is wallet-api's word alone: it answers a lower one with FeeRateTooLow and names it (`min`), and
 // the review then prepares at that rate (no arithmetic of the app).
 export function speedUpRateBounds(
-  prepared: PreparedBitcoinSpeedUp,
+  prepared: PreparedBitcoinSpeedUp | undefined,
   fees: Pick<WalletBitcoinFees, 'custom'> | undefined,
 ): { min: number; max: number } {
-  return prepared.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
+  return prepared?.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
 }
 
 // The review's figures in the display currency: wallet-api's values of the prepare (`fiat`) only while they are the
@@ -173,6 +217,8 @@ type Note = { text: string; values?: Record<string, string | number> };
 type Step =
   | { status: 'preparing' }
   | { status: 'review'; prepared: PreparedBitcoinSpeedUp; rate: number }
+  // The rate asked for is already paid (ParentFeeSufficient): only the rate field, nothing prepared.
+  | { status: 'rate'; rate: number }
   | { status: 'sending'; prepared: PreparedBitcoinSpeedUp; rate: number }
   | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
   | { status: 'error'; message: string };
@@ -282,6 +328,13 @@ export default function PasskeySpeedUp({
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!alive.current) return;
+      if (passkeyErrorCode(error) === 'ParentFeeSufficient') {
+        // Nothing to prepare at this rate: the field stays open for a higher one.
+        setEntry(feeRateText(rate, separator));
+        setNote({ text: SPEED_UP_RATE_PAID, values: { rate: feeRateText(rate, separator) } });
+        setStep({ status: 'rate', rate });
+        return;
+      }
       const min = lowestReplacementRate(error);
       if (raise && min !== undefined && min > rate) {
         const lowest = sendableFeeRate(min);
@@ -331,7 +384,7 @@ export default function PasskeySpeedUp({
     onClose();
   }
 
-  function apply(prepared: PreparedBitcoinSpeedUp): void {
+  function apply(prepared: PreparedBitcoinSpeedUp | undefined): void {
     const rate = applicableCustomFeeRate(
       entry,
       speedUpRateBounds(prepared, (context.current as Context).fees),
@@ -358,7 +411,7 @@ export default function PasskeySpeedUp({
         target,
         (next) => {
           if (!alive.current) return false;
-          if (sameSpeedUp(next, shown)) return true;
+          if (sameSpeedUp(next, shown, ctx.currency)) return true;
           changed = true;
           return false;
         },
@@ -443,6 +496,30 @@ export default function PasskeySpeedUp({
           </div>
         </>
       )}
+      {step.status === 'rate' && (
+        <>
+          <RateField
+            entry={entry}
+            entryError={entryError}
+            applied={false}
+            sending={false}
+            bounds={speedUpRateBounds(undefined, (context.current as Context).fees)}
+            separator={separator}
+            button={button}
+            t={t}
+            onEntry={(value) => {
+              setEntry(customFeeEntry(value));
+              setEntryError(false);
+            }}
+            onApply={() => apply(undefined)}
+          />
+          <div className="mt-4 grid gap-2">
+            <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+              {t(SPEED_UP_KEEP)}
+            </button>
+          </div>
+        </>
+      )}
       {shown && (
         <SpeedUpFigures
           prepared={shown.prepared}
@@ -519,32 +596,23 @@ function SpeedUpFigures({
   // and the amount carry a value; the additional fee and what stays have none of wallet-api's.
   const fiat = speedUpFiat(prepared, context.currency);
   const money = (value: string) => formatFiatValue(value, context.currency as WalletCurrency, locale);
-  // The recipient and the amount this device proved from the replaced version it signed (`destination`, `amount` of
-  // the checked speed-up), never wallet-api's figures.
-  const recipient =
-    prepared.direction === 'outgoing' ? { address: prepared.destination, amount: prepared.amount } : undefined;
   const bounds = speedUpRateBounds(prepared, context.fees);
   const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
   const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context.fees);
   const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
   // `address`: the value is an address that may break anywhere; an amount or a rate never breaks inside.
-  const rows: { label: string; value: string; extra?: string; address?: boolean }[] = [
-    { label: SPEED_UP_CURRENT_RATE, value: rateText(p.currentFeeRate) },
-    { label: SPEED_UP_NEW_RATE, value: rateText(p.feeRate) },
-    { label: SPEED_UP_ADDITIONAL_FEE, value: formatBtc(p.additionalFee) },
-    { label: SPEED_UP_TOTAL_FEE, value: formatBtc(p.fee), extra: fiat ? money(fiat.fee) : undefined },
-  ];
-  if (recipient) {
-    rows.push(
-      { label: SPEED_UP_RECIPIENT, value: recipient.address, address: true },
-      {
-        label: SPEED_UP_AMOUNT,
-        value: formatBtc(recipient.amount.toString()),
-        extra: fiat ? money(fiat.amount) : undefined,
-      },
-    );
-  }
-  rows.push({ label: SPEED_UP_REMAINING, value: formatBtc(p.remaining) });
+  // The rows of shownFigures, the same list the confirmation compares (sameSpeedUp).
+  const rows = shownFigures(prepared, context.currency).map((figure) => ({
+    label: figure.label,
+    value:
+      figure.kind === 'rate'
+        ? rateText(Number(figure.value))
+        : figure.kind === 'btc'
+          ? formatBtc(figure.value)
+          : figure.value,
+    extra: figure.fiat !== undefined ? money(figure.fiat) : undefined,
+    address: figure.kind === 'address',
+  }));
 
   return (
     <>
@@ -569,43 +637,18 @@ function SpeedUpFigures({
         ))}
       </dl>
       {fiat?.testValue && <p className="pt-1 text-sm text-dfxGray-800">{t(TEST_VALUE_HINT)}</p>}
-      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
-        <label htmlFor="passkey-speed-up-rate" className="col-span-2 text-sm text-dfxGray-800">
-          {t('Fee rate (sat/vB)')}
-        </label>
-        <input
-          id="passkey-speed-up-rate"
-          inputMode="decimal"
-          className="min-h-[44px] rounded-lg border border-dfxGray-500 px-3"
-          value={entry}
-          disabled={sending}
-          aria-invalid={entryError}
-          onChange={(event) => onEntry(event.target.value)}
-        />
-        <button
-          type="button"
-          className={`${button} w-auto border border-dfxGray-500`}
-          disabled={sending}
-          onClick={onApply}
-        >
-          {t(SPEED_UP_APPLY)}
-        </button>
-        <p className="col-span-2 text-sm text-dfxGray-800">
-          {t('{{min}} to {{max}} sat/vB', {
-            min: feeRateText(bounds.min, separator),
-            max: feeRateText(bounds.max, separator),
-          })}
-        </p>
-        {entryError && (
-          <p role="alert" className="col-span-2 text-sm text-dfxRed-150">
-            {t(CUSTOM_FEE_RANGE_ERROR, {
-              min: feeRateText(bounds.min, separator),
-              max: feeRateText(bounds.max, separator),
-            })}
-          </p>
-        )}
-        {!entryError && !applied && <p className="col-span-2 text-sm text-dfxGray-800">{t(CUSTOM_APPLY_HINT)}</p>}
-      </div>
+      <RateField
+        entry={entry}
+        entryError={entryError}
+        applied={applied}
+        sending={sending}
+        bounds={bounds}
+        separator={separator}
+        button={button}
+        t={t}
+        onEntry={onEntry}
+        onApply={onApply}
+      />
       {highFee.length > 0 && (
         <div className="mt-3 rounded-[12px] bg-dfxGray-300 px-3 py-2" data-testid="passkey-speed-up-high-fee">
           <strong className="block">{t(HIGH_FEE_TITLE)}</strong>
@@ -648,5 +691,71 @@ function SpeedUpFigures({
         </div>
       )}
     </>
+  );
+}
+
+// The rate field of the review: the rate, Apply (a new prepare), wallet-api's bounds, the refusal of a rate outside them
+// and the hint while the typed rate is not the prepared one.
+function RateField({
+  entry,
+  entryError,
+  applied,
+  sending,
+  bounds,
+  separator,
+  button,
+  t,
+  onEntry,
+  onApply,
+}: {
+  entry: string;
+  entryError: boolean;
+  applied: boolean;
+  sending: boolean;
+  bounds: { min: number; max: number };
+  separator: string;
+  button: string;
+  t: Translate;
+  onEntry: (value: string) => void;
+  onApply: () => void;
+}): JSX.Element {
+  return (
+    <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+      <label htmlFor="passkey-speed-up-rate" className="col-span-2 text-sm text-dfxGray-800">
+        {t('Fee rate (sat/vB)')}
+      </label>
+      <input
+        id="passkey-speed-up-rate"
+        inputMode="decimal"
+        className="min-h-[44px] rounded-lg border border-dfxGray-500 px-3"
+        value={entry}
+        disabled={sending}
+        aria-invalid={entryError}
+        onChange={(event) => onEntry(event.target.value)}
+      />
+      <button
+        type="button"
+        className={`${button} w-auto border border-dfxGray-500`}
+        disabled={sending}
+        onClick={onApply}
+      >
+        {t(SPEED_UP_APPLY)}
+      </button>
+      <p className="col-span-2 text-sm text-dfxGray-800">
+        {t('{{min}} to {{max}} sat/vB', {
+          min: feeRateText(bounds.min, separator),
+          max: feeRateText(bounds.max, separator),
+        })}
+      </p>
+      {entryError && (
+        <p role="alert" className="col-span-2 text-sm text-dfxRed-150">
+          {t(CUSTOM_FEE_RANGE_ERROR, {
+            min: feeRateText(bounds.min, separator),
+            max: feeRateText(bounds.max, separator),
+          })}
+        </p>
+      )}
+      {!entryError && !applied && <p className="col-span-2 text-sm text-dfxGray-800">{t(CUSTOM_APPLY_HINT)}</p>}
+    </div>
   );
 }

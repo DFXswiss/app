@@ -14,6 +14,7 @@ import {
 import {
   childOf,
   childOutcome,
+  confirmedVersion,
   childOwnText,
   childState,
   CHILD_OWN_TEXTS,
@@ -177,6 +178,9 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     expect(speedUpReasonText({ possible: false })).toBeUndefined();
     expect(speedUpReasonText({ possible: true, reason: 'OutputBelowCost' })).toBeUndefined();
     expect(speedUpReasonText(undefined)).toBeUndefined();
+    // wallet-api may send `speedUp: null`: no reason, no offer, no failure.
+    expect(speedUpReasonText(null)).toBeUndefined();
+    expect(offersSpeedUp(null)).toBe(false);
     setSpeedUp(false);
     expect(text('OutputBelowCost')).toBeUndefined();
   });
@@ -214,6 +218,28 @@ describe('the state of a speed-up', () => {
     expect(speedUpOf(row(), [speedUp(S1, 'failed', '2026-12-15T00:01:00.000Z')])?.state).toBe('notSent');
     expect(SPEED_UP_TEXTS.failed).toContain('refused');
     expect(SPEED_UP_TEXTS.notSent).toContain('could not be sent');
+  });
+
+  it('says nothing of a refused faster version once the payment itself ended', () => {
+    for (const status of ['rejected', 'failed', 'replaced'] as const) {
+      expect(speedUpOf(row({ status }), [speedUp(S1, 'rejected', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
+      expect(speedUpOf(row({ status }), [speedUp(S1, 'failed', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
+    }
+    expect(speedUpOf(row({ status: 'queued' }), [speedUp(S1, 'failed', '2026-12-15T00:01:00.000Z')])?.state).toBe(
+      'notSent',
+    );
+  });
+
+  it('finds a version of a payment in a block in the chain view, also a faster one', () => {
+    const faster = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
+    const other = speedUp(S2, 'broadcast', '2026-12-15T00:01:00.000Z');
+    const versions = [row(), faster, { ...other, replacesTxid: S2 }];
+    expect(confirmedVersion(row(), versions, [{ txid: S1, confirmed: true }])).toBe(S1);
+    expect(confirmedVersion(row(), versions, [{ txid: P, confirmed: true }])).toBe(P);
+    expect(confirmedVersion(row(), versions, [{ txid: S1, confirmed: false }])).toBeUndefined();
+    // A transaction that is no version of this payment decides nothing.
+    expect(confirmedVersion(row(), versions, [{ txid: S2, confirmed: true }])).toBeUndefined();
+    expect(confirmedVersion(undefined, versions, [{ txid: P, confirmed: true }])).toBeUndefined();
   });
 
   it('stays pending while an earlier faster version waits and a newer one was refused', () => {

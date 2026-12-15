@@ -122,9 +122,9 @@ export const CHILD_TEXTS: Record<ChildOutcome, string> = {
 export const CHILD_OWN_TEXTS: Record<Exclude<ChildOutcome, 'without'>, string> = {
   pending: 'This transfer to your wallet was made to speed up an incoming payment. It waits for confirmation.',
   before:
-    'The incoming payment was confirmed without this transfer. It now only moves the amount within your wallet and waits for confirmation.',
+    'The incoming payment was confirmed without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.',
   after:
-    'The incoming payment was confirmed without this transfer. It only moved the amount within your wallet and was confirmed later.',
+    'The incoming payment was confirmed without this transfer. This transfer only moved the amount within your wallet and was confirmed later.',
   together: 'This transfer to your wallet sped up an incoming payment. Both were confirmed in the same block.',
   confirmed: 'This transfer to your wallet was made to speed up an incoming payment. It was confirmed.',
   refused: 'The Bitcoin network refused this transfer to your wallet. It does not speed up the incoming payment.',
@@ -199,13 +199,13 @@ export function isChildRow(row: Row): boolean {
 }
 
 // Whether the page offers Speed up for a row: wallet-api's switch, and its answer that it is possible now.
-export function offersSpeedUp(state: WalletBitcoinSpeedUpState | undefined): boolean {
+export function offersSpeedUp(state: WalletBitcoinSpeedUpState | null | undefined): boolean {
   return speedUpOn && state?.possible === true;
 }
 
 // The sentence the page shows instead of Speed up, or undefined (see SPEED_UP_REASON_TEXTS).
-export function speedUpReasonText(state: WalletBitcoinSpeedUpState | undefined): string | undefined {
-  if (!speedUpOn || state === undefined || state.possible || !state.reason) return undefined;
+export function speedUpReasonText(state: WalletBitcoinSpeedUpState | null | undefined): string | undefined {
+  if (!speedUpOn || !state || state.possible || !state.reason) return undefined;
   return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, state.reason)
     ? SPEED_UP_REASON_TEXTS[state.reason]
     : undefined;
@@ -254,10 +254,29 @@ export function speedUpOf(
   // An earlier faster version still waits when a newer one was refused: the payment is still being sped up.
   const open = speedUps.filter((row) => OPEN.includes(row.status));
   if (open.length > 0) return { state: 'pending', original: payment, replacement: newest(open) };
+  // «The original one is still waiting» is true only while wallet-api still sends the payment; a payment that ended
+  // (refused, not sent, replaced) shows its own end state, nothing of the speed-up.
+  if (!OPEN.includes(payment.status)) return undefined;
   if (latest.status === 'rejected') return { state: 'failed', original: payment, replacement: latest };
   if (latest.status === 'failed') return { state: 'notSent', original: payment, replacement: latest };
   // A faster version replaced by something else that is neither on its way nor in a block: nothing true to say.
   return undefined;
+}
+
+// The txid of a version of `payment` (the payment itself or one of its faster versions) that a row of the chain view
+// shows in a block, whatever page the answer is shown on: wallet-api's outbox may lag behind its chain view, and a
+// version in a block decides which one won (speedUpOf) and that nothing is offered any more.
+export function confirmedVersion(
+  payment: WalletBitcoinOutgoing | undefined,
+  payments: WalletBitcoinOutgoing[],
+  history: { txid: string; confirmed: boolean }[],
+): string | undefined {
+  if (!payment) return undefined;
+  const versions = new Set([
+    payment.txid,
+    ...payments.filter((row) => isSpeedUpRow(row) && row.replacesTxid === payment.txid).map((row) => row.txid),
+  ]);
+  return history.find((row) => row.confirmed && versions.has(row.txid))?.txid;
 }
 
 // The newest child that pays for the incoming transaction `parentTxid`, with its state; undefined without one.

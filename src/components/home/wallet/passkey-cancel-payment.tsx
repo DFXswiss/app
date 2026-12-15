@@ -50,14 +50,17 @@ const CANCEL_CODES = [
 // or cause the SDK attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel
 // payment for the live version (its row's `currentTxid`, else this txid). wallet-api names it also while its switch
 // bitcoinSpeedUp is off, when the rows carry no `currentTxid`.
+const TXID = /^[0-9a-fA-F]{64}$/;
+
 export function liveVersionOf(error: unknown): string | undefined {
   const parts = error as {
     replacedBy?: unknown;
     refusal?: { replacedBy?: unknown };
     cause?: { replacedBy?: unknown };
   } | null;
+  // Only a txid (64 hex characters) is taken: it is requested on the next click.
   const named = [parts, parts?.refusal, parts?.cause].find(
-    (part) => typeof part?.replacedBy === 'string' && part.replacedBy !== '',
+    (part) => typeof part?.replacedBy === 'string' && TXID.test(part.replacedBy),
   );
   return named?.replacedBy as string | undefined;
 }

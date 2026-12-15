@@ -91,6 +91,7 @@ import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/pass
 import PasskeySpeedUp, {
   lowestReplacementRate,
   sameSpeedUp,
+  shownFigures,
   SPEED_UP_ADDITIONAL_FEE,
   SPEED_UP_AMOUNT,
   SPEED_UP_CHANGED,
@@ -99,6 +100,7 @@ import PasskeySpeedUp, {
   SPEED_UP_EXPIRED,
   SPEED_UP_INCOMING_HINT,
   SPEED_UP_KEEP,
+  SPEED_UP_RATE_PAID,
   SPEED_UP_MAY_BE_SENT,
   SPEED_UP_NEW_RATE,
   SPEED_UP_NOT_SENT,
@@ -200,6 +202,33 @@ function faster(change: Partial<WalletBitcoinOutgoing> = {}): WalletBitcoinOutgo
     ...change,
   });
 }
+
+// What wallet-api answers for a child of this wallet in each outbox status (`outgoingView`: `cancelRefusal`,
+// `speedUpRefusal`): a broadcast child can be cancelled and sped up like any payment.
+function walletApiChild(
+  status: WalletBitcoinOutgoing['status'],
+): Pick<WalletBitcoinOutgoing, 'cancellable' | 'speedUp'> {
+  if (status === 'broadcast') return { cancellable: true, speedUp: { possible: true } };
+  if (status === 'queued') return { cancellable: false, speedUp: { possible: false, reason: 'PaymentNotBroadcast' } };
+  if (status === 'confirmed')
+    return { cancellable: false, speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' } };
+  return { cancellable: false, speedUp: { possible: false, reason: 'SpeedUpNotPossible' } };
+}
+
+// The child's page offers what wallet-api offers for its status; a refused or unsent child cannot be sped up.
+function expectChildOffers(status: WalletBitcoinOutgoing['status']): void {
+  const offered = status === 'broadcast';
+  expect(screen.queryAllByRole('button', { name: SPEED_UP })).toHaveLength(offered ? 1 : 0);
+  expect(screen.queryAllByRole('button', { name: CANCEL_PAYMENT })).toHaveLength(offered ? 1 : 0);
+  if (status === 'rejected' || status === 'failed') {
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
+  } else {
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+  }
+}
+
+// wallet-api's values of a prepare in CHF (`fiat`), as the review shows them.
+const fiatPair = (amount: string, fee: string) => ({ fiat: { chf: { amount, fee } } });
 
 const outRow = (txid = P, confirmed = false, fee = 282) => ({
   txid,
@@ -430,6 +459,23 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await openReview();
     expect(local).not.toHaveBeenCalled();
     window.history.replaceState(null, '', '/');
+  });
+
+  it('shows the new figures again when the second prepare has the same fee but another rate paid now', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp
+      .mockResolvedValueOnce(
+        prepared({ currentFee: 1_110, currentFeeRate: 7.9, feeRate: 10.1, additionalFee: 300 }, 'su-2'),
+      )
+      .mockResolvedValueOnce(
+        prepared({ currentFee: 1_110, currentFeeRate: 7.9, feeRate: 10.1, additionalFee: 300 }, 'su-3'),
+      );
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+    expect(screen.getByText(SPEED_UP_ADDITIONAL_FEE).nextSibling?.textContent).toBe('0.000003 BTC');
   });
 
   it('shows the new figures again instead of signing when the second prepare differs', async () => {
@@ -943,7 +989,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NOT_FOUND);
     page.unmount();
 
-    // The same reasons on a confirmed row, a cancelling replacement and a child of this wallet show nothing.
+    // The same reasons on a confirmed row and a cancelling replacement show nothing.
     const C = 'e'.repeat(64);
     const cancelRow = payment({
       txid: C,
@@ -963,13 +1009,17 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       [P, account([{ ...outRow(P, true), speedUp: reason('PaymentNotFound') }], [])],
       [P, account([outRow(P, true)], [payment({ status: 'confirmed', speedUp: reason('SpeedUpNotPossible') })])],
       [C, account([outRow(C)], [payment({ cancellable: false }), cancelRow])],
-      [CHILD, account([outRow(CHILD)], [childRow])],
     ] as const) {
       mockReceiveAccount.mockResolvedValue(answer);
       page = await renderPage(id);
       expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
       page.unmount();
     }
+    // A child of this wallet is a payment wallet-api sends and speeds up like any other: its reason is named.
+    mockReceiveAccount.mockResolvedValue(account([outRow(CHILD)], [childRow]));
+    page = await renderPage(CHILD);
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
+    page.unmount();
   });
 
   it('offers Speed up again only from the answer read after the review closed', async () => {
@@ -987,7 +1037,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
   });
 
-  it('never offers Speed up on the page of a cancelling replacement or of a child, whatever wallet-api says', async () => {
+  it('never offers Speed up on the page of a cancelling replacement; a child offers it where wallet-api does', async () => {
     const C = 'e'.repeat(64);
     const cancelRow = payment({
       txid: C,
@@ -1005,7 +1055,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     const childRow = payment({ txid: CHILD, parentTxid: PARENT, currentTxid: CHILD, speedUp: { possible: true } });
     mockReceiveAccount.mockResolvedValue(account([outRow(CHILD)], [childRow]));
     await renderPage(CHILD);
-    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    // wallet-api offers speed-up and cancel for a broadcast child like for any payment; the page shows both.
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
   });
 
   it('offers no speed-up while a cancellation is on its way or done', async () => {
@@ -1129,6 +1181,148 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.getAllByText('Network fee')[0].nextSibling?.textContent).toBe('0.00000282 BTC');
   });
 
+  // wallet-api's outbox may lag behind its chain view: a chain row in a block of any version decides on every page.
+  it("lets a faster version in a block decide on the payment's page while the outbox still sends it", async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(S, true, 1_410)], [payment({ currentTxid: S, speedUp: { possible: true } }), faster()]),
+    );
+    await renderPage(P);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.spedUp);
+    expect(screen.getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Confirmed');
+    expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(REPLACED_BY_FASTER);
+    expect(screen.getAllByText('Block height')[0].nextSibling?.textContent).toBe('120');
+    // A version is in a block: nothing is offered, whatever the outbox still says.
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+  });
+
+  it('says nothing of a refused faster version once the payment itself ended', async () => {
+    for (const status of ['rejected', 'failed'] as const) {
+      mockReceiveAccount.mockResolvedValue(
+        account([], [payment({ status, speedUp: { possible: false } }), faster({ status: 'rejected' })]),
+      );
+      const view = await renderPage(P);
+      expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('reads a row whose speedUp is null without failing and offers nothing for it', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account([{ ...outRow(), speedUp: null }], [payment({ speedUp: null as never })]),
+    );
+    await renderPage(P);
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+  });
+
+  it('shows a faster version of a child as a transfer to the wallet itself', async () => {
+    const child = payment({
+      txid: CHILD,
+      parentTxid: PARENT,
+      destination: OWN,
+      amount: 58_336,
+      fee: 1_664,
+      currentTxid: S,
+    });
+    const fasterChild = faster({ replacesTxid: CHILD, destination: OWN, amount: 58_336, fee: 2_500 });
+    mockReceiveAccount.mockResolvedValue(account([], [child, fasterChild]));
+    await renderPage(CHILD);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.pending);
+    expect(screen.getAllByText('-0.000025 BTC').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
+  });
+
+  // ParentFeeSufficient: the incoming transaction already pays the rate asked for. The review stays open with the rate
+  // field; nothing is prepared until a higher rate is applied.
+  it('keeps the review open with the rate field when the incoming payment already pays the rate', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [
+          {
+            txid: PARENT,
+            confirmed: false,
+            height: null,
+            time: null,
+            netAmount: 60_000,
+            fee: null,
+            direction: 'incoming',
+            speedUp: { possible: true },
+          },
+        ],
+        [],
+      ),
+    );
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    await renderPage(PARENT);
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '10'))).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    expect(within(review).queryByText(SPEED_UP_NEW_RATE)).not.toBeInTheDocument();
+    expect(within(review).queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+    expect(within(review).queryByRole('alert')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // Outside the bounds: refused at the field, nothing prepared.
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '1000' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    expect(within(review).getByRole('alert')).toBeInTheDocument();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // The same answer for a rate applied: the review says it for that rate.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '12' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '12'))).toBeInTheDocument();
+    // A higher rate prepares the child and shows its figures.
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRate: 20 }, 'cp-9'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 20 }),
+    );
+    expect(within(review).getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+    expect(within(review).queryByText(/already pays/)).not.toBeInTheDocument();
+    // Keep closes it.
+    fireEvent.click(within(review).getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+  });
+
+  it('closes the open rate field with Keep, having prepared nothing', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [
+          {
+            txid: PARENT,
+            confirmed: false,
+            height: null,
+            time: null,
+            netAmount: 60_000,
+            fee: null,
+            direction: 'incoming',
+            speedUp: { possible: true },
+          },
+        ],
+        [],
+      ),
+    );
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    await renderPage(PARENT);
+    await openReview();
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '11' } });
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(mockRelease).not.toHaveBeenCalled();
+  });
+
   it('pays for an incoming payment by a child: the hint, no recipient, and its state with both transactions', async () => {
     const incoming = {
       txid: PARENT,
@@ -1217,8 +1411,6 @@ describe('the states of a speed-up on the transaction page', () => {
       amount: 58_336,
       fee: 1_664,
       currentTxid: CHILD,
-      cancellable: false,
-      speedUp: { possible: false, reason: 'PaymentNotFound' },
     });
     const childRow = { ...outRow(CHILD, false, 1_664), netAmount: -1_664, direction: 'self' };
     const writeText = jest.fn().mockResolvedValue(undefined);
@@ -1235,13 +1427,13 @@ describe('the states of a speed-up on the transaction page', () => {
         status === 'rejected'
           ? []
           : [{ ...childRow, ...(status === 'confirmed' ? { confirmed: true, height: 120, time: 1_765_756_800 } : {}) }];
-      mockReceiveAccount.mockResolvedValue(account([parentRow, ...chain], [{ ...child, status }]));
+      mockReceiveAccount.mockResolvedValue(
+        account([parentRow, ...chain], [{ ...child, status, ...walletApiChild(status) }]),
+      );
       const view = await renderPage(CHILD);
       if (chain.length > 0) expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent to yourself');
       expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_OWN_TEXTS[state]);
-      // A child says by itself why it offers no Speed up and no reason of wallet-api.
-      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
-      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      expectChildOffers(status);
       const original = screen.getByTestId('passkey-tx-original');
       expect(original).toHaveTextContent('Incoming transaction');
       expect(original).toHaveTextContent(PARENT);
@@ -1327,9 +1519,8 @@ describe('the states of a speed-up on the transaction page', () => {
         amount: 58_336,
         fee: 1_664,
         currentTxid: CHILD,
-        cancellable: false,
         blockHeight: childHeight,
-        speedUp: { possible: false, reason: 'PaymentNotFound' },
+        ...walletApiChild(status),
       });
       // The chain view lists the child while it waits or is in a block (with its height, where it has one).
       const chain =
@@ -1353,7 +1544,7 @@ describe('the states of a speed-up on the transaction page', () => {
       incomingPage.unmount();
       await renderPage(CHILD);
       expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_OWN_TEXTS[ownText]);
-      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      expectChildOffers(status);
     },
   );
 
@@ -1412,6 +1603,36 @@ describe('the helpers of the review', () => {
     expect(sameSpeedUp(preparedChild({}, 'other') as never, preparedChild() as never)).toBe(true);
     // The same figures in the other direction are another speed-up.
     expect(sameSpeedUp({ ...prepared(), direction: 'incoming' } as never, shown)).toBe(false);
+    // Every figure the review shows is compared (shownFigures), not only the fee: the same fee with another rate paid
+    // now, another new rate or another additional fee is shown anew (the live version changed meanwhile).
+    for (const change of [{ currentFeeRate: 7.9, currentFee: 1_110 }, { feeRate: 10.1 }, { additionalFee: 300 }]) {
+      expect(sameSpeedUp(prepared(change) as never, shown)).toBe(false);
+    }
+    // Another replaced version is another speed-up.
+    expect(sameSpeedUp(prepared({ currentTxid: S }) as never, prepared({ currentTxid: P }) as never)).toBe(false);
+    expect(sameSpeedUp(prepared({ currentTxid: P }, 'x') as never, prepared({ currentTxid: P }) as never)).toBe(true);
+  });
+
+  it('compares the values in the display currency the review shows, and only those', () => {
+    const shown = prepared(fiatPair('29.01', '1.02')) as never;
+    expect(speedUpFiat(shown, 'CHF')).toBeDefined();
+    expect(sameSpeedUp(prepared(fiatPair('29.01', '1.02'), 'x') as never, shown, 'CHF')).toBe(true);
+    // A pair that no longer binds the checked sats shows no value any more: another review.
+    expect(sameSpeedUp(prepared(fiatPair('29.01', '500.00'), 'x') as never, shown, 'CHF')).toBe(false);
+    // Without a display currency no value is shown, so none is compared.
+    expect(sameSpeedUp(prepared(fiatPair('29.01', '500.00'), 'x') as never, shown)).toBe(true);
+    expect(shownFigures(shown, 'CHF').map((figure) => figure.label)).toEqual([
+      SPEED_UP_CURRENT_RATE,
+      SPEED_UP_NEW_RATE,
+      SPEED_UP_ADDITIONAL_FEE,
+      SPEED_UP_TOTAL_FEE,
+      SPEED_UP_RECIPIENT,
+      SPEED_UP_AMOUNT,
+      SPEED_UP_REMAINING,
+    ]);
+    expect(shownFigures(preparedChild() as never, undefined).map((figure) => figure.label)).not.toContain(
+      SPEED_UP_RECIPIENT,
+    );
   });
 
   it('reads the lowest rate only from a refusal FeeRateTooLow with a finite number', () => {
@@ -1447,13 +1668,13 @@ describe('the helpers of the review', () => {
   it('binds wallet-api’s values to the checked sats: the proven amount or the child’s output, and the new fee', () => {
     const chf = (amount: string, fee: string) => ({ fiat: { chf: { amount, fee } } });
     // A payment: 40,000 sat proven by the device, 1,410 sat fee.
-    expect(speedUpFiat(prepared(chf('29.01', '1.02')) as never, 'CHF')).toEqual({
+    expect(speedUpFiat(prepared(fiatPair('29.01', '1.02')) as never, 'CHF')).toEqual({
       amount: '29.01',
       fee: '1.02',
       testValue: false,
     });
     // A fee value that does not fit 1,410 sat, an amount value that does not fit 40,000 sat: neither shows.
-    expect(speedUpFiat(prepared(chf('29.01', '500.00')) as never, 'CHF')).toBeUndefined();
+    expect(speedUpFiat(prepared(fiatPair('29.01', '500.00')) as never, 'CHF')).toBeUndefined();
     expect(speedUpFiat(prepared(chf('9000.00', '1.02')) as never, 'CHF')).toBeUndefined();
     // Bound to the amount the device proved, never to wallet-api's figure of the prepare (here 4,000 sat).
     expect(speedUpFiat(prepared({ amount: 4_000, ...chf('2.90', '1.02') }) as never, 'CHF')).toBeUndefined();

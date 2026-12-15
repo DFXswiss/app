@@ -115,9 +115,10 @@ export const PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED =
 // prepared payment that is not sent yet.
 export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
   'The amount of this transaction is already used by another payment, so it cannot be sped up now.';
-// PaymentSpentOnward: another payment of the account, queued, broadcast or only prepared, spends an output of it.
+// PaymentSpentOnward: another payment, queued, broadcast or only prepared, spends an output of it. wallet-api asks any
+// outbox row of the blockchain (also of another account, for example the recipient's), so the text names no wallet.
 export const PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD =
-  'Another payment from this wallet uses part of this transaction, so it cannot be sped up now.';
+  'Another payment already spends part of this transaction, so it cannot be sped up now.';
 // PaymentNotFound of a speed-up: an unconfirmed outgoing transaction that was not sent through wallet-api for this account.
 export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
   'This transaction was not sent from this app, so it cannot be sped up here.';

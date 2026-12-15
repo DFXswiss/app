@@ -433,16 +433,19 @@ describe('Cancel payment on the transaction page', () => {
       expect(mockPrepare).toHaveBeenLastCalledWith(NEWER);
     });
 
-    it("keeps the payment's own txid after a refusal that names no live version", async () => {
-      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
-      mockReceiveAccount.mockResolvedValue(account(payment()));
-      await renderPage();
-      mockPrepare.mockRejectedValueOnce(spedUpRefusal());
-      await openReview();
-      await reopen();
-      expect(mockPrepare).toHaveBeenCalledTimes(2);
-      expect(mockPrepare).toHaveBeenLastCalledWith(TXID);
-    });
+    it.each([undefined, 'not-a-txid', 'e'.repeat(63), 'g'.repeat(64)])(
+      "keeps the payment's own txid after a refusal that names no txid as the live version (%s)",
+      async (named) => {
+        mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+        mockReceiveAccount.mockResolvedValue(account(payment()));
+        await renderPage();
+        mockPrepare.mockRejectedValueOnce(spedUpRefusal(named));
+        await openReview();
+        await reopen();
+        expect(mockPrepare).toHaveBeenCalledTimes(2);
+        expect(mockPrepare).toHaveBeenLastCalledWith(TXID);
+      },
+    );
 
     it('cancels the live version a row names, whatever the last config read says', async () => {
       mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
