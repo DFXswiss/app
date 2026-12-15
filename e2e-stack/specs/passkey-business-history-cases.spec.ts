@@ -20,6 +20,9 @@
  *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
  * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.
  *
+ * Every case follows the switches it depends on and never skips (followBusinessHistory of fixtures/business-history.ts),
+ * as in passkey-business-history.spec.ts.
+ *
  * Owns no route: /wallet, /wallet/tx/:txid and /wallet/buy are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: nothing in wallet-api. In the DFX API only the starting state of the buy order case, as
@@ -31,14 +34,18 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
+  BUSINESS_RECEIPT,
   callsOf,
+  CHAIN_RECEIPT,
   DFX_LINK,
   dfxLinkRow,
   downloadReceipt,
   ENV,
   expectLinked,
+  followBusinessHistory,
   GRANT_DELETE,
   GRANT_POST,
+  HISTORY,
   historyGrant,
   historyGrantsOfAccount,
   historyRegion,
@@ -108,6 +115,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
   test('the DFX account is linked only once: the next DFX login asks DFX for no second grant', async ({ page }) => {
     test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business link once wallet');
     const calls = recordLinkCalls(page);
 
@@ -141,6 +149,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     page,
   }) => {
     test.setTimeout(360_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business unlinked wallet');
     const calls = recordLinkCalls(page);
 
@@ -179,6 +188,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
   test('a sent payment opens its entry page and downloads its chain receipt', async ({ page }) => {
     test.setTimeout(600_000);
+    if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business send wallet');
     await receivePayment(page, 200_000);
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
@@ -232,6 +242,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     page,
   }) => {
     test.setTimeout(900_000);
+    if (!(await followBusinessHistory(page, BUSINESS_RECEIPT))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business buy wallet');
     // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
     const address = await openReceiveAddress(page);
@@ -296,6 +307,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
   test("another account's entry answers not found and opens the wallet home", async ({ page }) => {
     test.setTimeout(480_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
     const { device } = await newDevWallet(page, 'E2E business first account');
     const { txid, row } = await receivePayment(page, 40_000);
     const foreignId = await openEntry(page, row, 'Received', txid);
@@ -325,6 +337,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
   test('a reload on the entry page opens the same entry again after the login', async ({ page }) => {
     test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
     await newDevWallet(page, 'E2E business reload wallet');
     const { txid, row } = await receivePayment(page, 50_000);
     const id = await openEntry(page, row, 'Received', txid);
@@ -346,6 +359,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     page,
   }) => {
     test.setTimeout(720_000);
+    if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business password wallet', 'password');
     const { txid, row } = await receivePayment(page, 60_000);
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
@@ -373,6 +387,7 @@ test.describe('Passkey wallet: merged history on a phone-width screen', () => {
 
   test('on a phone-width screen the history opens the entry page and its receipt downloads', async ({ page }) => {
     test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
     await newDevWallet(page, 'E2E business phone wallet');
     const { txid, row } = await receivePayment(page, 70_000);
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);

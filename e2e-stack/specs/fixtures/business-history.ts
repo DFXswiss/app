@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises';
-import { expect, type Download, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { queryOne, queryRows } from './db';
+import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   backToDesk,
@@ -13,7 +14,7 @@ import {
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
-import { waitFor, waitForChainTip, walletAccountOfCredential, walletDb } from './wallet-api';
+import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, walletDb } from './wallet-api';
 
 /**
  * The merged business history of the passkey wallet in the harness (specs/passkey-business-history.spec.ts and
@@ -72,6 +73,107 @@ export async function registerDevWallet(
     (row) => row !== undefined,
   );
   return { device, walletAccountId: account!.wallet_account_id };
+}
+
+/** The app switch of the merged business history. */
+export const BUSINESS_HISTORY_SWITCH = 'walletBusinessHistory';
+
+/**
+ * The wallet-api features behind the merged history: `dfxHistory` (the history, its entries and the DFX link),
+ * `businessReceipts` (the receipt of an entry and the CoinTracking export) and `chainReceipts` (the receipt of a chain
+ * entry, which the receipt of an entry renders for a send, receive or self entry), each with the GET routes its
+ * WalletFeatureGuard refuses with 403 `WalletFeatureDisabled` while it is off. The guard runs before the session, so a
+ * request without one gets that refusal.
+ */
+export const HISTORY_FEATURE_ROUTES = {
+  dfxHistory: ['/v1/wallet/history', '/v1/wallet/dfx-link'],
+  businessReceipts: ['/v1/wallet/history/export/cointracking', `/v1/wallet/history/h-${'A'.repeat(22)}/receipt`],
+  chainReceipts: [`/v1/wallet/bitcoin/BitcoinRegtest/transactions/${'0'.repeat(64)}/receipt`],
+} as const;
+export type HistoryFeature = keyof typeof HISTORY_FEATURE_ROUTES;
+
+/** The features a case of the history needs: every case dfxHistory; the receipts and the export more. */
+export const HISTORY = ['dfxHistory'] as const satisfies readonly HistoryFeature[];
+export const CHAIN_RECEIPT = [
+  'dfxHistory',
+  'businessReceipts',
+  'chainReceipts',
+] as const satisfies readonly HistoryFeature[];
+export const BUSINESS_RECEIPT = ['dfxHistory', 'businessReceipts'] as const satisfies readonly HistoryFeature[];
+
+/** Records the position of a switch on the running case (annotation `switch`, `<name>=on|off`). */
+function recordPosition(name: string, on: boolean): void {
+  test.info().annotations.push({ type: 'switch', description: `${name}=${on ? 'on' : 'off'}` });
+}
+
+/**
+ * Follows the switch set the case depends on, and never skips: the app switch walletBusinessHistory of the harness
+ * builds (fixtures/feature-switches.ts) and the wallet-api `features` the case needs, as wallet-api of ENV answers them
+ * in GET /v1/wallet/config. Each position is recorded on the case. Returns true while all are on: the case then runs
+ * the function. Otherwise the case proves here that the function is unreachable and returns false, so the case ends
+ * there: every wallet-api feature that is off refuses its routes with 403 `WalletFeatureDisabled`, and while the app
+ * switch is off the wallet shows its Bitcoin history and asks wallet-api for no merged history (expectHistoryOff).
+ */
+export async function followBusinessHistory(page: Page, features: readonly HistoryFeature[]): Promise<boolean> {
+  const appOn = testSwitch(BUSINESS_HISTORY_SWITCH);
+  recordPosition(BUSINESS_HISTORY_SWITCH, appOn);
+  const config = await walletApiGet('/v1/wallet/config', ENV);
+  expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
+  const running = (config.body as { features?: Record<string, unknown> }).features ?? {};
+  const off: HistoryFeature[] = [];
+  for (const feature of features) {
+    const value = running[feature];
+    if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} names no feature ${feature}`);
+    recordPosition(`wallet-api:${feature}`, value);
+    if (!value) off.push(feature);
+  }
+  if (appOn && off.length === 0) return true;
+  for (const feature of off) {
+    for (const route of HISTORY_FEATURE_ROUTES[feature]) {
+      const answer = await walletApiGet(route, ENV);
+      expect(
+        { status: answer.status, code: (answer.body as { code?: unknown } | undefined)?.code },
+        `GET ${route} of wallet-api ${ENV} while ${feature} is off`,
+      ).toEqual({ status: 403, code: 'WalletFeatureDisabled' });
+    }
+  }
+  if (!appOn) await expectHistoryOff(page);
+  return false;
+}
+
+/**
+ * The off position of walletBusinessHistory: a paid wallet on the DEV build shows its Bitcoin history («Received
+ * Bitcoin», whose row opens the Bitcoin page with the txid), no hint about the link, no export and no receipt, and the
+ * page asks wallet-api for no merged history, entry, receipt, export or DFX link.
+ */
+async function expectHistoryOff(page: Page): Promise<void> {
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (['/v1/wallet/history', '/v1/wallet/dfx-link'].some((prefix) => url.pathname.startsWith(prefix))) {
+      requests.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  await newDevWallet(page, 'E2E Bitcoin history wallet');
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  const txid = await payTo(address, 100_000);
+  await mineBlocks(1);
+  await waitForChainTip(await blockCount(), 60_000, ENV);
+  const received = historyRegion(page)
+    .getByRole('button')
+    .filter({ hasText: 'Received Bitcoin' })
+    .filter({ hasText: `+${btc(100_000)}` });
+  await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
+  await expect(page.getByText(LINK_HINT)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
+  await received.click();
+  await expect(page).toHaveURL(/\/wallet\/tx\//);
+  await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(txid, { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download receipt (PDF)', exact: true })).toHaveCount(0);
+  expect(requests, 'requests for the merged history').toEqual([]);
 }
 
 /** The history region of the desk. */

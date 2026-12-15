@@ -218,6 +218,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
+Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the
+wallet-api features it needs, as wallet-api reports them; it runs the function while they are on and proves it
+unreachable otherwise, and never skips.
 The switches they need are set in the environment files of the services, not in the harness: wallet-api's `dev`
 environment has `dfxHistory`, `businessReceipts` and `chainReceipts` on (DFXswiss/wallet-api
 `src/config/environments/dev.ts`; its `loc` environment has them off, which is why these cases do not use the loc

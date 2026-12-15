@@ -14,6 +14,10 @@
  * receipt of a send, a DFX business entry, another account's entry, a reload, a password account, a narrow screen) are
  * in passkey-business-history-cases.spec.ts.
  *
+ * Every case follows the switches it depends on and never skips (followBusinessHistory of fixtures/business-history.ts):
+ * the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and chainReceipts it
+ * needs. While all are on it runs the function; otherwise it proves the function unreachable and ends there.
+ *
  * Owns no route: /wallet and /wallet/tx/:txid are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: nothing in wallet-api or the DFX API. The starting state is a payment from the funding wallet
@@ -31,12 +35,16 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
+  BUSINESS_RECEIPT,
+  CHAIN_RECEIPT,
   COINTRACKING_HEADER,
   download,
   downloadReceipt,
   dfxLinkRow,
   ENV,
   expectLinked,
+  followBusinessHistory,
+  HISTORY,
   historyRegion,
   leaveBuy,
   LINK_HINT,
@@ -75,6 +83,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
     const { txid, row } = await walletWithPayment(page, 'E2E business history wallet');
 
     await openEntry(page, row, 'Received', txid);
@@ -90,6 +99,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('the DFX login of a buy links the DFX account once, without a hint about the link', async ({ page }) => {
     test.setTimeout(720_000);
+    if (!(await followBusinessHistory(page, HISTORY))) return;
     const { walletAccountId, row } = await walletWithPayment(page, 'E2E business link wallet');
 
     // The history offers no button of its own: the grant belongs to the DFX login.
@@ -112,6 +122,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('the entry page downloads the PDF receipt wallet-api renders for the payment', async ({ page }) => {
     test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
     const { txid, row } = await walletWithPayment(page, 'E2E business receipt wallet');
     // The receipt values the payment at a price wallet-api stored; the sync service stores one per run of this job.
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
@@ -128,6 +139,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('both CoinTracking exports of the history hold the payment', async ({ page }) => {
     test.setTimeout(420_000);
+    if (!(await followBusinessHistory(page, BUSINESS_RECEIPT))) return;
     const { txid } = await walletWithPayment(page, 'E2E business export wallet');
     // The exports are in the wallet settings, not on the home page.
     await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
