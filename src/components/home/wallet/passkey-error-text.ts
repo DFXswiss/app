@@ -312,10 +312,34 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // refused. Nothing was queued either way.
   TransactionConfirmationRequired: PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   TransactionConfirmationInvalid: PASSKEY_ERROR_CONFIRMATION_FAILED,
+  // Listed by @dfx.swiss/core 1.0.0-beta.30. Wallet names and settings (wallet-api features walletNames,
+  // walletSettings): a name wallet-api refuses, and the rate limit of the settings route. The wallet list sheet shows
+  // its own text for a name the wallet cannot keep (WalletNameNotSupported, passkey-wallets-sheet.tsx).
+  WalletNameInvalid: PASSKEY_ERROR_WALLET_NAME,
+  WalletNameNotSupported: null,
+  WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350): the app does not offer a speed-up
+  // yet; its own texts come with that change. Until then the general sentence shows and the code goes to the diagnostic.
+  AncestryUnknown: null,
+  FeeRateTooLow: null,
+  OutputAlreadySpent: null,
+  OutputBelowCost: null,
+  OutputNotSpendable: null,
+  ParentConfirmed: null,
+  ParentFeeSufficient: null,
+  ParentIsOutgoingPayment: null,
+  ParentNotFound: null,
+  ParentReplaced: null,
+  PaymentAlreadyConfirmed: null,
+  PaymentNotReplaceable: null,
+  PaymentSpedUp: null,
+  PaymentSpentOnward: null,
+  SpeedUpNotPossible: null,
+  SpeedUpSendsEverything: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.29 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.36 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -493,6 +517,11 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // recognition), before anything is sent.
   'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Added in @dfx.swiss/wallet 1.0.0-beta.36. A name wallet-api cannot keep for this wallet (the wallet list sheet shows
+  // its own text), and the device's checks of a speed-up, which the app does not offer yet.
+  'wallet-name-not-supported': null,
+  'invalid-addresses': null,
+  'speed-up-mismatch': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
