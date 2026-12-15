@@ -16,6 +16,7 @@
   "walletTradePages": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
+  "walletUltraFee": true,
   "walletBtcAmount": true,
   "walletFiatAmount": true,
   "languageFromAccount": true,

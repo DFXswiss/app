@@ -411,6 +411,17 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
   route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
   on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
+- `walletUltraFee` (Ultra, Fast preselected and no Slow on "Check the payment"): when it is off, the fee choice is Fast,
+  Normal and Slow with Normal preselected as before, with Custom as `walletCustomFee` says, and no warning for a high
+  fee. When it is on, the choice is Ultra, Fast (preselected), Normal and Custom. Ultra shows wallet-api's next-block
+  rate (`nextBlock` of `GET fees`, wallet-api feature `nextBlockFee`) and prepares with it as `feeRateSatPerVb`; the app
+  adds no factor of its own. While wallet-api sends no such rate (its feature off, an older wallet-api, no mempool
+  histogram yet, or the fees could not be loaded) Ultra is not shown and Fast stays preselected. A payment prepared at a
+  custom rate whose fee is more than a tenth of the amount, or whose rate is above twice the highest rate offered
+  (Ultra, else Fast) and above 10 sat/vB, shows a warning and can be confirmed only after the box "I have checked the
+  network fee and want to pay it." is ticked; it is never refused for it. Neither position has a route or a request of
+  its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
+  off.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
   is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
   row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
@@ -810,7 +821,7 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (2m9s for the mutation proof alone, run one after another in a 4-CPU work VM)                   |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                             |
 | `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull

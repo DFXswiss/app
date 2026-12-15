@@ -33,9 +33,12 @@ const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate
 type Send = jest.Mock<ReturnType<SendPayment>, Parameters<SendPayment>>;
 
 const btcAmountDefault = FeatureFlags.walletBtcAmount;
+// The fee choice of these cases is the one of the switch walletUltraFee off (Normal preselected).
+const ultraFeeDefault = FeatureFlags.walletUltraFee;
 // The browser's languages (navigator.languages): a decimal keypad shows the separator of the device's region.
 let browserLanguages: string[] = ['en-US'];
 beforeAll(() => {
+  FeatureFlags.walletUltraFee = false;
   Object.defineProperty(navigator, 'languages', { configurable: true, get: () => browserLanguages });
 });
 beforeEach(() => {
@@ -45,6 +48,7 @@ beforeEach(() => {
 });
 afterAll(() => {
   FeatureFlags.walletBtcAmount = btcAmountDefault;
+  FeatureFlags.walletUltraFee = ultraFeeDefault;
   Reflect.deleteProperty(navigator, 'languages');
 });
 
