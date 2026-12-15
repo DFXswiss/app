@@ -1850,4 +1850,17 @@ test.describe('Payment links / routes / invoice', () => {
       await waitForPublicPath(page, '/');
     }
   });
+
+  // Reached from /routes by "Create Invoice", the first Back returns to /routes (with the push it stayed on /invoice).
+  test('/invoice: opened from /routes by Create Invoice, the first Back returns to /routes', async ({ page }) => {
+    const user = await createUser({ tag: 'pl-invoice-back', language: 'EN', kycLevel: 30, completePersonalData: true });
+    await createBuy(user.jwt);
+
+    await openScreen(page, '/routes', user.jwt);
+    await page.locator('button', { hasText: 'Create Invoice' }).click();
+    await waitForPublicPath(page, '/invoice');
+
+    await page.getByRole('button', { name: 'Back' }).click();
+    await waitForPublicPath(page, '/routes');
+  });
 });
