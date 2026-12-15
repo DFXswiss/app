@@ -450,6 +450,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
+  other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
+  "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
@@ -476,7 +484,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  page keeps showing the result
+  of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
+  unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
+  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and

@@ -205,6 +205,7 @@ describe('exactFeatureFlags', () => {
       walletEntryPoints: false,
       walletLiveUpdates: false,
       walletAssetIcons: false,
+      walletOnchainIcon: false,
       fiatBalances: false,
     };
 
@@ -250,6 +251,7 @@ describe('checkedFeatureFlags', () => {
       walletEntryPoints: true,
       walletLiveUpdates: true,
       walletAssetIcons: true,
+      walletOnchainIcon: true,
       fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -290,6 +292,7 @@ describe('checkedFeatureFlags', () => {
       walletEntryPoints: true,
       walletLiveUpdates: true,
       walletAssetIcons: true,
+      walletOnchainIcon: true,
       fiatBalances: false,
     });
     expect(flags).not.toBe(config);
@@ -665,6 +668,7 @@ describe('checkedFeatureFlags', () => {
         walletEntryPoints: true,
         walletLiveUpdates: true,
         walletAssetIcons: true,
+        walletOnchainIcon: true,
         fiatBalances: null,
       },
       'Feature configuration of test does not set fiatBalances to true or false',

@@ -405,7 +405,8 @@ export async function openDesk(
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
 // index 0 is used), and no EVM or Spark row.
 export async function expectBitcoinOnlyRows(page: Page): Promise<void> {
-  const rows = page.locator('li [title]');
+  // The address carries its full value as title; the on-chain chain icon beside the network has a title too.
+  const rows = page.locator('li [title]:not([data-testid="passkey-onchain-icon"])');
   await expect(rows).toHaveCount(1);
   expect(await rows.first().getAttribute('title')).toMatch(BCRT1_ADDRESS);
   await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();

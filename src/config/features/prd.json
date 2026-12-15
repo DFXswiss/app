@@ -34,5 +34,6 @@
   "walletEntryPoints": false,
   "walletLiveUpdates": true,
   "walletAssetIcons": false,
+  "walletOnchainIcon": false,
   "fiatBalances": false
 }

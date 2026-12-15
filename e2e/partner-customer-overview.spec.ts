@@ -154,11 +154,6 @@ async function installSyntheticApi(
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET') seenGets.push(path);
 
-    if (request.method() === 'GET' && path === '/v1/partner/onboardingFee/amounts') {
-      await fulfillJson(route, { amounts: [400, 800, 1200] });
-      return;
-    }
-
     if (request.method() === 'GET' && path === '/v1/partner/customers') {
       await fulfillJson(route, customers.body, customers.status);
       return;
@@ -235,11 +230,11 @@ async function installSyntheticApi(
   return { unexpectedRequests, seenGets };
 }
 
-// The suggested amounts load with their own request; the screenshot waits for them as the last part of the page.
+// The assign form is the top of the screen; the screenshot waits for its amount input.
 async function gotoScreen(page: Page): Promise<void> {
   await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
   await page.waitForLoadState('networkidle');
-  await expect(page.getByRole('group', { name: 'Suggested amounts' })).toBeVisible({ timeout: 20000 });
+  await expect(page.getByLabel('Onboarding fee (CHF)')).toBeVisible({ timeout: 20000 });
 }
 
 function customerItem(page: Page, address: string) {
