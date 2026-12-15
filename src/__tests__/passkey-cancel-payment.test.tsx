@@ -136,8 +136,8 @@ async function settle(): Promise<void> {
   await act(async () => undefined);
 }
 
-async function renderPage(startCancel = false) {
-  const view = render(<PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} startCancel={startCancel} />);
+async function renderPage() {
+  const view = render(<PasskeyTxDetail id={TXID} onBack={jest.fn()} onUnknown={jest.fn()} />);
   await settle();
   return view;
 }
@@ -197,8 +197,11 @@ describe('Cancel payment on the transaction page', () => {
   });
 
   it('Keep payment closes the review at once and releases the prepared cancellation', async () => {
-    await renderPage(true);
-    // Opened from the home screen: the review starts by itself.
+    await renderPage();
+    // The review never starts by itself: the page shows Cancel payment, and the review opens on it.
+    expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
+    expect(mockPrepare).not.toHaveBeenCalled();
+    await openReview();
     expect(screen.getByRole('button', { name: CANCEL_KEEP })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: CANCEL_KEEP }));
     // Closed before the release is answered, so nothing can confirm it any more.
@@ -411,17 +414,18 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.queryAllByRole('button', { name: CANCEL_PAYMENT })).toHaveLength(state === 'failed' ? 1 : 0);
   });
 
-  it('offers nothing with the switch off, also when opened from the home screen', async () => {
+  it('offers nothing with the switch off', async () => {
     flags.walletBitcoinCancel = false;
-    await renderPage(true);
+    await renderPage();
     expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
     expect(mockPrepare).not.toHaveBeenCalled();
   });
 
-  it('opens no review from the home screen when wallet-api says the payment cannot be cancelled', async () => {
+  it('offers no Cancel payment when wallet-api says the payment cannot be cancelled', async () => {
     mockReceiveAccount.mockResolvedValue(account(payment({ cancellable: false })));
-    await renderPage(true);
+    await renderPage();
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
     expect(mockPrepare).not.toHaveBeenCalled();
   });

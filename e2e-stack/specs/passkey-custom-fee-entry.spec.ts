@@ -129,11 +129,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(apply).toBeDisabled();
     }
 
-    // No rate: each stays as typed, is refused on the device, and no prepare reaches wallet-api. 1.5 is the case that
-    // turned into 15 and was prepared at it.
+    // No rate: each stays as typed, is refused on the device, and no prepare reaches wallet-api. 1.5 and 2.5 are rates
+    // in steps of 0.1 now; 2,5 is none in English, whose separator is the point.
     for (const [text, digits] of [
-      ['1.5', '15'],
-      ['2.5', '25'],
       ['2,5', '25'],
       ['1e1', '11'],
       ['-5', '5'],
