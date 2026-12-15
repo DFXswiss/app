@@ -15,7 +15,7 @@
  * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
- * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
+ * confirmation, the payment's history row with wallet-api's status and the transaction page unconfirmed and confirmed; a
  * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
  * passkey-fiat-values.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
@@ -540,23 +540,29 @@ test.describe('Passkey wallet with wallet-api', () => {
     const paid = mempoolTx.vout.filter((output) => output.scriptPubKey.address === destination);
     expect(paid.map((output) => Math.round(output.value * 100_000_000))).toEqual([15_000]);
 
-    // The desk lists the payment with wallet-api's status of it, and its page shows it unconfirmed.
+    // The history shows the payment as one row with wallet-api's status of it (no list of outgoing payments), and its
+    // page shows it unconfirmed.
     await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
-    const outgoing = page.getByTestId('passkey-outgoing');
-    const pending = outgoing.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
-    await reloadUntilShown(page, pending);
-    await expect(pending).toContainText('0.00015');
-    // Once the sync service has seen the broadcast payment in the mempool, it is also in the history, unconfirmed.
-    // The transaction page reads the history first, so from the outgoing list it opens that row.
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
-    await reloadUntilShown(
-      page,
-      history.getByRole('button').filter({ hasText: 'Sent Bitcoin' }).filter({ hasText: 'Unconfirmed' }),
-    );
-    await pending.click();
+    const pending = history.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
+    await reloadUntilShown(page, pending);
+    await expect(pending).toHaveCount(1);
+    await expect(pending).toContainText('0.00015');
+    // Once the sync service has seen the broadcast payment in the mempool, it is also in the chain history, unconfirmed:
+    // the row stays one row, and the transaction page, which reads the history first, opens that entry.
+    await expect(async () => {
+      await pending.click();
+      try {
+        await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 10_000 });
+      } catch (error) {
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await expectDesk(page);
+        throw error;
+      }
+    }).toPass({ timeout: 120_000 });
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -569,13 +575,14 @@ test.describe('Passkey wallet with wallet-api', () => {
     );
     expect(await receivedSats(destination, 1)).toBe(15_000);
 
-    // Confirmed, the payment leaves the outgoing list for the history, and its page says it is confirmed.
+    // Confirmed, the payment's row names no sending state any more, and its page says it is confirmed.
     const confirmed = history
       .getByRole('button')
       .filter({ hasText: 'Sent Bitcoin' })
-      .filter({ hasNotText: 'Unconfirmed' });
+      .filter({ hasNotText: 'Unconfirmed' })
+      .filter({ hasNotText: 'Sent, waiting for confirmation' });
     await reloadUntilShown(page, confirmed);
-    await expect(outgoing).toHaveCount(0);
+    await expect(pending).toHaveCount(0);
     await confirmed.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
@@ -723,7 +730,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       (rows) => rows[0]?.status === 'rejected',
     );
 
-    // On the home page the payment is listed as refused; it never reached the chain, so its page comes from
+    // In the history the payment's row says it was refused; it never reached the chain, so its page comes from
     // wallet-api's outbox, with wallet-api's status and the time it was made.
     // Back in the header of each send step (the region is named after the step's title) leads to the desk.
     for (let step = 0; step < 4 && !(await page.getByRole('button', { name: 'Settings' }).isVisible()); step++) {
@@ -732,7 +739,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     }
     await expectDesk(page);
     const refusedRow = page
-      .getByTestId('passkey-outgoing')
+      .getByRole('region', { name: 'History' })
       .getByRole('button')
       .filter({ hasText: 'Refused by the Bitcoin network' });
     await reloadUntilShown(page, refusedRow);
@@ -1983,6 +1990,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       timeout: 60_000,
     });
     await expect(confirm).toBeDisabled();
+    // One state: the quote's rate as information, but no payment text and no general error next to the message.
+    await expect(sell.locator('.dfx-wallet-rate-metric strong')).toHaveText(/\d.*\/BTC$/);
+    await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
+    await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
 
     // The whole balance: the page lets it through, and wallet-api refuses to prepare it because the fee does not fit.
     // Its sentence shows, the quote keeps its rate (no "Exchange rate —"), and nothing leaves the wallet.

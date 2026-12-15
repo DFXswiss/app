@@ -1891,7 +1891,7 @@
       "id": "home-outgoing",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing",
-      "description": "Payments wallet-api still sends or could not send, on the home page"
+      "description": "Payments wallet-api still sends or could not send, as rows of the history on the home page"
     },
     {
       "id": "tx-sending",
@@ -1903,7 +1903,7 @@
       "id": "home-outgoing-cancel",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel",
-      "description": "A payment wallet-api can cancel, on the home page without Cancel payment: its row opens the transaction page that offers it (walletBitcoinCancel)"
+      "description": "A payment wallet-api can cancel, as its history row on the home page without Cancel payment: the row opens the transaction page that offers it (walletBitcoinCancel)"
     },
     {
       "id": "tx-cancel-review",
@@ -1915,7 +1915,7 @@
       "id": "home-outgoing-cancelling",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling",
-      "description": "A payment being cancelled (Cancelling…) on the home page; a cancelled payment is no longer listed"
+      "description": "A payment being cancelled (Cancelling…) as a row of the history on the home page; a cancelled payment has no row"
     },
     {
       "id": "tx-cancel-preparing",

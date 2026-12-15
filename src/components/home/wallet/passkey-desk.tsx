@@ -35,7 +35,7 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import PasskeyOutgoing, { outgoingOfHistoryRow } from './passkey-outgoing';
+import { historyWithPayments, outgoingOfHistoryRow, shownOutgoing } from './passkey-outgoing';
 import { useLiveVersion } from './passkey-live';
 import {
   DEFAULT_PERIOD,
@@ -118,7 +118,7 @@ import {
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
-import PasskeyBusinessHistory, { useBusinessClient } from './passkey-business-history';
+import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
 import PasskeyWalletPage from './passkey-wallet-page';
@@ -1681,8 +1681,15 @@ export default function PasskeyDesk({
   // A payment of this wallet that wallet-api still sends opens its Bitcoin transaction page by its page id: sending
   // status and, while wallet-api allows it, Cancel payment. The hand-off keeps the merged history's page away from it.
   const openPayment = (id: string) => navigate(walletTxPath(id), { state: { payment: true } });
-  // A row of the history that is a payment of Outgoing payments (a row of the Bitcoin history, or a pending entry of
-  // the merged history) opens that payment's Bitcoin page like its row there; every other row opens its own page.
+  // wallet-api's payments that it still sends or could not send (queued, sent and waiting for a block, being
+  // cancelled, refused by the network, not sent): each is a row of the history, there is no list of its own. The
+  // handbook's history holds its own rows.
+  const paymentsShown: HistoryPayments = {
+    rows: account && !history ? shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing ?? []) : [],
+    pageId: (row) => txPageId(row, opaqueIds),
+  };
+  // A row of the history that is such a payment (its own row, a row of the Bitcoin history, or a pending entry of the
+  // merged history) opens that payment's Bitcoin page; every other row opens its own page.
   const openHistoryRow = (id: string, entry?: BusinessEntry) => {
     const payment =
       entry === undefined || businessPending(entry.state)
@@ -1825,22 +1832,28 @@ export default function PasskeyDesk({
           </div>
         </section>
       )}
-      {account && !history ? (
-        <PasskeyOutgoing
-          unresolved={account.unresolvedPayment ?? undefined}
-          outgoing={account.outgoing ?? []}
-          pageId={(row) => txPageId(row, opaqueIds)}
-          // The payment's Bitcoin page (sending status, Cancel payment), never the merged history's entry of its id.
-          onOpen={openPayment}
-        />
-      ) : null}
       <PasskeyBusinessHistory
         onOpen={openHistoryRow}
         reload={historyReload}
         onShown={setHistoryShown}
+        payments={paymentsShown}
         fallback={
           <PasskeyWalletHistory
-            history={shownHistory}
+            history={
+              shownHistory && {
+                ...shownHistory,
+                items: historyWithPayments(
+                  shownHistory.items,
+                  shownHistory.items.map((tx) => ({
+                    id: txPageId(tx, opaqueIds),
+                    txids: tx.txid ? [tx.txid] : [],
+                  })),
+                  paymentsShown.rows,
+                  paymentsShown.pageId,
+                  t,
+                ),
+              }
+            }
             pageId={(tx) => txPageId(tx, opaqueIds)}
             onOpen={(id) => openHistoryRow(id)}
           />
