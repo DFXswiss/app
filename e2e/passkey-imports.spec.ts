@@ -269,7 +269,10 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
     if (method === 'POST' && confirmBegin) {
       if (state.confirm === 'fail') return fulfillJson(route, refusal(503, 'ChallengeLockBusy'), 503);
-      return fulfillJson(route, deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, DESK_SESSION));
+      return fulfillJson(
+        route,
+        deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, DESK_SESSION),
+      );
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit')) {
       if (state.submit === 'hold') return;
@@ -515,7 +518,9 @@ test.describe('imported wallets (M-03 part B)', () => {
     await reviewPayment(page);
     state.confirm = 'fail';
     await page.getByRole('button', { name: 'Confirm and send' }).click();
-    await expect(page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.')).toBeVisible();
+    await expect(
+      page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.'),
+    ).toBeVisible();
     await shot(page, 'passkey-imports-confirmation-failed.png');
   });
 
