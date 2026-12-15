@@ -286,26 +286,35 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     ).toBe(CANCELLING_TITLE);
   });
 
-  it('cancels a sped-up payment by its live version only while the switch is on', () => {
-    setSpeedUp(true);
-    expect(cancelTxid(original)).toBe('s');
-    expect(cancelTxid({ ...original, currentTxid: 'b' })).toBe('b');
-    expect(cancelTxid({ ...original, currentTxid: undefined } as never)).toBe('b');
-    expect(cancelTxid({ ...original, currentTxid: '' })).toBe('b');
-    setSpeedUp(false);
-    expect(cancelTxid(original)).toBe('b');
-    followWalletConfig(undefined);
-    expect(cancelTxid(original)).toBe('b');
+  // A row wallet-api answers while its switch is off (or an older wallet-api): no `currentTxid`, `replacementKind`,
+  // `parentTxid` or `speedUp`.
+  const plain = { ...payment('b', 'broadcast'), replacesTxid: null };
+  const plainReplacement = { ...payment('s', 'broadcast'), replacesTxid: 'b' };
+
+  it('cancels a sped-up payment by its live version, read from the row whatever the last config read says', () => {
+    for (const read of [() => setSpeedUp(true), () => setSpeedUp(false), () => followWalletConfig(undefined)]) {
+      read();
+      expect(cancelTxid(original)).toBe('s');
+      expect(cancelTxid({ ...original, currentTxid: 'b' })).toBe('b');
+      expect(cancelTxid({ ...original, currentTxid: '' })).toBe('b');
+      // A row without the field (wallet-api's switch off): the payment's own txid, as on develop.
+      expect(cancelTxid(plain as never)).toBe('b');
+    }
   });
 
-  it('changes no title with the switch off, absent or before a config was read', () => {
-    setSpeedUp(false);
-    expect(outgoingTitle(original)).toBe('Sent, waiting for confirmation');
-    expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Cancelled');
-    followWalletConfig({ families: { bitcoin: true }, features: {} } as never);
-    expect(outgoingTitle(original)).toBe('Sent, waiting for confirmation');
-    followWalletConfig(undefined);
-    expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Cancelled');
+  it('reads the titles from the row: a switch off, absent or a failed read re-labels nothing', () => {
+    for (const read of [
+      () => setSpeedUp(false),
+      () => followWalletConfig({ families: { bitcoin: true }, features: {} } as never),
+      () => followWalletConfig(undefined),
+    ]) {
+      read();
+      expect(outgoingTitle(original)).toBe(SPEEDING_UP_TITLE);
+      expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Confirmed');
+      // The rows of wallet-api with its switch off read as on develop.
+      expect(outgoingTitle(plain as never)).toBe('Sent, waiting for confirmation');
+      expect(outgoingTitle({ ...plain, status: 'replaced' } as never)).toBe('Cancelled');
+    }
   });
 
   it('lists a sped-up payment once and a child not at all', () => {
@@ -323,17 +332,21 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     const { merged } = renderHistory([chainRow('s', true), chainRow('old', false)], [original, speedUp] as Payment[]);
     expect(merged).toHaveLength(2);
     expect(merged[0]).toMatchObject({ txid: 's', pending: true, pendingLabel: SPEEDING_UP_TITLE });
-    // With the switch off the faster version is no version of the payment: the payment keeps a row of its own.
-    setSpeedUp(false);
-    expect(
+    // A failed or off config read changes nothing of rows already answered: still one row.
+    const merge = (rows: unknown[]) =>
       historyWithPayments(
         [chainRow('s', true)],
         [{ id: 's', txids: ['s'] }],
-        shownOutgoing(undefined, [original, speedUp] as never),
+        shownOutgoing(undefined, rows as never),
         byTxid as never,
         t,
-      ),
-    ).toHaveLength(2);
+      );
+    setSpeedUp(false);
+    expect(merge([original, speedUp])).toHaveLength(1);
+    followWalletConfig(undefined);
+    expect(merge([original, speedUp])).toHaveLength(1);
+    // Rows of wallet-api with its switch off: the replacement is a cancellation, the payment keeps a row of its own.
+    expect(merge([plain, plainReplacement])).toHaveLength(2);
   });
 
   it('opens the payment for a history row of its faster version, by page id or chain transaction', () => {
@@ -352,10 +365,14 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(outgoingOfHistoryRow(undefined, [original, child], page, 'page-k', ['k'])).toBeUndefined();
   });
 
-  it('opens nothing for a faster version with the switch off: its row is a replacement as before', () => {
+  it('opens the payment for its faster version whatever the last config read says, and nothing for rows without the fields', () => {
     setSpeedUp(false);
-    expect(outgoingOfHistoryRow(undefined, [original, speedUp], page, 'page-s')).toBeUndefined();
-    expect(outgoingOfHistoryRow(undefined, [original], page, 'entry', ['s'])).toBeUndefined();
+    expect(outgoingOfHistoryRow(undefined, [original, speedUp], page, 'page-s')?.txid).toBe('b');
+    followWalletConfig(undefined);
+    expect(outgoingOfHistoryRow(undefined, [original], page, 'entry', ['s'])?.txid).toBe('b');
+    // wallet-api's switch off: the replacement is a cancellation as on develop and names no payment.
+    expect(outgoingOfHistoryRow(undefined, [plain, plainReplacement] as never, page, 'page-s')).toBeUndefined();
+    expect(outgoingOfHistoryRow(undefined, [plain] as never, page, 'entry', ['s'])).toBeUndefined();
   });
 
   it('hands a pending incoming or self entry of the merged history to its Bitcoin row, only with the switch on', () => {

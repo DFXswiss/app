@@ -85,6 +85,7 @@ import {
   PASSKEY_ERROR_FALLBACK,
   speedUpErrorMessage,
 } from '../components/home/wallet/passkey-error-text';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeySpeedUp, {
@@ -977,6 +978,49 @@ describe('the states of a speed-up on the transaction page', () => {
     }
   });
 
+  // Every figure and date of the page from one version: the faster one while it waits or is in a block.
+  it('takes headline, fee, total, date, block height and transaction ID from the faster version', async () => {
+    const pendingAnswer = account(
+      [outRow(P, false)],
+      [payment({ currentTxid: S, speedUp: { possible: true } }), faster()],
+    );
+    mockReceiveAccount.mockResolvedValue(pendingAnswer);
+    let view = await renderPage(P);
+    const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
+    expect(screen.getAllByText('-0.0004141 BTC').length).toBeGreaterThan(0);
+    expect(screen.queryByText('-0.00040282 BTC')).not.toBeInTheDocument();
+    expect(value('Network fee')).toBe('0.0000141 BTC');
+    expect(value('Total')).toBe('0.0004141 BTC');
+    expect(value('Date')).toBe('Not yet in a block');
+    expect(screen.getAllByText(S).length).toBeGreaterThan(0);
+    view.unmount();
+
+    // In a block, without a chain row in the answer: the faster version's outbox row gives date and block height.
+    const confirmedAt = '2026-12-15T01:00:00.000Z';
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [],
+        [
+          payment({ status: 'replaced', currentTxid: S }),
+          faster({ status: 'confirmed', confirmedAt, blockHeight: 121 }),
+        ],
+      ),
+    );
+    view = await renderPage(P);
+    expect(screen.getAllByText('-0.0004141 BTC').length).toBeGreaterThan(0);
+    expect(value('Date')).toBe(new Date(confirmedAt).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }));
+    expect(value('Block height')).toBe('121');
+    view.unmount();
+
+    // The payment itself won: its own figures, as before.
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(P, true)], [payment({ status: 'confirmed' }), faster({ status: 'rejected' })]),
+    );
+    await renderPage(P);
+    expect(screen.getAllByText('-0.00040282 BTC').length).toBeGreaterThan(0);
+    expect(value('Network fee')).toBe('0.00000282 BTC');
+  });
+
   it('finds the payment of the live version by its currentTxid when the faster row is not in the answer', async () => {
     mockReceiveAccount.mockResolvedValue(account([outRow(S, false, 1_410)], [payment({ currentTxid: S })]));
     await renderPage(S);
@@ -1158,9 +1202,18 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
     lagging.unmount();
 
-    // wallet-api's switch off: the page is as before the speed-up, a payment like any other.
+    // wallet-api's switch off: its rows carry none of the speed-up's fields, and the page is as before the speed-up, a
+    // payment like any other.
     mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: false }));
-    mockReceiveAccount.mockResolvedValue(account([incoming], [{ ...child, status: 'broadcast' }]));
+    const plainChild = {
+      ...child,
+      status: 'broadcast' as const,
+      parentTxid: undefined,
+      currentTxid: undefined,
+      replacementKind: undefined,
+      speedUp: undefined,
+    };
+    mockReceiveAccount.mockResolvedValue(account([incoming], [plainChild]));
     await renderPage(CHILD);
     expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent('Sent to yourself');
     expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
@@ -1460,7 +1513,87 @@ describe('the entry of a payment with a speed-up', () => {
     followWalletConfig(speedUpConfig({ bitcoinSpeedUp: true }) as never);
     expect(outgoingRow(faster())).toMatchObject({ direction: 'outgoing', netAmount: -41_410 });
     expect(outgoingRow(payment({ parentTxid: PARENT }))).toMatchObject({ direction: 'self', netAmount: -282 });
+    // The row decides, not the last config read; a replacement without `replacementKind` (wallet-api's switch off) is
+    // a cancellation that pays the wallet itself, as on develop.
     followWalletConfig(speedUpConfig({ bitcoinSpeedUp: false }) as never);
-    expect(outgoingRow(faster())).toMatchObject({ direction: 'self', netAmount: -1_410 });
+    expect(outgoingRow(faster())).toMatchObject({ direction: 'outgoing', netAmount: -41_410 });
+    expect(outgoingRow(faster({ replacementKind: undefined }))).toMatchObject({ direction: 'self', netAmount: -1_410 });
+  });
+});
+
+// A config read of wallet-api, failed, late or cancelled, never changes how a shown answer is read: the rows say what
+// they are by their own fields (passkey-speed-up-state.ts). The read only switches what is offered.
+describe('a config read never re-labels a shown answer', () => {
+  const confirmedSpeedUp = () =>
+    account(
+      [outRow(S, true, 1_410)],
+      [payment({ status: 'replaced', currentTxid: S, speedUp: undefined }), faster({ status: 'confirmed' })],
+    );
+  const deferredConfig = () => {
+    let resolve: (value: unknown) => void = () => undefined;
+    let reject: (error: unknown) => void = () => undefined;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it('keeps a confirmed speed-up after a failed refresh that followed a successful read', async () => {
+    mockReceiveAccount.mockResolvedValue(confirmedSpeedUp());
+    await renderPage(P);
+    const shown = () => {
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+      expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.spedUp);
+      expect(screen.getAllByText('Network fee')[0].nextSibling?.textContent).toBe('0.0000141 BTC');
+      expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
+    };
+    shown();
+    mockGetConfig.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(speedUpEnabled()).toBe(false);
+    shown();
+  });
+
+  it('keeps «Speeding up…» and the live version, and takes only the offer away, after a failed refresh', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(S, false, 1_410)], [payment({ currentTxid: S, speedUp: { possible: true } }), faster()]),
+    );
+    await renderPage(P);
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    mockGetConfig.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    await settle();
+    // The offer goes; the rows stay as they were read.
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(SPEEDING_UP_TITLE);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.pending);
+    expect(screen.getAllByText('Network fee')[0].nextSibling?.textContent).toBe('0.0000141 BTC');
+  });
+
+  it('lets neither the late answer nor the failure of a cancelled read set the switch', async () => {
+    for (const settleOld of ['resolve', 'reject'] as const) {
+      const old = deferredConfig();
+      mockGetConfig.mockReset();
+      mockGetConfig.mockReturnValueOnce(old.promise);
+      mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: true }));
+      mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
+      const view = render(<PasskeyTxDetail id={P} onBack={jest.fn()} onUnknown={jest.fn()} />);
+      await settle();
+      // A live event starts a newer read before the first one answered: the first one is cancelled.
+      await act(async () => publishLiveVersion());
+      await settle();
+      expect(speedUpEnabled()).toBe(true);
+      expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+      await act(async () => {
+        if (settleOld === 'resolve') old.resolve(speedUpConfig({ bitcoinSpeedUp: false }));
+        else old.reject(new Error('late failure'));
+      });
+      await settle();
+      expect(speedUpEnabled()).toBe(true);
+      expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+      view.unmount();
+    }
   });
 });

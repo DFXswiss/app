@@ -31,7 +31,7 @@ export function outgoingTitle(row: WalletBitcoinOutgoing): string {
 }
 
 function spedUp(row: WalletBitcoinOutgoing): boolean {
-  return speedUpEnabled() && typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
+  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
 }
 
 // Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the
@@ -40,12 +40,12 @@ export function offersCancel(row: WalletBitcoinOutgoing): boolean {
   return FeatureFlags.walletBitcoinCancel && row.cancellable === true;
 }
 
-// The txid Cancel payment asks wallet-api to cancel. With wallet-api's bitcoinSpeedUp on, a payment that was sped up is
-// cancelled by its live version (`currentTxid` of its row, wallet-api#172): the cancellation spends every input of that
-// version and its proof binds `replacesTxid` to the requested txid. Otherwise (switch off or absent, or no other live
-// version) the payment's own txid, as before.
+// The txid Cancel payment asks wallet-api to cancel. A payment that was sped up is cancelled by its live version
+// (`currentTxid` of its row, which wallet-api sends only while its bitcoinSpeedUp is on, wallet-api#172): the
+// cancellation spends every input of that version and its proof binds `replacesTxid` to the requested txid. A row
+// without it names the payment's own txid, as before.
 export function cancelTxid(row: WalletBitcoinOutgoing): string {
-  return speedUpEnabled() && typeof row.currentTxid === 'string' && row.currentTxid !== '' ? row.currentTxid : row.txid;
+  return typeof row.currentTxid === 'string' && row.currentTxid !== '' ? row.currentTxid : row.txid;
 }
 
 // A payment whose cancelling replacement is in a block (wallet-api's status `replaced`, or its cancellation `cancelled`):

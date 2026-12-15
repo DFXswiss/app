@@ -366,16 +366,24 @@ describe('Cancel payment on the transaction page', () => {
       expect(mockReceiveAccount.mock.calls.length).toBe(reads);
     });
 
-    it("cancels the payment's own txid while wallet-api's switch is off or absent, as before", async () => {
+    it("cancels the payment's own txid for a row without a live version (wallet-api's switch off), as before", async () => {
       for (const features of [{ bitcoinSpeedUp: false }, undefined]) {
         mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, ...(features ? { features } : {}) });
-        mockReceiveAccount.mockResolvedValue(spedUp(LIVE));
+        mockReceiveAccount.mockResolvedValue(account(payment()));
         const view = await renderPage();
         await openReview();
         expect(mockPrepare).toHaveBeenLastCalledWith(TXID);
         view.unmount();
         await settle();
       }
+    });
+
+    it('cancels the live version a row names, whatever the last config read says', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockReceiveAccount.mockResolvedValue(spedUp(LIVE));
+      await renderPage();
+      await openReview();
+      expect(mockPrepare).toHaveBeenLastCalledWith(LIVE);
     });
   });
 

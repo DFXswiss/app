@@ -37,7 +37,6 @@ import {
   SPEED_UP,
   SPEED_UP_TEXTS,
   SPEEDING_UP_TITLE,
-  speedUpEnabled,
   speedUpOf,
   speedUpReasonText,
   useSpeedUpEnabled,
@@ -269,13 +268,15 @@ export default function PasskeyTxDetail({
     );
     (async () => {
       const api = walletApiRef.current;
-      // wallet-api's switches decide (bitcoinSpeedUp): a failed read switches the speed-up off, as without the feature.
+      // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of this run switches the offer off, as
+      // without the feature. A run that was cancelled meanwhile (a newer one started) leaves it as it is. No read changes
+      // how a shown answer is read (passkey-speed-up-state.ts).
       const config = await api.getConfig().catch((error: unknown) => {
-        followWalletConfig(undefined);
+        if (!cancelled) followWalletConfig(undefined);
         throw error;
       });
-      followWalletConfig(config);
       if (cancelled) return;
+      followWalletConfig(config);
       const opaque = opaqueTxLinks(config);
       if (opaque && !isHistoryId(id)) {
         onUnknownRef.current();
@@ -302,7 +303,7 @@ export default function PasskeyTxDetail({
           payments.find((candidate) => matches(candidate, id, opaque)),
           payments,
         ) ??
-        (speedUpEnabled() && row
+        (row
           ? payments.find(
               (candidate) =>
                 !candidate.replacesTxid &&
@@ -362,8 +363,16 @@ export default function PasskeyTxDetail({
   // cancellation decides, as before). A chain row in a block names the version that won.
   const cancelling = payment?.cancellation?.state === 'pending' || payment?.cancellation?.state === 'cancelled';
   const speedUp = cancelling ? undefined : speedUpOf(payment, payments, row?.confirmed ? row.txid : undefined);
-  // The child that pays for an incoming transaction shown here (not for a payment of the account).
   const history = view.status === 'found' ? view.history : [];
+  // With a faster version on its way or in a block, every figure and date of the page is that version's (the version
+  // that counts): its chain row when the history holds it, else its outbox row. Headline, network fee, total, date,
+  // block height and transaction ID then belong to one transaction; the cards below show both.
+  const liveVersion =
+    speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : undefined;
+  const shownRow = liveVersion
+    ? (history.find((candidate) => candidate.txid === liveVersion.txid) ?? outgoingRow(liveVersion))
+    : row;
+  // The child that pays for an incoming transaction shown here (not for a payment of the account).
   // A child is in a block once its chain row is (wallet-api's outbox may lag behind it); its height is the chain row's,
   // else the outbox row's.
   const foundChild = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments) : undefined;
@@ -385,8 +394,8 @@ export default function PasskeyTxDetail({
       ? childOwnText(childOutcome(parent, ownChild.state, row.height ?? ownChild.child.blockHeight), ownChild.state)
       : undefined;
   const entry =
-    view.status === 'found'
-      ? { row: view.row, ...entryStatus(view.row, view.payment, view.sending, speedUp?.state) }
+    view.status === 'found' && shownRow
+      ? { row: shownRow, ...entryStatus(view.row, view.payment, view.sending, speedUp?.state) }
       : undefined;
   const waiting = entry !== undefined && (!entry.over || child?.state === 'pending');
   useEffect(() => {
@@ -436,12 +445,9 @@ export default function PasskeyTxDetail({
       : undefined;
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
   // With a faster version on its way or in a block, the fee is the one of that version: the fee really paid.
-  const paid =
-    payment && speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp')
-      ? { ...payment, fee: speedUp.replacement.fee }
-      : payment;
-  const amounts = view.status === 'found' ? txAmounts(view.row, paid) : undefined;
-  const recipients = view.status === 'found' ? txRecipients(view.row, paid) : [];
+  const paid = payment && liveVersion ? { ...payment, fee: liveVersion.fee } : payment;
+  const amounts = shownRow ? txAmounts(shownRow, paid) : undefined;
+  const recipients = shownRow ? txRecipients(shownRow, paid) : [];
   // One shown state of the cancellation for the note and both transaction cards: a chain row of the payment in a block
   // means the payment won (`confirmedFirst`), also while wallet-api's outbox still says the cancellation waits.
   const lagging = view.status === 'found' && view.row.confirmed && payment?.cancellation?.state === 'pending';

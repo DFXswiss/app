@@ -631,13 +631,15 @@ export default function PasskeyDesk({
 
   async function loadAccount(session: OpenPasskey, attempt: number, newest: () => boolean): Promise<void> {
     const api = walletApiRef.current;
-    // wallet-api's switches decide (bitcoinSpeedUp): a failed read switches the speed-up off, as without the feature.
+    // wallet-api's switch bitcoinSpeedUp decides what is offered: a failed read of the newest load switches the offer
+    // off, as without the feature; an older load answering late leaves it as it is. No read changes how shown rows are
+    // read (passkey-speed-up-state.ts).
     const config = await api.getConfig().catch((error: unknown) => {
-      followWalletConfig(undefined);
+      if (newest() && isLive(session)) followWalletConfig(undefined);
       throw error;
     });
-    followWalletConfig(config);
     if (!newest() || !isLive(session)) return;
+    followWalletConfig(config);
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));

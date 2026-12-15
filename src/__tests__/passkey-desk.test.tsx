@@ -1396,6 +1396,85 @@ describe('PasskeyDesk', () => {
     }
   });
 
+  // A config read, failed or answering for a load that is no longer the newest, never changes how the shown rows are
+  // read: they say what they are by their own fields. The read only switches what is offered.
+  it('keeps a sped-up payment one «Speeding up…» row after a failed refresh of the config', async () => {
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true },
+    });
+    const original = {
+      txid: 'b1',
+      prepareId: 'prep-b1',
+      status: 'broadcast',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:00:01.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: null,
+      speedUp: { possible: true },
+      replacementKind: null,
+      currentTxid: 's1',
+      parentTxid: null,
+    };
+    const faster = { ...original, txid: 's1', fee: 1410, replacesTxid: 'b1', replacementKind: 'speedUp' };
+    mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      outgoing: [original, faster],
+    }));
+    try {
+      open();
+      await renderDesk();
+      expect(await screen.findAllByText('Speeding up…')).toHaveLength(1);
+      mockGetConfig.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(speedUpEnabled()).toBe(false));
+      expect(screen.getAllByText('Speeding up…')).toHaveLength(1);
+      expect(screen.queryByText('Sent, waiting for confirmation')).not.toBeInTheDocument();
+    } finally {
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
+  it.each(['resolve', 'reject'] as const)(
+    'lets a config read of a session that is gone set nothing (%s)',
+    async (end) => {
+      followWalletConfig({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { bitcoinSpeedUp: true },
+      } as Parameters<typeof followWalletConfig>[0]);
+      let resolve: (value: unknown) => void = () => undefined;
+      let reject: (error: unknown) => void = () => undefined;
+      mockGetConfig.mockReturnValueOnce(
+        new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        }),
+      );
+      try {
+        open();
+        await renderDesk();
+        await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+        // The wallet is locked while the read is on its way: its answer belongs to no shown wallet.
+        await act(async () => setOpenPasskey(undefined));
+        await act(async () => {
+          if (end === 'resolve') resolve({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+          else reject(new Error('late failure'));
+        });
+        expect(speedUpEnabled()).toBe(true);
+      } finally {
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
+
   it('opens a payment wallet-api calls cancellable on its transaction page, with no Cancel payment at home', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
     (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;

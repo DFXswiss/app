@@ -108,7 +108,7 @@ describe("wallet-api's switch bitcoinSpeedUp", () => {
 });
 
 describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
-  it('tells speed-ups, cancellations and children apart only with the switch on', () => {
+  it('tells speed-ups, cancellations and children apart by the row alone, whatever the last config read says', () => {
     setSpeedUp(true);
     const faster = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
     const cancel = row({ txid: S1, replacesTxid: P, replacementKind: 'cancel' });
@@ -123,10 +123,19 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     expect(isChildRow(row({ txid: S1, replacesTxid: P, parentTxid: P }))).toBe(false);
     expect(isCancellationRow(row())).toBe(false);
 
-    setSpeedUp(false);
-    // With the switch off every replacement is a cancellation, as before, and there is no child.
-    expect([isSpeedUpRow(faster), isCancellationRow(faster)]).toEqual([false, true]);
-    expect(isChildRow(child)).toBe(false);
+    // A failed or off read re-labels nothing of an answer already read.
+    for (const read of [() => setSpeedUp(false), () => followWalletConfig(undefined)]) {
+      read();
+      expect([isSpeedUpRow(faster), isCancellationRow(faster)]).toEqual([true, false]);
+      expect(isChildRow(child)).toBe(true);
+    }
+    // wallet-api with its switch off sends no `replacementKind` or `parentTxid`: every replacement is a cancellation and
+    // there is no child, as on develop.
+    expect([isSpeedUpRow(legacyCancel), isCancellationRow(legacyCancel), isChildRow(row())]).toEqual([
+      false,
+      true,
+      false,
+    ]);
   });
 
   it('offers Speed up only on wallet-api’s word and with the switch on', () => {
@@ -217,14 +226,18 @@ describe('the state of a speed-up', () => {
     expect(speedUpOf(row(), [speedUp(S1, 'replaced', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
   });
 
-  it('is none for a payment without one, for a replacement, or with the switch off', () => {
+  it('is none for a payment without one or for a replacement, and the same after an off or failed read', () => {
     expect(speedUpOf(undefined, [])).toBeUndefined();
     expect(speedUpOf(row(), [row()])).toBeUndefined();
     const faster = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
     expect(speedUpOf(faster, [faster])).toBeUndefined();
     expect(speedUpOf(row(), [{ ...faster, replacesTxid: S2 }])).toBeUndefined();
     setSpeedUp(false);
-    expect(speedUpOf(row(), [faster])).toBeUndefined();
+    expect(speedUpOf(row(), [faster])?.state).toBe('pending');
+    followWalletConfig(undefined);
+    expect(speedUpOf(row(), [faster])?.state).toBe('pending');
+    // A replacement without `replacementKind` (wallet-api's switch off) is a cancellation: no speed-up.
+    expect(speedUpOf(row(), [{ ...faster, replacementKind: undefined }])).toBeUndefined();
   });
 
   it('stands a faster version for its payment', () => {
@@ -241,8 +254,9 @@ describe('the state of a speed-up', () => {
     expect(speedingUp(row({ currentTxid: P }))).toBe(false);
     expect(speedingUp(row())).toBe(false);
     expect(speedingUp(row({ currentTxid: S1, status: 'replaced' }))).toBe(false);
+    // The row decides, not the last config read.
     setSpeedUp(false);
-    expect(speedingUp(row({ currentTxid: S1 }))).toBe(false);
+    expect(speedingUp(row({ currentTxid: S1 }))).toBe(true);
   });
 });
 
@@ -330,10 +344,10 @@ describe('the child of an incoming payment', () => {
     expect(CHILD_OWN_TEXTS.confirmed).not.toMatch(/sped up an incoming/);
   });
 
-  it('is none without a child of that parent or with the switch off', () => {
+  it('is none without a child of that parent, and read from the rows whatever the last config read says', () => {
     expect(childOf(P, [row()])).toBeUndefined();
     expect(childOf(S2, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
     setSpeedUp(false);
-    expect(childOf(P, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
+    expect(childOf(P, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])?.state).toBe('pending');
   });
 });

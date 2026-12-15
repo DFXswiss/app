@@ -20,9 +20,19 @@ import {
 // Speed up an unconfirmed transaction of the passkey wallet (wallet-api's switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172):
 // what the account answer says about it. The app has no switch of its own (the owner's rule of 2026-12-15, a declared
 // deviation of DFXswiss/app#2030 from "Feature configuration"): it follows `features.bitcoinSpeedUp` of wallet-api's
-// `GET /v1/wallet/config`. While that is off,
-// absent, not read yet or its read failed, every function here answers as if wallet-api had sent nothing of the speed-up,
-// so nothing existing changes.
+// `GET /v1/wallet/config`.
+//
+// Two things are kept apart. How a row is READ (titles, speed-up or cancellation, the faster version of a payment, fee
+// and total, the txid Cancel payment names, the child of an incoming payment, the sentences) follows only the row's own
+// fields: wallet-api sends `replacementKind`, `currentTxid`, `parentTxid` and `speedUp` only while its switch is on, so a
+// row without them reads exactly as on develop (a row with `replacesTxid` and no `replacementKind` is a cancellation),
+// and no config read, failed, late or cancelled, changes how an answer already shown is read. What is OFFERED (the Speed
+// up button, the reason instead of it, the review and its requests, the hand-off of a pending incoming entry to its
+// Bitcoin page) follows the switch as the last config read says: off until one is read, and off after a failed read.
+//
+// This module derives what wallet-api does not answer yet (a declared deviation from "Where the logic lives", follow-up
+// in DFXswiss/wallet-api): which version of a sped-up payment won (`speedUpOf`, reconciling the chain view with a lagging
+// outbox) and what a child and its incoming payment did together (`childOf`, `childOutcome`, by block heights).
 
 // The state of the switch in the last config the app read; off until one is read.
 let speedUpOn = false;
@@ -171,9 +181,10 @@ export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
 
 type Row = Pick<WalletBitcoinOutgoing, 'replacesTxid' | 'replacementKind' | 'parentTxid'>;
 
-// A replacement that speeds its payment up: still a payment to the recipient, never a payment to the wallet itself.
+// A replacement that speeds its payment up: still a payment to the recipient, never a payment to the wallet itself. Read
+// from the row alone (`replacementKind` comes only while wallet-api's switch is on).
 export function isSpeedUpRow(row: Row): boolean {
-  return speedUpOn && Boolean(row.replacesTxid) && row.replacementKind === 'speedUp';
+  return Boolean(row.replacesTxid) && row.replacementKind === 'speedUp';
 }
 
 // A replacement that cancels its payment (today's behaviour): every replacement but a speed-up.
@@ -181,9 +192,10 @@ export function isCancellationRow(row: Row): boolean {
   return Boolean(row.replacesTxid) && !isSpeedUpRow(row);
 }
 
-// A child that pays for an incoming transaction: one transfer to the wallet itself that costs its fee.
+// A child that pays for an incoming transaction: one transfer to the wallet itself that costs its fee. Read from the row
+// alone (`parentTxid` comes only while wallet-api's switch is on).
 export function isChildRow(row: Row): boolean {
-  return speedUpOn && !row.replacesTxid && typeof row.parentTxid === 'string' && row.parentTxid !== '';
+  return !row.replacesTxid && typeof row.parentTxid === 'string' && row.parentTxid !== '';
 }
 
 // Whether the page offers Speed up for a row: wallet-api's switch, and its answer that it is possible now.
@@ -273,5 +285,5 @@ export function childState(child: Pick<WalletBitcoinOutgoing, 'status'>): ChildS
 // Whether a payment wallet-api still sends has a faster version on its way: wallet-api names its live version
 // (`currentTxid`), which is another transaction than the payment while a speed-up is queued or broadcast.
 export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
-  return speedUpOn && typeof row.currentTxid === 'string' && row.currentTxid !== row.txid && OPEN.includes(row.status);
+  return typeof row.currentTxid === 'string' && row.currentTxid !== row.txid && OPEN.includes(row.status);
 }
