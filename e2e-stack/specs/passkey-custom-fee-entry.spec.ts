@@ -1,7 +1,7 @@
 /**
  * What the Custom fee field of the passkey wallet takes, against the real wallet-api (switch `walletCustomFee` of the
  * app, followed in the switch set of the run; wallet-api's feature `customFeeRate`): only a number of sat/vB in steps of
- * 0.1 names a rate (1.5 is the rate 1.5). A comma in English (2,5), an exponent (1e1), a sign, letters, digits of
+ * 0.1 from the relay minimum 0.1 names a rate (1.5 is the rate 1.5; #2015). A comma in English (2,5), an exponent (1e1), a sign, letters, digits of
  * another script, inner spaces and 0 stay in the field as typed and are refused on the device with the bounds it checks;
  * none of them is turned into the number its digits make, and none reaches wallet-api. Spaces around a number are no
  * part of it. Before the fix of this case the field dropped every character but digits, so 1.5 became the rate 15 and

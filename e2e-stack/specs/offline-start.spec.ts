@@ -40,6 +40,7 @@ import { expect, test } from './fixtures';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import {
   allowHostedNames,
+  controlledByWorker,
   ensureLocalBuildPage,
   featurePair,
   HOSTED_RESOLVER_ARGS,
@@ -52,19 +53,6 @@ import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from '.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const LOGIN_FORM = 'Log in with your passkey';
-
-/** Waits until the app-shell worker of `origin` is active and controls the page (after a reload under it). */
-async function controlledByWorker(page: Page, origin: string): Promise<void> {
-  await expect
-    .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
-      timeout: 30_000,
-    })
-    .toBe(`${origin}/service-worker.js`);
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null), { timeout: 30_000 })
-    .toBe(`${origin}/service-worker.js`);
-}
 
 /** Records the answers of the DFX API to the start loads from now on: path and status. */
 function recordStartLoads(page: Page): { path: string; status: number }[] {

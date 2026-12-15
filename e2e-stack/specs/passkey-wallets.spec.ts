@@ -58,11 +58,13 @@ import {
 } from './fixtures/bip84';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import {
+  accountSeedImports,
   accountWallets,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
   newWallet,
   openWallets,
+  seedImportAddresses,
   submitAdd,
   walletAddresses,
   walletRow,
@@ -345,18 +347,26 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await sheet.getByRole('button', { name: 'Add wallet' }).click();
     await expect(sheet.getByRole('alert')).toHaveText('Enter 12, 15, 18, 21 or 24 recovery words.');
     expect(await accountWallets(walletAccountId)).toEqual([]);
+    expect(await accountSeedImports(walletAccountId)).toEqual([]);
 
     await sheet.getByLabel('Recovery words').fill(mnemonic);
     await submitAdd(page);
     await expect(walletRow(page, 'Paper wallet')).toBeVisible();
 
+    // The words are an import (ImportedWallets.add of @dfx.swiss/wallet): a ciphertext with four account descriptors.
     const [stored] = await waitFor(
       'the recovery-words wallet',
-      () => accountWallets(walletAccountId),
-      (r) => r.length === 1,
+      () => accountSeedImports(walletAccountId),
+      (r) => r.length === 1 && r[0].descriptors === 4,
     );
-    expect(stored.kind).toBe('seed');
-    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    expect(stored.purpose).toBe('imported-seed');
+    expect(await accountWallets(walletAccountId)).toEqual([]);
+    const firstAddress = regtestReceiveAddress(mnemonic, 0);
+    await waitFor(
+      "the words' first receive address to be watched",
+      () => seedImportAddresses(stored.id),
+      (addresses) => addresses.includes(firstAddress),
+    );
     expect(sent.filter((request) => request.includes(mnemonic))).toEqual([]);
     expect(sent.filter((request) => request.includes(eleven))).toEqual([]);
     // The name of recovery words is encrypted with them on wallet-api, never kept on this device.

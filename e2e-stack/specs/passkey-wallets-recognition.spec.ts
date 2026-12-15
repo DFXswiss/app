@@ -42,12 +42,14 @@ import {
   withDescriptorChecksum,
 } from './fixtures/bip84';
 import {
+  accountSeedImports,
   accountWallets,
   carries,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
   newWallet,
   openWallets,
+  seedImportAddresses,
   submitAdd,
   walletAddresses,
   walletRow,
@@ -361,14 +363,21 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await submitAdd(page);
     await expect(walletRow(page, 'Paper wallet')).toBeVisible();
 
+    // The words are an import (ImportedWallets.add of @dfx.swiss/wallet): a ciphertext with four account descriptors.
     const [stored] = await waitFor(
       'the recovery-words wallet',
-      () => accountWallets(walletAccountId),
-      (r) => r.length === 1,
+      () => accountSeedImports(walletAccountId),
+      (r) => r.length === 1 && r[0].descriptors === 4,
     );
-    expect(stored.kind).toBe('seed');
+    expect(stored.purpose).toBe('imported-seed');
+    expect(await accountWallets(walletAccountId)).toEqual([]);
     // wallet-api watches the words' BIP-84 account: its first receive address is the one computed here.
-    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    const firstAddress = regtestReceiveAddress(mnemonic, 0);
+    await waitFor(
+      "the words' first receive address to be watched",
+      () => seedImportAddresses(stored.id),
+      (addresses) => addresses.includes(firstAddress),
+    );
     expect(
       sent.filter((request) => carries(request, mnemonic)),
       'a request carried the recovery words',

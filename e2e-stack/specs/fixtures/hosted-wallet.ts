@@ -113,6 +113,22 @@ export async function openWalletAt(page: Page, origin: string): Promise<void> {
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
 
+/**
+ * Waits until the app-shell worker of `origin` (switch pwaAppShell) is active, reloads, and waits until it controls the
+ * page: the next load runs under the worker, as an offline start does.
+ */
+export async function controlledByWorker(page: Page, origin: string): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
+      timeout: 30_000,
+    })
+    .toBe(`${origin}/service-worker.js`);
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null), { timeout: 30_000 })
+    .toBe(`${origin}/service-worker.js`);
+}
+
 /** A wallet-api ceremony answer seen by the page: `register/begin`, `authenticate/finish` and so on. */
 export type CeremonyAnswer = { url: URL; status: number; body: unknown };
 

@@ -1147,8 +1147,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
 - **`e2e/passkey-wallet-states.spec.ts`: merged business history through `page.route`.**
   The business history shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk above the history is the balance-chart desk of Staging and Production. The business history shots go through `useWalletApi` of `@dfx.swiss/react` 1.12.0-beta.7, and the spec answers wallet-api's routes with `page.route('**/v1/wallet/**')` (registered after the desk's wallet-api routes, so it answers first): `GET wallet/dfx-link`, `GET wallet/history`, `GET wallet/history/:id`, `GET wallet/history/:id/receipt` and `GET wallet/history/export/cointracking`. The fixtures are a swap, a pending buy (its entry with the DFX state `KycRequired` and the reason `KycDataNeeded`), a failed sell (only the BTC paid, as wallet-api answers a failed sell: a leg of what came back only once it is returned), a returned bank payout of the fiat balance (`f-…`, its entry with the DFX order id, payment method bank, its completion time and three balance movements), an unassigned deposit, a returned bank deposit (`d-…`, the deposit `in` and the amount sent back to the sender `out`, its entry with the DFX status `Returned` and a reason) and a received payment of the wallet. `business.history` picks the answer: `linked` (the default, link `active`, every entry), `chain-only`, `revoking`, `revoked` and `refused` (that link state, only the received payment) or `empty` (no entry). `business.mode` per call holds the request (`hold`), answers 502 (`fail`) or refuses it with a wallet-api code (`TransactionDropped`, `PricesNotSynced`, `ReceiptRateLimited`); an unknown entry answers `HistoryEntryNotFound`; the receipt is a fixed `%PDF-1.7` body and the export a fixed `csv` body. A green run does not prove the real wallet-api routes, their answers, errors or timing, a real PDF or CSV, the history grant at the DFX login (no DFX login runs in these shots), or that a released wallet-api sends these shapes.
-- **`e2e-stack/specs/passkey-business-history.spec.ts`: switched off with `test.fixme`.**
-  The four real cases of the merged history each wait with `test.fixme` and the reason it names: (1) a regtest payment shown in the history without a linked DFX account, with its entry page, waits for the harness's wallet-api (its branch head, or the `wallet_api` override of `full-stack-e2e.yml`) with the merged history (wallet-api#96) and its switch `dfxHistory` on in loc; (2) the DFX login of a buy links the DFX account once, without a hint about the link on the history, which also waits for the DFX API's history grant routes (`POST /v1/historyGrant`, `GET /v1/historyGrant/transactions`, `DELETE /v1/historyGrant/:id`) in the harness's API image and the credential key pair `WALLET_DFX_CREDENTIAL_PUBLIC_KEY` / `SYNC_DFX_CREDENTIAL_KEY` in `e2e-stack/compose.yml`; (3) the PDF receipt and (4) both CoinTracking exports, checked in the downloaded files, which also wait for wallet-api's business receipts (wallet-api#97, switch `businessReceipts`). Until they run, a green full run proves none of the merged history, the history grant, the receipts or the exports. The entries of the fiat balance (wallet-api#120: a bank payout, ids `f-<hash>`, the balance movements of an entry and what came back of a failed or returned one) have no real case at all yet: one needs wallet-api's switch `fiatBalances` on in loc and a DFX account with fiat balance movements in the harness's API, which the harness cannot produce; only the unit tests `passkey-business.test.ts` and `passkey-business-detail.test.tsx` and the visual states of `e2e/passkey-wallet-states.spec.ts` (the payout row of `business-history`, `business-detail-payout-returned`, `business-detail-deposit-returned`) check them, against fixtures, and none of them is a real test.
+- **`e2e-stack/specs/passkey-business-history.spec.ts` and `passkey-business-history-cases.spec.ts`: the merged history, its receipts, exports and the DFX link on the DEV pair.**
+  The twelve cases run on the DEV build against wallet-api in DEV (`wallet-api-dev`, `wallet-sync-dev`, the link key pair of the run from `scripts/up.sh`), the DFX API of the harness with its history-grant routes and the regtest chain. Each case follows its switches (`followBusinessHistory` of `e2e-stack/specs/fixtures/business-history.ts`): the app switch `walletBusinessHistory` of `src/config/features/test.json` and the wallet-api features `dfxHistory`, `businessReceipts` and `chainReceipts` as `GET /v1/wallet/config` of wallet-api in DEV answers them; a case runs the function while they are on and otherwise proves it unreachable, and never skips. `openEntry` follows wallet-api's `opaqueHistoryIds` the same way (`followOpaqueHistoryIds`) and checks the entry id in the address bar, which is always the id wallet-api answers for the merged entry (the app switch `walletOpaqueTxIds` shapes only the Bitcoin history and wallet-api's payment rows): the opaque `h-` id exactly while `opaqueHistoryIds` is on, otherwise the other entry id, for a chain transaction `c-<network>-<txid>`, never the bare txid. A green run of the twelve cases does not prove:
+  - the off position of `walletBusinessHistory`: the harness builds only `test.json`, so the branch of `followBusinessHistory` that proves the Bitcoin history without merged entries never runs while that set has the switch on (DFXswiss/app#2107);
+  - the screens of the app while a wallet-api feature of the history is off: for such a feature the cases prove only that wallet-api refuses its routes with 403 `WalletFeatureDisabled`, read from wallet-api in DEV, not what the app shows then (DFXswiss/app#2107);
+  - a real wallet-api in DEV without its link key: the refusal case reaches `wallet-api-dev-unlinked`, a second wallet-api process on the same database without the key, through the alternate upstream of `wallet-link-dev` (`whileWalletApiDevUnlinked`); it proves the app's revocation of the unused grant, not the configuration of a deployed wallet-api;
+  - both forms of the entry id in one run: `openEntry` follows wallet-api's `opaqueHistoryIds` (`followOpaqueHistoryIds`), and a run proves only the branch the wallet-api it runs against selects (the opaque `h-` id, or `c-<network>-<txid>` for a chain entry), never the other (DFXswiss/app#2107);
+  - both branches of the reload in one run: the reload on an entry page and the reload of the buy-order case follow the app switch `walletReload` (`src/config/features/test.json`) and wallet-api's `sessionReloadSecret` (`GET /v1/wallet/config` of wallet-api in DEV) through `reloadOpenWallet`; a run proves only the branch those positions select (the kept wallet without a passkey sign-in while both are on, otherwise the login form and «Log in»), never the other (DFXswiss/app#2107);
+  - both branches of the buy page in one run, and a buy order without the wallet's own buy page: every case that opens a buy follows the app switch `walletTradePages` (`followTradePages`, `openBuy`): while it is on the DFX login opens `/wallet/buy`, otherwise it hands off to the app's earlier `/buy` after the same link step, which the cases check; a run proves only the branch the switch selects, and the buy-order case places its order only on the wallet's own buy page, so an order placed on the earlier `/buy` and its history entry have no automated case (the case records it as a gap; DFXswiss/app#2107);
+  - both branches of the password account in one run: the password-account case follows the app switch `passwordWallet` and wallet-api's feature `passwordWallet` (`passwordWalletOn` of `e2e-stack/specs/fixtures/password-wallet.ts`); while both are on it runs the password account, otherwise it proves that a passkey without PRF makes no password account (the login's error, no password step, no account at wallet-api for the passkey, and 403 `WalletFeatureDisabled` of `GET /v1/wallet/seed` where wallet-api's feature is off); a run proves only the branch those positions select (DFXswiss/app#2107);
+  - both units of the amount in one run: the send of the chain-receipt case types its amount in BTC or in sats as the app switch `walletBtcAmount` selects, never both (DFXswiss/app#2107);
+  - the off position of the DFX API's switch `walletHistoryGrant` (DFXswiss/backend `src/config/environments/<env>.ts`): the five cases that make the link (the DFX login of a buy links once, the link made only once, the refusal with 503 `DfxLinkNotConfigured`, the buy order and the password account) need it on to get the grant and do not follow it, because the harness can neither read the position the `api` service runs with nor run an API process with it off (as `api-switch-off` does for `hardwareKeyLogin`); against an API with the switch off they fail at `POST /v1/historyGrant`, and no case proves that the grant routes are refused and the app makes no link then (DFXswiss/app#2107);
+  - the entries of the fiat balance of a linked DFX account (wallet-api#120: a bank payout, ids `f-<hash>`, the balance movements of an entry and what came back of a failed or returned one): no real case exists, because the harness's API cannot produce a DFX account with fiat balance movements; only the unit tests `passkey-business.test.ts` and `passkey-business-detail.test.tsx` and the visual states of `e2e/passkey-wallet-states.spec.ts` (the payout row of `business-history`, `business-detail-payout-returned`, `business-detail-deposit-returned`) check them, against fixtures, and none of them is a real test (the missing case: DFXswiss/app#2107).
+- **The buy-order case of the merged history plants the account state.** "a buy order on the wallet's own buy page shows as a DFX entry of the merged history, with its receipt" in `e2e-stack/specs/passkey-business-history-cases.spec.ts` lets the wallet's real sign-in open its DFX account and link it, then sets KYC level 50 and a deposit limit on it by SQL and completes its personal data (`ensurePersonalDataComplete`), because no public endpoint sets them, and adds the IBAN through `POST /v1/bankAccount` before a reload, as the buy cases of `passkey-wallet.spec.ts` above do. The order, its confirmation, the grant, the link, the sync and the history entry are made by the app, the DFX API, wallet-api and its sync service. A green run does not prove a real KYC process, a real deposit limit decision or a real bank account check of that account.
 - **`e2e/passkey-wallet-states.spec.ts`: further wallets (switch `walletManagement`).**
   The wallets shots answer `GET /v1/wallet/wallets` with a fixed list (or a list with an unreadable key, recovery words, a failed sync and a refused balance, a held list, or 403 `WalletFeatureDisabled`) and the Bitcoin account of each listed wallet by its `importId` with a fixed balance, `complete: false` or 429 `AccountRateLimited`. The adding and removing shots leave every change under `/v1/wallet/wallets` unanswered, and the refused removal answers `wallets/*/delete` with 409 `WalletPaymentPending`. The Add wallet shots replace `navigator.mediaDevices.getUserMedia` with a stream-like object, `NotAllowedError` or `NotFoundError`, or remove it, install a `BarcodeDetector` that returns no detections, answer the clipboard with an empty text and answer `POST /v1/wallet/wallets/xpub/candidates` with a held request or a fixed list of four script types; the recognition and the confirmation come from the real `@dfx.swiss/wallet` in the page. These shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk behind the sheet is the balance-chart desk of a build with the switch `walletPortfolio` off. These shots only bring the sheet into the state they photograph; that no secret leaves the device is checked against the real wallet-api in `e2e-stack/specs/passkey-wallets.spec.ts`. A green run does not prove the real wallet-api list, balances, errors or timing of further wallets, or a real camera.
 - **`e2e/passkey-imports.spec.ts`: imported-wallet fixtures (M-03 part B).**
@@ -1214,6 +1225,53 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without an address. It does not prove which chains a deployed API closes.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
+- **`src/__tests__/passkey-desk.test.tsx`: fiat balance substitute.**
+  `getFiatBalances` of the replaced wallet-api hook resolves fixed EUR and CHF balances, rejects with an error or with
+  403 `WalletFeatureDisabled`, or stays pending, and the replaced `getConfig` reports wallet-api's switch
+  `fiatBalances` on, off or not at all (the app has no switch of its own for the balances). A green run proves that the
+  desk asks only once the config answer reports the switch on, shows the section, hides it for the switched-off code,
+  keeps a failure in the section, reloads it and opens the order page after the replaced DFX sign-in, each with a PRF
+  session and with a password session; it does not prove what the real wallet-api answers, its sync, or a real DFX login.
+- **`src/__tests__/passkey-fiat-balances.test.tsx`: settings-context substitute and hand-written answers.**
+  `translate` returns the key and `locale` is fixed to `en-US`; the balances are hand-written wallet-api answers. A
+  green run does not prove a real translation, the number format of another locale, or the real shape of
+  `GET /v1/wallet/fiat`.
+- **`src/__tests__/fiat-balance.screen.test.tsx`: DFX API, session, asset, bank-account and payment substitutes.**
+  `useFiatBalance`, `useAuthContext`, `useAssetContext`, `useBankAccountContext`, `useTxHelper`, the navigation, the
+  layout options, the settings context and the component library are replaced. A green run proves which order the page
+  sends for the visitor's input and how it shows each answer and code; it does not prove the real DFX API, a real
+  order, a real session or a real wallet payment (the real orders are in `e2e-stack/specs/fiat-balance.spec.ts`).
+- **`src/__tests__/fiat-balance.hook.test.ts`: SDK client substitute.**
+  `useApi().call` is replaced. A green run proves the route, method and body of each fiat balance call; it does not
+  prove the DFX API's answer.
+- **`e2e/passkey-wallet-states.spec.ts`: fiat balance fixtures.**
+  `GET /v1/wallet/fiat` answers hand-written balances in each state, a 500, or never, and `GET /v1/wallet/config` then
+  reports wallet-api's switch `fiatBalances` on; every other desk baseline (`e2e/helpers/passkey-wallet.ts`,
+  `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers a config without the switch (and 403
+  `WalletFeatureDisabled` should the desk ask anyway), so those baselines show no balance section. A green run does not
+  prove a wallet-api answer.
+- **`e2e/fiat-balance.spec.ts`: offline order fixtures.**
+  The session is an unsigned token and every API answer of `/wallet/fiat-balance` is a fixture. A green run does not prove a
+  login, an order, a refusal of the DFX API or a payment.
+- **`e2e-stack/specs/fiat-balance.spec.ts`: no credited balance.**
+  The stack credits no balance, so the cases open `/wallet/fiat-balance` with a real signed-in session and stop at the API's
+  refusal of a buy and a payout from an empty balance. The harness switches the fiat balance routes on (`!FiatBalance`
+  in `DISABLED_PROCESSES` of the api service in `e2e-stack/compose.yml`), so a case fails on HTTP 503
+  `TRANSACTIONS_PAUSED` instead of passing on it. A green run does not prove the wallet's balance section (see the
+  next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
+  the fiat balance routes.
+- **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: no linked DFX account; the off position of `fiatBalances` proven
+  as wallet-api runs it.** The cases register a new passkey wallet through the screen and plant nothing. wallet-api links
+  a DFX account with `PUT /v1/wallet/dfx-link` (behind its switch `dfxHistory`), and the app calls it only with the
+  merged business history (#1804, switch `walletBusinessHistory`), so the section can only show `notLinked`. Each case
+  follows wallet-api's feature `fiatBalances` of the loc app's wallet-api (`GET /v1/wallet/config`, recorded on the
+  case) and never skips: while it is off the case proves that the open desk shows no «Cash balances» and that
+  wallet-api refuses `GET /v1/wallet/fiat` with 403 `WalletFeatureDisabled`, and ends there. The hand-off case ends at
+  the DFX API's verification request for the new, unverified account (`KYC_REQUIRED` on the order page); the deposit
+  details of a verified customer are covered in `fiat-balance.spec.ts`. A green run does not prove synced balances
+  (`ok`, `stale`), `notSynced`, the sync service reading the DFX API, a hand-off that ends at the deposit details, the
+  position of `fiatBalances` the run's wallet-api does not have, or a password wallet (Jest runs the section, its DFX
+  sign-in and the sale payment with a PRF and a password session).
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
   `useSettingsContext` wraps every key in guillemets, and the payments are fixed rows in the shape of wallet-api's
   `outgoing`. A green run proves which payments the history shows as rows, with which status, in which order, which
@@ -1362,7 +1420,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   neither is its refusal while a payment of the wallet is in flight. Jest (`passkey-outgoing`, `passkey-tx-detail`,
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
   documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
-  the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on, always from the
+  the build and wallet-api pair of the switch set of the run, whose `bitcoinCancel` it reads at runtime, always from the
   payment's transaction page (the home screen offers none; the payment's history row opens it): the replacement
   replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
   whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
@@ -1373,13 +1431,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`featurePair()`: DEV for the set test, STG for the set prd), whose `sessionReloadSecret` the spec reads at runtime;
   the loc cases check that without a reload secret a reload asks for the
   passkey and nothing of the words is kept. The pair's case of a session wallet-api ended sets `expires_at` of that
-  session's row to now instead of waiting 12 hours; it does not prove the end of the token's own `exp`, which only the
+  session's row to now instead of waiting 12 hours, and so does the case of a password wallet kept unlocked in
+  `e2e-stack/specs/passkey-reload-pages.spec.ts`; neither proves the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
   real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
-  `passkey-reload.ts` with real WebCrypto. Both pair cases keep wallet-api reachable: a reload while wallet-api cannot
-  answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
-  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet that opens (only its token
-  is kept). The idle limit of a reload (SEC-260) runs there in four cases of that pair; while `walletReload`,
+  `passkey-reload.ts` with real WebCrypto. A reload while wallet-api cannot be reached (the link cut: the entry stays,
+  the offline view or Log in shows) and the reload of a password wallet that opens, kept unlocked or not, run in
+  `passkey-reload-pages.spec.ts`; a reload while wallet-api answers too slowly (Log in after `RESTORE_CHECK_MS`) is
+  covered only by the unit tests of `passkey-reload.ts` and `connect-passkey.tsx` (DFXswiss/app#2108). The idle limit
+  of a reload (SEC-260) runs in `passkey-reload.spec.ts` in four cases of that pair; while `walletReload`,
   `sessionReloadSecret` or, for the password wallet, `passwordWallet` (of the app or of wallet-api) is off, each proves
   that position instead (no reload entry, the login form after a reload, wallet-api's refusal): the app alone
   jumps the page clock 15
@@ -1469,26 +1529,25 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   unit tests `passkey-portfolio.test.ts` and `passkey-asset-list.test.tsx` and the visual state `passkey-home-fiat`
   of `e2e/passkey-wallet-states.spec.ts` (fixture `fiat`) check those rows, against fixtures, and none of them is a
   real test.
-  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) the same
-  way, on the DEV build against wallet-api in its `dev` environment, because wallet-api's `loc` environment keeps
-  `opaqueHistoryIds` off and has no switch to turn it on; its first case checks both environments. The cases read the
-  app's switches from the test switch set `src/config/features/test.json` (`e2e-stack/specs/fixtures/feature-switches.ts`)
-  and follow them, asserting no position: the link case runs while `walletOpaqueTxIds` is on and is skipped while it
-  is off. It opens a received payment from the history the build shows - while `walletBusinessHistory` is on the
-  merged history (row and page titled «Received», the txid under «Chain transactions»), while it is off the Bitcoin
-  history («Received Bitcoin») - under its opaque id, finds that id in `wallet_history_id`, and opens the old txid link
-  in the running app (a history entry, not a page load): the merged history does not hold it (`HistoryEntryNotFound`),
-  the Bitcoin page does not look it up, and the wallet home replaces it; the opaque link opens the entry again.
-  `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
-  while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on the merged history row
-  of an unconfirmed payment (which names wallet-api's status of the payment) opens the Bitcoin page («Sent Bitcoin»),
-  also again after that page was left, under the same id with opaque links (the case is skipped while the switch is
-  off). A green run does not prove the history the build does not show under opaque links, a row without a
-  `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
-  test switch set `test.json` holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
-  `passkey-wallet-history` cover those from wallet-api's documented answers; they are limits of the harness.
-  While wallet-api's `opaqueHistoryIds` is off, as in its `loc` environment, the loc cases of `passkey-wallet.spec.ts`
-  open transactions under their txid, whatever the app's switch.
+  `e2e-stack/specs/passkey-tx-links.spec.ts` runs the opaque transaction links (switch `walletOpaqueTxIds`) on the
+  build and wallet-api pair of the switch set of the run (`featurePair()`); its first case reads `opaqueHistoryIds` of
+  that pair and of the loc app's wallet-api. The cases follow the app's switches in the switch set of the run
+  (`e2e-stack/specs/fixtures/feature-switches.ts`) and the features of the pair's wallet-api
+  (`e2e-stack/specs/fixtures/history-form.ts`), asserting no position and never skipping. A row of the merged history
+  (`walletBusinessHistory` with `dfxHistory`; row and page titled «Received», the txid under «Chain transactions») opens
+  under wallet-api's id of the entry: h-… while `opaqueHistoryIds` is on, `c-<network id>-<txid>` while it is off,
+  whatever `walletOpaqueTxIds` says. A row of the Bitcoin history («Received Bitcoin») opens under h-… only while
+  `walletOpaqueTxIds` and `opaqueHistoryIds` are both on, else under its txid. With the app's opaque links on, the case
+  finds the id in `wallet_history_id` and opens the old txid link in the running app (a history entry, not a page load):
+  the merged history does not hold it (`HistoryEntryNotFound`), the Bitcoin page does not look it up, and the wallet
+  home replaces it; the opaque link opens the entry again. `e2e-stack/specs/passkey-cancel.spec.ts` follows the same
+  switches: the page of a payment wallet-api still sends opens under its opaque id while the app's opaque links are on,
+  else under its txid; while the merged history shows, a tap on the history row of an unconfirmed payment opens the
+  Bitcoin page («Sent Bitcoin»), also again after that page was left. A green run does not prove the history the build
+  does not show, a row without a `historyId` under opaque links (the harness cannot produce one), nor a position of a
+  switch other than the one the switch set of the run holds; the unit tests `passkey-desk`, `passkey-tx-detail`,
+  `passkey-outgoing` and `passkey-wallet-history` cover those from wallet-api's documented answers.
+  The loc cases of `passkey-wallet.spec.ts` follow the same rule (`historyRowUrl`, `paymentPageUrl`).
   The case of a failure without a sentence of its own (M-14) makes wallet-api's database refuse the write itself: it
   adds a `CHECK (false) NOT VALID` constraint on `passkey_diagnostic` by SQL and drops it afterwards, so wallet-api
   answers 500 `InternalServerError`. A green run proves how the app behaves when wallet-api's database refuses the
@@ -1545,6 +1604,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   tpub. It does not prove that any of the named wallets imports the descriptors, the zpub/vpub or the 12 words or
   reads the QR code, it does not check the master fingerprint against the seed (Bitcoin Core ignores the key origin),
   it does not show the MetaMask row (EVM stays off in the harness), and it does not open the guide on docs.dfx.swiss.
+- **`e2e-stack/specs/passkey-reload-pages.spec.ts` jumps the clock of a new tab past the idle limit.** The cases of a
+  new tab more than 15 minutes after the last one closed (PW-RL-010, a PRF wallet and a password wallet kept unlocked)
+  install the clock of the new tab 20 minutes ahead instead of waiting; the app alone then finds the last activity it
+  wrote older than its idle limit (SEC-260) and removes the entry before it asks wallet-api, and the login shows. A
+  green run does not prove 15 minutes of a real clock, or that wallet-api's own idle limit would refuse the session at
+  that time (wallet-api's side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
   The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
@@ -1556,6 +1621,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without the confirmation is the app's own `revoke/finish` request with `confirmLast` removed by `page.route`. A
   green run does not prove a second passkey that was really registered and can sign, the block of that second
   passkey through its own ceremony, or a real client that sends no `confirmLast`.
+  `e2e-stack/specs/passkey-password-wallet.spec.ts` plants the same second `passkey_credential` row for a password
+  account (the case of the same passkey on another device and a second passkey kept when this one is blocked), with
+  the same limits.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
@@ -2020,8 +2088,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, and the payment-link processes of the "Known
-  gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport`, set for the api service in
+  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
+  and the fiat balance process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -2549,18 +2617,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
-  The app's feature switch `staffHardwareKey` (its value per environment is in `src/config/features/`) is
-  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
-  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key`,
-  `/hardware-key/add` and `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys", no "Staff
-  sign-in" and no "Add a further YubiKey"), `sitemap-personal-iban.test.tsx` (off: none of the pages listed) and
-  `pending-hardware-key-redirect.hook.test.tsx` (off: a pending staff session is not sent to `/hardware-key`). The
-  handbook spec builds with the test switch set `test.json`, where every switch is on, so a green run of it proves
-  nothing about the other position. The full-stack cases of `e2e-stack/specs/hardware-key.spec.ts` follow the switch
-  set of the run: in a set where the switch is off they prove against api-switch-off that the
-  three routes show what the app shows for an unknown path, that a staff area opens without the gate and without a
-  hardware-key request, and that neither the sitemap nor the menu names these pages; the function itself then does not
-  run.
+  The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
+  answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
+  covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
+  with and without the pending claim; a green run proves what the app does with those answers, not that the API gives
+  them.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
@@ -2593,7 +2654,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
   That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
   database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
-  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  process. Its staff login gives the role token itself, and `useSwitchOffApi`
   (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
   `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
   - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
@@ -2733,7 +2794,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
   them need an API that serves the hardware-key routes. A green run does not prove:
-  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+  - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
@@ -2775,8 +2836,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`,
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
-  `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`,
-  none of which checks anything about the worker. A green run does not prove the update from one build to the next or
+  `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
+  `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
+  `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`. Of these
+  only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
+  until the DEV build's worker controls the page and reloads offline under it, and neither checks an update of the
+  worker or its removal. A green run does not prove the update from one build to the next or
   the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
   browser.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
@@ -2820,9 +2885,10 @@ All six points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
-  there — every process-gated cron job but the payment address pool — so the processing chain never executes;
+  there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
+  chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
@@ -2837,7 +2903,10 @@ All six points below concern the full-stack harness.
   `Lightning` opens the Lightning request gates and client (its jobs also need `PayInRegistration`, which stays off);
   `PaymentAddressPool` runs one job, every minute, that fills the pool of per-quote EVM payment addresses (the API's
   loc stand-in watches them in place of Alchemy). It is not part of the processing chain: no pay-in, payout or
-  booking runs, so the processing chain stays off; no payment-link payment is settled. A process added to the API
+  booking runs, so the processing chain stays off; no payment-link payment is settled. `FiatBalance` opens the
+  request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
+  DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
+  one, so no fiat balance order is executed. A process added to the API
   later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote

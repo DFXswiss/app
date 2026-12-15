@@ -260,20 +260,20 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     ).toBeVisible();
     await expect(page.getByTestId('passkey-portfolio-note')).toHaveCount(0);
 
-    // The receive address is no section of its own: it is inside the coin's row, collapsed at first. It is the address
-    // Receive shows now, which after the payment may already be the next unused one of the wallet (as on the STG pair of
-    // the switch set prd), not necessarily the one the payment went to.
-    const address = await openReceiveAddress(page);
+    // The wallet's receive address is no section of its own: it is inside the coin's row, collapsed at first. It is the
+    // address Receive shows now (the receive index wallet-api answered last), which moves past the address paid above
+    // once the wallet received there, so the case reads it from Receive.
+    const receiving = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await expect(row.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
     const toggle = row.getByRole('button', { name: /^Bitcoin/ });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(page.getByTitle(address)).toHaveCount(0);
+    await expect(page.getByTitle(receiving)).toHaveCount(0);
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    await expect(row.getByTitle(address)).toBeVisible();
+    await expect(row.getByTitle(receiving)).toBeVisible();
     // Over the address: with walletAssetIcons on, the Bitcoin icon stands in for the label of the Bitcoin address and
     // carries it as its name; off, the label shows as text and there is no icon.
     const panel = row.getByTestId('passkey-asset-address');
@@ -300,9 +300,9 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await row.getByRole('button', { name: /^Copy address / }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(receiving);
     await toggle.click();
-    await expect(row.getByTitle(address)).toHaveCount(0);
+    await expect(row.getByTitle(receiving)).toHaveCount(0);
 
     // Where the sync service left it: the holding and the total of the account in wallet-api's database.
     const holdings = await walletDb<{ asset_id: string; state: string; balance: string; value_chf: number }>(

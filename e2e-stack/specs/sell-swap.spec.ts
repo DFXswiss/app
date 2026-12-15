@@ -3319,7 +3319,9 @@ test.describe('SEC-077 bank-account link parameter', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Partner sell wallet lists', () => {
-  test('bitcoinonly sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
+  test('bitcoinonly sell offers the hardware-wallet tile, the DFX Wallet tile with walletEntryPoints, and opens the hardware wallets', async ({
+    page,
+  }) => {
     test.setTimeout(90000);
 
     await page.goto('/?mode=bitcoinonly&lang=en');
@@ -3327,9 +3329,18 @@ test.describe('Partner sell wallet lists', () => {
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX Wallet
-    // and the hardware-wallet tile. The DFX Wallet tile needs the feature `passkey` (or a test network), which the e2e
-    // build does not have, so the hardware-wallet tile is the only one left and the app descends one step further into
-    // the hardware-wallet selection right away (as in the kevinsoell case below).
+    // and the hardware-wallet tile. The DFX Wallet tile shows on this page host only with the switch walletEntryPoints
+    // (followed in the switch set of the run). With it, the list holds exactly these two tiles and the
+    // hardware-wallet tile opens the hardware wallets; without it, the hardware-wallet tile is the only one left and
+    // the app descends into the hardware-wallet selection right away (as in the kevinsoell case below).
+    if (followSwitch('walletEntryPoints')) {
+      await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
+      const walletTileIds = await page
+        .locator('[data-dfx-tile]:visible')
+        .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+      expect(walletTileIds.sort()).toEqual(['dfx-passkey-wallet', 'hw-wallet']);
+      await page.locator('[data-dfx-tile="hw-wallet"]').click();
+    }
     await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
     const hardwareTileIds = await page
       .locator('[data-dfx-tile]:visible')
