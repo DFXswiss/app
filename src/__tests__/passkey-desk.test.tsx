@@ -3655,9 +3655,9 @@ describe('PasskeyDesk', () => {
     expect(renewed.wipe).not.toHaveBeenCalled();
     expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
 
-    // The button under the form; the header button closes the same way.
+    // The X at the top left, the sheet's only Close.
     await act(async () => {
-      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     });
     expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
 
@@ -4526,7 +4526,7 @@ describe('PasskeyDesk', () => {
     const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
     await act(async () => {
-      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     first.unmount();

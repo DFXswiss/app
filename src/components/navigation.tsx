@@ -28,6 +28,7 @@ import { CloseType, useAppHandlingContext } from '../contexts/app-handling.conte
 import { useLayoutContext } from '../contexts/layout.context';
 import { useSessionUser } from '../contexts/session-user.context';
 import { useSettingsContext } from '../contexts/settings.context';
+import { useBackNavigation } from '../hooks/back-navigation.hook';
 import { PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
@@ -128,17 +129,19 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
   },
 );
 
+// The way back of every page of the app (CONTRIBUTING.md, "Navigation: the way back"): a screen's own onBack, else the
+// page before, else, opened directly or reloaded, the parent page (useBackNavigation).
 function BackButton({ onBack }: BackButtonProps): JSX.Element {
   const { closeServices } = useAppHandlingContext();
   const { translate } = useSettingsContext();
   const { pathname } = useLocation();
-  const { navigate } = useNavigation();
+  const back = useBackNavigation();
 
   function onClick() {
     if (pathname === '/') {
       closeServices({ type: CloseType.CANCEL }, false);
     } else {
-      navigate(-1);
+      back();
     }
   }
 

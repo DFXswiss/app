@@ -136,15 +136,16 @@ function Harness({ rootRef, ...props }: HarnessProps): JSX.Element {
 // session only, as in the app.
 function navigationTree({
   path = '/buy',
+  before = [],
   attachRoot = true,
   ...props
-}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}): JSX.Element {
+}: Omit<HarnessProps, 'rootRef'> & { path?: string; before?: string[]; attachRoot?: boolean } = {}): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const harnessRef: MutableRefObject<HTMLDivElement | null> = attachRoot ? rootRef : { current: null };
 
   return (
     <SessionUserProvider>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[...before, path]} initialIndex={before.length}>
         <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
           <Harness rootRef={harnessRef} {...props} />
         </LayoutContextProvider>
@@ -281,11 +282,20 @@ describe('Navigation', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates back on a sub page', () => {
-      renderNavigation({ title: 'Login', path: '/buy' });
+    it('navigates back to the page before on a sub page', () => {
+      renderNavigation({ title: 'Login', path: '/buy', before: ['/account'] });
 
       fireEvent.click(screen.getByTestId('icon-back'));
       expect(mockNavigate).toHaveBeenCalledWith(-1);
+      expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('opens the parent page when the sub page was opened directly (no history)', () => {
+      renderNavigation({ title: 'Info', path: '/buy/info' });
+
+      fireEvent.click(screen.getByTestId('icon-back'));
+      expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+      expect(mockNavigate).not.toHaveBeenCalledWith(-1);
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 

@@ -439,7 +439,7 @@ describe('KycScreen overview and parameter loading', () => {
     expect(mockGuard).toHaveBeenCalledWith('/login', false);
     expect(screen.getByRole('button', { name: 'Continue with my account' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open link' })).toBeInTheDocument();
-    expect(layout()).toMatchObject({ title: 'DFX KYC', backButton: false, noPadding: false });
+    expect(layout()).toMatchObject({ title: 'DFX KYC', backButton: true, noPadding: false });
   });
 
   it('uses the URL code when signed out, renders Start, and exposes the normal layout', async () => {
@@ -450,7 +450,7 @@ describe('KycScreen overview and parameter loading', () => {
     expect(screen.queryByText(CODE_PROMPT)).not.toBeInTheDocument();
     expect(mockGuard).toHaveBeenCalledWith('/login', false);
     expect(await screen.findByRole('button', { name: 'Start' }, { timeout: 10000 })).toBeInTheDocument();
-    expect(layout()).toMatchObject({ title: 'DFX KYC', backButton: false, noPadding: false });
+    expect(layout()).toMatchObject({ title: 'DFX KYC', backButton: true, noPadding: false });
   });
 
   it('uses the user code and adopts the KYC language when no language is fixed', async () => {
@@ -1779,10 +1779,12 @@ describe('KycScreen reload, back, status, and cancellation', () => {
     await waitFor(() => expect(mockGetKycInfo).toHaveBeenCalledTimes(3), { timeout: 10000 });
   });
 
-  it('does nothing from overview back', async () => {
+  // The overview leaves the KYC page with the way back of the header (CONTRIBUTING.md, "Navigation: the way back").
+  it('leaves the overview with the way back of the header and loads nothing', async () => {
     await overview(info());
     const count = mockGetKycInfo.mock.calls.length;
-    act(() => layout().onBack());
+    expect(layout()).toMatchObject({ backButton: true });
+    expect(layout().onBack).toBeUndefined();
     expect(mockGetKycInfo).toHaveBeenCalledTimes(count);
   });
 

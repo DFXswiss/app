@@ -140,7 +140,7 @@ async function installRoutes(page: Page, error: 'AmountTooLow' | 'KycRequired'):
 test.describe('Sell Info - UI Flow', () => {
   const token = jwt();
 
-  test('shows the minimum amount and a Close button', async ({ page }) => {
+  test('shows the minimum amount and the way back at the top left', async ({ page }) => {
     await installRoutes(page, 'AmountTooLow');
 
     await page.goto(
@@ -150,7 +150,9 @@ test.describe('Sell Info - UI Flow', () => {
     await expect(page.getByText(/Entered amount is below minimum deposit of [\d.,\s]+ ETH/)).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByRole('button', { name: 'Close', exact: true })).toBeVisible();
+    // no partner to return to: the arrow at the top left is the way back, no Close at the bottom
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
     await expect(page).toHaveScreenshot('sell-info-amount-too-low.png', {
       fullPage: true,
     });

@@ -99,10 +99,10 @@ export function Modal({
     return null;
   }
 
-  // The header row: an optional title, and the close control at its end, above the content so nothing covers it.
+  // The header row: the close control at its start (top left, CONTRIBUTING.md, "Navigation: the way back"), then an
+  // optional title, above the content so nothing covers it.
   const closeControl = (
     <div className="dfx-modal-header flex items-center gap-2">
-      <div className="min-w-0 flex-1 text-left">{title}</div>
       <button
         type="button"
         data-testid="modal-close"
@@ -113,6 +113,7 @@ export function Modal({
       >
         <MdOutlineClose className="text-2xl" aria-hidden="true" />
       </button>
+      <div className="min-w-0 flex-1 text-left">{title}</div>
     </div>
   );
 
@@ -146,7 +147,7 @@ export function Modal({
             data-testid="modal-surface"
             className={`dfx-wallet-modal-surface dfx-modal-dialog-surface relative w-full ${maxWidthClass} flex flex-col rounded-lg bg-white text-dfxBlue-800 shadow-xl`}
           >
-            <div className="py-2 pl-4 pr-2">{closeControl}</div>
+            <div className="py-2 pl-2 pr-4">{closeControl}</div>
             {children}
           </div>
         </div>

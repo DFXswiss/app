@@ -1886,7 +1886,6 @@ export default function PasskeyDesk({
           }
           onRevoke={openRevoke}
           // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
-          onCancel={requestCloseSheet}
           onClose={requestCloseSheet}
         />
       )}
