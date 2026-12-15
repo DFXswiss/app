@@ -729,9 +729,14 @@ test.describe('Passkey wallet', () => {
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
-      expect(await sendCount()).toBe(1);
+      // The preselected Fast falls back to Normal once when wallet-api refuses it for the amount (DFXswiss/app#2110);
+      // the mock refuses both, so the screen keeps the fee choice and Change amount.
+      await expect.poll(sendCount).toBe(2);
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
+      await expect(notice).toContainText('Nothing was sent. Choose another network fee below or change the amount.');
       await expect(notice).not.toContainText('InsufficientFunds');
+      await expect(review.getByRole('group', { name: 'Network fee' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Change amount' })).toBeVisible();
       const name =
         viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
       await shootFitted(page, name, review);
