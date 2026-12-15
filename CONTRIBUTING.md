@@ -432,6 +432,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+- `walletBitcoinSpeedUp` (Speed up an unconfirmed payment of the passkey wallet, wallet-api `bitcoinSpeedUp`: an
+  outgoing payment by a replacement with a higher fee, an incoming one by a child that pays for its parent): when it is
+  on, the payment's transaction page will offer Speed up where wallet-api says a speed-up is possible, for a PRF and a
+  password account alike; when it is off, no Speed up shows anywhere and no request goes to wallet-api's speed-up
+  routes. Until the speed-up screens are built (pull request #2030), the switch gates nothing yet, so both positions
+  behave alike: no entry, no route, no request. Each part of the feature that comes with #2030 reads it through
+  `FeatureFlags` and is tested in both positions there.
 - `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
   session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
   the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
