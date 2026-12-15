@@ -437,9 +437,9 @@ function removeAgain(): void {
   void enqueue(async () => {
     try {
       const device = await loadDevice();
-      if (keptElsewhere(readMarker())) return;
       const token = await storedToken(device.store);
-      // A sign-in in another tab may have finished while the store was read: the entry read may be gone already.
+      // The marker is read after the store: a sign-in another tab finished before or while the store was read has set
+      // it, and the entry read may be gone already.
       if (keptElsewhere(readMarker())) return;
       // The session this page kept since stays.
       if (token !== undefined && token === keptToken) return;

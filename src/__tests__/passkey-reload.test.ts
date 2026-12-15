@@ -1430,7 +1430,7 @@ describe('passkey-reload', () => {
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
-      it("ends the session of a lock whose own entry was never written, once the device part loads", async () => {
+      it('ends the session of a lock whose own entry was never written, once the device part loads', async () => {
         start();
         mockDeviceFails = true;
         const session = prfSession();
