@@ -32,5 +32,6 @@
   "optionalMails": true,
   "complianceOrganizationEdit": true,
   "complianceCustomerBankData": true,
-  "walletEntryPoints": true
+  "walletEntryPoints": true,
+  "walletLiveUpdates": true
 }

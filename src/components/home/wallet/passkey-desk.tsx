@@ -36,6 +36,7 @@ import {
   type WalletDisplayHistory,
 } from './passkey-offline';
 import PasskeyOutgoing, { outgoingOfHistoryRow, pendingBitcoinRow } from './passkey-outgoing';
+import { useLiveVersion } from './passkey-live';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -226,6 +227,18 @@ interface ChartSource {
   session: OpenPasskey;
 }
 
+// A source of the same open session and wallet as the one before (a background load of a live event or the poll while
+// wallet-api syncs): its chart is read again, but total and chart keep what they show until the new answer is in.
+function renewedChartSource(previous: ChartSource | undefined, next: ChartSource): boolean {
+  return (
+    previous !== undefined &&
+    previous !== next &&
+    previous.blockchain === next.blockchain &&
+    previous.addresses[0] === next.addresses[0] &&
+    sameSession(previous.session, next.session)
+  );
+}
+
 // The chart answer for one cache key. A key of undefined belongs to a wallet that failed to load.
 interface ChartState {
   key?: string;
@@ -400,9 +413,9 @@ export default function PasskeyDesk({
   // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
   const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
   const wasOnline = useRef(online);
-  // A reload (Reload data, also after a send) reads portfolio, history and registry again. The desk never asks again
-  // by itself: wallet-api documents no re-read for these routes yet, so a `syncing` or `stale` answer and a failed
-  // read stay on the screen until the visitor reloads.
+  // A reload (Reload data, also after a send) reads portfolio, history and registry again, and so does a live event
+  // (switch walletLiveUpdates, below). Without live updates the desk never asks again by itself: a `syncing` or `stale`
+  // answer and a failed read stay on the screen until the visitor reloads.
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words, the exit data, the wallet list, the imported wallets, the password change and revoke stay
@@ -441,6 +454,10 @@ export default function PasskeyDesk({
   const accountTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Counts the account loads of this desk; see loadWallet.
   const accountLoad = useRef(0);
+  // The foreground loads still running (the first load of a session, a reload) and whether a live event arrived
+  // meanwhile; see foregroundLoad.
+  const foregroundLoads = useRef(0);
+  const livePending = useRef(false);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -638,6 +655,35 @@ export default function PasskeyDesk({
     }
   }
 
+  // A live refresh never replaces a foreground load (the first load of a session, a reload): a replaced load ends
+  // quietly, so its failure would show nothing and the chart would wait forever. A live event during a foreground load
+  // only marks itself pending; once the last foreground load has ended, failed or not, one background load follows.
+  async function foregroundLoad(load: () => Promise<void>): Promise<void> {
+    foregroundLoads.current += 1;
+    try {
+      await load();
+    } finally {
+      foregroundLoads.current -= 1;
+      if (foregroundLoads.current === 0 && livePending.current) {
+        livePending.current = false;
+        liveRefresh();
+      }
+    }
+  }
+
+  // The background load of a live event: account, portfolio and registry again, nothing cleared, a failure not shown.
+  function liveRefresh(): void {
+    if (!mounted.current) return;
+    const session = getOpenPasskey();
+    if (!session) return;
+    if (foregroundLoads.current > 0) {
+      livePending.current = true;
+      return;
+    }
+    setPortfolioReload((round) => round + 1);
+    loadWallet(session).catch(() => undefined);
+  }
+
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
   // Only for the session that is still open; a later one shows its own state.
   function markChartFailed(session: OpenPasskey): boolean {
@@ -662,12 +708,14 @@ export default function PasskeyDesk({
     setChartSource(undefined);
     setChart(undefined);
     setHistoryReload((count) => count + 1);
-    try {
-      await loadWallet(session);
-    } catch (caught) {
-      markChartFailed(session);
-      throw caught;
-    }
+    await foregroundLoad(async () => {
+      try {
+        await loadWallet(session);
+      } catch (caught) {
+        markChartFailed(session);
+        throw caught;
+      }
+    });
   }
 
   // After a payment request ends, sent or not: the account answer of the open session shows wallet-api's state.
@@ -745,7 +793,7 @@ export default function PasskeyDesk({
     clearPortfolioCache();
     setRegistry(undefined);
     setPortfolioDisabled(false);
-    loadWallet(session).catch((caught) => {
+    foregroundLoad(() => loadWallet(session)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
@@ -757,6 +805,20 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
+  // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
+  // events itself). Unlike a reload it clears nothing, so the desk keeps what it shows until the answers are in;
+  // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown (the next event, the poll
+  // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
+  // (liveRefresh), so that load still shows its own failure.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  useEffect(() => {
+    if (liveSeen.current === live) return;
+    liveSeen.current = live;
+    liveRefresh();
+  }, [live]);
 
   // Switch walletDataCentral: the display currency of the account as wallet-api stores it (GET /v1/wallet/settings, its
   // feature walletSettings), read once per session. Until it answers, and when it cannot (403 WalletFeatureDisabled
@@ -869,12 +931,17 @@ export default function PasskeyDesk({
   const balanceChartRead = !portfolioOn || registry?.disabled === true;
   useEffect(() => {
     if (!chartSource || !balanceChartRead) return;
+    // Every account load sets a new source; one of the same session and wallet (a live event, the poll while wallet-api
+    // syncs) keeps the cache and the shown chart until its answer is in, and a failed read of it keeps them too. A reload
+    // clears the source first (reloadWallet), so it still starts empty.
+    const renewed = renewedChartSource(cachedSource.current, chartSource);
     if (cachedSource.current !== chartSource) {
       cachedSource.current = chartSource;
-      clearChartCache();
+      if (!renewed) clearChartCache();
     }
     const key = chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
-    setChart({ key, data: readChartCache(key) });
+    const keep = (shown: ChartState | undefined) => renewed && shown?.key === key && shown.data !== undefined;
+    setChart((shown) => (keep(shown) ? shown : { key, data: readChartCache(key) }));
     let current = true;
     loadWalletChart(walletApiRef.current, chartSource.blockchain, chartSource.addresses, currentSymbol, period)
       .then((data) => {
@@ -882,7 +949,7 @@ export default function PasskeyDesk({
         if (current) setChart({ key, data });
       })
       .catch(() => {
-        if (current) setChart({ key, failed: true });
+        if (current) setChart((shown) => (keep(shown) ? shown : { key, failed: true }));
       });
     return () => {
       current = false;
@@ -904,7 +971,13 @@ export default function PasskeyDesk({
       walletApiRef.current.getAssets(),
       token,
       (data) => setRegistry({ data }),
-      (error) => setRegistry(portfolioErrorCode(error) === FEATURE_DISABLED ? { disabled: true } : { failed: true }),
+      // A failed read keeps a shown registry (a live event reads it again in the background); a reload and a new session
+      // clear it first, so their failure still shows. wallet-api switching it off (403) always counts.
+      (error) =>
+        setRegistry((shown) => {
+          if (portfolioErrorCode(error) === FEATURE_DISABLED) return { disabled: true };
+          return shown?.data ? shown : { failed: true };
+        }),
     );
   }, [token, portfolioOn, portfolioReload]);
 
