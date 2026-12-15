@@ -78,14 +78,15 @@ binds in this repository; a change of the rule comes into this section through a
 
 - Development, deployment and switching a feature on are separate steps.
 - A new feature is defined explicitly in the versioned feature configuration files below: on for Develop, off for
-  Staging and Production. A missing configuration is not allowed. Staging and Production have the same feature
-  configuration; they differ only for a while during an explicitly ordered release, to test the coming change on
-  Staging.
+  Staging and Production. A missing configuration is not allowed. Staging and Production have identical feature
+  switches; a difference is a bug (see [Staging and Production have identical feature
+  switches](#staging-and-production-have-identical-feature-switches), which also gives the interpretation: at every
+  commit of every branch).
 - A feature can be merged and deployed safely while it is off, and existing behaviour does not change by accident.
 - Every change goes from its feature branch into `develop`, then into `staging`, then into `main`. `develop` deploys
   only Develop, `staging` deploys only Staging, and `main` is the branch of Production. Today Develop and Staging
   deploy automatically after the merge, with no manual step and no approval between the merge and the rollout.
-  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two SSH approvals from two different approver devices; a merge into `main` is
+  Planned: a two-key gate for all environments, Develop and Staging included (owner decision 2026-12-12). Production is rolled out only after two valid approvals from whitelisted keys (owner decision 2026-12-14); a merge into `main` is
   not the production rollout (see [Production rollout](#production-rollout)).
 - The release pull requests `develop` -> `staging` and `staging` -> `main` come only from the release automation of
   this repository. No person and no agent opens one by hand (no `gh pr create`, no `github.create_pull_request`, no
@@ -94,15 +95,15 @@ binds in this repository; a change of the rule comes into this section through a
   pull request `develop` -> `staging` and tests on Staging that the feature is really off and that the existing
   functions still work. It goes to the next stage only after successful tests and then reports to a person that the
   change is ready for Production. Only a person merges into `main`, and Production is rolled out only after the two
-  device approvals.
+  approvals.
 - Switching an existing feature on or off is a pull request of its own that changes exactly the line of that switch in
   the file of each environment it switches, and nothing else: no code, no fix, no refactoring, no test, no document and
-  no other configuration change, except what the transition in [Switch pull requests](#switch-pull-requests) allows
-  until the cleanup pull request is merged. An agent prepares and opens it only after an explicit order of a person;
+  no other configuration change (see [Switching a feature on or off is a one-line
+  change](#switching-a-feature-on-or-off-is-a-one-line-change)). An agent prepares and opens it only after an explicit order of a person;
   it never decides on its own to switch a feature on or off. An activation changes the line of the switch in
   `stg.json` and in `prd.json` together; it is then merged into `develop`, reaches `staging` through the release pull
   request, is tested on Staging, and a person merges the release pull request into `main`; the feature is on in
-  Production once that commit is rolled out there after the two device approvals.
+  Production once that commit is rolled out there after the two approvals.
 - Emergency exception: a process or a feature may be switched **off** at runtime without a pull request, through an
   operational kill switch that can only switch off, and later back to the value of its file. Whoever does so opens
   the config pull request that follows it up. Switching a feature **on** beyond its file is never possible without a
@@ -148,33 +149,93 @@ The feature switches of this app are in `src/config/features/`, one file per env
 the build chose. `scripts/build.sh` and `scripts/build-widget.sh` choose it with the environment they build for
 (`dev`, `stg`, `loc`, and `prd` for `prod`, no argument or any other argument) and pass it as `REACT_APP_FEATURE_ENV`.
 The deploy workflows, PR CI, the deploy by hand and a local `npm run build`, `build:dev` or `build:stg` build through
-these scripts. The images of the full-stack harness set `loc` themselves, except the STG and DEV builds of the hosted
-relying parties (`frontend-stg`, `frontend-dev`), which set `stg` and `dev`. Without that variable only a development run
-and Jest use `loc.json` (`npm start` and every other local start, also those against a hosted API, and Jest); every
-other build uses `prd.json`, for example an app that bundles the npm package `@dfx.swiss/services-react`.
+these scripts. Without that variable only a development run and Jest use `loc.json` (`npm start` and every other local
+start, also those against a hosted API, and Jest); every other build uses `prd.json`, for example an app that bundles
+the npm package `@dfx.swiss/services-react`.
+
+The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
+switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
+is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
+example the handbook overrides of `walletPortfolio` and `realunitCustomerExport` below). The Playwright configurations
+(`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
+`playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`, and the harness images
+(`e2e-stack/images/frontend/Dockerfile`, `e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`,
+`frontend-widget` and the hosted STG and DEV builds (`frontend-stg`, `frontend-dev`, with the API and public URL of
+`scripts/build.sh stg` and `dev`) with it. A full-stack case that depends on a switch reads it from that set
+(`e2e-stack/specs/fixtures/feature-switches.ts`). `scripts/build.sh` and `scripts/build-widget.sh` never select it, so
+no deploy builds it. Their assertions and visual baselines describe the test switch set, so switching a feature in
+`dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them. A new switch gets its line, `true`, in `test.json`
+in the pull request that adds it, like in every other file.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
 `FEATURE_FLAG_NAMES`, and the key set is the type `Record<Feature, boolean>` over it: a missing switch, an unknown
 switch or a value other than `true` or `false` fails the type check of the build. The same cases fail
 `src/__tests__/feature-flags.test.ts`, and the app refuses to load such a file. That test also refuses a switch
 written twice in one file and an unknown environment name, and checks that `stg.json` equals `prd.json` (`loc.json`
-is excluded). A build whose environment has no file stops. Code reads a switch only through `FeatureFlags` of
-`src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example the API address)
-are not feature switches: they stay in the build environment. No test pins the value of a switch (see
-[Switch pull requests](#switch-pull-requests)). The following is an inventory of the tests that still depend on the
-contents of the file their build uses; the cleanup pull request that section names removes these dependencies and this
-inventory, and until then a switch pull request may change these tests only as that section's transition allows. The
-end-to-end and visual tests build with `loc.json` and test a feature in the state it has there (for example the
-service notice on `/sell` and `/swap`), and the full-stack cases on the STG and DEV builds use `stg.json` and
-`dev.json`: `e2e-stack/specs/passkey-wallet-hosted.spec.ts` runs with `stg.json` and `dev.json`,
-`e2e-stack/specs/passkey-portfolio.spec.ts` with `dev.json` and depends on `walletPortfolio`,
-`e2e-stack/specs/passkey-reload.spec.ts` with `dev.json` and depends on `walletReload` (and wallet-api's
-`sessionReloadSecret`) and, for its offline cases, on `walletOfflineView`, `e2e-stack/specs/passkey-wallets.spec.ts` with `dev.json` and depends on `walletManagement`
-and `walletReload` (it expects a reload to keep the wallet without its further wallets),
-`e2e-stack/specs/passkey-cancel.spec.ts` with `dev.json` and depends on `walletBitcoinCancel` (and wallet-api's
-`bitcoinCancel`), `e2e-stack/specs/passkey-custom-fee.spec.ts` with `dev.json` and depends on `walletCustomFee`
-(and wallet-api's `customFeeRate`), and `e2e-stack/specs/passkey-fiat-values.spec.ts` with `dev.json` and depends on
-`walletFiatValues` and `walletBtcAmount` (and wallet-api's `fiatValues`).
+is excluded); the two always switch together, one line in each. It checks `test.json` like the other files and that
+every switch is on in it. A build whose environment has no file stops. Code reads a switch only through
+`FeatureFlags` of `src/config/feature-flags.ts`, never a file directly. Secrets and connection settings (for example
+the API address) are not feature switches: they stay in the build environment. No test pins the value of a switch
+(see [Switch pull requests](#switch-pull-requests)).
+
+#### Staging and Production have identical feature switches
+
+Owner decision of 2026-12-14, binding for every feature switch of this repository, in the owner's words: "die Feature
+Schalter müssen zwischen PRD und STG immer identsich sein, wenn es nicht identisch ist, ist es ein bug! bitte
+sicherstellen dass das als Regel definiert und korrekt umgesetzt ist" (the feature switches of PRD and STG must always
+be identical; a difference is a bug).
+
+- No allowlist, no test exception, no second file, no override that switches a feature on and no environment variable
+  that sets a feature switch. The emergency switch-off at runtime (Emergency exception under [Development and release
+  workflow](#development-and-release-workflow)) is no difference of the files and stays as written there: it only
+  switches off, and its follow-up configuration pull request changes `stg.json` and `prd.json` together.
+- An activation or deactivation changes the line of the switch in `stg.json` and in `prd.json` together, in one pull
+  request (see [Switching a feature on or off is a one-line change](#switching-a-feature-on-or-off-is-a-one-line-change)).
+- Enforced by the test "keeps the feature switches of Staging and Production identical" in
+  `src/__tests__/feature-flags.test.ts`. It compares the whole key set and every value of the two files, names no
+  switch (a new switch is compared without a change of the test) and fails with every differing switch and both values.
+  It runs in the job `Unit tests` of the light checks (`.github/workflows/pr.yml`): it is listed in
+  `scripts/checks/jest-fs-tests.txt`, so every reduced run of that job runs it, and every full run runs it with the
+  whole suite, also the push runs of PR CI on `develop`, `staging` and `main`. The whole suite runs as well in the job
+  `Lint and test` of the Develop and Staging deploy workflows (`dev.yml`, `stg.yml`) and in the deploy by hand (see
+  [When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)); `prd.yml` is disabled (see [Production
+  rollout](#production-rollout)).
+
+Interpretation, by the session that wrote this rule down (the owner may correct it): the rule holds for the versioned
+configuration files at every commit of every branch, so `stg.json` equals `prd.json` in every switch. The only
+difference left is one in time: for the versioned files between the deployment of `staging` and a person's merge of
+the release into `main`, for the running Production until that commit is rolled out after the two approvals (see
+[Production rollout](#production-rollout)), and for an emergency switch-off until its follow-up configuration pull
+request. A difference between `stg.json` and `prd.json` themselves is a bug and is fixed in a pull request of its own:
+because Production is live, the fix normally sets the Staging value to the Production value; where that would switch a
+feature on or off that no person ordered, or where the Production value is the mistaken one, a person decides which
+value is right.
+
+Functions that the page host or the URL flag switch on outside these files are not covered by the test; where they
+make Staging show what Production does not, that is a bug under this rule as well (see the page host under
+[The DFX feature configuration model](#the-dfx-feature-configuration-model)).
+
+#### Switching a feature on or off is a one-line change
+
+Owner order of 2026-12-14, binding for every switch of this repository:
+
+- Switching a feature on or off in an environment is a change of exactly one line of code: the line of that switch for
+  that environment in its versioned configuration file (`src/config/features/<env>.json`).
+- Nothing else changes with it: no test, fixture, contract, snapshot or document.
+- Switching the same feature in several environments together is one such line per environment and nothing more.
+- Tests check the mechanism of the switches (structure of the file, behaviour with a switch they set themselves), never
+  the shipped value of a real switch.
+- Documents, comments and examples name the switch and point to the configuration file; they do not state which
+  environment has it on or off.
+- A pull request that needs more than these lines for a switch change shows a bug, which is fixed in a pull request of
+  its own.
+
+Every unit test that depends on a switch sets it itself, so the Jest suite passes whatever the files in
+`src/config/features/` hold; `src/__tests__/feature-flags.test.ts` checks only their structure, that `stg.json` equals
+`prd.json` (an activation or deactivation is the switch line in each of the two), and how the build picks one. The
+end-to-end, visual and full-stack suites build with the test switch set `test.json`, never with the file of an
+environment (see [Feature configuration](#feature-configuration)), so their cases and visual baselines do not change
+with a switch either.
 
 #### Switch pull requests
 
@@ -186,28 +247,24 @@ value per environment.
   else. Where the workflow switches several files together (an activation changes `stg.json` and `prd.json` together,
   because Staging equals Production), the pull request changes exactly the line of the switch in each of those files
   and nothing else. The [Development and release workflow](#development-and-release-workflow) applies to it unchanged:
-  a pull request of its own, only on the explicit order of a person, and the emergency switch-off. Until the cleanup,
-  both "nothing else" of this point have the exceptions of the transition below.
+  a pull request of its own, only on the explicit order of a person, and the emergency switch-off.
 - Tests do not copy the value of a switch per environment (no value pins). They may make any check whose result does
   not depend on the value of a switch, for example: one file per environment, every switch in every file, only `true`
   or `false`, an unknown or duplicate switch refused (`FEATURE_FLAG_NAMES`, `Record<Feature, boolean>`), an unknown
   environment refused, the mapping of each environment to its file including the build fallback, and dependencies
-  between switches or files (for example `stg.json` equals `prd.json`). Where a value must be guarded, the review
-  guards it, not a copy in a test. A unit test sets the switch it needs itself.
-- End-to-end, visual and full-stack tests that build with the file of an environment set the switch they depend on
-  themselves, or test the behaviour in the state the file has without asserting that environment's position. Once the
-  cleanup pull request is merged, a switch pull request never needs to change one of them (until then see the
-  transition).
+  between switches or files (for example `stg.json` equals `prd.json`, which switch together, one line in each). Where
+  a value must be guarded, the review guards it, not a copy in a test. A unit test sets the switch it needs itself and
+  never relies on the value `loc.json` gives Jest.
+- End-to-end, visual and full-stack tests build with the test switch set `test.json` (every switch on), never with
+  the file of an environment; a case that needs a feature off switches it off itself. A switch pull request never
+  needs to change one of them or a visual baseline.
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
   the switch and refer to the file that holds its value (for the feature switches, the files in
   `src/config/features/`). Describing what the switch does, and what each of its
   positions does, is fine. No rule of this repository requires a statement of a position to be kept up to date.
-- Transition: the value pins and position statements that exist today are removed by a separate cleanup pull request.
-  Until it is merged, a switch pull request whose light checks or heavy suites (visual, full-stack) would fail on such a
-  test may also change that test, and only that test (no document, comment or other file). It may also contain the
-  baseline commit of `visual-update.yml` (see [Updating baselines](#updating-baselines)) for the screens the switch
-  changes, and no other baseline. A position statement that the switch makes stale is left to the cleanup and is no
-  defect of the switch pull request.
+- A switch pull request whose checks would fail on a test, or whose screens would need a new visual baseline, shows a
+  bug: the test is first fixed in a pull request of its own, and the switch pull request stays the switch lines alone.
+  A position statement that a switch makes stale is such a bug as well and is no defect of the switch pull request.
 
 #### The DFX feature configuration model
 
@@ -228,8 +285,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-one runtime override, `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`, read only outside production builds, for
-the handbook and the visual gate), can only switch `walletPortfolio` off, never on.
+three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
+`window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
+outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
+gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -247,15 +308,15 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
 - `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
   wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
   `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
-  credential at the DFX login; no export button and no link notice show. The same holds while the installed
+  credential at the DFX login; no export button shows. The same holds while the installed
   `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
   `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
   its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
   and the receipt and export buttons show, and a receipt or export answered with 403 `WalletFeatureDisabled` shows as
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
-- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" and the sheet
-  cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+- `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
+  the group "Advanced", which then holds no entry and is not shown either) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
@@ -264,19 +325,43 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key` and
-  `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither screen mounts
-  and no key is registered, the menu shows neither "Hardware keys" nor "Staff sign-in", the sitemap lists neither page,
+- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key`, `/hardware-key/add`
+  and `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so no screen of them
+  mounts and no key is registered, the menu shows none of "Hardware keys", "Staff sign-in" and "Add a further YubiKey",
+  the sitemap lists none of these pages,
   and `HardwareKeyGate` opens every staff screen at once, without a request to the hardware-key routes or to the local
   helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
   `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
-  On in `dev` and `loc`, so the full-stack and visual cases of the staff sign-in run; off in `stg` and `prd` until a
-  configuration pull request switches it on. While it is off and the API requires the proof, staff requests are
+  While it is on, every page sends a pending staff session (the API's pending account token, claim `hardwareKeyUser`)
+  to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself and every path below it (a page
+  there may work with the first factor alone), and the staff sign-in opens the page the session wanted after the
+  proof (from a sign-in page the page that sent the person to sign in, else the staff home of the role; never a page
+  under `/hardware-key`); while it
+  is off, nothing is sent there and the session stays on its page (`usePendingHardwareKeyRedirect`,
+  `src/__tests__/pending-hardware-key-redirect.hook.test.tsx` tests both positions). In either position no screen asks
+  the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
+  (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
+  `/account` or the swap quote (the SDK's `receiveFor` switches to the receiver address first), and the address guard
+  sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
+  session looped between `/buy` and `/connect` on DEV.
+  Its value per environment is in `src/config/features/`; the full-stack and visual cases of the staff sign-in run
+  with the test switch set `test.json`, where it is on. While it is on, the sign-in of an account with a registered YubiKey
+  offers only the confirmation (owner decision 2026-12-12); a further YubiKey (a replacement after a lost one, a second
+  key) is added on `/hardware-key/add`, which the menu offers every staff session (the pending one of the first factor
+  as well) and which the cancelled and wrong-key screens of the sign-in name for a YubiKey that is no key of this
+  account (not for a revoked or rejected one, nor for one refused as registered already; the API answers a key of
+  another account like an unknown one, so the link shows for it too and `/hardware-key/add` then says it is registered
+  already). The sign-in adds no YubiKey by itself either: through the DFX YubiKey app, a
+  plugged-in YubiKey of an account that has a key (also when its keys work only in the browser) ends on the wrong-key
+  screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
+  the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
+  through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12). While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
-- `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
-  off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
-  cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
+- `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
+  recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
+  `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
+  to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
 - `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
@@ -299,6 +384,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
   `src/__tests__/app-shell-worker.test.ts` test both positions.
+- `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
+  request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
+  renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
+  `stg` and `prd` environments: with the app switch on and that process off, the panel shows and the API refuses every
+  download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
+  pauses the process on purpose). The handbook and the visual gate switch the panel off with
+  `window.__dfxHandbookCustomerExportOff`.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has
@@ -322,12 +414,35 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
   route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
   on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
-- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): when it is off,
-  neither Outgoing payments on the home screen nor the transaction page shows Cancel payment, also for a row wallet-api
-  answers `cancellable`, a link from the home screen opens no review, and no request goes to
+- `walletUltraFee` (Ultra, Fast preselected and no Slow on "Check the payment"): when it is off, the fee choice is Fast,
+  Normal and Slow with Normal preselected as before, with Custom as `walletCustomFee` says, and no warning for a high
+  fee. When it is on, the choice is Ultra, Fast (preselected), Normal and Custom. Ultra shows wallet-api's next-block
+  rate (`nextBlock` of `GET fees`, wallet-api feature `nextBlockFee`) and prepares with it as `feeRateSatPerVb`; the app
+  adds no factor of its own. While wallet-api sends no such rate (its feature off, an older wallet-api, no mempool
+  histogram yet, or the fees could not be loaded) Ultra is not shown and Fast stays preselected. A payment prepared at a
+  custom rate whose fee is more than a tenth of the amount, or whose rate is above twice the highest rate offered
+  (Ultra, else Fast) and above 10 sat/vB, shows a warning and can be confirmed only after the box "I have checked the
+  network fee and want to pay it." is ticked; it is never refused for it. Neither position has a route or a request of
+  its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
+  off.
+- `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
+  is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
+  row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
+  payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
+- `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
+  session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
+  the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
+  and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
+  `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
+  `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
+  and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
+  also needs `walletManagement`) run with the test switch set `test.json` (see
+  [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
+  `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
+  no option to leave it out.
 - `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
   asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
   and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
@@ -335,6 +450,18 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
+  wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
+  in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
+  `GET /v1/wallet/settings` and saved with `POST /v1/wallet/settings` (switch `walletSettings`); the desk shows CHF until
+  that answer. While wallet-api has `walletSettings` off (403 `WalletFeatureDisabled`) or a save fails, a choice stays in
+  the memory of the tab; while it has `walletNames` off, a new wallet is added without its name and the sheet says that
+  names are not available yet. Every wallet screen builds its client first (`wallet-client.ts`), which deletes
+  `dfx.wallet.labels.v1`, `dfx.wallet.currency` and every `<credential key>.legacy-<timestamp>` copy without uploading
+  them, and the cleanup of the earlier app's passkey entries writes no copy. When it is off, the names and the currency
+  stay on the device and that cleanup keeps its copy, as before, and no request goes to the settings route or carries a
+  name. `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-cache-legacy.test.ts`,
+  `src/__tests__/passkey-wallets-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions.
 - `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
   on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
   an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
@@ -347,7 +474,9 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   that list shows (`walletBusinessHistory`), the Bitcoin rows while the Bitcoin history shows, and no history while
   the merged history loads its first page or failed; and while
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
-  sends nothing; the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
+  payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
+  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
@@ -358,21 +487,22 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
-  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments (also their Cancel payment)
-  and the transaction page, which then finds its row only by that id. A row or payment without a `historyId` is shown
-  without a page link and without Cancel payment, so no URL holds its txid; the cancel request itself still names the
+  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments and the transaction page,
+  which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so its
+  transaction page with Cancel payment is not reachable from it and no URL holds its txid; the cancel request itself still names the
   txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
   replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
   switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
   (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
-  while a tap on a payment of Outgoing payments (or its Cancel payment) opens the payment's Bitcoin page under the same
-  id; the tab forgets that tap once the page is left, so the payment's history row opens its merged entry again. It has
+  while a tap on a payment of Outgoing payments, or on the pending history row of such a payment, opens the payment's
+  Bitcoin page (with Cancel payment) under the same id; the tab forgets that tap once the page is left, and a
+  history row of a payment that left Outgoing payments opens its merged entry. It has
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
   stack runs it on the DEV build against wallet-api in DEV (`e2e-stack/specs/passkey-tx-links.spec.ts`,
-  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the build's file in
-  `src/config/features/` and follow them, with the merged history or the Bitcoin history, whichever the build shows.
+  `e2e-stack/specs/passkey-cancel.spec.ts`); the cases read the switches from the test switch set
+  `src/config/features/test.json` that the DEV build uses and follow them, with the merged history or the Bitcoin history, whichever the build shows.
   The history the build does not show under opaque links is a limit of the harness, covered by the unit tests only.
 - `walletFiatValues` (values in the display currency in the send flow, from wallet-api's feature `fiatValues`): when it
   is off, the send page shows the amount step, "Check the payment" and "Payment sent" in BTC or sats only (the unit of
@@ -386,6 +516,13 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
   tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
   run with it off.
+- `walletFiatAmount` (only together with `walletBtcAmount` and `walletFiatValues`): when it is on, the unit button of
+  the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
+  answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
+  and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
+  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
+  `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
@@ -411,12 +548,41 @@ the handbook and the visual gate), can only switch `walletPortfolio` off, never 
   only: no "Edit organization data" entry point, the form cannot open and no request goes to
   `PUT /v1/userData/:id/operatorMutation` with the organization keys; it has no route of its own, and
   `src/__tests__/user-data-panel.test.tsx` tests both positions.
+- `complianceCustomerBankData`: when it is off, the BankData Review tab of the compliance review lists only bank data
+  in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
+  no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
+  own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
+  the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
+  visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
+  that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
+  and the React library they never show, in either position. It has no route and no backend request of its own: the
+  entries open `/wallet` (the login tile the passkey sign-in), which every position opens, and what the wallet offers
+  there follows its own switches. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
+  in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
+  entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
+  from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
+  entries and nothing else.
+- `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
+  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
+  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
+  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
+  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
+  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
+  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
+  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
+  `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
+  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
 
-Point 7 holds in the files themselves: Staging and Production differ only for a while during an explicitly ordered
-release, by deploying different commits, never by different values in `stg.json` and `prd.json`. The functions that
-the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5 and 6, the page
-host points 4, 5, 6 and 7. The deviations below keep their behaviour; each needs a pull request of its own, and
-changing what a person can see needs the owner's order.
+Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
+and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
+commit; Staging may run a newer commit of the same files until the release reaches Production, never different values.
+The functions that the URL flag and the page host decide (below) are not in the files: the URL flag misses points 4, 5
+and 6, the page host points 4, 5, 6 and 7. The deviations below are open; those that make Staging differ from Production
+are open bugs. Each is fixed in a pull request of its own, and changing what a person can see needs the owner's order.
 
 - Point 3: a build without a feature environment does not fail. Without `REACT_APP_FEATURE_ENV`, a development run and
   Jest use `loc.json` and every other build uses `prd.json`, and `scripts/build.sh` and `scripts/build-widget.sh`
@@ -426,20 +592,25 @@ changing what a person can see needs the owner's order.
   value outside the two scripts completes and then fails on every page load. Recommendation: let the build scripts
   refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the bundler runs, and decide whether an app that
   bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
-- Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
-  (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
-  home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
-  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
-  flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
-  Recommendation: a switch `passkeyWallet` in the files (on in `dev` and `loc`, with Staging and Production as the
-  owner orders) that also turns those routes off, and that the URL flag may only narrow further, never widen.
-- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
-  URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
+- Points 4, 5 and 6, the URL flag: while the switch `walletEntryPoints` is off, the passkey entry points follow the URL
+  flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`); in either position they never show when the app is
+  embedded or framed. With the switch off, the passkey login tile, the home Wallet tile and the menu entry Wallet show
+  only with the flag, on every host. `useFeatureFlags` of that hook is a second accessor beside `FeatureFlags`, and
+  the URL flag switches a feature on at runtime, outside the files. Neither gates `/wallet`: `/wallet` and its
+  subpages open the passkey wallet on every host without them. Recommendation: once `walletEntryPoints` is on in every
+  file, remove the URL flag, so that the entry points follow the switch alone.
+- Points 4, 5, 6 and 7, the page host: outside a frame and while `walletEntryPoints` is off, the DFX Wallet tile of
+  the wallet selection shows without the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in
+  `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
-  checks switch functions on at runtime outside the files, and they make Staging show what Production does not.
-  Recommendation: switches in the files, with the simulated payment kept off in `prd.json` for good and its use on
-  Staging decided by the owner, because it breaks `stg` equals `prd`.
+  checks switch functions on at runtime outside the files, and they make Staging show what Production does not: under
+  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
+  both are open bugs, not tolerated deviations, each fixed in a pull request of its own, and the test of that rule does
+  not see them because they are not in the files. For the DFX Wallet tile a person decides whether Staging stops
+  counting as a test network host for it or both environments show it; the simulated bank payment and payout need a
+  decision of the owner whether they are a property of the test environment (with the API of that environment
+  deciding) or a feature that Staging no longer shows either.
 - The passkey wallet chooses its environment (relying party and wallet-api environment) in `walletEnvForHost`
   (`src/components/home/wallet/passkey-host.ts`). That is environment wiring, not a feature switch, and no deviation.
 - Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
@@ -456,7 +627,7 @@ changing what a person can see needs the owner's order.
 
 Every pull request targets `develop`. The release path is `develop` -> `staging` -> `main`: a push to `develop`
 deploys DEV and a push to `staging` deploys STG; `main` holds what may go to PRD, and PRD is rolled out only after two
-SSH approvals from two different approver devices (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
+valid approvals from whitelisted keys (see [Production rollout](#production-rollout)). `.github/workflows/auto-release-pr.yaml`
 runs after every push to `develop` or `staging` (and by hand) and opens the release pull requests `develop` ->
 `staging` and `staging` -> `main` whenever the head has commits the base lacks and no such pull request is open;
 nobody opens a release pull request by hand. The check `Release source branch` runs only for the release pull requests
@@ -499,8 +670,9 @@ the repository variable `A38_RELEASE_RECORDERS`.
 
 ### Production rollout
 
-Production is rolled out only after two SSH approvals from two different approver devices. A merge into `main` by a
-person is not the production rollout; nothing goes live with the merge.
+Production is rolled out only after exactly two valid approvals from whitelisted keys (owner decision 2026-12-14).
+Nothing requires the two approvals to come from two different devices or two different persons. A merge into `main`
+by a person is not the production rollout; nothing goes live with the merge.
 
 Today Develop and Staging deploy automatically from `develop` and `staging`, without an approval. Planned: Develop and
 Staging also need two key approvals; a two-key gate for all environments is designed and built in a task of its own
@@ -508,9 +680,9 @@ Staging also need two key approvals; a two-key gate for all environments is desi
 
 The workflow `PRD CI/CD` (`.github/workflows/prd.yml`) is disabled on GitHub, so a push to `main` starts no deploy;
 its file is unchanged. The deploy by hand ([When the PRD workflow cannot run](#when-the-prd-workflow-cannot-run)) is a
-production rollout as well and needs the same two device approvals before `publish`.
+production rollout as well and needs the same two approvals before `publish`.
 
-Open point: no tool for the two device approvals exists yet. Without both approvals, Production of this app is not
+Open point: no tool for the two approvals exists yet. Without both approvals, Production of this app is not
 rolled out. Until the tool exists, it is rolled out only by hand, after the two approvals.
 
 ## Pull requests
@@ -677,7 +849,7 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (2m9s for the mutation proof alone, run one after another in a 4-CPU work VM)                   |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                             |
 | `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
@@ -912,8 +1084,8 @@ pull request `staging` -> `main` that the release automation opens (see
 [Branches and environments](#branches-and-environments)). Any other pull
 request into `main` is not allowed; its `Release source branch` job is skipped
 under the [CI start rule](#ci-start-rule). Only a person merges into `main`; an agent never does
-(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two SSH approvals from two
-different approver devices (see [Production rollout](#production-rollout)).
+(see [Who merges](#who-merges)). The merge is not the production rollout, which needs two valid approvals from
+whitelisted keys (see [Production rollout](#production-rollout)).
 
 ### Staging
 
@@ -969,7 +1141,7 @@ hosts do not work on the new ones; test users create new passkeys on DEV and STG
 `PRD CI/CD` (`.github/workflows/prd.yml`) builds `main` and deploys it to the Cloudflare Pages project
 `dfx-app-prd`. The workflow is disabled on GitHub (see [Production rollout](#production-rollout)). The script below
 does the same steps by hand; a person with deploy rights on `dfx-app-prd` uses it only for a production rollout that
-has the two SSH approvals from two different approver devices, and never as a way around them:
+has the two valid approvals from whitelisted keys, and never as a way around them:
 
 ```bash
 # Node 24, about 10 GB of memory (RAM and swap; the runner of prd.yml has 16 GB); OUT defaults to
@@ -1154,7 +1326,18 @@ Spark is merged and switched off by configuration; it is completed rule-conformi
 wallet-api and its sync service, not from the device (see the wallet client rule below). wallet-api may store the
 Spark address and return destination checks and prices from its database. LNURL and Lightning-address lookups go
 through wallet-api, which answers from its database; only its sync service contacts the LNURL servers. A pull request
-that moves the seed or the private key off the device is incomplete.
+that moves the seed or the private key off the device is incomplete; the one exception follows.
+
+Imported seeds are the one exception, approved by the owner on 2026-12-07 for measure M-03 part B (encrypted seed
+import; the product owner decided on 2026-12-04 that existing seeds can be added). An imported seed leaves the device
+only as ciphertext made on the device by `@dfx.swiss/wallet`: the words, the BIP39 passphrase, the data key and the
+key that wraps it (derived from the passkey's PRF output, or for a password account from its password,
+`PasswordWallet.slotKey()`) never leave the device. wallet-api stores the ciphertext and
+cannot decrypt it; it holds no key and no code for that. The encryption and the keyring of imported seeds live in
+`@dfx.swiss/wallet`, not in this app. Words, passphrase, keys and the decrypted wallet name stay in the memory of the
+tab: never in `localStorage`, `sessionStorage`, IndexedDB, a cookie, a URL, a log, an error report or analytics. A
+pull request that sends any of them, or that decrypts or encrypts a seed in this app instead of the package, is
+incomplete.
 
 The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
 existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
@@ -1212,7 +1395,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.19 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.29 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1323,6 +1506,15 @@ device, and makes its own backend calls for the device flow. Nothing else: the w
 balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
 transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
 
+A third exception, for the live updates of the passkey wallet (switch `walletLiveUpdates`), is drawn as narrowly and
+declared in pull request #2026 for the owner's decision: wallet-api's event route `GET <api>/v1/wallet/events`
+(DFXswiss/wallet-api#171) answers server-sent events, which `EventSource` cannot read with the session token in a
+header, and `WalletApi` of `@dfx.swiss/core` has no streaming call yet. The one module `src/util/wallet-event-stream.ts`
+reads that route with `fetch` and a `ReadableStream`: it takes no URL, reaches only that route of wallet-api, sends only
+the wallet session token in the `Authorization` header (never in the URL) and hands the wallet only the names and data
+of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
+allowlist names them). It goes away once `WalletApi` offers the stream.
+
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
 sync service instead of from the device to Spark operators and Breez; only then is it switched on. Until then Spark is
@@ -1339,10 +1531,11 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`, `WalletManagement`), the device store of a password wallet (`createDefaultKeyValueStore`),
-the key ring of the words a reload kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)),
-`passkey-guard.ts` the guards of the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a
-Web Lock of this browser, no service), and
+`walletApiBitcoinNetwork`, `WalletManagement`, and `ImportedWallets` for the imported seeds of M-03 part B on the same
+`WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
+the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
+service), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
@@ -1659,7 +1852,7 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   focusing a field with text below 16 pixels does not zoom the page; iOS still lets a person zoom with two fingers.
   Other browsers keep the viewport as it is, because there the limit would also stop zooming with two fingers.
 
-With the switch off (`stg.json` and `prd.json` today), a page registers nothing and keeps its viewport, and the worker
+With the switch off (its value per environment is in `src/config/features/`), a page registers nothing and keeps its viewport, and the worker
 of that build answers nothing, deletes its caches and unregisters itself, so switching it off also removes a worker an
 earlier build installed. Every start of a top-level page of that build also unregisters any worker of the app and
 deletes the caches above, whether a worker still controls the page or not: an old worker that still controls an open
@@ -2230,7 +2423,8 @@ route of `passkey-wallet-routes.ts`) has a baseline, listed in
 reason instead (`unreachable`). `node scripts/checks/passkey-visual-catalog.mjs`
 (lint job) fails when a UI file, a route or a state has no committed baseline,
 or when a baseline of a catalogued spec (`passkey-login.spec.ts`, `passkey-wallet.spec.ts`,
-`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`) belongs to no state. A screenshot a spec no longer
+`passkey-wallet-states.spec.ts`, `wallet-entry.spec.ts`, `passkey-imports.spec.ts`) belongs to no state. A screenshot
+a spec no longer
 takes disappears with the next update run, and its state then fails as not
 committed. A new passkey screen or state therefore comes with a screenshot in
 the spec that owns it (or in `e2e/passkey-wallet-states.spec.ts`) and a catalog
@@ -2268,7 +2462,7 @@ A page reload of `/wallet`, or a new tab of the same browser while no other tab 
 passkey wallet while its wallet-api session is valid, without a passkey prompt (owner directive of 2026-12-10; the
 session lifetime stays 12 hours, owner decision of 2026-12-11). One open wallet per browser (measure M-07) comes
 first: the restore claims the tab like every sign-in, so a new tab while another tab holds the wallet reopens nothing
-and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (on in `dev.json` and `loc.json`, off in `stg.json` and `prd.json`)
+and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (its value per environment is in `src/config/features/`)
 decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
 earlier build kept is removed at the start of the app and its session ended. `src/components/home/wallet/passkey-reload.ts`
 keeps one entry per browser in the wallet's IndexedDB store (`createDefaultKeyValueStore`, database `dfx-wallet`):
@@ -2327,6 +2521,12 @@ passkey sign-in and stays in memory only; keeping it would widen what a copied p
 therefore has no `wallets`, and Settings offers "Manage wallets" again only after "Use another passkey" and a new
 passkey sign-in.
 
+Not kept either: the imported seeds (`imports`, M-03 part B), for the same reason; their key is the passkey's slot key or
+the password key, both in memory only. Settings keeps the row "Imported wallets", and the screen asks for the factor
+instead of refusing: a restored PRF session reads "Sign in with your passkey again to open your imported wallets.", and
+a password session without the password key in memory (a restore, or "Keep the wallet unlocked on this device") asks
+for the password, which brings the key back into the session's password wallet.
+
 What remains: the browser's key and the ciphertext lie in the same IndexedDB entry, and a copy of the browser profile
 holds both; it opens only the inner ciphertext. The words need the reload secret as well, which wallet-api hands out
 only to the live session and erases at sign-out and revocation (wallet-api README, "Reload secret"). Whoever copies
@@ -2347,7 +2547,7 @@ DFX logout end this at once.
 
 The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
 by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
-minutes later opens the wallet without the passkey while `walletReload` is on (develop and local builds). This deviates
+minutes later opens the wallet without the passkey while `walletReload` is on (its value per environment is in `src/config/features/`). This deviates
 from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
 server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
 the entry. A change that keeps the
@@ -2711,11 +2911,14 @@ source. front-api forwards `<api>/v1/wallet/*` to wallet-api and every other pat
 to the DFX API, as in the deployed environments. The browser uses a Chromium virtual authenticator with the PRF
 extension, so registration and login are real WebAuthn ceremonies. A change to a passkey wallet function
 therefore gets its real test in this harness like any other website function
-(`e2e-stack/specs/passkey-wallet.spec.ts` and the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
+(`e2e-stack/specs/passkey-wallet.spec.ts`, `e2e-stack/specs/passkey-imports.spec.ts` for imported wallets, and
+the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
-the app built for STG and DEV on `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
+the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
+`stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
+`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
 `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 

@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 
 /**
  * Test-only BIP39 mnemonic for signature-login wallets (testWallet / loginAs).
@@ -71,6 +71,21 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 17 to 19 and 32 to 34: a computer with an outdated helper (its status lists no registration namespace, or it
+  // refuses that namespace): the own Pending YubiKey on the sign-in (17), a further YubiKey on /hardware-key/add (18,
+  // 19), the sign-in with a key of the account (32) and the first YubiKey of an account (33, 34)
+  17: 'Compliance',
+  18: 'Compliance',
+  19: 'Compliance',
+  32: 'Compliance',
+  33: 'Compliance',
+  34: 'Compliance',
+  // 35: an account whose keys are WebAuthn credentials only, on a computer with the helper
+  35: 'Compliance',
+  // 36 and 37: a pending admin session on /buy and on /account goes to the staff sign-in and comes back (describe
+  // 'pending session')
+  36: 'Admin',
+  37: 'Admin',
   // 38 and 39: the switch-off cases of a client-side navigation from the sitemap (api-switch-off)
   38: 'Admin',
   39: 'Admin',
@@ -85,6 +100,20 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   48: 'Admin',
   // 49: a WebAuthn case (api-webauthn)
   49: 'Compliance',
+  // 20 to 31: the first YubiKey of every covered role from the home page, through the helper (20 to 25) and through
+  // WebAuthn (26 to 31) (describe 'first YubiKey of every staff role')
+  20: 'Admin',
+  21: 'SuperAdmin',
+  22: 'Compliance',
+  23: 'Support',
+  24: 'RealUnit',
+  25: 'Marketing',
+  26: 'Admin',
+  27: 'SuperAdmin',
+  28: 'Compliance',
+  29: 'Support',
+  30: 'RealUnit',
+  31: 'Marketing',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;
@@ -122,6 +151,16 @@ export const TEST_COUNTERPARTY_IBAN = requireValidTestIban('TEST_COUNTERPARTY_IB
 
 if (TEST_COUNTERPARTY_IBAN === TEST_IBAN) {
   throw new Error('TEST_COUNTERPARTY_IBAN must differ from TEST_IBAN');
+}
+
+/**
+ * A fresh synthetic Swiss IBAN with the non-bank clearing number 00000, for a case that approves its bank data:
+ * an approved IBAN belongs to one account only, so such a case never uses the shared TEST_IBAN.
+ */
+export function syntheticSwissIban(): string {
+  const bban = `00000${Array.from({ length: 12 }, () => randomInt(10)).join('')}`;
+  const checkDigits = (98n - (BigInt(`${bban}121700`) % 97n)).toString().padStart(2, '0');
+  return `CH${checkDigits}${bban}`;
 }
 
 /**

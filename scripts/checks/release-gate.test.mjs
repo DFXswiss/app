@@ -1969,6 +1969,123 @@ export const MUTATIONS = [
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
 
+// The case that catches each mutation of the job evaluate: a case of CASES that fails on it (the first one when it was
+// measured). The proof runs that case first, so a mutant costs one run of the script and not a run of every case
+// before it: in CASES order the 67 mutants took 4067 runs, 161 s in a 4-CPU work VM and 407 s on a GitHub-hosted
+// runner, at the limit of the light job. Whether a mutant is caught does not depend on the order. The test checks only
+// that the named case catches its mutant, not that it is the first: it fails when the named case no longer catches
+// the mutant (it then runs every case and names the first that fails), when an entry is missing or names an unknown
+// mutation or case, or when a mutation or case name is duplicated.
+export const CAUGHT_BY = {
+  ...Object.fromEntries(
+    HEAVY.map((file) => [`the heavy suite ${file}`, `no run of ${file} is pending, never failure`]),
+  ),
+  'the app commit of the full-stack run': 'a full-stack run of another app commit fails',
+  'the branch in the summary job of the full-stack run':
+    'a full-stack run whose summary job names another branch fails',
+  'the run names of the full-stack run':
+    'a full-stack run on branch develop does not count, whatever its summary job says: pending',
+  'the run name of the review bot':
+    'a run with another run name neither counts nor blocks, also when newer, failed or running',
+  'the run name filter': 'a full-stack run on branch develop does not count, whatever its summary job says: pending',
+  'the head of a pull_request event':
+    'on a pull_request event a head that moved since the event fails the job without a status',
+  'the skipped jobs': 'a successful heavy run with a skipped job fails',
+  'the neutral jobs': 'a successful heavy run with a skipped job fails',
+  'a run without jobs': 'a heavy run without jobs fails',
+  'the head of a heavy run': 'a heavy run on another head is pending (not started on this head)',
+  'the start by hand of a heavy run': 'a heavy run not started by hand does not count: pending',
+  'a counted run that has not completed': 'a queued re-run of an older run is pending while the newest run succeeded',
+  'the order of the counted runs': 'a newer failed run fails also when GitHub lists it first',
+  'only the newest counted run': 'a second successful full-stack run of the head passes',
+  'the start of the latest attempt':
+    'a successful re-run of an older run, started after a newer failed run, counts as the newest',
+  'the success of the newest heavy run': 'a failed heavy run fails',
+  // The item statuses.
+  'not started is pending': 'no run of full-stack-e2e.yml is pending, never failure',
+  'running is pending': 'a queued run is pending with its attempt and link',
+  'the attempt of a running run': 'a running re-run is pending with its attempt and link',
+  'the link of a running run': 'a queued run is pending with its attempt and link',
+  'the link of the deciding run': 'each item has its own status with the link of the run that decides it',
+  'the conclusion words of GitHub only': 'a conclusion that is no word of GitHub is named unknown',
+  'not recorded is pending': 'no release review record is pending, never failure',
+  'a fail record fails its item': 'a fail record beside a pass record fails',
+  'the reason of a blocked item': 'a blocked entry fails its item with the fixed reason',
+  'each item its own status': 'each item has its own status with the link of the run that decides it',
+  'a failed item counts as failed': 'a failed item and the overall status name it',
+  'a waiting item counts as waiting': 'every item pending: the overall status names them all',
+  'a failed item fails the overall status': 'a pending item next to a failed one: the overall status fails',
+  'a waiting item keeps the overall status pending': 'every item pending: the overall status names them all',
+  'the number of this run': 'a run whose RUN_ID is no number judges nothing',
+  'the link of this run': 'a run whose RUN_URL names another run judges nothing',
+  'the repository of a heavy run': 'a heavy run of a fork does not count: pending',
+  'the release review': 'no release review record is pending, never failure',
+  'the Cloudflare security review': 'no Cloudflare security review record is pending, never failure',
+  'skip tainted comments': 'an edited record of a recorder blocks its kind until a newer record follows',
+  'the recorder scope of an entry': 'a fail record of an account that is no recorder changes nothing',
+  'the edit time of a comment': 'an edited record of a recorder blocks its kind until a newer record follows',
+  'the App of a comment': 'an App-posted comment of a listed recorder without a record blocks too',
+  'the malformed comment': 'a recorder comment with an unclosed record blocks both kinds',
+  'every mention of the marker': 'everything recorded on the head passes',
+  'only markers the parser matches': 'a recorder comment with an unclosed record blocks both kinds',
+  'the kind of a well-formed record': 'a recorder comment with an unknown kind blocks both kinds',
+  'the result of a well-formed record': 'a recorder comment with a result other than pass or fail blocks both kinds',
+  'the head of a well-formed record': 'a recorder comment with a head that is no string blocks both kinds',
+  'the record in a review comment': 'a record of a recorder in an A38 review comment blocks both kinds',
+  'the review marker of a blocking comment': 'everything recorded on the head passes',
+  'the head of a record': 'records for an older head do not count: pending',
+  'the exact HTTP 404': 'an HTTP 500 whose text holds 404 stops the run with the status error',
+  'a recorder unknown to GitHub': 'a recorder GitHub answers with HTTP 404 has no write access',
+  'the fail of a newest entry': 'a fail record beside a pass record fails',
+  'the block of a newest entry': 'an edited record of a recorder blocks its kind until a newer record follows',
+  'the block for both kinds': 'an edited record of a recorder blocks its kind until a newer record follows',
+  "another recorder's pass overrides a fail or block": "a recorder's newer record lifts their block only for its kind",
+  "only each recorder's newest entry": "a recorder's newer records of both kinds lift their own block",
+  'a fail beats a pass in one comment': 'a fail and a pass of one kind in one comment: the fail counts',
+  'the reason of the newest block': 'a record in a review comment newer than an edit names the review comment',
+  'the write permission': 'a record of a recorder with read access does not count: pending',
+  'the user type of a recorder': 'a record of a bot account without an App does not count: pending',
+  'the trust of a record': 'a recorder GitHub answers with HTTP 404 has no write access',
+  'the logins of a JSON recorder list': 'a recorder entry that is no login spoils the list',
+  'the logins of a comma-separated recorder list': 'an empty entry spoils a comma-separated list',
+  'the case of a recorder': 'recorders compare without case',
+  'the state of the pull request': 'a closed pull request gets no status',
+  'the base of the pull request': 'a pull request into another base gets no status',
+  'the head branch of the pull request': 'a pull request from another branch gets no status',
+  'the head repository of the pull request': 'a pull request from a fork gets no status',
+  'the pull request number': 'a number that is no pull request number makes no request and fails',
+  'the error status of a run that stops while it judges':
+    'an HTTP 500 whose text holds 404 stops the run with the status error',
+  'the comparison with the newest status': 'unchanged statuses are not posted again',
+  'the cut of the compared text': 'a description cut to 140 characters that is unchanged is not posted again',
+  'only the newest status of the context': 'a status of another context does not count',
+  'the state of a status': 'the same text with another state is posted',
+  'the text of a status': 'the same state with another text is posted',
+  'the own link of a status': 'an item with the same state and text but the link of another run is posted again',
+  'only an own link is compared': 'statuses that link an earlier run of the gate are not posted again',
+  'an own link': 'an item with the same state and text but the link of another run is posted again',
+  'the end of judging after the overall status':
+    'a failing gate fails the job on a pull_request event and does not cancel it',
+  // The release pull request's own pull_request run.
+  'the failed job on a pull_request event':
+    'a failing gate fails the job on a pull_request event and does not cancel it',
+  'a green job only on overall success':
+    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
+  'the self-cancel of a pending run':
+    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
+  'the wait for the cancellation':
+    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
+  'the limit of judging before the wait':
+    'a pending gate that judged for more than 60 s fails its pull_request run instead of waiting',
+  'the 60 s of judging': 'a pending gate that judged for more than 60 s fails its pull_request run instead of waiting',
+  'the failure when the cancellation does not take effect':
+    'a pending gate cancels its own pull_request run and fails if the cancellation does not take effect',
+  'the failed job of a case variant of the release pull request':
+    'a same-repository branch Staging into main fails its pull_request run without a status',
+  'the status context': 'everything recorded on the head passes',
+  'the stop on errors': 'an error while reading a heavy run sets the status error and fails',
+};
+
 // And the same for the job resolve.
 export const RESOLVE_MUTATIONS = [
   ['the number check', 'if ! [[ "$number" =~ ^[1-9][0-9]*$ ]]; then', 'if false; then'],
@@ -1986,28 +2103,44 @@ const survivors = (script, mutations, holds) =>
     })
     .map(([name]) => name);
 
-// The mutants of the job evaluate run side by side (each still runs its cases one after another and stops at the
-// first that fails), so the proof stays well within the time limit of its light job.
+// The mutants of the job evaluate run side by side. Each runs its case of CAUGHT_BY first; only when that case does not
+// catch it, it runs its cases one after another and stops at the first that fails.
 const PARALLEL_MUTANTS = Math.max(2, os.cpus().length * 2);
 test('mutation proof: removing or widening any condition of the job evaluate makes a case fail', async () => {
   const script = gateScript();
   for (const [name, from] of MUTATIONS) {
     assert.equal(script.split(from).length, 2, `the mutation "${name}" finds its text exactly once`);
   }
-  const caught = async (mutated) => {
-    for (const c of CASES) if (!(await checkAsync(c, mutated)).ok) return true;
-    return false;
+  const caseByName = new Map(CASES.map((c) => [c.name, c]));
+  assert.equal(caseByName.size, CASES.length, 'every case has a name of its own');
+  const names = new Set(MUTATIONS.map(([name]) => name));
+  assert.equal(names.size, MUTATIONS.length, 'every mutation has a name of its own');
+  assert.deepEqual(
+    Object.keys(CAUGHT_BY).filter((name) => !names.has(name)),
+    [],
+    'every entry of CAUGHT_BY names a mutation',
+  );
+  const firstCatch = async (mutated) => {
+    for (const c of CASES) if (!(await checkAsync(c, mutated)).ok) return c.name;
+    return undefined;
   };
   const survived = [];
+  const misnamed = [];
   const queue = [...MUTATIONS];
   const worker = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
       const [name, from, to] = next;
-      if (!(await caught(script.replace(from, to)))) survived.push(name);
+      const mutated = script.replace(from, to);
+      const named = caseByName.get(CAUGHT_BY[name]);
+      if (named && !(await checkAsync(named, mutated)).ok) continue;
+      const by = await firstCatch(mutated);
+      if (by === undefined) survived.push(name);
+      else misnamed.push(`${JSON.stringify(name)}: ${JSON.stringify(by)}`);
     }
   };
   await Promise.all(Array.from({ length: PARALLEL_MUTANTS }, worker));
   assert.deepEqual(survived.sort(), [], 'every mutation is caught by a case');
+  assert.deepEqual(misnamed.sort(), [], 'CAUGHT_BY names the case that catches each mutation (mutation: case)');
 });
 
 test('mutation proof: removing any condition of the job resolve makes a case fail', () => {

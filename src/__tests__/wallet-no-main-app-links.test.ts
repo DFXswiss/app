@@ -19,13 +19,15 @@ const WALLET_TARGET = /^(WALLET_ROOT|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^
 // decision; another site the check cannot read from a variable is declared here with the site it goes to.
 export const ALLOWED_EXITS: Record<string, string> = {
   // Buy and Sell open the wallet's own pages /wallet/buy and /wallet/sell. Only while the feature switch
-  // walletTradePages is off (Staging and Production until it is switched on) do the tiles keep the earlier hand-off
+  // walletTradePages is off (its value per environment is in src/config/features/) do the tiles keep the earlier hand-off
   // to the app's /buy and /sell (LEGACY_TRADE_PATHS); passkey-desk.test.tsx tests both positions.
   'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target])': 'Buy/Sell hand-off while walletTradePages is off',
   'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target], { replace: true })':
     'Buy/Sell hand-off while walletTradePages is off',
   // A transaction opens on a public block explorer in a new tab: another site, not the main app.
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
+  // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
+  'passkey-business-detail.tsx href={explorer}': 'external block explorer',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',

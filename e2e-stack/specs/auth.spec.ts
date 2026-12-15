@@ -42,6 +42,7 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   createInvitationWallet,
   expectInviteKey,
@@ -403,7 +404,14 @@ test.describe('Auth area e2e', () => {
   // /login — HomeScreen special mode Login → page id 'login'
   // ---------------------------------------------------------------------------
 
-  test('/login shows login description and crypto/mail tiles', async ({ page }) => {
+  test('/login shows login description and crypto/mail tiles, the passkey tile only with the switch', async ({
+    page,
+  }) => {
+    // The switch walletEntryPoints (on in test.json) shows the passkey tile without ?feature=Passkey; this case
+    // switches it off itself (src/hooks/feature-flag.hook.ts), wallet-entry-points.spec.ts covers it on.
+    await page.addInitScript(() => {
+      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+    });
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
 
@@ -474,9 +482,24 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
+
+    // No password field: a password manager must not save the address and the signature as a login of this origin
+    // (it later offered to update that login with the password of a passkey wallet). The signature is masked by style.
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+    await expect(signatureInput).toHaveAttribute('type', 'text');
+    const masking = await signatureInput.evaluate((field) =>
+      getComputedStyle(field).getPropertyValue('-webkit-text-security'),
+    );
+    expect(masking).toBe('disc');
+    for (const field of [address, signatureInput]) {
+      await expect(field).toHaveAttribute('autocomplete', 'off');
+      await expect(field).toHaveAttribute('data-1p-ignore', 'true');
+      await expect(field).toHaveAttribute('data-lpignore', 'true');
+      await expect(field).toHaveAttribute('data-form-type', 'other');
+    }
 
     const login = page.getByRole('button', { name: 'Login' });
     await expect(login).toBeEnabled();
@@ -518,7 +541,7 @@ test.describe('Auth area e2e', () => {
       const info = exchange.infos[attempt - 1];
       await expect(messageNode).toHaveText(info.message);
 
-      const signatureInput = page.locator('input[type="password"]');
+      const signatureInput = page.locator('input[name="signature"]');
       await signatureInput.fill(signature);
       await signatureInput.blur();
       const login = page.getByRole('button', { name: 'Login' });
@@ -557,7 +580,7 @@ test.describe('Auth area e2e', () => {
     const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
     await expect(messageNode).toBeVisible({ timeout: 20000 });
     const firstText = required(await messageNode.textContent(), 'command-line sign message');
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     const login = page.getByRole('button', { name: 'Login' });
 
     // signed by another key: the API rejects it
@@ -610,7 +633,7 @@ test.describe('Auth area e2e', () => {
     await expect(messageNode).toBeVisible({ timeout: 20000 });
     await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(1);
     const firstText = required(await messageNode.textContent(), 'command-line sign message');
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(firstText));
 
     const firstInfo = exchange.infos[0];
@@ -660,7 +683,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -694,7 +717,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -737,7 +760,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(`  ${signature}\n `);
     await signatureInput.blur();
 
@@ -786,7 +809,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     const login = page.getByRole('button', { name: 'Login' });
     for (const malformed of [
       ['-----BEGIN ETHEREUM SIGNED MESSAGE-----', message, '-----BEGIN SIGNATURE-----', signature].join('\n'),
@@ -842,7 +865,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1204,7 +1227,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  // /wallet/hardware (switch hardwareWallets, on in the harness's loc.json). Before a passkey wallet is open the page
+  // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page
   // names the devices and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
   // harness and the released hardware signers; docs/hardware-wallets.md names what this case does not prove yet.
   test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {
@@ -1478,11 +1501,14 @@ test.describe('Auth area e2e', () => {
     // Neither the DFX Bitcoin app nor Alby is offered any more.
     await expect(page.locator('[data-dfx-tile="dfx-wallet"]')).toHaveCount(0);
     await expect(page.locator('[data-dfx-tile="alby"]')).toHaveCount(0);
-    // The DFX Wallet tile is gated like on PRD unless the page host is a DEV/STG/local host.
+    // The DFX Wallet tile shows with the switch walletEntryPoints (test.json), and without it only with the flag or on
+    // a DEV/STG/local page host.
     const testHost = ['localhost', '127.0.0.1', 'dev-app.dfx.swiss', 'stg-app.dfx.swiss'].includes(
       new URL(page.url()).hostname,
     );
-    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(testHost ? 1 : 0);
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(
+      testHost || testSwitch('walletEntryPoints') ? 1 : 0,
+    );
   });
 
   test('/login/wallet?feature=Passkey offers the DFX Wallet tile, which opens /wallet', async ({ page }) => {

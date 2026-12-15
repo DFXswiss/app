@@ -1,4 +1,4 @@
-import type { KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
+import type { ImportedWallets, KeyRing, PasswordWallet } from '@dfx.swiss/wallet';
 import type { PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import type { WalletManagement } from './passkey-wallet-management';
 
@@ -23,9 +23,22 @@ export interface OpenPasskey {
   receiveIndex?: number;
   // wallet-api says every receive address it may scan is used, so the shown receive address is a reused one.
   receiveAddressReused?: boolean;
-  // Further wallets of the account (switch walletManagement). Holds this passkey's slot key in memory only; a lock or
-  // sign-out wipes it. Absent while the switch is off.
+  // Imported seeds of this account (M-03 part B). Holds the slot key (the passkey's second PRF output, or the password
+  // key of a password account) and opened key rings in memory only; a lock or sign-out wipes it. Without the second PRF
+  // output of the passkey it is there but not `available`; a restored session, and a password session opened from the
+  // device, have none until the factor is given again.
+  imports?: ImportedWallets;
+  // Base64url id of the passkey whose slot key `imports` holds; the revoke warning names the imports only it opens.
+  slotCredentialId?: string;
+  // Further wallets of the account (switch walletManagement), for a PRF and a password session alike. Holds the slot key
+  // of the passkey or of the password in memory only; a lock or a sign-out wipes it, and a password change replaces it
+  // with further wallets under the key of the new password. Absent while the switch is off.
   wallets?: WalletManagement;
+  // The further wallets of a password session hold no password key: the session was opened with the key this device
+  // kept (also when its password was changed since, which keeps no key in such a session). They add watch-only wallets;
+  // names of keys and recovery words and adding one wait until the password is entered (the wallets sheet asks for it
+  // and replaces `wallets`).
+  walletsWithoutKey?: boolean;
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {
@@ -35,11 +48,45 @@ export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean
 declare global {
   interface Window {
     __dfxSetOpenPasskey?: (next: OpenPasskey | undefined) => void;
+    __dfxGetOpenPasskey?: () => OpenPasskey | undefined;
   }
 }
 
 let current: OpenPasskey | undefined;
 const listeners = new Set<() => void>();
+
+// Imported seeds that a password change replaced while a payment of theirs was still being sent (attachImports in
+// passkey-imports-sheet.tsx): they stay with the imports that replaced them, so the lock, the sign-out and a dropped
+// session wipe both at once, through wipeImports.
+interface Wipeable {
+  wipe(): void;
+}
+const replacedImports = new WeakMap<object, Set<Wipeable>>();
+
+// Keeps `previous` with `next` until the returned release runs; the release wipes it (once its payment settled).
+export function keepReplacedImports(next: object, previous: Wipeable): () => void {
+  let replaced = replacedImports.get(next);
+  if (!replaced) {
+    replaced = new Set();
+    replacedImports.set(next, replaced);
+  }
+  const own = replaced;
+  own.add(previous);
+  return () => {
+    if (own.delete(previous)) wipeImports(previous);
+  };
+}
+
+// Wipes imported seeds with every set they replaced that is still held.
+export function wipeImports(imports: Wipeable | undefined): void {
+  if (!imports) return;
+  imports.wipe();
+  const replaced = replacedImports.get(imports);
+  if (!replaced) return;
+  replacedImports.delete(imports);
+  for (const previous of replaced) wipeImports(previous);
+  replaced.clear();
+}
 
 export function getOpenPasskey(): OpenPasskey | undefined {
   return current;
@@ -55,13 +102,17 @@ export function setOpenPasskey(next: OpenPasskey | undefined): void {
   if (dropOutcome) publishDeskSend();
 }
 
-// Applies a change only while the same session is still open, so a late answer never lands on a newer login.
+// Applies a change only while the same session is still open, so a late answer never lands on a newer login. Answers
+// whether it was applied, so a caller can drop what it brought (a key) when it was not.
 export function updateOpenPasskey(
   session: OpenPasskey,
-  patch: Partial<Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused'>>,
-): void {
-  if (!current || !sameSession(current, session)) return;
+  patch: Partial<
+    Pick<OpenPasskey, 'receiveIndex' | 'receiveAddressReused' | 'imports' | 'wallets' | 'walletsWithoutKey'>
+  >,
+): boolean {
+  if (!current || !sameSession(current, session)) return false;
   setOpenPasskey({ ...current, ...patch });
+  return true;
 }
 
 export function subscribeOpenPasskey(listener: () => void): () => void {
@@ -182,12 +233,14 @@ export async function withDeskRevocation(action: () => Promise<void>): Promise<b
   }
 }
 
-// The wallet-entry handbook shot sets an unlocked session through this hook.
+// The wallet-entry handbook shot sets an unlocked session through this hook; the imports shot of a restored session
+// reads the open session and sets it again without what a reload does not keep (e2e/passkey-imports.spec.ts).
 export function installHandbookSessionHook(target: Window | undefined, env: string | undefined): void {
   if (env === 'production' || target === undefined) return;
   // NODE_ENV is inlined. A production bundle drops the assignment and the property name.
   if (process.env.NODE_ENV === 'production') return;
   target.__dfxSetOpenPasskey = setOpenPasskey;
+  target.__dfxGetOpenPasskey = getOpenPasskey;
 }
 
 installHandbookSessionHook(window, process.env.NODE_ENV);

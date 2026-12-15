@@ -57,11 +57,14 @@ function load(): { guard: Guard; session: Session; lock: Lock } {
 }
 
 type Offline = typeof import('../components/home/wallet/passkey-offline');
+type FeatureFlagsModule = typeof import('../config/feature-flags');
 
-// As load(), with the display copy of the offline view of the same module state.
+// As load(), with the display copy of the offline view of the same module state and the switch walletOfflineView on
+// in that state, whatever src/config/features/ holds.
 function loadWithOffline(): { guard: Guard; session: Session; lock: Lock; offline: Offline } {
   let loaded: { guard: Guard; session: Session; lock: Lock; offline: Offline } | undefined;
   jest.isolateModules(() => {
+    jest.requireActual<FeatureFlagsModule>('../config/feature-flags').FeatureFlags.walletOfflineView = true;
     loaded = {
       guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
       session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),

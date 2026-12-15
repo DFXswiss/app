@@ -1,7 +1,9 @@
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import type { BusinessHistoryClient } from './passkey-business';
+import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -12,7 +14,9 @@ interface PasskeySettingsSheetProps {
   note?: string;
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
-  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04).
+  onImports: () => void;
+  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04), the entry under Advanced.
+  // Without it Advanced has no entry and is not shown.
   onExit?: () => void;
   // Further wallets (switch walletManagement); without it the row is not shown.
   onWallets?: () => void;
@@ -25,6 +29,9 @@ interface PasskeySettingsSheetProps {
   onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
+  // The CoinTracking exports, only while the home page shows the merged history (switch walletBusinessHistory);
+  // without it the Export group is not shown.
+  exportClient?: BusinessHistoryClient;
   onRevoke: () => void;
   onCancel: () => void;
   onClose: () => void;
@@ -33,6 +40,7 @@ interface PasskeySettingsSheetProps {
 const icons = {
   key: 'M8 11a4 4 0 100 8 4 4 0 000-8zM11 12l8-8M16 7l2 2M14 9l2 2',
   words: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+  imports: 'M4 7h16v12H4zM8 7V5h8v2M12 10v6M9 13h6',
   exit: 'M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5',
   wallets: 'M3 7h18v12H3zM3 7l3-3h12l3 3M16 13h2',
   refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
@@ -83,6 +91,24 @@ function Chevron(): JSX.Element {
   );
 }
 
+// The arrow of a group that opens and closes in place: down while closed, up while open.
+function Disclosure({ open }: { open: boolean }): JSX.Element {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`h-[18px] w-[18px] shrink-0 text-dfxBlue-400 ${open ? 'rotate-180' : ''}`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
 export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): JSX.Element {
   const { translate, availableLanguages, language, changeLanguage } = useSettingsContext();
   const { navigate } = useNavigation();
@@ -98,6 +124,12 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
   const group = 'mb-2 mt-6 text-sm font-semibold leading-[1.43] text-dfxGray-800';
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
+  // The heading of a group that opens in place (Advanced, Danger zone): the whole line is the button.
+  const toggle =
+    'flex min-h-11 w-full items-center justify-between gap-3 border-0 bg-transparent p-0 text-left text-sm font-semibold leading-[1.43] text-dfxGray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
+  // Both start closed; the sheet mounts anew each time it opens, so they are closed again on every opening.
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [dangerOpen, setDangerOpen] = useState(false);
   const button =
     'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
   const refreshResult = props.noteKind === 'refresh';
@@ -183,20 +215,21 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <span className={text}>{t('Export recovery phrase')}</span>
           <Chevron />
         </button>
-        {props.onExit && (
-          <button className={row} disabled={props.busy} onClick={props.onExit}>
-            <Icon path={icons.exit} />
-            <span className={text}>
-              {t('Open your wallet outside DFX')}
-              <small className={sub}>{t('Standard wallets and watch-only')}</small>
-            </span>
-            <Chevron />
-          </button>
-        )}
         {props.onPassword && (
           <button className={row} disabled={props.busy} onClick={props.onPassword}>
             <Icon path={icons.key} />
             <span className={text}>{t('Change password')}</span>
+            <Chevron />
+          </button>
+        )}
+        {/* Switch walletSeedImport: without it there is no entry, and the sheet cannot open. */}
+        {FeatureFlags.walletSeedImport && (
+          <button className={row} disabled={props.busy} onClick={props.onImports}>
+            <Icon path={icons.imports} />
+            <span className={text}>
+              {t('Imported wallets')}
+              <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
+            </span>
             <Chevron />
           </button>
         )}
@@ -222,6 +255,12 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </button>
         )}
       </div>
+      {props.exportClient && (
+        <>
+          <h3 className={group}>{t('Export')}</h3>
+          <PasskeyCoinTrackingExport client={props.exportClient} />
+        </>
+      )}
       <h3 className={group}>{t('Help')}</h3>
       <div className={card}>
         <button className={row} aria-label={t('Reload data')} disabled={props.busy} onClick={props.onRefresh}>
@@ -287,8 +326,45 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <Chevron />
         </button>
       </div>
-      <h3 className={group}>{t('Danger zone')}</h3>
-      <div className={card}>
+      {/* Advanced exists only while it holds an entry: today the way out of DFX (switch walletExit). */}
+      {props.onExit && (
+        <>
+          <h3 className={group}>
+            <button
+              className={toggle}
+              aria-expanded={advancedOpen}
+              aria-controls="passkey-settings-advanced"
+              onClick={() => setAdvancedOpen((open) => !open)}
+            >
+              {t('Advanced')}
+              <Disclosure open={advancedOpen} />
+            </button>
+          </h3>
+          <div id="passkey-settings-advanced" className={card} hidden={!advancedOpen}>
+            <button className={row} disabled={props.busy} onClick={props.onExit}>
+              <Icon path={icons.exit} />
+              <span className={text}>
+                {t('Open your wallet outside DFX')}
+                <small className={sub}>{t('Standard wallets and watch-only')}</small>
+              </span>
+              <Chevron />
+            </button>
+          </div>
+        </>
+      )}
+      {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step. */}
+      <h3 className={group}>
+        <button
+          className={toggle}
+          aria-expanded={dangerOpen}
+          aria-controls="passkey-settings-danger"
+          onClick={() => setDangerOpen((open) => !open)}
+        >
+          {t('Danger zone')}
+          <Disclosure open={dangerOpen} />
+        </button>
+      </h3>
+      <div id="passkey-settings-danger" className={card} hidden={!dangerOpen}>
         <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
           <Icon path={icons.revoke} danger />
           <span className={text}>{t('Block passkey')}</span>
