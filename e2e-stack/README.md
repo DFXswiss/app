@@ -204,7 +204,8 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
-`specs/passkey-cancel.spec.ts` and `specs/passkey-tx-links.spec.ts`):
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`,
+which also runs the STG build and reads its wallet-api through `E2E_WALLET_API_STG_URL`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
