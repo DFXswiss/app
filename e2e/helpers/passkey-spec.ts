@@ -946,9 +946,11 @@ export async function repaintVisibleStage(stage: Locator): Promise<void> {
 // the content block to the top of the first button is the button area's pt-6 (24px), at most 32px.
 // Pinning the buttons to the bottom of the screen leaves the empty height of the screen there.
 export async function expectButtonsFollowContent(page: Page): Promise<void> {
+  // By name, not by position: a step with a way back has its back row first (CONTRIBUTING.md, "Navigation: the way
+  // back"), before the content and the buttons.
   const gap = await page.locator('[data-testid=passkey-flow]').evaluate((flow) => {
-    const lastContent = flow.firstElementChild?.lastElementChild ?? null;
-    const button = flow.children[1]?.querySelector('button') ?? null;
+    const lastContent = flow.querySelector(':scope > [data-testid=passkey-flow-content]')?.lastElementChild ?? null;
+    const button = flow.querySelector(':scope > [data-testid=passkey-flow-actions] button');
     if (lastContent === null || button === null) return null;
     return button.getBoundingClientRect().top - lastContent.getBoundingClientRect().bottom;
   });

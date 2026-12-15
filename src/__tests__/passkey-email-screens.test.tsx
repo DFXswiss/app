@@ -38,6 +38,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import PasskeyPassword, { PasskeyPasswordSheet } from '../components/home/wallet/passkey-password';
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
+import { FeatureFlags } from '../config/feature-flags';
 import PasskeyWelcome from '../components/home/wallet/passkey-welcome';
 
 const OLD = 'old password 1';
@@ -95,6 +96,16 @@ async function change(): Promise<void> {
 
 describe('the screens of an e-mail account', () => {
   describe('settings', () => {
+    // The groups are open (switch walletSettingsGroups off) unless a test switches them on; the last test checks the
+    // groups that open in place.
+    const shippedGroups = FeatureFlags.walletSettingsGroups;
+    beforeEach(() => {
+      FeatureFlags.walletSettingsGroups = false;
+    });
+    afterAll(() => {
+      FeatureFlags.walletSettingsGroups = shippedGroups;
+    });
+
     it('show Change password and Sign out, and no passkey entry', () => {
       const props = settings(true);
       expect(screen.getByText('E-mail and password')).toBeInTheDocument();
@@ -117,6 +128,22 @@ describe('the screens of an e-mail account', () => {
       expect(screen.getByRole('button', { name: 'Use another passkey' })).toBeInTheDocument();
       expect(screen.getByText('Danger zone')).toBeInTheDocument();
       expect(screen.getByText('Locks the wallet. Your passkey opens it again.')).toBeInTheDocument();
+    });
+
+    it('show no passkey entry in the groups that open in place either', () => {
+      FeatureFlags.walletSettingsGroups = true;
+      const props = settings(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      expect(screen.getByRole('button', { name: 'Reload data' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Check passkey status' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Use another passkey' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Danger zone' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Block passkey')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Change password' }));
+      expect(props.onPassword).toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+      expect(props.onSignOut).toHaveBeenCalled();
     });
   });
 

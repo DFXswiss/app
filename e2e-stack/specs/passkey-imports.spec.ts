@@ -28,6 +28,7 @@ import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
 import {
   installPrfAuthenticator,
+  openSettingsGroup,
   openWallet,
   registerWallet,
   type VirtualPasskeyDevice,
@@ -49,6 +50,7 @@ const MAX_IMPORTS = 20;
 /** Opens Settings › Imported wallets and returns the sheet. */
 async function openImports(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: /^Imported wallets/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Imported wallets' });
   await expect(sheet.getByRole('button', { name: 'Add existing wallet' })).toBeVisible({ timeout: 30_000 });
