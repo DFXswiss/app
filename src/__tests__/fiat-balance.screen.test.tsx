@@ -100,6 +100,7 @@ import {
 } from '../components/home/wallet/passkey-session';
 import FiatBalanceScreen, {
   fiatErrorCode,
+  fiatNotAvailable,
   formatAssetAmount,
   KEPT_PAYMENT_WAITS,
   keptFiatSale,
@@ -360,6 +361,16 @@ describe('parsers', () => {
     expect(fiatErrorCode(undefined)).toBeUndefined();
     expect(fiatErrorCode(null)).toBeUndefined();
   });
+
+  // The DFX API refuses its fiat balance routes while its own switch FiatBalance is off.
+  it('reads a refusal of the DFX API while it does not offer the fiat balances', () => {
+    expect(fiatNotAvailable({ statusCode: 404, message: 'Cannot GET /v1/fiatBalance/deposit' })).toBe(true);
+    expect(fiatNotAvailable(apiError('TRANSACTIONS_PAUSED'))).toBe(true);
+    expect(fiatNotAvailable({ statusCode: 400, code: 'KYC_REQUIRED' })).toBe(false);
+    expect(fiatNotAvailable(new Error('Network error: Failed to fetch'))).toBe(false);
+    expect(fiatNotAvailable(undefined)).toBe(false);
+    expect(fiatNotAvailable(null)).toBe(false);
+  });
 });
 
 describe('FiatBalanceScreen', () => {
@@ -474,6 +485,22 @@ describe('FiatBalanceScreen', () => {
       );
       await press('Complete verification');
       expect(mockNavigate).toHaveBeenCalledWith('/kyc', { setRedirect: true });
+    });
+
+    it.each([
+      ['404', Object.assign(new Error('Cannot GET'), { statusCode: 404 })],
+      ['TRANSACTIONS_PAUSED', apiError('TRANSACTIONS_PAUSED')],
+    ])('says the function is not available, not an error, on %s of the DFX API', async (_name, refusal) => {
+      mockGetDeposit.mockRejectedValue(refusal);
+      renderAt('?action=deposit&currency=EUR');
+
+      await waitFor(() =>
+        expect(screen.getByTestId('fiat-not-available')).toHaveTextContent(
+          'Cash balances are not available at the moment.',
+        ),
+      );
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to wallet' })).toBeInTheDocument();
     });
 
     it('drops an answer that arrives after the page is gone', async () => {
@@ -947,16 +974,28 @@ describe('FiatBalanceScreen', () => {
     });
 
     it('shows a refused sale on the form', async () => {
+      mockSell.mockRejectedValue(apiError('LIMIT_EXCEEDED'));
+      renderAt('?action=sell&currency=EUR');
+      fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
+      type('Amount of the asset', '1');
+      await press('Continue');
+
+      expect(screen.getByTestId('error-hint')).toHaveTextContent('The amount is above your limit.');
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    });
+
+    // TRANSACTIONS_PAUSED: the DFX API has its switch FiatBalance off; the form says so as a note, not as an error.
+    it('shows a sale the DFX API does not offer now as not available', async () => {
       mockSell.mockRejectedValue(apiError('TRANSACTIONS_PAUSED'));
       renderAt('?action=sell&currency=EUR');
       fireEvent.change(screen.getByLabelText('Asset'), { target: { value: '1' } });
       type('Amount of the asset', '1');
       await press('Continue');
 
-      expect(screen.getByTestId('error-hint')).toHaveTextContent(
-        'This function is paused at the moment. Please try again later.',
+      expect(screen.getByTestId('fiat-not-available')).toHaveTextContent(
+        'Cash balances are not available at the moment.',
       );
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     });
   });
 

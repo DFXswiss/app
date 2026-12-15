@@ -57,6 +57,7 @@ import PasskeyFiatBalances, {
   type FiatPendingAction,
   type ShownFiatBalances,
 } from './passkey-fiat-balances';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
@@ -452,6 +453,9 @@ export default function PasskeyDesk({
   // the families; the account rows it applies to come only after it.
   const [opaqueIds, setOpaqueIds] = useState(false);
   const [account, setAccount] = useState<BitcoinAccount>();
+  // Whether wallet-api offers the EUR and CHF balances (its switch fiatBalances in GET /v1/wallet/config), from the same
+  // config answer as the families; the app has no switch of its own for them.
+  const [fiatOffered, setFiatOffered] = useState(false);
   const [fiat, setFiat] = useState<ShownFiatBalances>();
   // The cash-balance action of the last DFX sign-in; undefined once a bank tile started the last one.
   const [fiatTarget, setFiatTarget] = useState<FiatPendingAction>();
@@ -626,12 +630,14 @@ export default function PasskeyDesk({
   // Only the newest load may paint or schedule: the poll while wallet-api syncs and the reload after a failed payment
   // can overlap, and an older answer arriving last would show a state from before the newer one. A load that a newer
   // one replaced ends quietly, also when it fails.
-  async function loadWallet(session: OpenPasskey, attempt = 0): Promise<void> {
+  // `withFiat`: a foreground load (a new session, a reload) also loads the EUR and CHF balances once its config answer
+  // says whether wallet-api offers them; a live refresh and the retry while wallet-api syncs do not.
+  async function loadWallet(session: OpenPasskey, attempt = 0, withFiat = false): Promise<void> {
     clearAccountTimer();
     const load = ++accountLoad.current;
     const newest = () => load === accountLoad.current;
     try {
-      await loadAccount(session, attempt, newest);
+      await loadAccount(session, attempt, newest, withFiat);
     } catch (caught) {
       if (!newest()) return;
       if (isLive(session)) setUnreachable(unreachableError(caught));
@@ -644,13 +650,19 @@ export default function PasskeyDesk({
     }
   }
 
-  async function loadAccount(session: OpenPasskey, attempt: number, newest: () => boolean): Promise<void> {
+  async function loadAccount(
+    session: OpenPasskey,
+    attempt: number,
+    newest: () => boolean,
+    withFiat: boolean,
+  ): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
     if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
+    if (withFiat) void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
@@ -675,12 +687,20 @@ export default function PasskeyDesk({
     }
   }
 
-  // EUR and CHF balances from wallet-api, only while the fiat balance switch is on. A failure stays in this section
+  // A new session or a reload drops the balances shown before; an older fiat load that answers later is dropped too.
+  function resetFiat(): void {
+    fiatGeneration.current += 1;
+    setFiat(undefined);
+  }
+
+  // EUR and CHF balances from wallet-api, only while wallet-api offers them (`offered`, its switch fiatBalances in GET
+  // /v1/wallet/config; an absent switch counts as off). Off: no section and no request. A failure stays in this section
   // and does not touch the Bitcoin balance or the chart.
-  async function loadFiat(session: OpenPasskey): Promise<void> {
-    if (!FeatureFlags.fiatBalances) return;
+  async function loadFiat(session: OpenPasskey, offered: boolean): Promise<void> {
     const generation = ++fiatGeneration.current;
     const isNewest = () => generation === fiatGeneration.current && isLive(session);
+    setFiatOffered(offered);
+    if (!offered) return;
     setFiat(undefined);
     try {
       const loaded = await loadFiatBalances(walletApiRef.current);
@@ -742,11 +762,11 @@ export default function PasskeyDesk({
     cachedSource.current = undefined;
     setChartSource(undefined);
     setChart(undefined);
-    void loadFiat(session);
+    resetFiat();
     setHistoryReload((count) => count + 1);
     await foregroundLoad(async () => {
       try {
-        await loadWallet(session);
+        await loadWallet(session, 0, true);
       } catch (caught) {
         markChartFailed(session);
         throw caught;
@@ -838,8 +858,10 @@ export default function PasskeyDesk({
     clearPortfolioCache();
     setRegistry(undefined);
     setPortfolioDisabled(false);
-    void loadFiat(session);
-    foregroundLoad(() => loadWallet(session)).catch((caught) => {
+    // Another session never sees the balances of the one before; its config answer says again whether they are offered.
+    setFiatOffered(false);
+    resetFiat();
+    foregroundLoad(() => loadWallet(session, 0, true)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
@@ -1785,7 +1807,7 @@ export default function PasskeyDesk({
           addresses={assetAddresses}
         />
       )}
-      {FeatureFlags.fiatBalances && (
+      {fiatOffered && (
         <PasskeyFiatBalances
           balances={fiat}
           busy={busy || submissionPending}

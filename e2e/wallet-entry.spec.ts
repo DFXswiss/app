@@ -42,7 +42,8 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     if (request.method() === 'GET' && path === '/v1/wallet/config') {
       return fulfillJson(route, { families: { bitcoin: true, evm: false, spark: false } });
     }
-    // wallet-api with its fiatBalances switch off: the desk shows no balance section in these baselines.
+    // wallet-api with its fiatBalances switch off: the config above does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
     if (request.method() === 'GET' && path === '/v1/wallet/fiat') {
       return route.fulfill({
         status: 403,

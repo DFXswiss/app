@@ -1,5 +1,6 @@
 /**
- * EUR and CHF balances in the passkey wallet against the real wallet-api (switch fiatBalances, on in test.json).
+ * EUR and CHF balances in the passkey wallet against the real wallet-api. The app has no switch for them: the desk
+ * shows the section only while GET /v1/wallet/config of wallet-api reports its switch fiatBalances on.
  *
  * The real frontend, wallet-api with its own Postgres and the real DFX API: a new passkey wallet shows the EUR and CHF
  * section as wallet-api answers GET /v1/wallet/fiat from its database, and an action of that section signs in to the
@@ -21,8 +22,8 @@
  *   PUT /v1/wallet/dfx-link (switch dfxHistory, off in its loc environment); the app calls it only with the merged
  *   business history (#1804, switch walletBusinessHistory), not with this section. A link row written by the test
  *   would plant the outcome of that link.
- * - The 403 WalletFeatureDisabled answer: wallet-api's switch is fixed per environment, so the harness cannot turn it
- *   off for one case; Jest covers the app's handling (passkey-desk.test.tsx).
+ * - The switch off (a config without it, and the 403 WalletFeatureDisabled answer): wallet-api's switch is fixed per
+ *   environment, so the harness cannot turn it off for one case; Jest covers the app's handling (passkey-desk.test.tsx).
  * - A password wallet: no harness spec registers one (fixtures/passkey-wallet.ts registers only with the PRF
  *   authenticator, and passkey-reload.spec.ts leaves the password wallet to the unit tests as well). The section and
  *   its DFX sign-in use no PRF-specific key; Jest runs them, and the sale payment, with a PRF and a password session

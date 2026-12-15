@@ -160,24 +160,9 @@ describe('App routes', () => {
     expect(response.headers.get('Location')).toBe('/account?code=xyz');
   });
 
-  it('opens the fiat balance orders only while their switch is on', async () => {
-    const shipped = FeatureFlags.fiatBalances;
-    try {
-      FeatureFlags.fiatBalances = true;
-      expect(
-        await load('wallet/fiat-balance', 'https://app.example/wallet/fiat-balance?action=deposit&currency=EUR'),
-      ).toBeNull();
-
-      FeatureFlags.fiatBalances = false;
-      const response = await load(
-        'wallet/fiat-balance',
-        'https://app.example/wallet/fiat-balance?action=deposit&currency=EUR',
-      );
-      expect(response.status).toBe(302);
-      expect(response.headers.get('Location')).toBe('/wallet');
-    } finally {
-      FeatureFlags.fiatBalances = shipped;
-    }
+  // No app switch gates the fiat balance orders: the DFX API refuses its routes while its own switch is off.
+  it('opens the fiat balance orders without a loader of the app', () => {
+    expect(findRoute(Routes as RouteObject[], 'wallet/fiat-balance').loader).toBeUndefined();
   });
 
   it('opens a passkey transaction page on the same home screen as /wallet', () => {

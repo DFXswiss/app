@@ -206,7 +206,6 @@ describe('exactFeatureFlags', () => {
       walletLiveUpdates: false,
       walletAssetIcons: false,
       walletOnchainIcon: false,
-      fiatBalances: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -252,7 +251,6 @@ describe('checkedFeatureFlags', () => {
       walletLiveUpdates: true,
       walletAssetIcons: true,
       walletOnchainIcon: true,
-      fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -293,7 +291,6 @@ describe('checkedFeatureFlags', () => {
       walletLiveUpdates: true,
       walletAssetIcons: true,
       walletOnchainIcon: true,
-      fiatBalances: false,
     });
     expect(flags).not.toBe(config);
   });
@@ -486,11 +483,6 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set complianceCustomerBankData to true or false',
     ],
     [
-      'a missing fiat balance switch',
-      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'fiatBalances').map((name) => [name, true])),
-      'Feature configuration of test does not set fiatBalances to true or false',
-    ],
-    [
       'a switch that is not true or false',
       {
         serviceNotice: 'true',
@@ -512,8 +504,7 @@ describe('checkedFeatureFlags', () => {
         languageFromAccount: true,
         walletBitcoinCancel: true,
         staffHardwareKey: true,
-        fiatBalances: false,
-      },
+        },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
@@ -543,8 +534,7 @@ describe('checkedFeatureFlags', () => {
         languageFromAccount: true,
         walletBitcoinCancel: true,
         staffHardwareKey: true,
-        fiatBalances: false,
-      },
+        },
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
@@ -569,8 +559,7 @@ describe('checkedFeatureFlags', () => {
         languageFromAccount: true,
         walletBitcoinCancel: true,
         staffHardwareKey: true,
-        fiatBalances: false,
-      },
+        },
       'Feature configuration of test does not set hardwareWallets to true or false',
     ],
     [
@@ -668,10 +657,9 @@ describe('checkedFeatureFlags', () => {
         walletEntryPoints: true,
         walletLiveUpdates: true,
         walletAssetIcons: true,
-        walletOnchainIcon: true,
-        fiatBalances: null,
+        walletOnchainIcon: null,
       },
-      'Feature configuration of test does not set fiatBalances to true or false',
+      'Feature configuration of test does not set walletOnchainIcon to true or false',
     ],
     [
       'a null first switch',
@@ -695,8 +683,7 @@ describe('checkedFeatureFlags', () => {
         languageFromAccount: true,
         walletBitcoinCancel: true,
         staffHardwareKey: true,
-        fiatBalances: false,
-      },
+        },
       'Feature configuration of test does not set serviceNotice to true or false',
     ],
     [
@@ -730,8 +717,7 @@ describe('checkedFeatureFlags', () => {
         optionalMails: true,
         complianceOrganizationEdit: true,
         complianceCustomerBankData: true,
-        fiatBalances: false,
-        passkey: true,
+          passkey: true,
       },
       'Feature configuration of test has the unknown switch passkey',
     ],

@@ -337,7 +337,8 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
-    // wallet-api with its fiatBalances switch off: the desk shows no balance section in these baselines.
+    // wallet-api with its fiatBalances switch off: the config does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
     if (method === 'GET' && path.endsWith('/wallet/fiat')) {
       return fulfillJson(
         route,

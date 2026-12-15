@@ -79,6 +79,8 @@ export const DESK_CHALLENGE = {
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // wallet-api's switches; a switch it does not report counts as off.
+  features?: Record<string, boolean>;
 }
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
@@ -403,8 +405,9 @@ export interface DeskRouteOptions {
   // The passkey answers its second PRF output and the session names its account, so the device holds the slot key
   // that encrypts private keys of the wallet list (see openDesk).
   slotKey?: boolean;
-  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all. Without it wallet-api answers that
-  // the fiat balances are switched off, and the desk shows no balance section.
+  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all; GET /v1/wallet/config then reports
+  // wallet-api's switch fiatBalances on (the app has no switch of its own for the balances). Without it the config
+  // does not report the switch, GET /v1/wallet/fiat answers that it is off, and the desk shows no balance section.
   fiatBalances?: Record<string, unknown> | 'fail' | 'hold';
   // wallet-api's feature fiatValues is on: GET prices/btc/value answers SEND_FIAT_VALUE and prepare carries
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
@@ -437,6 +440,14 @@ export const FIAT_BALANCES_OFF = {
   message: 'WalletFeatureDisabled',
 };
 
+// The answer of GET /v1/wallet/config: the case's config, with wallet-api's switch fiatBalances on where the case
+// answers the fiat balances.
+function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
+  const config = options.config ?? BITCOIN_ONLY;
+  if (!options.fiatBalances) return config;
+  return { ...config, features: { ...config.features, fiatBalances: true } };
+}
+
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
@@ -452,7 +463,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);

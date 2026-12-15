@@ -1,5 +1,7 @@
 /**
- * Fiat balance orders: /wallet/fiat-balance (switch fiatBalances, on in test.json).
+ * Fiat balance orders: /wallet/fiat-balance. The app has no switch for these pages: the DFX API decides with its own
+ * switch FiatBalance and refuses its fiat balance routes while that is off (404 or TRANSACTIONS_PAUSED), which the page
+ * shows as not available. These cases need that switch on in the harness's DFX API.
  *
  * The browser drives the real order page against the real DFX API and its database: the deposit details of a
  * currency, the refusal without verification, a buy and a payout that the API refuses without an available balance,

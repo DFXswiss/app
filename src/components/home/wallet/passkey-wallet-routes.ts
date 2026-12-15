@@ -51,7 +51,7 @@ export const WALLET_TX_ROUTE = `${WALLET_TX_PREFIX}:txid`;
 // isWalletPath (and with it getMode) accepts exactly these routes.
 export const WALLET_ROUTES: string[] = [...Object.values(WALLET_PATHS), WALLET_TX_ROUTE];
 
-// The order page of the EUR and CHF balances (fiat-balance.screen.tsx, switch fiatBalances): a wallet page with a
+// The order page of the EUR and CHF balances (fiat-balance.screen.tsx, no app switch): a wallet page with a
 // screen of its own, so the wallet's orders never leave /wallet. It is no page of the desk: App.tsx declares it with
 // its own element, and isWalletPath does not count it.
 export const WALLET_FIAT_BALANCE = `${WALLET_ROOT}/fiat-balance`;

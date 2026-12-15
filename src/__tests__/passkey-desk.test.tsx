@@ -204,7 +204,6 @@ import * as walletActionsModule from '../components/home/wallet/passkey-wallet-a
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 
-const SHIPPED_FIAT_BALANCES = FeatureFlags.fiatBalances;
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
 
@@ -477,7 +476,6 @@ describe('PasskeyDesk', () => {
     mockGetFiatBalances.mockRejectedValue(
       Object.assign(new Error('WalletFeatureDisabled'), { statusCode: 403, code: 'WalletFeatureDisabled' }),
     );
-    FeatureFlags.fiatBalances = SHIPPED_FIAT_BALANCES;
     mockGetBalanceHistory.mockReset();
     mockGetBalanceHistory.mockImplementation(balanceHistory);
     mockGetPriceHistory.mockReset();
@@ -5059,6 +5057,12 @@ describe('PasskeyDesk', () => {
         }),
     ],
   ])('fiat balances with %s', (_kind, openSession) => {
+    // The app has no switch for the balances: wallet-api reports its own switch fiatBalances in GET /v1/wallet/config.
+    const offerFiat = (fiatBalances: boolean) =>
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { fiatBalances },
+      });
     const syncedAt = '2026-12-08T08:00:00.000Z';
     const fiat = {
       state: 'ok',
@@ -5086,7 +5090,7 @@ describe('PasskeyDesk', () => {
     };
 
     it('shows the EUR and CHF balances of wallet-api while the switch is on', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       mockGetFiatBalances.mockResolvedValue(fiat);
       openSession();
       await renderDesk();
@@ -5097,7 +5101,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('signs in to DFX with the keys of the open wallet and then opens the order page of the action', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       mockGetFiatBalances.mockResolvedValue(fiat);
       const session = openSession();
       await renderDesk();
@@ -5115,7 +5119,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('shows the action that waits for the DFX sign-in and a failed sign-in in the section', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       mockGetFiatBalances.mockResolvedValue(fiat);
       let fail: (error: Error) => void = () => undefined;
       mockConnect.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => (fail = reject)));
@@ -5146,7 +5150,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('does not show the failed sign-in of a bank tile in the section', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       mockGetFiatBalances.mockResolvedValue(fiat);
       openSession();
       await renderDesk();
@@ -5167,7 +5171,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('keeps the newest load when an older one answers later', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       let late: (value: unknown) => void = () => undefined;
       let lateFail: (reason: unknown) => void = () => undefined;
       mockGetFiatBalances
@@ -5197,7 +5201,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('shows a failed load in the section only and loads again on Reload data', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       mockGetFiatBalances.mockRejectedValueOnce(new Error('wallet-api offline'));
       openSession();
       await renderDesk();
@@ -5214,7 +5218,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('hides the section while wallet-api has the balances switched off', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       openSession();
       await renderDesk();
 
@@ -5223,7 +5227,7 @@ describe('PasskeyDesk', () => {
     });
 
     it('drops an answer that arrives after the desk is gone', async () => {
-      FeatureFlags.fiatBalances = true;
+      offerFiat(true);
       let answer: (value: unknown) => void = () => undefined;
       let fail: (reason: unknown) => void = () => undefined;
       mockGetFiatBalances
@@ -5242,14 +5246,42 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
     });
 
-    it('neither asks wallet-api nor shows the section while the switch is off', async () => {
-      FeatureFlags.fiatBalances = false;
+    it('neither asks wallet-api nor shows the section while its config reports the switch off', async () => {
+      offerFiat(false);
       openSession();
       await renderDesk();
 
       expect(mockGetFiatBalances).not.toHaveBeenCalled();
       expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
       expect(screen.queryByText('Loading balances…')).not.toBeInTheDocument();
+    });
+
+    // An older wallet-api answers without `features`: an absent switch counts as off.
+    it('neither asks wallet-api nor shows the section while its config does not report the switch', async () => {
+      openSession();
+      await renderDesk();
+
+      expect(mockGetConfig).toHaveBeenCalled();
+      expect(mockGetFiatBalances).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+    });
+
+    // The section waits for the config answer: before it, nothing of the balances shows and nothing is asked.
+    it('shows nothing of the balances before the config answer', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetConfig.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      openSession();
+      await renderDesk();
+
+      expect(mockGetFiatBalances).not.toHaveBeenCalled();
+      expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+
+      await act(async () =>
+        answer({ families: { bitcoin: true, evm: false, spark: false }, features: { fiatBalances: true } }),
+      );
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
     });
   });
 

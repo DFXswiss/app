@@ -2364,7 +2364,7 @@
     "Please complete your verification first.": "Completa prima la tua verifica.",
     "This bank account is not verified yet.": "Questo conto bancario non è ancora verificato.",
     "Your available balance is too low for this amount.": "Il tuo saldo disponibile non basta per questo importo.",
-    "This function is paused at the moment. Please try again later.": "Questa funzione è sospesa al momento. Riprova più tardi.",
+    "Cash balances are not available at the moment.": "I saldi in EUR e CHF non sono disponibili al momento.",
     "Something went wrong. Please try again.": "Qualcosa è andato storto. Riprova.",
     "This sale cannot be placed.": "Questa vendita non può essere effettuata.",
     "Complete verification": "Completa la verifica",

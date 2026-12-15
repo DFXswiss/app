@@ -4,7 +4,6 @@ import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
-import { WALLET_ROOT } from './components/home/wallet/passkey-wallet-routes';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
@@ -150,11 +149,6 @@ const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.
 
 setupLanguages();
 
-// The fiat balance orders exist only while their switch is on; otherwise the route answers with the home page.
-export function fiatBalanceLoader(): Response | null {
-  return FeatureFlags.fiatBalances ? null : redirect(WALLET_ROOT);
-}
-
 export const Routes = [
   {
     path: '/',
@@ -245,10 +239,9 @@ export const Routes = [
       },
       {
         // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
-        // screen. While the fiatBalances switch is off the page does not exist: the route sends every visit to the
-        // wallet.
+        // screen. The app has no switch for it: the DFX API decides with its own switch and refuses its fiat balance
+        // routes while that is off, which the page shows as not available.
         path: 'wallet/fiat-balance',
-        loader: fiatBalanceLoader,
         element: withSuspense(<FiatBalanceScreen />),
       },
       {

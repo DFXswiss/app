@@ -2364,7 +2364,7 @@
     "Please complete your verification first.": "Bitte schliesse zuerst Deine Verifizierung ab.",
     "This bank account is not verified yet.": "Dieses Bankkonto ist noch nicht verifiziert.",
     "Your available balance is too low for this amount.": "Dein verfügbares Guthaben reicht für diesen Betrag nicht aus.",
-    "This function is paused at the moment. Please try again later.": "Diese Funktion ist im Moment pausiert. Bitte versuche es später erneut.",
+    "Cash balances are not available at the moment.": "Guthaben in EUR und CHF sind im Moment nicht verfügbar.",
     "Something went wrong. Please try again.": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
     "This sale cannot be placed.": "Dieser Verkauf kann nicht ausgeführt werden.",
     "Complete verification": "Verifizierung abschliessen",

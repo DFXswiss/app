@@ -70,7 +70,6 @@ const ERROR_TEXTS: Record<string, string> = {
   [KYC_REQUIRED]: 'Please complete your verification first.',
   BANK_ACCOUNT_NOT_VERIFIED: 'This bank account is not verified yet.',
   INSUFFICIENT_BALANCE: 'Your available balance is too low for this amount.',
-  TRANSACTIONS_PAUSED: 'This function is paused at the moment. Please try again later.',
   // The page sends a valid key and one request per key (useOrderKey), so the API's two key refusals mean a fault, not
   // something the customer can change.
   IDEMPOTENCY_KEY_INVALID: 'Something went wrong. Please try again.',
@@ -204,9 +203,22 @@ export function walletPaymentText(error: unknown, translate: (namespace: string,
 interface Failure {
   code?: string;
   text: string;
+  // The DFX API does not offer the fiat balance routes now: shown as a note, not as an error.
+  unavailable?: boolean;
+}
+
+// The app has no switch for the fiat balances: the DFX API decides with its own switch FiatBalance. While that is off it
+// refuses its fiat balance routes, with 404 or the code TRANSACTIONS_PAUSED. The page then says that the function is not
+// available instead of showing an error.
+export const NOT_AVAILABLE_TEXT = 'Cash balances are not available at the moment.';
+
+export function fiatNotAvailable(caught: unknown): boolean {
+  const record = caught as { statusCode?: unknown; code?: unknown } | null | undefined;
+  return record?.statusCode === 404 || record?.code === 'TRANSACTIONS_PAUSED';
 }
 
 function failureOf(caught: unknown): Failure {
+  if (fiatNotAvailable(caught)) return { code: fiatErrorCode(caught), text: NOT_AVAILABLE_TEXT, unavailable: true };
   const code = fiatErrorCode(caught);
   const known = code !== undefined ? ERROR_TEXTS[code] : undefined;
   const message = (caught as { message?: unknown } | null | undefined)?.message;
@@ -269,6 +281,13 @@ interface PanelProps {
 function FailureView({ failure }: { failure: Failure }): JSX.Element {
   const { translate } = useSettingsContext();
   const { navigate } = useNavigation();
+  if (failure.unavailable) {
+    return (
+      <p data-testid="fiat-not-available" className="text-dfxGray-800">
+        {translate(SCREEN, failure.text)}
+      </p>
+    );
+  }
   return (
     <StyledVerticalStack gap={3} full>
       <ErrorHint message={translate(SCREEN, failure.text)} />

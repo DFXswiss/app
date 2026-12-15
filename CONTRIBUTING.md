@@ -537,10 +537,6 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
   before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
   `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
-- `fiatBalances`: when it is off, the passkey wallet shows no EUR and CHF balance section and asks wallet-api for none,
-  and the route `/wallet/fiat-balance` sends every visit to the wallet; `src/__tests__/passkey-desk.test.tsx` and
-  `src/__tests__/app-routes.test.tsx` test both positions. Switching it on in Staging or Production needs the
-  regulatory and contractual check of the fiat balance function first.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
