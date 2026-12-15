@@ -3126,6 +3126,8 @@ describe('passkey-reload', () => {
         const hold = holdFirstStoreRead();
         start();
         await settle(() => mockStore.get.mock.calls.length > 0);
+        // The opening reads the store (and is held there) before the sign-in, or the sign-in would wait for the held read.
+        expect(mockStore.get).toHaveBeenCalled();
         const delay = holdReplacedEnd();
         const session = prfSession();
         const keeping = keepOpenPasskey(session);
