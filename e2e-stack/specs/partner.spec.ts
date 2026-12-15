@@ -1,7 +1,7 @@
 /**
  * /partner/onboarding-fee — Partner key-account managers assign an onboarding fee of any whole CHF
- * amount to a customer wallet and remove it again. The amount is typed or filled from a suggested
- * amount; the first case clicks a suggestion, the free-amount case types one.
+ * amount to a customer wallet and remove it again. The amount is typed into the free amount input;
+ * the screen offers no suggested amounts.
  *
  * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the canManagePartnerOnboardingFee
  * capability the API returns with the user. The API attributes the named address to the logged-in

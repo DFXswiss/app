@@ -10,7 +10,7 @@ import { queryOne } from '../e2e-stack/specs/fixtures/db';
  *     Partner, Admin and SuperAdmin)
  *
  * Runs against a real local API (see CONTRIBUTING.md, "Visual regression tests"). The screen loads
- * the suggested fee amounts and the capability from the API, so the fixture logs in a deterministic
+ * the capability from the API, so the fixture logs in a deterministic
  * Partner or Admin wallet and elevates its DB role. A Partner sees the referral-code sentence; an
  * Admin, whose assignments the API does not attribute to the caller, sees the intro without it.
  *

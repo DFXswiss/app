@@ -349,7 +349,7 @@ describe('PartnerOnboardingFeeScreen', () => {
     expect(assignButton()).toBeDisabled();
     expect(removeButton()).toBeDisabled();
 
-    // The quick-pick amounts are gone: no group of amount buttons and no request for them.
+    // Only the free amount input: no group of amount buttons and no request for amounts.
     expect(screen.queryByRole('group')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^CHF / })).not.toBeInTheDocument();
     expect(mockCall).not.toHaveBeenCalled();
