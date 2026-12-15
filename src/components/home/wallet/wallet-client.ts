@@ -136,15 +136,23 @@ export function walletDataRoutes() {
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
 // wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password
 // account stays unlocked on this device ("Keep the wallet unlocked"), read from the device store without a request.
+//
+// The activity signal (`POST wallet/session/activity`, SEC-260, wallet-api README "What counts as use"): sent only after
+// activity of the user (passkey-reload.ts), it is the only request besides the sign-in that keeps the session's reload
+// secret within wallet-api's idle limit. The pinned @dfx.swiss/core has no WalletApi method for it, so it goes through
+// the same DfxHttpClient on the same versioned URL, with the session token and below `wallet/`, like walletDataRoutes.
 export function reloadDevice(): {
   store: KeyValueStore;
   logout: (token: string) => Promise<void>;
+  activity: (token: string) => Promise<unknown>;
   reloadSecret: (token: string) => Promise<WalletSessionReloadSecret>;
   deviceUnlockUntil: (token: string, accountId: string) => Promise<Date | undefined>;
 } {
   return {
     store: passwordDeviceStore(),
     logout: (token: string) => createWalletApi().logout(token),
+    activity: (token: string) =>
+      walletHttp().request<unknown>({ url: 'wallet/session/activity', method: 'POST', token }),
     reloadSecret: (token: string) => createWalletApi().sessionReloadSecret(token),
     deviceUnlockUntil: (token: string, accountId: string) => {
       const env = walletEnvForHost(window.location.hostname);

@@ -2516,16 +2516,23 @@ and so does a copy of the profile taken while the session is live. Without the f
 the wallet of a tab that has it open. Signing out ("Use another passkey", Sign out), Block passkey, the idle lock and a
 DFX logout end this at once.
 
-The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. The kept entry has the same
-limit when no page holds its wallet open (SEC-260): the page that holds the open wallet of the entry writes the time
-to the localStorage key `dfx.wallet.reload.active.v1` every 30 seconds (`RELOAD_ACTIVE_STEP_MS`; only a time, no
-secret, shared by every tab), and a closed, discarded, frozen or crashed tab writes nothing. A restore, the start of the
-app and the offline view treat an entry whose last write is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no
-such time (an entry of an earlier build), as idle. They remove it and end its session on wallet-api before asking
-wallet-api anything, and the next load shows the sign-in. A page that started while another tab holds the entry removes it
-when it becomes idle, unless that tab wrote meanwhile; a page that slept past the limit does not make the entry live
-again. wallet-api holds the same limit on the reload secret (wallet-api README, "Reload secret": 15 minutes without an
-authenticated request erase it for good). When wallet-api refuses the secret (a 4xx other than 408 and 429), or the
+The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open and visible. The kept entry has
+the same limit, counted from the user's last activity, also when the page is hidden or no page holds its wallet open
+(SEC-260). Activity is what the idle lock counts: `pointerdown`, `keydown`, `wheel` and `touchstart` on a visible page
+(`document.hidden` false); an open page, a hidden tab, a timer, polling or the live stream are no activity. The page
+that holds the open wallet of the entry writes the time of that activity to the localStorage key
+`dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
+every tab); a sign-in writes it too, a restore does not. With the same write it sends wallet-api the activity signal
+(`POST wallet/session/activity`), the only request besides the sign-in that wallet-api counts as use of the session. A
+hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
+idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
+whose last activity is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no such time (an entry of an earlier
+build), as idle. They remove it and end its session on wallet-api before asking wallet-api anything, and the next load
+shows the sign-in. A page that started while another tab holds the entry removes it when it becomes idle, unless the
+user was active in that tab meanwhile; activity after the limit does not make the entry live again. wallet-api holds the
+same limit on the reload secret (wallet-api README, "Reload secret": 15 minutes without the sign-in or an activity
+signal erase it for good; until wallet-api has that limit, the signal answers 404 and is ignored). When wallet-api
+refuses the secret (a 4xx other than 408 and 429), or the
 secret it hands out does not open the entry, the restore removes the entry and also ends the session, whose token may
 still be valid for other routes. The token itself stays valid on wallet-api for its other routes until it is ended or
 its 12 hours pass; wallet-api has no idle expiry of the whole session. A change that keeps the

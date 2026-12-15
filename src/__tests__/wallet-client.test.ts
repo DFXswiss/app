@@ -922,6 +922,18 @@ describe('createWalletClient', () => {
     expect(mockAuthCreated).not.toHaveBeenCalled();
   });
 
+  // SEC-260: the activity signal goes to wallet-api with the session token, below wallet/ of the versioned URL.
+  it('sends the activity signal of a session to wallet-api with its token', async () => {
+    mockHttpRequest.mockResolvedValueOnce(undefined);
+    await reloadDevice().activity('kept-token');
+    expect(mockHttpRequest).toHaveBeenCalledWith({
+      url: 'wallet/session/activity',
+      method: 'POST',
+      token: 'kept-token',
+    });
+    expect(mockAuthCreated).not.toHaveBeenCalled();
+  });
+
   // The offline view of a kept password wallet needs to know, without wallet-api, whether "Keep the wallet unlocked" is
   // kept on this device: the package reads its device unlock entry of the account from the same store.
   it('reads until when a password account stays unlocked on this device from the device store, without a request', async () => {
