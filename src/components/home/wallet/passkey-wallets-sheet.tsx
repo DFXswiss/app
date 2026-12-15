@@ -708,7 +708,8 @@ export default function PasskeyWalletsSheet({
   }
 
   // With the switch walletDataCentral the name of a watch-only wallet goes to wallet-api. The pinned wallet package
-  // sends no name with the create request yet (DFXswiss/packages#334 adds it), so it follows right after; a refusal
+  // 1.0.0-beta.34 can send it with the create request (DFXswiss/packages#334), but this sheet does not pass it yet (a
+  // named follow-up), so it follows right after; a refusal
   // leaves the wallet added without a name and says why. Without the switch the name stays on this device as before.
   async function finishAdd(created: { id: string }, watchOnly: boolean, label: string): Promise<void> {
     let nameError: string | undefined;

@@ -111,11 +111,11 @@ export interface WalletDataSettings {
 // One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
 type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown };
 
-// The wallet-api routes of the switch walletDataCentral (DFXswiss/wallet-api#145) for which the pinned @dfx.swiss/core
-// has no WalletApi method yet; DFXswiss/packages#334 adds `walletSettings`, `saveWalletSettings` and `renameWallet`.
-// Until a release of it is pinned they go through the same DfxHttpClient on the same versioned URL that WalletApi uses,
-// with the wallet session token and only below `wallet/` (a declared deviation of the wallet client rule in the pull
-// request); then they move to those WalletApi methods and this goes away.
+// The wallet-api routes of the switch walletDataCentral (DFXswiss/wallet-api#145). The pinned @dfx.swiss/core
+// 1.0.0-beta.28 has WalletApi methods for them (`walletSettings`, `saveWalletSettings`, `renameWallet`,
+// DFXswiss/packages#334); moving these three routes to those methods is a named follow-up. Until then they go through
+// the same DfxHttpClient on the same versioned URL that WalletApi uses, with the wallet session token and only below
+// `wallet/` (a declared deviation of the wallet client rule, which stays until the move); then this goes away.
 //   GET  wallet/settings              -> { currency }   403 WalletFeatureDisabled, 429 WalletSettingsRateLimited
 //   POST wallet/settings { currency } -> { currency }   400 CurrencyInvalid
 //   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
