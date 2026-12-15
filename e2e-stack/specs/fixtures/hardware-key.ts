@@ -57,18 +57,32 @@ const HELPER = 'http://127.0.0.1:48217';
  * What the stand-in helper answers; a case may change it while the page runs (plug in another key, quit). The modes
  * follow the helper's answers: running with the key, not running, running without a key, refusing a signature (the
  * helper refuses a request of a foreign origin, a foreign namespace or a message off its allowlist with an error
- * status), and failing its status route.
+ * status), failing its status route, and a helper from before the namespace contract ('outdated'): a current helper
+ * lists the namespaces it signs in and its contract version in GET /status; the outdated one lists neither, signs in the
+ * login namespace only and refuses every other one with 400 {"error": "namespace_refused"}. 'refuse-enrollment' lists
+ * both namespaces in its status and still refuses every namespace but the login one when asked to sign.
  */
 export interface FakeHelperState {
   key: FakeHardwareKey;
-  mode: 'ok' | 'down' | 'no-key' | 'deny-sign' | 'status-error';
+  mode: 'ok' | 'down' | 'no-key' | 'deny-sign' | 'status-error' | 'outdated' | 'refuse-enrollment';
   signRequests?: number; // every request to /sign, answered or refused
   // the PEMs /attestation answers; without them placeholders the API's attestation check refuses
   attestation?: { attestation: string; attestationIntermediate: string };
 }
 
-/** Answers the helper's loopback routes in this page with the given key (or a state the case changes). */
-export async function serveFakeHelper(page: Page, keyOrState: FakeHardwareKey | FakeHelperState): Promise<string[]> {
+const LOGIN_NAMESPACE = 'login@api.dfx.swiss';
+// the namespaces of the API's challenges (login and registration) that a current helper lists in its status
+const HELPER_NAMESPACES = [LOGIN_NAMESPACE, 'enrollment@api.dfx.swiss'] as const;
+
+/**
+ * Answers the helper's loopback routes in this page with the given key (or a state the case changes). Returns the
+ * namespaces it signed in, in order; `refused` (optional) collects the namespaces the outdated helper refused.
+ */
+export async function serveFakeHelper(
+  page: Page,
+  keyOrState: FakeHardwareKey | FakeHelperState,
+  refused: string[] = [],
+): Promise<string[]> {
   const state: FakeHelperState = 'mode' in keyOrState ? keyOrState : { key: keyOrState, mode: 'ok' };
   const signed: string[] = [];
   await page.route(`${HELPER}/**`, async (route: Route) => {
@@ -81,7 +95,9 @@ export async function serveFakeHelper(page: Page, keyOrState: FakeHardwareKey | 
     if (path === '/status' && state.mode === 'status-error') return route.fulfill({ status: 500, body: '' });
     if (path === '/status' && state.mode === 'no-key') return json({ version: 'e2e', keyPresent: false });
     if (path === '/status') {
-      return json({ version: 'e2e', keyPresent: true, publicKey: key.publicKey, fingerprint: key.fingerprint });
+      const status = { version: 'e2e', keyPresent: true, publicKey: key.publicKey, fingerprint: key.fingerprint };
+      if (state.mode === 'outdated') return json(status);
+      return json({ ...status, namespaces: [...HELPER_NAMESPACES], contractVersion: 1 });
     }
     if (path === '/sign' && route.request().method() === 'POST') {
       state.signRequests = (state.signRequests ?? 0) + 1;
@@ -89,6 +105,11 @@ export async function serveFakeHelper(page: Page, keyOrState: FakeHardwareKey | 
         return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"refused"}' });
       }
       const { message, namespace } = route.request().postDataJSON() as { message: string; namespace: string };
+      if ((state.mode === 'outdated' || state.mode === 'refuse-enrollment') && namespace !== LOGIN_NAMESPACE) {
+        refused.push(namespace);
+        const body = JSON.stringify({ error: 'namespace_refused', message: 'namespace not allowed' });
+        return route.fulfill({ status: 400, contentType: 'application/json', body });
+      }
       signed.push(namespace);
       return json({ signature: key.sign(message, namespace) });
     }

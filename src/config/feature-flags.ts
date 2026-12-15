@@ -38,6 +38,7 @@ export const FEATURE_FLAG_NAMES = [
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
   'walletBitcoinSpeedUp', // passkey wallet: Speed up an unconfirmed payment, outgoing by replacement, incoming by a child (wallet-api bitcoinSpeedUp); off means no entry and no request
+  'walletDataCentral', // passkey wallet: wallet names and display currency on wallet-api (walletNames, walletSettings), none on the device
   'walletSeedImport', // passkey wallet: imported BIP39 seeds (M-03 part B, wallet-api imported-seeds); off means no Settings row, no sheet and no request
   'walletOfflineView', // passkey wallet: offline, the last synced state read-only with "Last synchronized on"; off keeps nothing
   'walletOpaqueTxIds', // passkey wallet: a transaction opens as /wallet/tx/<opaque history id>, never with its txid (wallet-api opaqueHistoryIds)

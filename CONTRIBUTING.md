@@ -457,6 +457,18 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
+  wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
+  in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
+  `GET /v1/wallet/settings` and saved with `POST /v1/wallet/settings` (switch `walletSettings`); the desk shows CHF until
+  that answer. While wallet-api has `walletSettings` off (403 `WalletFeatureDisabled`) or a save fails, a choice stays in
+  the memory of the tab; while it has `walletNames` off, a new wallet is added without its name and the sheet says that
+  names are not available yet. Every wallet screen builds its client first (`wallet-client.ts`), which deletes
+  `dfx.wallet.labels.v1`, `dfx.wallet.currency` and every `<credential key>.legacy-<timestamp>` copy without uploading
+  them, and the cleanup of the earlier app's passkey entries writes no copy. When it is off, the names and the currency
+  stay on the device and that cleanup keeps its copy, as before, and no request goes to the settings route or carries a
+  name. `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-cache-legacy.test.ts`,
+  `src/__tests__/passkey-wallets-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions.
 - `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
   on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
   an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
@@ -1373,7 +1385,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.28 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.29 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.

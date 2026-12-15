@@ -22,6 +22,7 @@
   "languageFromAccount": true,
   "walletBitcoinCancel": true,
   "walletBitcoinSpeedUp": true,
+  "walletDataCentral": true,
   "walletOfflineView": true,
   "walletOpaqueTxIds": true,
   "lastPasskeyWarning": true,
