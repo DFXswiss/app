@@ -170,8 +170,9 @@ export function isStorageHardBlocked(): boolean {
 }
 
 /**
- * Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, like a
- * logout. With `walletPendingInvite` on as well, the DFX API keeps the invitation and the device only its key
+ * Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, so that
+ * the launch's own sign-in carries it; that sign-in, like a logout, then ends it (SEC-275, app-handling.context.tsx).
+ * With `walletPendingInvite` on as well, the DFX API keeps the invitation and the device only its key
  * (`dfx.srv.inviteKey`, which a launch leaves alone), so no `invite` is kept here.
  */
 export function clearLoginSessionStorage(): void {

@@ -475,8 +475,8 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.
     if (sentInviteKey) inviteRedeemed(sentInviteKey);
     // Without the DFX API keeping it: the passkey wallet's own account has signed in with the invitation, and the API
-    // has decided on it, so the open wallet no longer signs in for it alone. Any other sign-in is another account and
-    // leaves the passkey wallet's due.
+    // has decided on it, so the open wallet no longer signs in for it alone. Any sign-in carries the invitation, and the
+    // change of the DFX session it brings ends it (SEC-275, app-handling.context.tsx).
     if (!isPendingInviteOn() && wallet === WalletType.PASSKEY && appParams.invite)
       markInviteDelivered(appParams.invite);
     return session;

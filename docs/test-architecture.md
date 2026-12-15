@@ -2739,8 +2739,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/passkey-wallet.spec.ts` ("a delivered invitation signs in no more on its own…") removes
   `dfx.authenticationToken` from `localStorage` by script before it opens the link again, so the wallet starts without
   a DFX session but keeps the stored parameters and the delivery marker. A green run proves what the wallet does in
-  that state, not that a real logout keeps the invitation and its marker (`app-handling-context.test.tsx` covers the
-  invitation through a logout at unit level).
+  that state, not what a real logout does: a logout ends the invitation (SEC-275; `auth.spec.ts` covers it for a
+  pending invite, `app-handling-context.test.tsx` and `app-handling-invite-ends.test.tsx` at unit level).
 - **The in-app browser case sets its user agent and clipboard by script.** The same file's case "the link an in-app
   browser hands to the system browser…" adds `Telegram` to `navigator.userAgent` and replaces
   `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands

@@ -295,7 +295,8 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       expect(ctx.params).toMatchObject({ wallet: 'Partner', assetOut: 'BTC' });
     });
 
-    it('keeps a stored invitation through the change of the account and drops the rest', async () => {
+    // SEC-275: the invitation ends with the change of the account as well
+    it('drops a stored invitation with the rest at the change of the account', async () => {
       FeatureFlags.walletInvitation = true;
       FeatureFlags.walletPendingInvite = false;
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
@@ -305,8 +306,8 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
       await setAuth(result, { isInitialized: true, session: { account: 2 } });
 
-      expect(storedQueryParams()).toEqual({ invite: 'Partner' });
-      expect(ctx.params.invite).toBe('Partner');
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.invite).toBeUndefined();
       expect(ctx.params.wallet).toBeUndefined();
     });
 

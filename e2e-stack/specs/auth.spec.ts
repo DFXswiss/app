@@ -1931,31 +1931,37 @@ test.describe('Auth area e2e', () => {
     expect(recommendations).toEqual([]);
   });
 
-  // Before the first sign-in, the key of the pending invite outlives a logout: a session of a launch ends without
-  // redeeming an invite it did not carry.
-  test('the key of a pending invite outlives a logout before the first sign-in that carries it', async ({ page }) => {
+  // SEC-275: a logout ends the invitation. The key of a link opened while another account was signed in does not
+  // reach the next account that signs up on the same device.
+  test('a logout ends a pending invite, so the next sign-up on the device carries none', async ({ page }) => {
     test.setTimeout(120000);
 
-    const { referrer, walletName } = await createInvitationWallet('invite-key-logout-referrer');
+    const { walletName } = await createInvitationWallet('invite-key-logout-referrer');
     const signedIn = await launchVisitor(page);
     trackRow('user_data', signedIn.userDataId);
 
-    // a link opened while signed in keeps its key; the open session did not carry it
+    // a link opened while signed in keeps its key until the session changes
     await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
     await page.waitForLoadState('networkidle');
-    const inviteKey = await expectInviteKey(page);
+    await expectInviteKey(page);
 
     await page.locator('div.absolute.right-4').click();
     await page.getByRole('button', { name: 'Logout' }).click();
     await expect
       .poll(async () => page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 15000 })
       .toBeFalsy();
-    expect(await storedInviteKey(page)).toBe(inviteKey);
+    await expect.poll(() => storedInviteKey(page), { timeout: 15000 }).toBeNull();
+    expect(await storedInvite(page)).toBeUndefined();
 
     const next = await launchVisitor(page);
-    expect(next.inviteKey).toBe(inviteKey);
+    expect(next.inviteKey).toBeUndefined();
+    expect(next.wallet).toBeUndefined();
     trackRow('user_data', next.userDataId);
-    await expectWalletInvitation(next.userDataId, referrer.userDataId);
+    const recommendations = await queryRows<{ id: number }>(
+      `SELECT id FROM recommendation WHERE "recommendedId" = $1`,
+      [next.userDataId],
+    );
+    expect(recommendations).toEqual([]);
   });
 
   // A later link that names another wallet does not take the place of the invitation: the mail login sends the key of
