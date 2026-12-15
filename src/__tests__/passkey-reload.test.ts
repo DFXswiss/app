@@ -1131,6 +1131,8 @@ describe('passkey-reload', () => {
     // The delayed end of a replaced session (REPLACED_SESSION_DELAY_MS): its timer is captured, so a case sees the state
     // before the delay ends and then lets it end. Every other timer runs as usual.
     function holdReplacedEnd(): { pending: () => number; end: () => void } {
+      // A capture taken before (beforeEach) gives way to this one.
+      if (jest.isMockFunction(global.setTimeout)) (global.setTimeout as unknown as jest.SpyInstance).mockRestore();
       const realSetTimeout = global.setTimeout;
       const ends: (() => void)[] = [];
       jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
@@ -1141,10 +1143,23 @@ describe('passkey-reload', () => {
       return { pending: () => ends.length, end: () => ends.splice(0).forEach((handler) => handler()) };
     }
 
+    // Invariant B: every delayed end of a case is captured (a case that needs its own handle takes over the capture).
+    let delay: ReturnType<typeof holdReplacedEnd>;
+
+    // Invariant B: a session that is not this page's own does not end at once (`atOnce`: the sessions of this page that
+    // do); its end waits for the delay, and then it ends.
+    async function endsOnlyLater(atOnce: string[] = []): Promise<void> {
+      await settle(() => delay.pending() > 0);
+      expect(delay.pending()).toBeGreaterThan(0);
+      expect(mockLogout.mock.calls.map(([token]) => token)).toEqual(atOnce);
+      delay.end();
+    }
+
     beforeEach(() => {
       onOpen.passkeyOnOpen.mockReturnValue(true);
       onOpen.reloadedEntry.mockReturnValue(undefined);
       onOpen.walletHeldByATab.mockResolvedValue(false);
+      delay = holdReplacedEnd();
     });
 
     afterEach(() => {
@@ -1156,7 +1171,9 @@ describe('passkey-reload', () => {
       plant('closed-tab');
       mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
       start();
-      await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+      await settle(() => stored() === undefined);
+      await endsOnlyLater();
+      await settle(() => mockLogout.mock.calls.length > 0);
       expect(stored()).toBeUndefined();
       expect(mockStoreData.get(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`)).toBeUndefined();
       expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
@@ -1261,6 +1278,98 @@ describe('passkey-reload', () => {
       expect(mockLogout).toHaveBeenCalledWith(session.token);
     });
 
+    // Invariant A in keepOpenPasskey: a sign-out during the write removes only this session's own entry, read again.
+    describe('a sign-out while the own entry is written', () => {
+      function holdWrite(after: () => void = () => undefined): { written: () => void } {
+        const hold = { written: () => undefined as void };
+        mockStore.set.mockImplementationOnce(async (namespace: string, key: string, value: unknown) => {
+          await new Promise<void>((resolve) => (hold.written = resolve));
+          mockStoreData.set(`${namespace}/${key}`, value);
+          after();
+        });
+        return hold;
+      }
+
+      it('removes what it wrote', async () => {
+        const session = prfSession();
+        const hold = holdWrite();
+        const kept = keepOpenPasskey(session);
+        await settle(() => mockStore.set.mock.calls.length > 0);
+        const forgotten = forgetOpenPasskey(session.token);
+        hold.written();
+        await kept;
+        expect(stored()).toBeUndefined();
+        await forgotten;
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      it('leaves an entry another tab wrote right after it', async () => {
+        const session = prfSession();
+        const hold = holdWrite(() => plant('other-tab-after-write'));
+        const kept = keepOpenPasskey(session);
+        await settle(() => mockStore.set.mock.calls.length > 0);
+        const forgotten = forgetOpenPasskey(session.token);
+        hold.written();
+        await kept;
+        await forgotten;
+        expect(stored()?.token).toBe('other-tab-after-write');
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+    });
+
+    // Invariant A: an entry that is no record names no token; the restore holds the wallet's Web Lock, so it goes.
+    it('the restore of the reload removes an entry that is no record and ends nothing', async () => {
+      const end = plant('replaced-below');
+      mockStoreData.set(ENTRY, { v: 1, token: 42 });
+      onOpen.reloadedEntry.mockReturnValue(end);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(onOpen.walletHeldByATab).not.toHaveBeenCalled();
+      expect(delay.pending()).toBe(0);
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    // A restore whose removal of a refused entry cannot load the device part: it is held and runs again once online,
+    // and it ends no session (wallet-api refused it).
+    it('runs the removal of a refused entry again once online and ends nothing', async () => {
+      const end = plant('refused-offline');
+      onOpen.reloadedEntry.mockReturnValue(end);
+      mockCredentials.mockImplementationOnce(async () => {
+        mockDeviceFails = true;
+        throw Object.assign(new Error('Unauthorized'), { statusCode: 401 });
+      });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()?.token).toBe('refused-offline');
+      mockDeviceFails = false;
+      window.dispatchEvent(new Event('online'));
+      await settle(() => stored() === undefined);
+      await settle();
+      expect(delay.pending()).toBe(0);
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    // Invariant A in the restore: an entry wallet-api refused goes only while it is still the entry the restore read.
+    it('a refused entry of the reload is removed; one another tab kept during the check stays', async () => {
+      const end = plant('refused-reload');
+      onOpen.reloadedEntry.mockReturnValue(end);
+      const unauthorized = Object.assign(new Error('Unauthorized'), { statusCode: 401 });
+      mockCredentials.mockRejectedValueOnce(unauthorized);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+
+      const again = plant('refused-again');
+      onOpen.reloadedEntry.mockReturnValue(again);
+      mockCredentials.mockImplementationOnce(async () => {
+        plant('other-tab-during-check', Date.now() + 7_200_000);
+        throw unauthorized;
+      });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()?.token).toBe('other-tab-during-check');
+      await settle();
+      expect(delay.pending()).toBe(0);
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
     it('an entry without its marker is still removed and never opened', async () => {
       const session = prfSession();
       await keepOpenPasskey(session);
@@ -1314,6 +1423,30 @@ describe('passkey-reload', () => {
         expect(stored()).toBeUndefined();
         expect(delay.pending()).toBe(0);
         expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      // Review 1 on b258ce3c, defect 1: tab P signs in and its keep waits for the reload secret; tab Q takes the wallet
+      // (Use here), P locks at once, and Q writes its marker and entry before P's queued keep and lock run. Q's entry,
+      // its display copy and its session stay, also after the delay; P's own session ends at once.
+      it('leaves the entry and session another tab kept while its keep and lock were queued, also after the delay', async () => {
+        plant('closed-tab');
+        const delay = holdReplacedEnd();
+        const qCopy = { ...shownCopy, accountId: 'account-1' };
+        let q = 0;
+        const session = await signInAndOut(() => {
+          q = plant('tab-q');
+          mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, qCopy);
+        });
+        await settle();
+        expect(stored()?.token).toBe('tab-q');
+        expect(copy()).toEqual(qCopy);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(q));
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        // The delayed end of the entry the sign-in had read ('closed-tab') is skipped for no one but itself.
+        delay.end();
+        await settle();
+        expect(mockLogout.mock.calls.map(([token]) => token)).not.toContain('tab-q');
+        expect(stored()?.token).toBe('tab-q');
       });
 
       it('leaves an entry another tab kept after this sign-in, with its marker', async () => {
@@ -1385,12 +1518,31 @@ describe('passkey-reload', () => {
         expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
       });
 
-      it('ends nothing when the stored entry cannot be read, and keeps the new session', async () => {
+      // Invariant A: the sign-in could not read the entry before, so it cannot tell it from one another tab kept since: the
+      // store is left alone, and the new session keeps no entry.
+      it('leaves an entry it could not read first, ends nothing, and keeps no entry for the new session', async () => {
         await openedBesideAHoldingTab('unreadable');
         mockStore.get.mockRejectedValueOnce(new Error('read'));
         const session = prfSession();
         await keepOpenPasskey(session);
-        expect(stored()?.token).toBe(session.token);
+        expect(stored()?.token).toBe('unreadable');
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(delay.pending()).toBe(0);
+      });
+
+      it('leaves an entry another tab kept while the reload secret was fetched, and its marker', async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        let secretAnswer: (value: unknown) => void = () => undefined;
+        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        const session = prfSession();
+        const keeping = keepOpenPasskey(session);
+        await settle(() => mockReloadSecret.mock.calls.length > 0);
+        const end = plant('other-tab-meanwhile');
+        secretAnswer({ secret: SECRET });
+        await keeping;
+        expect(stored()?.token).toBe('other-tab-meanwhile');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(end));
+        expect(delay.pending()).toBe(0);
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
@@ -1447,7 +1599,9 @@ describe('passkey-reload', () => {
         await openingWithoutDevice('offline-app');
         mockDeviceFails = false;
         online();
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        await settle(() => stored() === undefined);
+        await endsOnlyLater();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(copy()).toBeUndefined();
         expect(mockLogout.mock.calls).toEqual([['offline-app']]);
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
@@ -1470,7 +1624,9 @@ describe('passkey-reload', () => {
         expect(stored()?.token).toBe('still-offline');
         mockDeviceFails = false;
         online();
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        await settle(() => stored() === undefined);
+        await endsOnlyLater();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['still-offline']]);
       });
 
@@ -1545,12 +1701,40 @@ describe('passkey-reload', () => {
           window.localStorage.removeItem(RELOAD_MARKER);
         });
 
-        it('removes the entry and ends its session once online: a marker of 0 names no kept entry', async () => {
+        it('with no tab holding the wallet: removes the entry once online, its session ends only after the delay', async () => {
           await unreadableOpeningWithoutDevice('unreadable-offline');
           online();
-          await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+          await settle(() => stored() === undefined);
           expect(copy()).toBeUndefined();
+          await endsOnlyLater();
+          await settle(() => mockLogout.mock.calls.length > 0);
           expect(mockLogout.mock.calls).toEqual([['unreadable-offline']]);
+        });
+
+        // Review 1 on b258ce3c, defect 2: the marker cannot tell whether another tab keeps the entry; that tab holds the
+        // wallet's Web Lock (it signed in and may be in a payment): the retry leaves its entry and ends nothing.
+        it('while a tab holds the wallet: leaves the entry and ends nothing, also after the delay', async () => {
+          await unreadableOpeningWithoutDevice('unreadable-failed');
+          mockStoreData.set(ENTRY, { ...stored(), token: 'other-tab-paying' });
+          onOpen.walletHeldByATab.mockResolvedValue(true);
+          online();
+          await settle(() => onOpen.walletHeldByATab.mock.calls.length > 1);
+          await settle();
+          expect(stored()?.token).toBe('other-tab-paying');
+          expect(delay.pending()).toBe(0);
+          expect(mockLogout).not.toHaveBeenCalled();
+        });
+
+        it('ends nothing when the delay is over while that token is the stored entry again', async () => {
+          await unreadableOpeningWithoutDevice('stored-again');
+          const entry = stored();
+          online();
+          await settle(() => stored() === undefined && delay.pending() > 0);
+          // A tab keeps that session's entry again by the end of the delay.
+          mockStoreData.set(ENTRY, entry);
+          delay.end();
+          await settle();
+          expect(mockLogout).not.toHaveBeenCalled();
         });
 
         it('leaves the store to a sign-in here, which ends the entry it replaces only after the delay', async () => {
@@ -1634,18 +1818,42 @@ describe('passkey-reload', () => {
         expect(mockLogout.mock.calls).toEqual([[session.token]]);
       });
 
+      // Invariants A and B: the token is the entry a tab keeps (its marker is in the future and this page did not set it).
+      it('a failed removal of a token another tab keeps leaves that entry and never ends it while it is stored', async () => {
+        plant('kept-elsewhere');
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        start();
+        await settle();
+        mockDeviceFails = true;
+        await forgetOpenPasskey('kept-elsewhere');
+        mockDeviceFails = false;
+        online();
+        await settle(() => delay.pending() > 0);
+        await settle();
+        expect(stored()?.token).toBe('kept-elsewhere');
+        expect(mockLogout).not.toHaveBeenCalled();
+        delay.end();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
       it('ends the session a removal of one token was asked for, once the device part loads', async () => {
-        // Another tab holds the wallet at this start, so its entry stays; then this page removes that one session.
+        // Another tab holds the wallet at this start, so its entry stays; it signs out (its marker goes, the entry stays
+        // because its own removal did not run); then this page removes that one session.
         plant('asked-for');
         onOpen.walletHeldByATab.mockResolvedValue(true);
         start();
         await settle();
         expect(stored()?.token).toBe('asked-for');
+        window.localStorage.removeItem(RELOAD_MARKER);
         mockDeviceFails = true;
         await forgetOpenPasskey('asked-for');
         expect(mockLogout).not.toHaveBeenCalled();
         mockDeviceFails = false;
         online();
+        await settle(() => stored() === undefined);
+        // Not this page's own session: it ends only after the delay, once.
+        await endsOnlyLater();
         await settle(() => mockLogout.mock.calls.length > 0);
         await settle();
         expect(mockLogout.mock.calls).toEqual([['asked-for']]);
@@ -1691,7 +1899,10 @@ describe('passkey-reload', () => {
         mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
         mockLogout.mockRejectedValue(error);
         start();
-        await settle(() => stored() === undefined && calls().includes(token));
+        await settle(() => stored() === undefined);
+        // Not this page's own session: its sign-out is sent once the delay is over.
+        await endsOnlyLater();
+        await settle(() => calls().includes(token));
         await settle();
         mockLogout.mockReset();
         mockLogout.mockResolvedValue(undefined);
@@ -1755,6 +1966,33 @@ describe('passkey-reload', () => {
         setOpenPasskey(undefined);
       });
 
+      // Invariant B: a held sign-out is not sent again while its token is the stored entry (a tab keeps it).
+      it('does not send it again while its token is the stored entry, and sends it once it is not', async () => {
+        await openingWithout('stored-again', offline());
+        plant('stored-again');
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        mockStoreData.delete(ENTRY);
+        online();
+        await settle(() => calls().length > 0);
+        expect(calls()).toEqual(['stored-again']);
+      });
+
+      it('holds the delayed end when the device part fails as the delay ends, and sends it once online', async () => {
+        plant('delayed-offline');
+        start();
+        await settle(() => stored() === undefined && delay.pending() > 0);
+        mockDeviceFails = true;
+        delay.end();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        mockDeviceFails = false;
+        online();
+        await settle(() => calls().length > 0);
+        expect(calls()).toEqual(['delayed-offline']);
+      });
+
       it('does not send again a sign-out wallet-api refused: that session is no longer live', async () => {
         await openingWithout('refused', Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
         online();
@@ -1774,13 +2012,16 @@ describe('passkey-reload', () => {
         expect(calls()).toEqual(['no-device']);
       });
 
-      // The waits started, with RESTORE_CHECK_MS cut to nothing: a sign-out without an answer ends its wait at once.
+      // The waits started, with RESTORE_CHECK_MS and the delay of Invariant B cut to nothing: a sign-out without an answer
+      // ends its wait at once.
       function quickWaits(): unknown[] {
+        // The capture of the delayed ends (beforeEach) gives way to this one.
+        if (jest.isMockFunction(global.setTimeout)) (global.setTimeout as unknown as jest.SpyInstance).mockRestore();
         const realSetTimeout = global.setTimeout;
         const waits: unknown[] = [];
         jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
           waits.push(ms);
-          return realSetTimeout(handler, ms === RESTORE_CHECK_MS ? 0 : ms);
+          return realSetTimeout(handler, ms === RESTORE_CHECK_MS || ms === REPLACED_SESSION_DELAY_MS ? 0 : ms);
         }) as typeof setTimeout);
         return waits;
       }
@@ -1985,8 +2226,12 @@ describe('passkey-reload', () => {
         return token;
       }
 
-      async function endedAfterTheReturn(token: string): Promise<void> {
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+      // `restored`: this page restored the session (its own, ended at once); otherwise it is the session of the entry the
+      // reload left, not this page's own, and it ends only after the delay (Invariant B).
+      async function endedAfterTheReturn(token: string, restored = false): Promise<void> {
+        await settle(() => stored() === undefined);
+        if (!restored) await endsOnlyLater();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(stored()).toBeUndefined();
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
         expect(mockLogout).toHaveBeenCalledWith(token);
@@ -2043,7 +2288,7 @@ describe('passkey-reload', () => {
         const removals = reloadRemovals();
         hide(true);
         expect(reloadRemovals()).toBeGreaterThan(removals);
-        await endedAfterTheReturn(token);
+        await endedAfterTheReturn(token, true);
       });
 
       it('an entry another tab kept since stays, and the restore opens nothing all the same', async () => {
@@ -2145,6 +2390,8 @@ describe('passkey-reload', () => {
       it('spends the proof, removes the entry of the reload and ends its session', async () => {
         await reloaded();
         await endReloadOfDocument(true);
+        // The entry of the reload, which this page did not restore: its session ends after the delay.
+        await endsOnlyLater();
         await settle(() => mockLogout.mock.calls.length > 0);
         expect(onOpen.forgetReloadedEntry).toHaveBeenCalledTimes(1);
         expect(stored()).toBeUndefined();
@@ -2214,7 +2461,9 @@ describe('passkey-reload', () => {
         onOpen.walletHeldByATab.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
         plant('closed-tab');
         start();
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        await settle(() => stored() === undefined);
+        await endsOnlyLater();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(stored()).toBeUndefined();
         expect(mockLogout).toHaveBeenCalledWith('closed-tab');
         expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(3);
@@ -2228,6 +2477,19 @@ describe('passkey-reload', () => {
         await settle();
         expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(LOCK_RECHECKS + 1);
         expect(stored()?.token).toBe('open-in-other-tab');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      // Invariant A: a lock held through every check leaves the entry to its tab also when its marker is no time in the
+      // future: nothing tells that entry from the one the tab keeps.
+      it('a lock held through every check leaves an entry whose end passed as well', async () => {
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        plant('held-ended');
+        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+        start();
+        await settle(() => onOpen.walletHeldByATab.mock.calls.length > LOCK_RECHECKS);
+        await settle();
+        expect(stored()?.token).toBe('held-ended');
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
@@ -2291,7 +2553,9 @@ describe('passkey-reload', () => {
         it(`${form}: an opening removes the entry and its copy at the start and ends its session`, async () => {
           plantWith(form, `start-${form}`);
           start();
-          await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+          await settle(() => stored() === undefined);
+          await endsOnlyLater();
+          await settle(() => mockLogout.mock.calls.length > 0);
           expect(stored()).toBeUndefined();
           expect(copy()).toBeUndefined();
           expect(mockLogout.mock.calls).toEqual([[`start-${form}`]]);
@@ -2300,7 +2564,10 @@ describe('passkey-reload', () => {
 
         it(`${form}: the restore of an opening removes the entry, ends its session and opens nothing`, async () => {
           plantWith(form, `restore-${form}`);
+          // The restore holds the wallet's Web Lock itself: no other tab holds it, whatever the query answers.
+          onOpen.walletHeldByATab.mockResolvedValue(true);
           expect(await restoreOpenPasskey()).toBeUndefined();
+          await endsOnlyLater();
           await settle(() => mockLogout.mock.calls.length > 0);
           expect(stored()).toBeUndefined();
           expect(copy()).toBeUndefined();
@@ -2308,13 +2575,30 @@ describe('passkey-reload', () => {
           expect(mockCredentials).not.toHaveBeenCalled();
           expectMarkerGone(form);
         });
+
+        // Review 1 on b258ce3c (Invariant A): the removal cannot tell the entry it saw from one another tab keeps; while
+        // a tab holds the wallet's Web Lock when the store was read, the entry stays and nothing ends.
+        it(`${form}: an opening leaves an entry it cannot identify while a tab holds the wallet`, async () => {
+          plantWith(form, `held-${form}`);
+          // Free at the start's checks, held when the queued step reads the store (a tab signed in meanwhile).
+          onOpen.walletHeldByATab.mockResolvedValueOnce(false).mockResolvedValue(true);
+          start();
+          await settle(() => onOpen.walletHeldByATab.mock.calls.length > 1);
+          await settle();
+          expect(stored()?.token).toBe(`held-${form}`);
+          expect(delay.pending()).toBe(0);
+          expect(mockLogout).not.toHaveBeenCalled();
+          allowStorage();
+        });
       }
 
       it('an end that passed removes the entry whatever its end', async () => {
         plant('ended', Date.now() + 3_600_000);
         window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
         start();
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        await settle(() => stored() === undefined);
+        await endsOnlyLater();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['ended']]);
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
       });
@@ -2339,8 +2623,11 @@ describe('passkey-reload', () => {
         onOpen.walletHeldByATab.mockResolvedValueOnce(true).mockResolvedValue(false);
         plantWith('garbled', 'lingering');
         start();
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
-        expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(2);
+        await settle(() => stored() === undefined);
+        await endsOnlyLater();
+        await settle(() => mockLogout.mock.calls.length > 0);
+        // Twice at the start (held, then free), once more when the queued step cannot tell the entry (Invariant A).
+        expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(3);
         expect(mockLogout.mock.calls).toEqual([['lingering']]);
       });
 

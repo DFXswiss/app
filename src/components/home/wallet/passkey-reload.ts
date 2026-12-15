@@ -49,6 +49,18 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // here. It goes with its session at the restore of this tab once that tab gave the wallet up, when a sign-in in this tab
 // (Use here after that tab was closed) replaces it (keepOpenPasskey), at the next opening, with a lock or when it ends.
 // A page that goes into the back/forward cache removes the entry it kept and ends its session.
+//
+// While walletPasskeyOnOpen is on, every path that removes the stored entry or ends a session (forgetOpenPasskey,
+// forgetEntryAt, forgetAtOpening, removeAgain, keepOpenPasskey, endReloadOfDocument, markOnPageHide, the restore's
+// removals, the held sign-outs, endLater) keeps two invariants:
+// - A, which entry: a path removes the stored entry only when it is the entry that path identified (by its token, or by
+//   the end it saw) or this page's own, and it reads the marker again after the store: a marker in the future that this
+//   page did not set means another tab keeps an entry now, and the store is left alone. Where it cannot tell (the marker
+//   cannot be read, or the end it saw is no time in the future), it removes an entry it did not identify only while no
+//   tab holds the wallet's Web Lock (mayRemove, removeQueued).
+// - B, whose session: this page's own session (the one it kept or restored, or the entry of its reload that it holds)
+//   may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
+//   entry when that delay is over (endLater): a tab keeps it and holds the wallet, maybe in a payment.
 export const RELOAD_NAMESPACE = 'passkey-open-session';
 export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
@@ -325,7 +337,9 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   return enqueue(async () => {
     const device = await loadDevice();
     const { store } = device;
-    const replaced = passkeyOnOpen() ? await storedToken(store) : undefined;
+    const onOpen = passkeyOnOpen();
+    const replaced = onOpen ? await storedToken(store) : undefined;
+    if (onOpen) replacing = { token: session.token, replaced };
     // A new session starts without the display copy of the one before (another account, or the same one signed in
     // again): it gets its own after its first sync, never a merge.
     await deleteDisplay(store);
@@ -333,13 +347,29 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     // A sign-out (or a newer session) came while the secret was fetched: nothing of this session is written, so a page
     // that ends before the queued removal runs leaves no entry behind.
     if (keptToken !== session.token) return;
-    // The entry before is overwritten or removed below: its session ends once a payment of the tab that held it is over.
-    if (replaced !== undefined && replaced !== session.token) endReplacedLater(device, replaced);
+    // This sign-in goes on: a later lock of its session no longer names the entry it read (it is replaced below).
+    if (replacing?.token === session.token) replacing = undefined;
+    if (onOpen) {
+      // Invariant A: the store is read again, then the marker. An entry this sign-in did not read first (another tab kept
+      // it meanwhile, or the first read failed), or a marker in the future that this page did not set, means another tab
+      // keeps an entry now: the store is left alone, and this session keeps no entry.
+      const current = await readEntry(store);
+      if (
+        (current?.token !== undefined && current.token !== replaced && current.token !== session.token) ||
+        anotherTabKeeps()
+      ) {
+        return;
+      }
+      // Invariant B: the entry overwritten or removed below ends later, unless a tab keeps it again by then.
+      if (replaced !== undefined && replaced !== session.token && current?.token === replaced) endLater(replaced);
+    }
     if (record) {
       await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
       // A sign-out during the write: what was just written goes again, and no marker or timer is set for it.
       if (keptToken !== session.token) {
-        await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+        // Invariant A: only this session's own entry, read again.
+        if (!onOpen || (await readEntry(store))?.token === session.token)
+          await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         return;
       }
       keptEnd = record.expiresAt;
@@ -359,6 +389,12 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
 // the queue: a page that ends right after a sign-out (a reload) may never run the queued removal, and the next load
 // does not open an entry without its marker (restoreOpenPasskey).
 export function forgetOpenPasskey(token?: string): Promise<void> {
+  return forget(token, false);
+}
+
+// forgetOpenPasskey; with `held`, `token` is the session of the entry this page holds without having kept or restored it
+// (the offline view of the entry of this tab's reload, forgetRestoredEntry): it counts as this page's own and ends at once.
+function forget(token: string | undefined, held: boolean): Promise<void> {
   removals += 1;
   const marker = readMarker();
   const own = token === undefined || token === keptToken;
@@ -375,44 +411,31 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   // Without a marker this browser keeps no entry; a display copy left without one goes at the next start of the app
   // (sweepDisplay).
   if (marker === undefined && token === undefined && ownToken === undefined) return queue;
+  if (passkeyOnOpen()) {
+    // Switch walletPasskeyOnOpen (Invariants A and B, header): the entry of `token`, or of the session this page kept, or
+    // without either the entry whose marker this removal saw; this page's own session ends at once, any other later.
+    const mine = token === undefined ? ownToken : own || held ? token : undefined;
+    const targets: RemovalTarget[] =
+      token !== undefined ? [{ token }] : ownToken !== undefined ? [] : [{ end: marker }];
+    return removeQueued(targets, mine);
+  }
   return enqueue(async () => {
-    let device: ReloadDevice;
-    let storedToken: string | undefined;
-    try {
-      device = await loadDevice();
-      const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
-        { token?: unknown; expiresAt?: unknown; accountId?: unknown } | undefined;
-      storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
-      if (token === undefined || storedToken === token) {
-        await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-        await deleteDisplay(device.store);
-        writeMarker(undefined);
-      } else if (cleared && storedToken !== undefined && passkeyOnOpen()) {
-        // Switch walletPasskeyOnOpen: the entry this page's sign-in was about to replace (keepOpenPasskey) stays without
-        // its marker, so nothing opens it; it goes now, and its session ends as that sign-in would have ended it,
-        // REPLACED_SESSION_DELAY_MS later (a tab may still hold it in a payment). Giving it its marker back would leave it
-        // to the next opening, also past an opening that is still loading the wallet's files (forgetEntryAt).
-        await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-        await deleteDisplay(device.store);
-        endReplacedLater(device, storedToken);
-      } else {
-        if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
-          // The marker cleared above belonged to this page's session, but the store still holds another session's entry
-          // (this session's write never reached it): that entry gets its marker back, so it is not taken for signed out.
-          writeMarker(stored.expiresAt);
-        }
-        // Another tab's entry stays, and with it only a display copy of its account.
-        await dropDisplayUnlessOf(device.store, storedToken === undefined ? undefined : stored?.accountId);
+    const device = await loadDevice();
+    const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
+      { token?: unknown; expiresAt?: unknown; accountId?: unknown } | undefined;
+    const storedToken = typeof stored?.token === 'string' ? stored.token : undefined;
+    if (token === undefined || storedToken === token) {
+      await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+      await deleteDisplay(device.store);
+      writeMarker(undefined);
+    } else {
+      if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
+        // The marker cleared above belonged to this page's session, but the store still holds another session's entry
+        // (this session's write never reached it): that entry gets its marker back, so it is not taken for signed out.
+        writeMarker(stored.expiresAt);
       }
-    } catch (error) {
-      // Switch walletPasskeyOnOpen: the device part runs again later (removeAgain), and the sessions this removal knows
-      // without the store (the token it was asked for, the session this page kept and had maybe not written yet) are
-      // held like a sign-out wallet-api did not take, so they end at the same triggers.
-      if (passkeyOnOpen()) {
-        removalFailed = true;
-        for (const each of [token, ownToken]) if (each !== undefined) unended.add(each);
-      }
-      throw error;
+      // Another tab's entry stays, and with it only a display copy of its account.
+      await dropDisplayUnlessOf(device.store, storedToken === undefined ? undefined : stored?.accountId);
     }
     // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
     // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.
@@ -421,43 +444,159 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   });
 }
 
-// Switch walletPasskeyOnOpen: whether a removal's device part failed (the wallet's files could not be loaded, as when the
-// installed app is opened offline before its worker kept them, or the store failed). Its marker is gone already, so
-// until the device part runs again the entry with its live token and its display copy stay in IndexedDB and the session
-// stays live on wallet-api; nothing of them opens, because a restore refuses an entry without its marker. Held in this
-// page's memory only; the device part runs again when the browser is back online and when a session opens on this page,
-// without the shortcut of a missing marker (a session that opens here replaces the entry itself, keepOpenPasskey). The
-// sessions the failed removal knew without the store (its token, the session this page kept) are held in `unended` and
-// end at the same triggers. A page that ends before either leaves the
-// session live until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), and the entry and its display copy
-// in IndexedDB until a later load of the wallet removes them (restoreOpenPasskey removes an entry without its marker,
-// keepOpenPasskey replaces it, the wallet entry's sweepDisplay removes the copy), however long that takes: without the
-// marker no start of the app and no timer touches them, and a start without a marker loads nothing of the wallet. While
-// the switch is off nothing is held, as before.
-let removalFailed = false;
+// Switch walletPasskeyOnOpen: what a removal names. `token`: the entry of that session; `end`: the entry whose reload
+// marker this removal saw at that value (a value that is no time in the future names no entry it can tell apart).
+interface RemovalTarget {
+  token?: string;
+  end?: number;
+}
 
-// The retry leaves the store alone in two cases. This page keeps a session (keptToken, set by its sign-in before the
-// retry runs, or by a restore): its own entry stays, and an entry of another session in the store is replaced by that
-// sign-in, which ends that session only REPLACED_SESSION_DELAY_MS later (keepOpenPasskey), so a tab that still holds it
-// in a payment keeps it until its deferred lock; removing it here would end it at once. Or another tab kept an entry
-// since (a marker in the future is set): that sign-in replaced the entry and ended its session. A marker that is no time
-// in the future (an unreadable localStorage reads 0) names no kept entry, so the retry removes the entry then.
+// The entry as a removal reads it; a store that fails throws (the removal is then held for removeAgain).
+interface StoredEntry {
+  token?: string;
+  expiresAt?: unknown;
+  accountId?: unknown;
+}
+
+async function readEntry(store: KeyValueStore): Promise<StoredEntry | undefined> {
+  const value = (await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY)) as Record<string, unknown> | undefined;
+  if (value === undefined) return undefined;
+  return {
+    token: typeof value.token === 'string' ? value.token : undefined,
+    expiresAt: value.expiresAt,
+    accountId: value.accountId,
+  };
+}
+
+// Whether the reload marker cannot be read at all (localStorage throws; readMarker then answers 0).
+function markerUnreadable(): boolean {
+  try {
+    window.localStorage.getItem(RELOAD_MARKER);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+// Invariant A: another tab keeps an entry now. Read after the store: the marker is a time in the future that this page
+// did not set: not `keptEnd` (the marker of the session this page keeps), and not the end of the entry this document's
+// reload proves to be this tab's (reloadedEntry, passkey-opening.ts).
+function anotherTabKeeps(): boolean {
+  const marker = readMarker();
+  return marker !== undefined && marker > Date.now() && marker !== keptEnd && marker !== reloadedEntry();
+}
+
+// Invariant A, for the entry `stored` a removal read: it may go only when no other tab keeps an entry now, and only when
+// it is this page's own (`own`), or the entry a target names (its token, or the end the removal saw). Where the removal
+// cannot tell (the marker cannot be read, or the end it saw is no time in the future), an entry it did not identify goes
+// only while no tab holds the wallet's Web Lock (`heldHere`: this tab holds it itself, so no other tab does).
+async function mayRemove(
+  stored: StoredEntry | undefined,
+  targets: RemovalTarget[],
+  own: string | undefined,
+  heldHere: boolean,
+): Promise<boolean> {
+  if (stored === undefined || anotherTabKeeps()) return false;
+  const { token, expiresAt } = stored;
+  const named = (target: RemovalTarget) =>
+    (target.token !== undefined && target.token === token) || (target.end !== undefined && target.end === expiresAt);
+  if ((token !== undefined && token === own) || targets.some(named)) return true;
+  // A target names no entry it can tell apart: an end that is no time in the future, or neither token nor end (an
+  // entry that is no record).
+  const vague = (target: RemovalTarget) =>
+    target.end === undefined ? target.token === undefined : !(target.end > Date.now());
+  const cannotTell = markerUnreadable() || targets.some(vague);
+  return cannotTell && (heldHere || !(await walletHeldByATab()));
+}
+
+// The entry this page's sign-in read before it wrote its own (keepOpenPasskey): a lock of that session before its entry
+// was written removes it as the entry that sign-in identified, and ends its session later.
+let replacing: { token: string; replaced: string | undefined } | undefined;
+
+// Switch walletPasskeyOnOpen: the queued removal of every path that removes the stored entry or ends a session
+// (Invariants A and B in the header). It reads the store, then the marker, and removes the entry with its display copy
+// only where mayRemove allows it. The session `own` of this page ends at once; every other session it names or removes
+// ends later (endLater), and only if no tab keeps it by then. With `endSessions` false (an entry that ended, that
+// wallet-api refused or that does not open) it ends nothing. A device part that fails is held for removeAgain.
+function removeQueued(
+  targets: RemovalTarget[],
+  own: string | undefined,
+  { heldHere = false, endSessions = true }: { heldHere?: boolean; endSessions?: boolean } = {},
+): Promise<void> {
+  return enqueue(async () => {
+    const named = [...targets];
+    if (own !== undefined && replacing?.token === own) {
+      if (replacing.replaced !== undefined) named.push({ token: replacing.replaced });
+      replacing = undefined;
+    }
+    let device: ReloadDevice;
+    let removed: string | undefined;
+    try {
+      device = await loadDevice();
+      const stored = await readEntry(device.store);
+      if (await mayRemove(stored, named, own, heldHere)) {
+        await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+        await deleteDisplay(device.store);
+        removed = stored?.token;
+        if (!((readMarker() ?? 0) > Date.now())) writeMarker(undefined);
+      } else if (!anotherTabKeeps()) {
+        // The entry that stays keeps only a display copy of its account.
+        await dropDisplayUnlessOf(device.store, stored?.token === undefined ? undefined : stored.accountId);
+      }
+    } catch (error) {
+      retryTargets.push(...named, ...(own === undefined ? [] : [{ token: own }]));
+      if (endSessions) {
+        if (own !== undefined) unended.add(own);
+        for (const { token } of named) if (token !== undefined && token !== own) endLater(token);
+      }
+      throw error;
+    }
+    if (!endSessions) return;
+    if (own !== undefined) endSession(device, own);
+    const others = new Set([removed, ...named.map(({ token }) => token)]);
+    for (const each of others) if (each !== undefined && each !== own) endLater(each);
+  });
+}
+
+// Switch walletPasskeyOnOpen: the removals whose device part failed (the wallet's files could not be loaded, as when the
+// installed app is opened offline before its worker kept them, or the store failed), with what each named. Their marker
+// is gone already, so until the device part runs again the entry with its live token and its display copy stay in
+// IndexedDB and the session stays live on wallet-api; nothing of them opens, because a restore refuses an entry without
+// its marker. Held in this page's memory only; the device part runs again when the browser is back online and when a
+// session opens on this page, without the shortcut of a missing marker. The sessions this page kept are held in `unended`
+// and end at the same triggers; any other session it named ends later (endLater). A page that ends before either leaves
+// the session live until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), and the entry and its display
+// copy in IndexedDB until a later load of the wallet removes them (restoreOpenPasskey removes an entry without its
+// marker, keepOpenPasskey replaces it, the wallet entry's sweepDisplay removes the copy), however long that takes:
+// without the marker no start of the app and no timer touches them, and a start without a marker loads nothing of the
+// wallet. While the switch is off nothing is held, as before.
+const retryTargets: RemovalTarget[] = [];
+
+// Runs the failed removals again under the same invariants: never the entry of the session this page keeps, nothing
+// while another tab keeps an entry, otherwise only the entry a failed removal named, or, where it cannot tell (an
+// unreadable marker, an end that was no time in the future), an entry it did not name only while no tab holds the
+// wallet's Web Lock. The session of a removed entry ends later (endLater), unless it is held already.
 function removeAgain(): void {
-  if (!removalFailed) return;
-  removalFailed = false;
+  if (retryTargets.length === 0) return;
+  const targets = retryTargets.splice(0);
   void enqueue(async () => {
     try {
       const device = await loadDevice();
-      const token = await storedToken(device.store);
-      // The marker is read after the store: a sign-in another tab finished before or while the store was read has set
-      // it, and the entry read may be gone already.
-      if (keptToken !== undefined || (readMarker() ?? 0) > Date.now()) return;
+      const stored = await readEntry(device.store);
+      if (stored?.token !== undefined && stored.token === keptToken) return;
+      if (!(await mayRemove(stored, targets, undefined, false))) {
+        if (stored === undefined && !anotherTabKeeps()) await deleteDisplay(device.store);
+        return;
+      }
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
-      if (token !== undefined) endSession(device, token);
+      // A token the failed removal named ends later already (removeQueued), one of this page's own is held in `unended`.
+      const token = stored?.token;
+      if (token !== undefined && !unended.has(token) && !targets.some((target) => target.token === token))
+        endLater(token);
     } catch (error) {
       // Still failing: it runs again at the next trigger (only installed while the switch is on).
-      removalFailed = true;
+      retryTargets.push(...targets);
       throw error;
     }
   });
@@ -466,12 +605,12 @@ function removeAgain(): void {
 // Switch walletPasskeyOnOpen: the sessions whose sign-out wallet-api did not take (no answer within RESTORE_CHECK_MS, a
 // network failure, a 5xx, 408 or 429; a refusal means the session is no longer live). The HTTP client has no timeout,
 // so while the switch is on each sign-out counts as not taken once RESTORE_CHECK_MS passed without an answer; a late
-// answer of that attempt changes nothing. An opening while wallet-api cannot be reached (an offline start, the installed
-// app opened offline) removes the entry at once, but its session stays live on wallet-api; the token is held here, in
-// this page's memory only and never on the device, and the sign-out is sent again when the browser is back online and
-// when a session opens on this page (its sign-in shows that wallet-api answers again). A page that ends before either
-// leaves the session until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), with its token nowhere on
-// the device. While the switch is off nothing is held and the sign-out is not bounded, as before.
+// answer of that attempt changes nothing. A session that is not this page's own gets here only once its delay passed
+// (endLater). The token is held here, in this page's memory only and never on the device, and the sign-out is sent
+// again when the browser is back online and when a session opens on this page (its sign-in shows that wallet-api
+// answers again), skipped while that token is the stored entry. A page that ends before either leaves the session until
+// it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), with its token nowhere on the device. While the switch
+// is off nothing is held and the sign-out is not bounded, as before.
 const unended = new Set<string>();
 
 function endSession(device: ReloadDevice, token: string): void {
@@ -485,32 +624,47 @@ function endSession(device: ReloadDevice, token: string): void {
   );
 }
 
-// How long a sign-in waits before it ends the session of the entry it replaced: MAX_LOCK_DELAY_MS of passkey-guard.ts,
+// How long a session that is not this page's own waits before this page ends it: MAX_LOCK_DELAY_MS of passkey-guard.ts,
 // the longest a payment of the tab that held that session holds its lock off (a unit test keeps the two equal). Not
 // imported from there: passkey-guard.ts loads passkey-lock.ts, which loads this module.
 export const REPLACED_SESSION_DELAY_MS = 2 * 60_000;
 
-// Ends the session of an entry a sign-in of this page replaced, REPLACED_SESSION_DELAY_MS later; the token waits in this
-// page's memory only (switch walletPasskeyOnOpen, keepOpenPasskey). A tab that still holds that session ends it itself at
-// its lock, which waits for its payment; the late sign-out then gets a refusal, which changes nothing. The case it is
-// there for is a tab that was closed, whose session nothing else ends. A page that is closed before the delay ends sends
-// nothing: that session stays live on wallet-api until it ends there (at most RELOAD_MAX_MS after its sign-in), with its
-// token nowhere on the device any more.
-function endReplacedLater(device: ReloadDevice, token: string): void {
-  setTimeout(() => endSession(device, token), REPLACED_SESSION_DELAY_MS);
+// Invariant B: ends a session that is not this page's own, REPLACED_SESSION_DELAY_MS later; the token waits in this
+// page's memory only. When the delay is over, the store is read again: while that token is the stored entry, a tab keeps
+// it (it holds the wallet), and nothing is sent. A tab that still holds that session ends it itself at its lock, which
+// waits for its payment; the late sign-out then gets a refusal, which changes nothing. A device part that fails holds
+// the token in `unended`. A page that is closed before the delay ends sends nothing: that session stays live on
+// wallet-api until it ends there (at most RELOAD_MAX_MS after its sign-in), with its token nowhere on the device any more.
+function endLater(token: string): void {
+  setTimeout(() => {
+    void enqueue(async () => {
+      let device: ReloadDevice;
+      let stored: StoredEntry | undefined;
+      try {
+        device = await loadDevice();
+        stored = await readEntry(device.store);
+      } catch {
+        unended.add(token);
+        return;
+      }
+      if (stored?.token !== token) endSession(device, token);
+    });
+  }, REPLACED_SESSION_DELAY_MS);
 }
 
-// Runs a failed removal again (removeAgain) and sends the sign-outs again that wallet-api did not take; never that of the
-// session open on this page. At `online` and when a session opens on this page, while the switch is on.
+// Runs the failed removals again (removeAgain) and sends the sign-outs again that wallet-api did not take; never that of
+// the session open on this page, nor of a token that is the stored entry now. At `online` and when a session opens on
+// this page, while the switch is on.
 function endUnendedSessions(): void {
   removeAgain();
   const open = getOpenPasskey()?.token;
   const tokens = [...unended].filter((token) => token !== open);
   if (tokens.length === 0) return;
-  void loadDevice().then(
-    (device) => tokens.forEach((token) => endSession(device, token)),
-    () => undefined,
-  );
+  void enqueue(async () => {
+    const device = await loadDevice();
+    const stored = await readEntry(device.store);
+    for (const token of tokens) if (token !== stored?.token) endSession(device, token);
+  });
 }
 
 // Removes the display copy unless it belongs to `accountId`, the account of a reload entry that stays.
@@ -521,12 +675,15 @@ async function dropDisplayUnlessOf(store: KeyValueStore, accountId: unknown): Pr
   }
 }
 
-// Removes the entry without ending a session: it ended already, or it never opened.
-function dropEntry(): Promise<void> {
+// Removes the entry without ending a session: it ended already, wallet-api refused it, or it never opened. Switch
+// walletPasskeyOnOpen: only the entry `target` names, under Invariant A (removeQueued); `heldHere`: this tab holds the
+// wallet's Web Lock (a restore).
+function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
   removals += 1;
   keptToken = undefined;
   keptEnd = undefined;
   dropWalletDisplay();
+  if (passkeyOnOpen()) return removeQueued([target], undefined, { heldHere, endSessions: false });
   return enqueue(async () => {
     const { store } = await loadDevice();
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
@@ -598,7 +755,8 @@ export async function restoreWalletDisplay(): Promise<
 // stays. Then that entry, its copy and its session go, as for any lock of one session.
 export function forgetRestoredEntry(token: string, end: number): Promise<void> {
   if (readMarker() === end) writeMarker(undefined);
-  return forgetOpenPasskey(token);
+  // The entry of this tab's reload, which this page holds: its session counts as this page's own.
+  return forget(token, true);
 }
 
 // A change of the reload marker in another tab of this browser (a sign-out or lock there removes it, a sign-in there
@@ -642,8 +800,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (passkeyOnOpen()) {
     const end = readMarker();
     if (end !== undefined && end !== reloadedEntry()) {
-      // As at the start (forgetAtOpening): only the entry whose marker this restore saw.
-      await forgetEntryAt(end);
+      // As at the start (forgetAtOpening): only the entry whose marker this restore saw. The restore holds the wallet's
+      // Web Lock (it claimed the tab first), so no other tab holds it.
+      await forgetEntryAt(end, true);
       return undefined;
     }
   }
@@ -658,7 +817,14 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   }
   if (value === undefined) return undefined;
   if (!isRecord(value) || value.expiresAt <= Date.now()) {
-    await dropEntry();
+    const read = value as { token?: unknown; expiresAt?: unknown } | null;
+    await dropEntry(
+      {
+        token: typeof read?.token === 'string' ? read.token : undefined,
+        end: typeof read?.expiresAt === 'number' ? read.expiresAt : undefined,
+      },
+      true,
+    );
     return undefined;
   }
   // An entry without its marker was signed out on a page that ended before the queued removal ran (a reload right after
@@ -676,7 +842,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
   } catch (error) {
-    if (refused(error)) await dropEntry();
+    if (refused(error)) await dropEntry({ token: session.token }, true);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
@@ -691,7 +857,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
-    if (refused(error)) await dropEntry();
+    if (refused(error)) await dropEntry({ token: session.token }, true);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
@@ -700,7 +866,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
   } catch {
-    await dropEntry();
+    await dropEntry({ token: session.token }, true);
     return undefined;
   }
   if (removals !== started) {
@@ -744,7 +910,7 @@ async function keptAccountOf(device: ReloadDevice, entry: unknown, end: number |
 // The start of the app with a reload marker that ends at `end`: an entry that ended goes, one that is still valid is
 // removed when it ends, and a display copy without a valid entry goes.
 function followEnd(end: number): void {
-  if (!(end > Date.now())) void dropEntry();
+  if (!(end > Date.now())) void dropEntry({ end });
   else removeAt(end);
   void sweepDisplay();
 }
@@ -764,7 +930,10 @@ export const LOCK_RECHECK_MS = 50;
 async function forgetAtOpening(end: number): Promise<void> {
   for (let check = 0; await walletHeldByATab(); check += 1) {
     if (check >= LOCK_RECHECKS) {
-      followEnd(end);
+      // A tab holds the wallet: its entry stays and is followed to its end (Invariant A: an end that is no time in the
+      // future names no entry, and while a tab holds the lock nothing is removed for it).
+      if (end > Date.now()) removeAt(end);
+      void sweepDisplay();
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, LOCK_RECHECK_MS));
@@ -778,15 +947,15 @@ async function forgetAtOpening(end: number): Promise<void> {
 // session, and nothing else. Its marker goes at once while it is still `end`, so a restore opens that entry no more, also
 // when the queued step never runs. The queued step reads the store after loading the device part (which can take a
 // while) and then the marker: when a marker is set again (another tab signed in meanwhile), that sign-in replaced the
-// entry and ended its session (keepOpenPasskey), so the store is left alone; otherwise only an entry whose end is `end`
-// is removed, with its display copy, and its session ended. A marker that is no time in the future (an unreadable
-// localStorage reads 0, a value that is no number NaN, or an end that passed) names no entry: then the stored entry goes
-// whatever its end, as the start does with the switch off (followEnd), and its session ends, unless a marker in the
-// future was set meanwhile. The session this page kept for that entry (a restored session) ends as well. A device part
-// that fails is run again later (removeAgain), as for forgetOpenPasskey.
-function forgetEntryAt(end: number): Promise<void> {
+// entry and ends its session later (keepOpenPasskey), so the store is left alone; otherwise only an entry whose end is
+// `end` is removed, with its display copy (Invariant A, removeQueued), and its session ends REPLACED_SESSION_DELAY_MS
+// later unless a tab keeps it by then (Invariant B). A marker that is no time in the future (an unreadable localStorage
+// reads 0, a value that is no number NaN, or an end that passed) names no entry: then the stored entry goes whatever its
+// end only while no tab holds the wallet's Web Lock (`heldHere`: this tab holds it, so no other tab does). The session
+// this page kept for that entry (a restored session) is its own and ends at once. A device part that fails is run again
+// later (removeAgain), as for forgetOpenPasskey.
+function forgetEntryAt(end: number, heldHere = false): Promise<void> {
   removals += 1;
-  const stale = !(end > Date.now());
   const ownToken = keptEnd === end ? keptToken : undefined;
   if (ownToken !== undefined) {
     keptToken = undefined;
@@ -794,28 +963,7 @@ function forgetEntryAt(end: number): Promise<void> {
     clearTimeout(endTimer);
   }
   if (Object.is(readMarker(), end)) writeMarker(undefined);
-  return enqueue(async () => {
-    let device: ReloadDevice;
-    let removed: string | undefined;
-    try {
-      device = await loadDevice();
-      const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY)) as
-        { token: string; expiresAt?: unknown } | undefined;
-      // Read after the store: a sign-in that another tab finished meanwhile has set its marker, a time in the future.
-      const marker = readMarker();
-      const left = stale ? !((marker ?? 0) > Date.now()) : marker === undefined;
-      if (stored !== undefined && left && (stale || stored.expiresAt === end)) {
-        await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
-        await deleteDisplay(device.store);
-        removed = stored.token;
-      }
-    } catch (error) {
-      removalFailed = true;
-      if (ownToken !== undefined) unended.add(ownToken);
-      throw error;
-    }
-    for (const each of new Set([removed, ownToken])) if (each !== undefined) endSession(device, each);
-  });
+  return removeQueued([{ end }], ownToken, { heldHere });
 }
 
 // Switch walletPasskeyOnOpen: the restore of this document's reload ended and the page holds nothing of the entry (no
@@ -849,7 +997,7 @@ function markOnPageHide(event: PageTransitionEvent): void {
     clearOpenTabMark();
     forgetReloadedEntry();
     if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
-    else if (reloaded !== undefined && readMarker() === reloaded) void forgetOpenPasskey();
+    else if (reloaded !== undefined && readMarker() === reloaded) void forgetEntryAt(reloaded);
     else removals += 1;
     return;
   }

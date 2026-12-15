@@ -4,7 +4,9 @@
  * reopened tab, a new tab, a closed and reopened browser with its profile and its restored tab, the installed app
  * started again, a link into the wallet and a return through Back from another site each show the passkey sign-in and
  * open nothing before it; the entry a reload would open is gone from the browser and its session is ended on
- * wallet-api. A reload of the open tab keeps the wallet as `walletReload` does, the idle lock after 15 minutes is
+ * wallet-api: a session that is not the opening page's own only once REPLACED_SESSION_DELAY_MS (two minutes) passed
+ * (Invariant B, CONTRIBUTING.md "Passkey on every opening"), which each case runs forward with the page clock that
+ * every page gets with its device (time flows as usual otherwise); a session the page kept itself ends at once. A reload of the open tab keeps the wallet as `walletReload` does, the idle lock after 15 minutes is
  * unchanged, and with the switch off (the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, which only a build of
  * the test switch set reads) a reopened tab opens the kept wallet without the passkey as before.
  *
@@ -136,6 +138,8 @@ function asAddable(passkey: StoredPasskey): StoredPasskey {
 
 /** The device of `page` for `kind`, with `passkey` on it when given (a synced passkey of the first page). */
 async function deviceOn(page: Page, kind: Kind, passkey?: StoredPasskey): Promise<() => Promise<StoredPasskey>> {
+  // The page clock (time flows as usual) lets a case run the delay of Invariant B forward (endedLater).
+  await page.clock.install();
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind.prf });
   if (kind.prf) await reportSyncedPrf(page);
@@ -285,13 +289,32 @@ async function restoreTabMark(page: Page, end: string): Promise<void> {
  * The opening asked for the passkey: the sign-in shows, no wallet opened and no passkey ceremony ran by itself, the
  * entry a reload would open is gone from the browser, and wallet-api ended its session.
  */
-async function expectAsksForPasskey(page: Page, accountId: string, signIns: () => number): Promise<void> {
+async function expectAsksForPasskey(
+  page: Page,
+  accountId: string,
+  signIns: () => number,
+  { ownSession = false }: { ownSession?: boolean } = {},
+): Promise<void> {
   await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
   await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeUndefined();
-  await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
+  if (ownSession) await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
+  else await endedLater(page, accountId);
   expect(signIns()).toBe(0);
+}
+
+/**
+ * Invariant B (CONTRIBUTING.md, "Passkey on every opening"): the session of an entry this page did not keep or restore
+ * (the closed tab's) is not ended at once; the page ends it REPLACED_SESSION_DELAY_MS (two minutes) later, run forward
+ * with the page clock, unless a tab keeps it by then.
+ */
+async function endedLater(page: Page, accountId: string): Promise<void> {
+  // The removal schedules the delayed end right after it removed the entry.
+  await page.waitForTimeout(1_000);
+  expect(await liveSessions(accountId)).toBe(1);
+  await page.clock.runFor('02:01');
+  await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
 }
 
 /**
@@ -462,9 +485,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       test.setTimeout(300_000);
       const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open closed before use here');
 
+      // Its page clock (deviceOn) runs the delay before the replaced session ends (REPLACED_SESSION_DELAY_MS) forward.
       const second = await nextPage(context, kind, passkey);
-      // The page clock runs the delay before the replaced session ends (REPLACED_SESSION_DELAY_MS, two minutes) forward.
-      await second.clock.install();
       const secondSignIns = countPasskeySignIns(second);
       await second.goto(`${origin}/wallet?lang=en`);
       await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({
@@ -596,6 +618,9 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
 
       await setWalletApiReachable(true, ENV);
       await signInWithPasskey(reopened, kind, signIns);
+      // Invariant B: the closed tab's session ends once the delay is over (run forward), now that wallet-api answers.
+      expect(await revokedSessions(accountId)).toBe(revoked);
+      await reopened.clock.runFor('02:01');
       // The session the closed tab left is signed out now; only the new one is live.
       await expect.poll(() => revokedSessions(accountId), { timeout: 30_000 }).toBe(revoked + 1);
       await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);
@@ -630,6 +655,11 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       await app.goto(`${origin}/wallet?lang=en`);
       await expectSignInOnly(app, accountId, signIns);
       const revoked = await revokedSessions(accountId);
+      // Invariant B: the closed tab's session ends only after the delay; still offline, that sign-out fails and is held.
+      await app.waitForTimeout(1_000);
+      await app.clock.runFor('02:01');
+      await app.waitForTimeout(1_000);
+      expect(await liveSessions(accountId)).toBe(1);
 
       await context.setOffline(false);
       await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
@@ -641,7 +671,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
     // idle check forward. Unlock is a passkey sign-in.
     test('the idle lock after 15 minutes is unchanged', async ({ page }) => {
       test.setTimeout(240_000);
-      await page.clock.install();
+      // The page clock is installed with the device (deviceOn).
       const { accountId } = await openNewWallet(page, kind, 'E2E open idle');
       const signIns = countPasskeySignIns(page);
       await page.clock.runFor('14:00');
@@ -719,7 +749,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       expect(await page.evaluate(() => (window as unknown as { __e2eDocument?: string }).__e2eDocument)).toBe(
         'before Back',
       );
-      await expectAsksForPasskey(page, accountId, signIns);
+      // The page kept that session itself: it ends at once when the page goes into the cache.
+      await expectAsksForPasskey(page, accountId, signIns, { ownSession: true });
       await signInWithPasskey(page, kind, signIns);
     });
 
