@@ -22,6 +22,7 @@
   "walletFiatAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": true,
+  "walletDataCentral": false,
   "walletOfflineView": true,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": true,
@@ -31,5 +32,6 @@
   "optionalMails": false,
   "complianceOrganizationEdit": false,
   "complianceCustomerBankData": false,
-  "walletEntryPoints": false
+  "walletEntryPoints": false,
+  "walletLiveUpdates": false
 }

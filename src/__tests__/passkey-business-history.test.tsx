@@ -26,6 +26,7 @@ import PasskeyBusinessHistory, {
   PasskeyCoinTrackingExport,
   useBusinessClient,
 } from '../components/home/wallet/passkey-business-history';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
 function deferred<T>() {
@@ -267,6 +268,60 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.queryByText('Swapped')).not.toBeInTheDocument();
   });
 
+  // Live updates (passkey-live.ts): a wallet-api event loads the first page again in the background.
+  it('shows a new entry on a live event and keeps the shown list until the answer is in', async () => {
+    const again = deferred<{ entries: BusinessEntry[]; nextCursor: null }>();
+    const api = client({
+      getHistory: jest
+        .fn()
+        .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: null })
+        .mockReturnValueOnce(again.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+    await act(async () =>
+      again.resolve({ entries: [entry('h2', { kind: 'buy', state: 'pending' }), entry('h1')], nextCursor: null }),
+    );
+    expect(screen.getByText('Bought')).toBeInTheDocument();
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+  });
+
+  it('keeps the shown list when the load of a live event fails, and follows wallet-api switching it off', async () => {
+    const api = client({
+      getHistory: jest
+        .fn()
+        .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: null })
+        .mockRejectedValueOnce(new Error('down'))
+        .mockRejectedValueOnce({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Swapped')).toBeInTheDocument();
+
+    await act(async () => publishLiveVersion());
+    expect(screen.getByText('Bitcoin history')).toBeInTheDocument();
+  });
+
+  it('shows a failed load again when the load of a live event after a failure fails too', async () => {
+    const api = client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+    expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+    await act(async () => publishLiveVersion());
+    expect(api.getHistory).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+  });
+
   it('shows the loading state again when a reload follows a failed load', async () => {
     const api = client({
       getHistory: jest.fn().mockRejectedValueOnce(new Error('down')).mockReturnValueOnce(deferred().promise),
@@ -345,6 +400,35 @@ describe('PasskeyBusinessHistory', () => {
       expect(screen.getByText('Swapped')).toBeInTheDocument();
       expect(screen.getByText('Bank deposit')).toBeInTheDocument();
       expect(screen.getByText('That is all your transactions.')).toBeInTheDocument();
+    });
+
+    it('keeps the pages added with Show more when a live event loads the first page again', async () => {
+      const api = client({
+        getHistory: jest
+          .fn()
+          .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: 'c2' })
+          .mockResolvedValueOnce({ entries: [entry('h2', { kind: 'deposit' })], nextCursor: 'c3' })
+          .mockResolvedValueOnce({ entries: [entry('h0', { kind: 'buy' }), entry('h1')], nextCursor: 'c2b' })
+          .mockResolvedValueOnce({ entries: [entry('h3', { kind: 'sell' })], nextCursor: null }),
+      });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+
+      await act(async () => publishLiveVersion());
+      expect(api.getHistory).toHaveBeenCalledTimes(3);
+      expect(screen.getByText('Bought')).toBeInTheDocument();
+      expect(screen.getByText('Swapped')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+
+      // The next page continues after the added pages, with their cursor.
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c3' });
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
     });
 
     it('keeps the shown entries and names a failed page when the next page has no list', async () => {
