@@ -179,7 +179,7 @@ describe('usePendingHardwareKeyRedirect', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', { replace: true, state: undefined });
   });
 
-  it("sends nothing for the staff role token the API mints while its switch hardwareKeyLogin is off", () => {
+  it('sends nothing for the staff role token the API mints while its switch hardwareKeyLogin is off', () => {
     mockToken = jwt({ role: 'Support', account: 7 });
 
     renderHook(() => usePendingHardwareKeyRedirect());
