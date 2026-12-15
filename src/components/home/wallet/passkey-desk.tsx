@@ -1657,7 +1657,10 @@ export default function PasskeyDesk({
     // Switch walletBitcoinSpeedUp: a pending incoming or self entry opens its Bitcoin page too (Speed up is there).
     const pending =
       !payment && entry !== undefined && businessPending(entry.state)
-        ? pendingBitcoinRow(account?.history ?? [], entry.chainTxIds?.map((chain) => chain.txId) ?? [])
+        ? pendingBitcoinRow(
+            account?.history,
+            entry.chainTxIds?.map((chain) => chain.txId),
+          )
         : undefined;
     const handed = payment ?? pending;
     const page = handed ? txPageId(handed, opaqueIds) : undefined;

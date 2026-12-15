@@ -1,5 +1,12 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
-import { cancelPair, txAmounts, txRecipients } from '../components/home/wallet/passkey-tx-breakdown';
+import {
+  cancelPair,
+  childPair,
+  REPLACED_BY_FASTER,
+  speedUpPair,
+  txAmounts,
+  txRecipients,
+} from '../components/home/wallet/passkey-tx-breakdown';
 
 // A real cancelled payment (testnet fixture): 2000 sats plus a 141 sats fee, replaced by a cancellation with a 251 sats
 // fee that paid 38181 sats back to the wallet.
@@ -196,5 +203,37 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
     expect(cancelPair(undefined, [])).toBeUndefined();
     expect(cancelPair(payment({ cancellation: null }), [])).toBeUndefined();
     expect(cancelPair(payment({ cancellation: undefined }), [])).toBeUndefined();
+  });
+});
+
+describe('speedUpPair and childPair: the two transactions of a speed-up (walletBitcoinSpeedUp)', () => {
+  const original = payment({ status: 'broadcast', cancellation: null });
+  const faster = replacement({ amount: 2000, fee: 420, destination: DESTINATION, replacementKind: 'speedUp' });
+
+  it.each([
+    ['pending', 'Unconfirmed', 'Unconfirmed'],
+    ['spedUp', REPLACED_BY_FASTER, 'Confirmed'],
+    ['confirmedFirst', 'Confirmed', 'Could not be sent'],
+    ['failed', 'Unconfirmed', 'Refused by the Bitcoin network'],
+  ] as const)('names both transactions of a %s speed-up with their fees and dates', (state, first, second) => {
+    expect(speedUpPair({ state, original, replacement: faster })).toEqual({
+      original: { txid: ORIGINAL_TXID, fee: 141, status: first, sent: at('2026-12-08T10:00:05.000Z') },
+      replacement: { txid: REPLACEMENT_TXID, fee: 420, status: second, sent: at('2026-12-08T10:20:02.000Z') },
+    });
+  });
+
+  it("shows the incoming payment without the sender's fee and the child with its own fee and state", () => {
+    const parent = { ...row({ direction: 'incoming', netAmount: 50_000, fee: undefined }), time: 1_765_000_000 };
+    const child = replacement({ txid: 'c'.repeat(64), fee: 300, status: 'broadcast', replacesTxid: null });
+    expect(childPair(parent as never, { state: 'pending', child })).toEqual({
+      original: { txid: ORIGINAL_TXID, status: 'Unconfirmed', sent: 1_765_000_000 },
+      replacement: { txid: 'c'.repeat(64), fee: 300, status: 'Unconfirmed', sent: at('2026-12-08T10:20:02.000Z') },
+    });
+    const confirmed = childPair({ ...parent, confirmed: true, time: undefined } as never, { state: 'confirmed', child });
+    expect(confirmed.original).toEqual({ txid: ORIGINAL_TXID, status: 'Confirmed', sent: null });
+    expect(confirmed.replacement.status).toBe('Confirmed');
+    expect(childPair(parent as never, { state: 'failed', child }).replacement.status).toBe(
+      'Refused by the Bitcoin network',
+    );
   });
 });

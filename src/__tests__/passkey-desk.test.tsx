@@ -1237,6 +1237,57 @@ describe('PasskeyDesk', () => {
     }
   });
 
+  it.each([true, false])(
+    'opens a pending incoming entry of the merged history on its Bitcoin page only with walletBitcoinSpeedUp (%s)',
+    async (on) => {
+      const original = FeatureFlags.walletBitcoinSpeedUp;
+      (FeatureFlags as { walletBitcoinSpeedUp: boolean }).walletBitcoinSpeedUp = on;
+      try {
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+          ...(await account(2)(body)),
+          history: [
+            { txid: 'in1', confirmed: false, netAmount: 20000, direction: 'incoming' },
+            { txid: 't1', confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' },
+          ],
+          outgoing: [],
+        }));
+        const entry = (id: string, state: string, txId: string) => ({
+          id,
+          kind: 'receive',
+          state,
+          time: '2026-12-08T00:00:01.000Z',
+          legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+          chainTxIds: [{ networkId: 'bitcoin', txId }],
+        });
+        withBusinessHistory(
+          jest.fn().mockResolvedValue({
+            // The pending entry of `in1`, a pending entry the Bitcoin history does not know, and a completed one.
+            entries: [
+              entry('c-bitcoin-in1', 'pending', 'in1'),
+              entry('c-bitcoin-x', 'pending', 'x'),
+              entry('c-bitcoin-t1', 'completed', 't1'),
+            ],
+            nextCursor: null,
+          }),
+        );
+        open();
+        await renderDesk();
+        await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(2));
+        const [pending, unknown] = screen.getAllByText('Pending').map((text) => text.closest('button') as HTMLElement);
+        mockNavigate.mockClear();
+        fireEvent.click(pending);
+        // With the switch on the Bitcoin page of the incoming transaction is the one place of Speed up.
+        if (on) expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/in1', { state: { payment: true } });
+        else expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-in1');
+        mockNavigate.mockClear();
+        fireEvent.click(unknown);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-x');
+      } finally {
+        (FeatureFlags as { walletBitcoinSpeedUp: boolean }).walletBitcoinSpeedUp = original;
+      }
+    },
+  );
+
   it('opens a payment wallet-api calls cancellable on its transaction page, with no Cancel payment at home', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
     (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;

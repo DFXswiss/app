@@ -92,12 +92,13 @@ export function outgoingOfHistoryRow(
 
 // Switch walletBitcoinSpeedUp: the unconfirmed incoming or self row of the Bitcoin history that a pending entry of the
 // merged history names by one of its chain transactions. Its Bitcoin page is the one place of Speed up, so the entry
-// opens it like a payment of Outgoing payments; with the switch off nothing is handed over.
+// opens it like a payment of Outgoing payments; with the switch off nothing is handed over. Without a history (no
+// account answer yet) or without chain transactions of the entry nothing is handed over either.
 export function pendingBitcoinRow<T extends { txid: string; confirmed: boolean; direction: string }>(
-  history: T[],
-  chainTxids: string[],
+  history: T[] | undefined,
+  chainTxids: string[] | undefined,
 ): T | undefined {
-  if (!FeatureFlags.walletBitcoinSpeedUp) return undefined;
+  if (!FeatureFlags.walletBitcoinSpeedUp || !history || !chainTxids) return undefined;
   return history.find((row) => !row.confirmed && row.direction !== 'outgoing' && chainTxids.includes(row.txid));
 }
 
