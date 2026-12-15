@@ -638,7 +638,10 @@ describe('PasskeyDesk offline', () => {
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.currency).toBe('EUR'));
     await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
-    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith('BitcoinRegtest', expect.objectContaining({ currency: 'eur' }));
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'eur' }),
+    );
     expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.anything(), getWalletDisplay()?.display);
 
     setOnline(false);
