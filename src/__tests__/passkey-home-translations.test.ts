@@ -184,7 +184,6 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Outgoing payments',
   'Being sent',
   'Sent, waiting for confirmation',
   'Refused by the Bitcoin network',
