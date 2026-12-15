@@ -166,6 +166,20 @@ test.describe('Passkey entry states', () => {
     await shot(page, 'passkey-entry-inapp-copied.png');
   });
 
+  test('shows that the link of the in-app browser card could not be copied', async ({ page }) => {
+    await installDeskAuthenticator(page, true);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: `${navigator.userAgent} Telegram` });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await installLoginRoutes(page);
+    await page.goto('/wallet?lang=en');
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect(page.getByTestId('passkey-copy-link-status')).toHaveText('Clipboard is not available.');
+    await shot(page, 'passkey-entry-inapp-no-clipboard.png');
+  });
+
   test('shows the seed mismatch of a passkey whose account holds another seed', async ({ page }) => {
     await openDesk(page, 'unlocked', false, { foreignAddress: true });
     await page.getByRole('button', { name: 'Log in' }).click();
@@ -497,6 +511,28 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-receive-reuse.png');
   });
 
+  test('shows the copied receive address', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Address copied');
+    await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible();
+    await shot(page, 'passkey-receive-copied.png');
+  });
+
+  test('shows that the receive address could not be copied', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await page.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(page.getByTestId('passkey-receive-copy-status')).toHaveText('Clipboard is not available.');
+    await shot(page, 'passkey-receive-no-clipboard.png');
+  });
+
   test('shows that sending is not available without Bitcoin', async ({ page }) => {
     await openWallet(page, { config: { families: { bitcoin: false, evm: true, spark: false } } });
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -531,6 +567,29 @@ test.describe('Passkey receive and send states', () => {
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
     await shot(page, 'passkey-send-done.png');
+  });
+
+  test('shows the copied transaction id of the sent payment', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openLoadedWallet(page, { prepare: true, submit: 'ok' });
+    await preparePayment(page);
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(page.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
+    await shot(page, 'passkey-send-done-copied.png');
+  });
+
+  test('shows that the transaction id of the sent payment could not be copied', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await openLoadedWallet(page, { prepare: true, submit: 'ok' });
+    await preparePayment(page);
+    await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+    await page.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(page.getByTestId('passkey-send-copy-status')).toHaveText('Clipboard is not available.');
+    await shot(page, 'passkey-send-done-no-clipboard.png');
   });
 
   // Switch walletFiatValues (test.json) with wallet-api's feature fiatValues on: the value of the typed amount in
