@@ -32,13 +32,14 @@ import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
 const mockChangeLanguage = jest.fn();
+// In the order the settings context offers them (settings-context-coverage.test.tsx).
 const mockLanguages = [
-  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
   { id: 2, symbol: 'EN', name: 'English' },
+  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
   { id: 3, symbol: 'FR', name: 'French', foreignName: 'Français' },
   { id: 4, symbol: 'IT', name: 'Italian', foreignName: 'Italiano' },
 ];
-let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[0];
+let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[1];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -56,6 +57,16 @@ jest.mock('../hooks/navigation.hook', () => ({
 }));
 
 describe('Passkey wallet dialogs', () => {
+  // The settings groups are open (switch walletSettingsGroups off); passkey-settings-sheet.test.tsx tests the groups
+  // that open in place.
+  const shippedGroups = FeatureFlags.walletSettingsGroups;
+  beforeEach(() => {
+    FeatureFlags.walletSettingsGroups = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletSettingsGroups = shippedGroups;
+  });
+
   describe('hardware wallets entry (switch hardwareWallets)', () => {
     const shipped = FeatureFlags.hardwareWallets;
     const props = {
@@ -631,16 +642,17 @@ describe('Passkey wallet dialogs', () => {
     ).not.toBeInTheDocument();
     // Address verification against a server list is gone; wallet-api checks the payment instead.
     expect(screen.queryByRole('button', { name: /Check addresses/ })).not.toBeInTheDocument();
+    // The recovery phrase and the way out of DFX (M-04, E-05) sit under Export, closed at first (owner order of
+    // 2026-12-15); there is no group Advanced any more.
+    expect(screen.queryByRole('button', { name: /Export recovery phrase/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /Export recovery phrase/ }));
-    // The way out of DFX (M-04, E-05) is no longer in the security group: it sits under Advanced, closed at first.
-    expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
     const exitButton = screen.getByRole('button', { name: /Open your wallet outside DFX/ });
     expect(exitButton).toHaveTextContent('Standard wallets and watch-only');
-    expect(exitButton.parentElement).not.toBe(
-      screen.getByRole('button', { name: /Export recovery phrase/ }).parentElement,
-    );
+    expect(exitButton.parentElement).toBe(screen.getByRole('button', { name: /Export recovery phrase/ }).parentElement);
     fireEvent.click(exitButton);
     fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
     fireEvent.click(screen.getByRole('button', { name: 'Check passkey status' }));
@@ -686,17 +698,15 @@ describe('Passkey wallet dialogs', () => {
     view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} busy />);
     expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
 
-    // With the switch walletExit off the desk passes no onExit: the row is not there at all.
-    // Advanced then has no entry and is not shown either.
+    // With the switch walletExit off the desk passes no onExit: the row is not there at all; Export keeps the phrase.
     view.rerender(<PasskeySettingsSheet {...props} onExit={undefined} />);
     expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
 
     view.rerender(<PasskeySettingsSheet {...props} busy />);
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
-    // Advanced and the danger zone, opened above, stay open while the same sheet is shown.
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'true');
+    // Export and the danger zone, opened above, stay open while the same sheet is shown.
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Block passkey' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();
@@ -832,7 +842,7 @@ describe('Passkey wallet dialogs', () => {
       onRevoke: jest.fn(),
       onClose: jest.fn(),
     };
-    mockLanguage = mockLanguages[0];
+    mockLanguage = mockLanguages[1];
     const view = render(<PasskeySettingsSheet {...props} />);
     expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
 
@@ -852,7 +862,7 @@ describe('Passkey wallet dialogs', () => {
       within(languages)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
+    ).toEqual(['English', 'Deutsch', 'Français', 'Italiano']);
     expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
     fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));
@@ -864,6 +874,6 @@ describe('Passkey wallet dialogs', () => {
     within(screen.getByRole('group', { name: 'Language' }))
       .getAllByRole('button')
       .forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'false'));
-    mockLanguage = mockLanguages[0];
+    mockLanguage = mockLanguages[1];
   });
 });
