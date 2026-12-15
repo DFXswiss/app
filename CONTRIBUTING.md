@@ -1815,9 +1815,10 @@ redirect target and keeps the session.
 
 `/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
 app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
-`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
-passkey wallet over instead of showing the home grid (so Close shows there only while a passkey ceremony runs, not
-on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel of a running passkey
+ceremony starts the passkey wallet over instead of showing the home grid (so Cancel shows there only while a ceremony
+runs, not on a screen that would only show itself again), the Back of a sign-in card returns to the login card in
+place (see [Navigation: the way back](#navigation-the-way-back)), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages

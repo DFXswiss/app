@@ -910,6 +910,8 @@ export default function ConnectPasskey(
   // would show it again, and a way out of the wallet into the main app needs the owner's decision ("The wallet is a
   // product of its own"); it is a listed exception.
   function backToLoginCard(): void {
+    // as a fresh screen: a dismissed prompt after the next Log in shows the choice, not the unknown-passkey card again
+    unknownOfferedRef.current = false;
     dropLockedSession();
     setPasswordError(undefined);
     setPasswordNotice(undefined);

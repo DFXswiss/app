@@ -768,6 +768,11 @@ describe('ConnectPasskey', () => {
       expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
       pressBack();
       expectLoginCard();
+      // the login card is a fresh one: a dismissed prompt now shows the choice, not the unknown-passkey card again
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await click('Log in');
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      expect(screen.queryByText('This passkey does not belong to a DFX wallet')).not.toBeInTheDocument();
     });
 
     // The card after a login whose tab claim finds another tab; the card after a restore is tested with the restore
