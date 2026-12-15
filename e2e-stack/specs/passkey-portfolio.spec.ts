@@ -103,8 +103,11 @@ async function closeSettings(page: Page): Promise<void> {
   }).toPass({ timeout: 60_000 });
 }
 
-/** Registers a new wallet, pays `sats` to its receive address, confirms the payment and returns the account id. */
-async function paidWallet(page: Page, name: string, sats: number): Promise<string> {
+/**
+ * Registers a new wallet, pays `sats` to its receive address, confirms the payment and returns the account id and
+ * that address.
+ */
+async function paidWallet(page: Page, name: string, sats: number): Promise<{ accountId: string; address: string }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
   await openWalletAt(page, await ensureLocalBuildPage(ENV));
@@ -121,7 +124,7 @@ async function paidWallet(page: Page, name: string, sats: number): Promise<strin
   await payTo(address, sats);
   await mineBlocks(1);
   await waitForChainTip(await blockCount(), 60_000, ENV);
-  return account!.wallet_account_id;
+  return { accountId: account!.wallet_account_id, address };
 }
 
 test.describe('Passkey wallet portfolio with wallet-api', () => {
@@ -149,7 +152,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    const accountId = await paidWallet(page, 'E2E portfolio wallet', 100_000);
+    const { accountId, address } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
 
     // The asset list names the coin with the balance and value the sync service computed: 100 000 sats at the
@@ -167,6 +170,23 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
     ).toBeVisible();
     await expect(page.getByTestId('passkey-portfolio-note')).toHaveCount(0);
+
+    // The address the visitor paid to is no section of its own: it is inside the coin's row, collapsed at first.
+    await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
+    await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
+    const toggle = row.getByRole('button', { name: /^Bitcoin/ });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTitle(address)).toHaveCount(0);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(row.getByTitle(address)).toBeVisible();
+    // Copy puts that address on the clipboard.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await row.getByRole('button', { name: /^Copy address / }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+    await toggle.click();
+    await expect(row.getByTitle(address)).toHaveCount(0);
 
     // Where the sync service left it: the holding and the total of the account in wallet-api's database.
     const holdings = await walletDb<{ asset_id: string; state: string; balance: string; value_chf: number }>(

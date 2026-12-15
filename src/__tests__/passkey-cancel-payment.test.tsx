@@ -64,7 +64,11 @@ import {
 } from '../components/home/wallet/passkey-error-text';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import PasskeyTxDetail, { CANCELLATION_TEXTS } from '../components/home/wallet/passkey-tx-detail';
+import PasskeyTxDetail, {
+  CANCELLATION_TEXTS,
+  TX_LOAD_ERROR,
+  TX_REFRESH_MS,
+} from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
@@ -451,6 +455,410 @@ describe('Cancel payment on the transaction page', () => {
     expect(date).toHaveTextContent('2026');
     // A finished payment: its amount is not marked as pending.
     expect(screen.getByText('-0.00040282 BTC', { selector: 'p' })).not.toHaveClass('text-[#8A5A00]');
+  });
+});
+
+// The payment once a block holds it: wallet-api's chain view and its outbox both say confirmed, and it cannot be
+// cancelled any more.
+const CONFIRMED_AT = '2026-12-14T10:00:00.000Z';
+function confirmedAccount() {
+  return {
+    history: [
+      {
+        txid: TXID,
+        confirmed: true,
+        confirmations: 1,
+        height: 980_198,
+        time: Date.parse(CONFIRMED_AT) / 1000,
+        netAmount: -40_282,
+        fee: 282,
+        direction: 'outgoing',
+      },
+    ],
+    historyComplete: true,
+    outgoing: [payment({ status: 'confirmed', confirmedAt: CONFIRMED_AT, blockHeight: 980_198, cancellable: false })],
+  };
+}
+
+const fact = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+
+function expectConfirmed(): void {
+  expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+  expect(fact('Date')).not.toHaveTextContent('Not yet in a block');
+  expect(fact('Date')).toHaveTextContent('2026');
+  expect(fact('Block height')).toHaveTextContent('980198');
+}
+
+async function tick(ms = TX_REFRESH_MS): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+  await settle();
+}
+
+describe('the transaction page follows wallet-api while the payment waits for a block', () => {
+  const onLine = jest.spyOn(window.navigator, 'onLine', 'get');
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    onLine.mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  afterAll(() => {
+    onLine.mockRestore();
+  });
+
+  it('shows the confirmation once wallet-api has it, without a reload, and then stops asking', async () => {
+    await renderPage();
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+    expect(fact('Date')).toHaveTextContent('Not yet in a block');
+    expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+
+    // Still unconfirmed at the first read in the background: the page stays as it is and keeps asking.
+    await tick();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+
+    // A block holds it now: status, date and block height follow, and Cancel payment is gone.
+    mockReceiveAccount.mockResolvedValue(confirmedAccount());
+    await tick();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+    expectConfirmed();
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+
+    // Confirmed: nothing more is asked.
+    await tick(TX_REFRESH_MS * 3);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps the page when a read in the background fails, and tries again', async () => {
+    await renderPage();
+    mockReceiveAccount.mockRejectedValueOnce(new Error('unreachable'));
+    await tick();
+    expect(screen.queryByText(TX_LOAD_ERROR)).not.toBeInTheDocument();
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+    mockReceiveAccount.mockResolvedValue(confirmedAccount());
+    await tick();
+    expectConfirmed();
+  });
+
+  it('asks nothing while the browser is offline, and again once it is back online', async () => {
+    onLine.mockReturnValue(false);
+    await renderPage();
+    const reads = mockReceiveAccount.mock.calls.length;
+    await tick(TX_REFRESH_MS * 3);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(reads);
+
+    onLine.mockReturnValue(true);
+    mockReceiveAccount.mockResolvedValue(confirmedAccount());
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await tick();
+    expectConfirmed();
+  });
+
+  it('asks nothing while the review of Cancel payment is open, nor after the page was left', async () => {
+    const view = await renderPage();
+    await openReview();
+    await tick(TX_REFRESH_MS * 3);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_KEEP }));
+    await settle();
+    // Keep payment read wallet-api's answer again; the poll then goes on.
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    await tick();
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+
+    view.unmount();
+    await tick(TX_REFRESH_MS * 3);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['rejected', 'failed', 'replaced'])('asks nothing more for a payment wallet-api calls %s', async (status) => {
+    mockReceiveAccount.mockResolvedValue({
+      history: [],
+      historyComplete: true,
+      outgoing: [payment({ status, cancellable: false })],
+    });
+    await renderPage();
+    await tick(TX_REFRESH_MS * 3);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the confirmation at once when wallet-api refuses the cancellation as already confirmed', async () => {
+    // The page read the payment before its block: it offers Cancel payment, but wallet-api has seen the block since.
+    mockPrepare.mockRejectedValueOnce(
+      new ApiException(409, 'PaymentConfirmed', 'PaymentConfirmed', undefined, false, undefined, 'x'),
+    );
+    await renderPage();
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+    mockReceiveAccount.mockResolvedValue(confirmedAccount());
+    await openReview();
+    await settle();
+
+    // Never «Unconfirmed» on top and «already confirmed» below: the page read wallet-api again at once.
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_CONFIRMED);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    expectConfirmed();
+
+    // Closing the review offers no Cancel payment for the confirmed payment.
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expectConfirmed();
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+  });
+
+  describe('a payment with a cancellation: one status from wallet-api’s answer', () => {
+    const REPLACEMENT = 'b'.repeat(64);
+    const cancellation = (state: string) => ({ txid: REPLACEMENT, state, fee: 251, refund: 38_181, reason: null });
+    // The cancelling replacement as wallet-api's outbox lists it; the app never shows it as a payment of its own.
+    const replacement = (status: string) =>
+      payment({ txid: REPLACEMENT, prepareId: 'cancel-prep', status, amount: 38_181, fee: 251, replacesTxid: TXID });
+    // The replacement is in the mempool and the node evicted the payment: wallet-api's chain view no longer lists it
+    // (`history` without it), its outbox keeps it `broadcast` with the cancellation `pending`.
+    const pendingAccount = (history: unknown[] = []) => ({
+      history,
+      historyComplete: true,
+      outgoing: [
+        payment({ status: 'broadcast', cancellable: false, cancellation: cancellation('pending') }),
+        replacement('broadcast'),
+      ],
+    });
+    const heading = () => screen.getByRole('heading', { level: 1 });
+    const amount = () => screen.getByText('-0.00040282 BTC', { selector: 'p' });
+
+    function expectCancelling(): void {
+      expect(heading()).toHaveTextContent('Cancelling…');
+      expect(fact('Status')).toHaveTextContent('Cancelling…');
+      expect(fact('Status')).not.toHaveTextContent('Sent, waiting for confirmation');
+      expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.pending);
+      expect(amount()).toHaveClass('text-[#8A5A00]');
+    }
+
+    it('says «Cancelling…» in title and status while the cancellation waits, then «Cancelled» once it is in a block', async () => {
+      mockReceiveAccount.mockResolvedValue(pendingAccount());
+      await renderPage();
+      expectCancelling();
+      expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+
+      // Still waiting: the page keeps asking.
+      await tick();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+      expectCancelling();
+
+      // A block holds the replacement: wallet-api calls the payment `replaced`.
+      mockReceiveAccount.mockResolvedValue({
+        history: [],
+        historyComplete: true,
+        outgoing: [
+          payment({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') }),
+          replacement('confirmed'),
+        ],
+      });
+      await tick();
+      expect(heading()).toHaveTextContent('Cancelled');
+      expect(fact('Status')).toHaveTextContent('Cancelled');
+      expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(
+        CANCELLATION_TEXTS.cancelled.replace('{{amount}}', '0.00038181 BTC'),
+      );
+      expect(amount()).not.toHaveClass('text-[#8A5A00]');
+      // Over: nothing more is asked.
+      await tick(TX_REFRESH_MS * 3);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+    });
+
+    it('says «Cancelling…» also while the chain view still lists the payment unconfirmed', async () => {
+      mockReceiveAccount.mockResolvedValue(pendingAccount(account().history));
+      await renderPage();
+      expectCancelling();
+      expect(fact('Status')).not.toHaveTextContent('Unconfirmed');
+    });
+
+    it('says «Cancelled» once the cancellation is in a block, before the payment is marked replaced', async () => {
+      mockReceiveAccount.mockResolvedValue({
+        history: [],
+        historyComplete: true,
+        outgoing: [payment({ status: 'broadcast', cancellable: false, cancellation: cancellation('cancelled') })],
+      });
+      await renderPage();
+      expect(heading()).toHaveTextContent('Cancelled');
+      expect(fact('Status')).toHaveTextContent('Cancelled');
+      expect(amount()).not.toHaveClass('text-[#8A5A00]');
+      // The outbox still says `broadcast`: the page keeps reading until wallet-api marks the payment replaced.
+      await tick();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+      mockReceiveAccount.mockResolvedValue({
+        history: [],
+        historyComplete: true,
+        outgoing: [payment({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') })],
+      });
+      await tick();
+      expect(fact('Status')).toHaveTextContent('Cancelled');
+      await tick(TX_REFRESH_MS * 3);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+    });
+
+    it('shows the payment as sent and confirmed when it was in a block before its cancellation', async () => {
+      mockReceiveAccount.mockResolvedValue(pendingAccount());
+      await renderPage();
+      expectCancelling();
+
+      // The payment won: wallet-api's chain view lists it confirmed, the cancellation is `confirmedFirst`.
+      mockReceiveAccount.mockResolvedValue({
+        ...confirmedAccount(),
+        outgoing: [
+          payment({
+            status: 'confirmed',
+            confirmedAt: CONFIRMED_AT,
+            blockHeight: 980_198,
+            cancellable: false,
+            cancellation: cancellation('confirmedFirst'),
+          }),
+          replacement('failed'),
+        ],
+      });
+      await tick();
+      expect(heading()).toHaveTextContent('Sent Bitcoin');
+      expectConfirmed();
+      expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(CANCELLATION_TEXTS.confirmedFirst);
+      await tick(TX_REFRESH_MS * 3);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('never says «Cancelling…» next to a payment in a block while the outbox lags, and reads on until it agrees', async () => {
+      mockReceiveAccount.mockResolvedValue(pendingAccount());
+      await renderPage();
+      expectCancelling();
+
+      // The chain view has the payment in a block (it won), the outbox still waits for the cancellation.
+      mockReceiveAccount.mockResolvedValue({
+        ...confirmedAccount(),
+        outgoing: [
+          payment({ status: 'broadcast', cancellable: false, cancellation: cancellation('pending') }),
+          replacement('broadcast'),
+        ],
+      });
+      await tick();
+      expect(heading()).toHaveTextContent('Sent Bitcoin');
+      expectConfirmed();
+      expect(heading()).not.toHaveTextContent('Cancelling…');
+      expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+      // The note and both transaction cards say the same: the payment won, the cancellation was never sent, nothing
+      // comes back.
+      const note = screen.getByTestId('passkey-cancellation');
+      expect(note).toHaveTextContent(CANCELLATION_TEXTS.confirmedFirst);
+      expect(note).not.toHaveTextContent(CANCELLATION_TEXTS.pending);
+      expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent('Confirmed');
+      expect(screen.getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Could not be sent');
+      expect(screen.queryByText(/Cancelling…/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Unconfirmed$/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
+      expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
+      // The outbox has not caught up: the page keeps reading.
+      await tick();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+
+      mockReceiveAccount.mockResolvedValue({
+        ...confirmedAccount(),
+        outgoing: [
+          payment({
+            status: 'confirmed',
+            confirmedAt: CONFIRMED_AT,
+            blockHeight: 980_198,
+            cancellable: false,
+            cancellation: cancellation('confirmedFirst'),
+          }),
+        ],
+      });
+      await tick();
+      expect(heading()).toHaveTextContent('Sent Bitcoin');
+      expectConfirmed();
+      await tick(TX_REFRESH_MS * 3);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
+    });
+
+    it('offers no Cancel payment next to a payment in a block while the outbox still calls it cancellable', async () => {
+      await renderPage();
+      expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+
+      // The chain view has the payment in a block; the outbox still says `broadcast` and `cancellable`.
+      mockReceiveAccount.mockResolvedValue({ ...confirmedAccount(), outgoing: [payment()] });
+      await tick();
+      expectConfirmed();
+      expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+      await tick();
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+
+      mockReceiveAccount.mockResolvedValue(confirmedAccount());
+      await tick();
+      expectConfirmed();
+      await tick(TX_REFRESH_MS * 3);
+      expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
+    });
+
+    it.each<[string, number, boolean]>([
+      ['PaymentNotFound', 404, false],
+      ['PaymentConfirmed', 409, true],
+    ])(
+      'keeps the review and its Close after a refusal %s whose fresh answer no longer lists the payment',
+      async (code, statusCode, confirmed) => {
+        await renderPage();
+        mockPrepare.mockRejectedValueOnce(new ApiException(statusCode, code, code, undefined, false, undefined, 'x'));
+        // wallet-api's outbox no longer lists the payment; the chain view still has it (in a block, or not yet).
+        mockReceiveAccount.mockResolvedValue(
+          confirmed ? { ...confirmedAccount(), outgoing: [] } : { ...account(), outgoing: [] },
+        );
+        await openReview();
+        await settle();
+        expect(mockReceiveAccount).toHaveBeenCalledTimes(2);
+        expect(screen.getByRole('alert')).toHaveTextContent(WALLET_API_ERROR_TEXTS[code] as string);
+        expect(screen.getByTestId('passkey-cancel-payment')).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+        await settle();
+        expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+        expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+        if (confirmed) {
+          // In a block and nothing left in the outbox: over, nothing more is asked.
+          expectConfirmed();
+          await tick(TX_REFRESH_MS * 3);
+          expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
+        } else {
+          // Still waiting for a block: the page reads wallet-api again.
+          expect(fact('Status')).toHaveTextContent('Unconfirmed');
+          await tick();
+          expect(mockReceiveAccount).toHaveBeenCalledTimes(4);
+        }
+      },
+    );
+
+    it('shows a payment whose cancellation the network refused as sent and waiting, in title and status alike', async () => {
+      mockReceiveAccount.mockResolvedValue({
+        history: [],
+        historyComplete: true,
+        outgoing: [payment({ status: 'broadcast', cancellable: true, cancellation: cancellation('failed') })],
+      });
+      await renderPage();
+      expect(heading()).toHaveTextContent('Sent, waiting for confirmation');
+      expect(fact('Status')).toHaveTextContent('Sent, waiting for confirmation');
+      expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+    });
+  });
+
+  it('reads nothing again for a failure that says nothing about the payment', async () => {
+    mockPrepare.mockRejectedValueOnce(Object.assign(new Error('mismatch'), { code: 'cancel-mismatch' }));
+    await renderPage();
+    await openReview();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_MISMATCH);
+    expect(mockReceiveAccount).toHaveBeenCalledTimes(1);
   });
 });
 

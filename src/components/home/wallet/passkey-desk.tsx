@@ -7,7 +7,7 @@ import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyAssetList from './passkey-asset-list';
+import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
   answeredReceiveIndex,
@@ -71,6 +71,7 @@ import PasskeyPortfolioChart from './passkey-portfolio-chart';
 import {
   fiatKey,
   formatWalletAmount,
+  isWalletCurrency,
   readWalletCurrency,
   storeWalletCurrency,
   type WalletCurrency,
@@ -97,6 +98,7 @@ import {
 } from './passkey-session';
 import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
+import { spendableSats } from './passkey-spendable';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
@@ -361,7 +363,15 @@ export default function PasskeyDesk({
   const dfxAccount = usePasskeyDfxAccount(invitation);
   // The merged history's client (none while walletBusinessHistory is off), for the history grant at the DFX login.
   const businessClient = useBusinessClient().client;
-  const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(readWalletCurrency);
+  // The display currency. Switch walletDataCentral off: the choice this device kept (passkey-price.ts). On: CHF until
+  // wallet-api answers the account's settings (the effect after the session's load below), never from the device.
+  const [currentSymbol, setCurrentSymbol] = useState<WalletCurrency>(() =>
+    FeatureFlags.walletDataCentral ? 'CHF' : readWalletCurrency(),
+  );
+  // Counts the currency choices of this desk: a settings answer that arrives after a newer choice is dropped.
+  const currencyChoice = useRef(0);
+  // wallet-api answered that its feature walletSettings is off: choices stay in this tab's memory and are not sent.
+  const settingsOff = useRef(false);
   const [period, setPeriod] = useState<WalletPeriod>(DEFAULT_PERIOD);
   const [chartSource, setChartSource] = useState<ChartSource>();
   const [chart, setChart] = useState<ChartState>();
@@ -747,6 +757,63 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // Switch walletDataCentral: the display currency of the account as wallet-api stores it (GET /v1/wallet/settings, its
+  // feature walletSettings), read once per session. Until it answers, and when it cannot (403 WalletFeatureDisabled
+  // while wallet-api has the feature off, or any other failure), the desk shows CHF; a choice made meanwhile wins over a
+  // later answer. Another session (another account, the desk is not remounted) starts from CHF again, never with the
+  // currency of the account before, and a choice or a save answer of that account no longer counts. Off, nothing is
+  // asked.
+  useEffect(() => {
+    const session = getOpenPasskey();
+    if (!FeatureFlags.walletDataCentral || !session) return;
+    settingsOff.current = false;
+    setCurrentSymbol('CHF');
+    const choice = ++currencyChoice.current;
+    let current = true;
+    createWalletClient()
+      .walletSettings(session)
+      .then(
+        (settings) => {
+          if (current && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+            setCurrentSymbol(settings.currency);
+          }
+        },
+        (error: unknown) => {
+          if (current && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+        },
+      );
+    return () => {
+      current = false;
+    };
+  }, [token]);
+
+  // A new display currency. Switch walletDataCentral off: kept on this device as before. On: shown at once and saved on
+  // wallet-api (POST /v1/wallet/settings), whose answer is shown if no newer choice came meanwhile. A save that fails
+  // keeps the choice for this tab only, as does every choice while wallet-api has walletSettings off: it is display
+  // only, and the next session shows what wallet-api stored. An answer that arrives after its session was replaced or
+  // the desk closed changes nothing.
+  function chooseCurrency(symbol: WalletCurrency, session: OpenPasskey): void {
+    setCurrentSymbol(symbol);
+    if (!FeatureFlags.walletDataCentral) {
+      storeWalletCurrency(symbol);
+      return;
+    }
+    const choice = ++currencyChoice.current;
+    if (settingsOff.current) return;
+    createWalletClient()
+      .saveWalletSettings(session, symbol)
+      .then(
+        (settings) => {
+          if (isLive(session) && choice === currencyChoice.current && isWalletCurrency(settings.currency)) {
+            setCurrentSymbol(settings.currency);
+          }
+        },
+        (error: unknown) => {
+          if (isLive(session) && portfolioErrorCode(error) === FEATURE_DISABLED) settingsOff.current = true;
+        },
+      );
+  }
 
   // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
   // form, so a buy always pays out to this wallet and a sell is always paid by it.
@@ -1231,19 +1298,19 @@ export default function PasskeyDesk({
     bitcoin: t(bitcoinLabel(network)),
     spark: t('Lightning (Spark)'),
   };
-  const sessionKeys = expanded && canUseKeys(open) ? open.keys : undefined;
+  const sessionKeys = canUseKeys(open) ? open.keys : undefined;
+  const readAddress = (keys: KeyRing, family: ReceiveFamily): ShownReceive => {
+    const label = receiveLabel[family];
+    try {
+      if (receiveError === family) throw new Error();
+      return { family, label, address: receiveAddress(keys, family, open.receiveIndex) };
+    } catch (caught) {
+      return { family, label, error: t(passkeyMessage(caught)) };
+    }
+  };
+  // The details of the account's own rows list every address; the asset list shows each in the rows of its family.
   const receiveRows: ShownReceive[] =
-    sessionKeys === undefined
-      ? []
-      : shownFamilies.map((family): ShownReceive => {
-          const label = receiveLabel[family];
-          try {
-            if (receiveError === family) throw new Error();
-            return { family, label, address: receiveAddress(sessionKeys, family, open.receiveIndex) };
-          } catch (caught) {
-            return { family, label, error: t(passkeyMessage(caught)) };
-          }
-        });
+    expanded && sessionKeys !== undefined ? shownFamilies.map((family) => readAddress(sessionKeys, family)) : [];
   // The total is the fiat value of the last wallet-api balance point for the shown currency and
   // period; wallet-api marks a test network's value. The state of an older key is not shown.
   const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
@@ -1286,6 +1353,16 @@ export default function PasskeyDesk({
         {t(ADDRESS_REUSE_HINT)}
       </p>
     ) : null;
+  // Each asset row of a family the wallet offers expands to that family's receive address (a Bitcoin row only on the
+  // wallet's own Bitcoin network); there is no address section of its own beside the asset list.
+  const assetAddresses: AssetAddresses | undefined = sessionKeys && {
+    offers: (assetNetwork, family) =>
+      (shownFamilies as string[]).includes(family) &&
+      (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network)),
+    read: (family) => readAddress(sessionKeys, family as ReceiveFamily),
+    note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
+    onCopy: (address) => void copyAddress(address),
+  };
   const toastView = toast && (
     <div
       role="status"
@@ -1409,7 +1486,7 @@ export default function PasskeyDesk({
           sellDisabled={busy || submissionPending}
           sellBusy={dfxPending}
           network={network}
-          availableSats={account ? String(account.balance.total) : undefined}
+          availableSats={account ? String(spendableSats(account)) : undefined}
           dfxUnreachable={noteKind === 'dfx'}
           fiat={
             FeatureFlags.walletFiatValues
@@ -1540,6 +1617,8 @@ export default function PasskeyDesk({
         }
         expanded={expanded}
         onExpandedChange={setExpanded}
+        // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
+        collapsible={!assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
@@ -1554,13 +1633,14 @@ export default function PasskeyDesk({
           rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
           failed={shownPortfolio?.failed || registry?.failed}
           currency={currentSymbol}
+          addresses={assetAddresses}
         />
       )}
-      {expanded && (
+      {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-            {(assetListShown ? undefined : shownAssets)?.map((asset, index) => {
+            {shownAssets?.map((asset, index) => {
               const fiat = asset[fiatKey(currentSymbol)];
               return (
                 <div
@@ -1656,10 +1736,7 @@ export default function PasskeyDesk({
           busy={busy || submissionPending || importSending}
           onSignOut={signOut}
           currency={currentSymbol}
-          onCurrencyChange={(symbol) => {
-            setCurrentSymbol(symbol);
-            storeWalletCurrency(symbol);
-          }}
+          onCurrencyChange={(symbol) => chooseCurrency(symbol, open)}
           note={note}
           noteKind={
             noteKind === 'refresh' || noteKind === 'status' || noteKind === 'diagnostics' ? noteKind : 'message'
@@ -1668,6 +1745,10 @@ export default function PasskeyDesk({
             if (canUseKeys(open)) openSheet('words');
           }}
           onImports={() => openSheet('imports')}
+          // The CoinTracking exports belong to the merged history: only while the home page shows it for this session.
+          exportClient={
+            historyShown?.list === 'merged' && historyShown.token === open.token ? businessClient : undefined
+          }
           // The switch walletExit decides whether the row exists at all; off, the sheet cannot open.
           onExit={
             FeatureFlags.walletExit
@@ -1743,6 +1824,7 @@ export default function PasskeyDesk({
           busy={busy}
           returnFocus={sheetOrigin.current}
           askPassword={open.password !== undefined}
+          accountId={open.accountId}
           onReveal={(password) => void showWords(password)}
           onClose={requestCloseSheet}
           onDone={closeSheet}
@@ -1770,6 +1852,7 @@ export default function PasskeyDesk({
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
+          accountId={open.accountId}
           onChange={async (currentPassword, newPassword) => {
             const client = createWalletClient();
             await client.changePassword(open, currentPassword, newPassword);

@@ -245,23 +245,33 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
         { timeout: 10_000 },
       );
     }).toPass({ timeout: 90_000 });
+    // One status: title and status line both say the cancellation is under way, never «Sent, waiting for
+    // confirmation» next to it.
+    const heading = page.getByRole('heading', { level: 1 });
+    const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
+    await expect(heading).toHaveText('Cancelling…');
+    await expect(status).toHaveText('Cancelling…');
 
-    // Once a block holds the replacement, the payment is replaced: Outgoing payments still lists it («Cancelled»), and
-    // its page says so with the refund.
+    // Once a block holds the replacement, the payment is replaced. The visitor stays on its page: it reads wallet-api
+    // again by itself while the cancellation waits, and says so in title and status, with the refund.
     await mineBlocks(1);
     await waitFor(
       'the payment to be replaced',
       () => outbox(accountId),
       (rows) => rows[0]?.status === 'replaced' && rows[1]?.status === 'confirmed',
     );
-    await expect(async () => {
-      await reopenPayment(page);
-      await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
-        timeout: 10_000,
-      });
-    }).toPass({ timeout: 90_000 });
+    await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+      timeout: 90_000,
+    });
+    await expect(heading).toHaveText('Cancelled');
+    await expect(status).toHaveText('Cancelled');
     expectPaymentLink(page, txid, opaque);
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+
+    // Back home, the cancelled payment is no outgoing payment any more: Outgoing payments does not list it.
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
   });
 
   test('a tap on an unconfirmed payment opens its Bitcoin page with Cancel payment, from Outgoing payments and from its merged history row', async ({
@@ -345,6 +355,42 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const replacements = rows.filter((row) => row.replaces_txid === txid);
     expect(replacements).toHaveLength(1);
     expect(await mempoolTxids()).toContain(replacements[0].txid);
+  });
+
+  test('the open page of an unconfirmed payment shows its confirmation without a reload, and no Cancel payment', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { accountId } = await walletWithUnconfirmedPayment(page, 'E2E confirm while open wallet');
+    const payment = page
+      .getByTestId('passkey-outgoing')
+      .getByRole('button')
+      .filter({ hasText: 'Sent, waiting for confirmation' });
+    await reloadUntilShown(page, payment);
+
+    // The visitor opens the payment's page from Outgoing payments: it waits for a block and can be cancelled.
+    await payment.click();
+    const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
+    const date = page.getByText('Date', { exact: true }).locator('xpath=following-sibling::dd');
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible({ timeout: 30_000 });
+    await expect(status).not.toContainText(/^Confirmed/);
+    await expect(date).toHaveText('Not yet in a block');
+
+    // A block holds the payment. The visitor stays on the page: no reload, no Back. The page reads wallet-api again by
+    // itself (every 30 seconds while the payment waits) and shows the confirmation with its date and block height.
+    const height = (await blockCount()) + 1;
+    await mineBlocks(1);
+    await waitFor(
+      'the payment to be confirmed',
+      () => outbox(accountId),
+      (rows) => rows[0]?.status === 'confirmed',
+    );
+    await expect(status).toContainText(/^Confirmed/, { timeout: 90_000 });
+    await expect(date).not.toHaveText('Not yet in a block');
+    await expect(page.getByText('Block height', { exact: true }).locator('xpath=following-sibling::dd')).toHaveText(
+      String(height),
+    );
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   });
 
   test('Keep payment releases the prepared cancellation, and a confirmed payment is cancelled no more', async ({

@@ -28,6 +28,9 @@ export const PASSKEY_ERROR_DUST = 'The amount is too small to send. Enter a larg
 export const PASSKEY_ERROR_FEE_EXCEEDS = 'The network fee would be higher than the amount. Enter a larger amount.';
 export const PASSKEY_ERROR_TOO_MANY_INPUTS =
   'This payment would combine too many small amounts. Send a smaller amount.';
+// More than 25 unconfirmed transactions or 101 kvB with them (mempool policy): only a confirmation helps.
+export const PASSKEY_ERROR_UNCONFIRMED_CHAIN =
+  'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.';
 export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
@@ -35,8 +38,8 @@ export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
-// A custom fee rate (switch walletCustomFee) that @dfx.swiss/wallet refuses before wallet-api is asked (not a whole
-// number from 1 to 1000): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
+// A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
+// from 0.1 to 1000 sat/vB): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
 export const PASSKEY_ERROR_FEE_RATE =
   'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
 
@@ -206,6 +209,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TooManyAddresses: null,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
   TransactionInvalid: null,
   // Answered at submit, after the device signed: wallet-api queued nothing.
   TransactionMismatch: PASSKEY_ERROR_NOT_SENT,
@@ -293,7 +297,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.22 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.28 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -542,6 +546,12 @@ function codesOf(error: unknown): string[] {
   return chain(error)
     .map((item) => item.code)
     .filter((code): code is string => code !== undefined);
+}
+
+// Whether an error is the refusal of a fee rate: wallet-api's FeeRateOutOfRange or the wallet package's own check,
+// also when another error wraps it.
+export function isFeeRateRefusal(error: unknown): boolean {
+  return codesOf(error).some((code) => code === 'FeeRateOutOfRange' || code === 'invalid-fee-rate');
 }
 
 // The outermost known code, except a deferring wrapper with a code below it that has a text.

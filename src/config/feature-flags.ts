@@ -32,9 +32,12 @@ export const FEATURE_FLAG_NAMES = [
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
+  'walletUltraFee', // passkey wallet "Check the payment": Ultra (wallet-api nextBlock), Fast preselected, no Slow, a warning for a high custom fee
   'walletBtcAmount', // passkey wallet send: the amount in BTC (default) or sats with a unit switch; off means sats only
+  'walletFiatAmount', // with walletBtcAmount and walletFiatValues: the unit switch also offers CHF, EUR and USD; off means BTC and sats only
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
+  'walletDataCentral', // passkey wallet: wallet names and display currency on wallet-api (walletNames, walletSettings), none on the device
   'walletSeedImport', // passkey wallet: imported BIP39 seeds (M-03 part B, wallet-api imported-seeds); off means no Settings row, no sheet and no request
   'walletOfflineView', // passkey wallet: offline, the last synced state read-only with "Last synchronized on"; off keeps nothing
   'walletOpaqueTxIds', // passkey wallet: a transaction opens as /wallet/tx/<opaque history id>, never with its txid (wallet-api opaqueHistoryIds)
@@ -44,6 +47,7 @@ export const FEATURE_FLAG_NAMES = [
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
   'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
+  'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

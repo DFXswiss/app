@@ -1092,7 +1092,7 @@
       "id": "business-history",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
-      "description": "Merged history of a linked DFX account: a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more) and both CoinTracking exports"
+      "description": "Merged history of a linked DFX account: a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more), without export buttons"
     },
     {
       "id": "business-history-chain-only",
@@ -1104,7 +1104,7 @@
       "id": "business-history-empty",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-empty",
-      "description": "Merged history without entries, with the CoinTracking export"
+      "description": "Merged history without entries"
     },
     {
       "id": "business-history-loading",
@@ -1122,13 +1122,13 @@
       "id": "business-export-busy",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-export-busy",
-      "description": "CoinTracking export being prepared"
+      "description": "Wallet settings with the Export group: CoinTracking export being prepared"
     },
     {
       "id": "business-export-error",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-export-error",
-      "description": "CoinTracking export failed"
+      "description": "Wallet settings with the Export group: CoinTracking export failed"
     },
     {
       "id": "business-detail-swap",
@@ -1329,6 +1329,24 @@
       "description": "Amount without a value (desktop)"
     },
     {
+      "id": "desk-send-amount-dust",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-dust",
+      "description": "Amount below the dust limit of the recipient: the minimum at the amount field, Continue off (desktop)"
+    },
+    {
+      "id": "desk-send-manual-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-invalid",
+      "description": "Enter address sheet with a refused address and its reason at the field (desktop)"
+    },
+    {
+      "id": "desk-send-recipient-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-recipient-invalid",
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (desktop)"
+    },
+    {
       "id": "desk-send-amount-sats",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-sats",
@@ -1431,10 +1449,10 @@
       "description": "Review: the prepared payment does not match the request (desktop)"
     },
     {
-      "id": "desk-send-review-fast",
+      "id": "desk-send-review-normal",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-fast",
-      "description": "Review with the Fast fee (desktop)"
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-normal",
+      "description": "Review with the Normal fee (desktop)"
     },
     {
       "id": "desk-send-review-sats",
@@ -1449,10 +1467,10 @@
       "description": "Review while sending (desktop)"
     },
     {
-      "id": "desk-send-review-slow",
+      "id": "desk-send-review-ultra",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-slow",
-      "description": "Review with the Slow fee (desktop)"
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-ultra",
+      "description": "Review with the Ultra fee (switch walletUltraFee) (desktop)"
     },
     {
       "id": "desk-send-scan-unsupported",
@@ -1549,6 +1567,24 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
       "description": "Amount without a value (phone)"
+    },
+    {
+      "id": "phone-send-amount-dust",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-dust",
+      "description": "Amount below the dust limit of the recipient: the minimum at the amount field, Continue off (phone)"
+    },
+    {
+      "id": "phone-send-manual-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-invalid",
+      "description": "Enter address sheet with a refused address and its reason at the field (phone)"
+    },
+    {
+      "id": "phone-send-recipient-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-recipient-invalid",
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (phone)"
     },
     {
       "id": "phone-send-amount-sats",
@@ -1689,10 +1725,10 @@
       "description": "Review: the prepared payment does not match the request (phone)"
     },
     {
-      "id": "phone-send-review-fast",
+      "id": "phone-send-review-normal",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-fast",
-      "description": "Review with the Fast fee (phone)"
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-normal",
+      "description": "Review with the Normal fee (phone)"
     },
     {
       "id": "phone-send-review-h560",
@@ -1719,10 +1755,10 @@
       "description": "Review while sending (phone)"
     },
     {
-      "id": "phone-send-review-slow",
+      "id": "phone-send-review-ultra",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-slow",
-      "description": "Review with the Slow fee (phone)"
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-ultra",
+      "description": "Review with the Ultra fee (switch walletUltraFee) (phone)"
     },
     {
       "id": "phone-send-scan-unsupported",
@@ -1854,7 +1890,7 @@
       "id": "home-outgoing-cancelling",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling",
-      "description": "A payment being cancelled (Cancelling…) and a cancelled payment (Cancelled), on the home page"
+      "description": "A payment being cancelled (Cancelling…) on the home page; a cancelled payment is no longer listed"
     },
     {
       "id": "tx-cancel-preparing",
@@ -2040,7 +2076,49 @@
       "id": "wallets-input-address",
       "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-input-address",
-      "description": "Addresses typed in, with a name kept on the device"
+      "description": "Addresses typed in, with a name for the new wallet (stored on wallet-api with walletDataCentral)"
+    },
+    {
+      "id": "wallets-detail-rename",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-detail-rename",
+      "description": "A watch-only wallet with the name wallet-api lists and its Rename wallet button (walletDataCentral)"
+    },
+    {
+      "id": "wallets-rename",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename",
+      "description": "The rename of a watch-only wallet with its current name in the field"
+    },
+    {
+      "id": "wallets-renaming",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-renaming",
+      "description": "The rename while wallet-api stores it: Saving… and Cancel disabled"
+    },
+    {
+      "id": "wallets-rename-disabled",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename-disabled",
+      "description": "wallet-api refused the rename: its wallet names are off (WalletFeatureDisabled)"
+    },
+    {
+      "id": "wallets-rename-invalid",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename-invalid",
+      "description": "wallet-api refused the new name (WalletNameInvalid)"
+    },
+    {
+      "id": "wallets-rename-secret",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-rename-secret",
+      "description": "A key as the new name, refused on the device before anything is sent"
+    },
+    {
+      "id": "wallets-name-not-saved",
+      "source": "src/components/home/wallet/passkey-wallets-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-wallets-name-not-saved",
+      "description": "A new wallet added without its name: wallet-api did not store the name (WalletFeatureDisabled)"
     },
     {
       "id": "wallets-input-error",

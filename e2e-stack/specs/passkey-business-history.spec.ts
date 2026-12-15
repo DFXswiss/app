@@ -117,6 +117,8 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     await openEntry(page, received, txid);
     await expect(page.getByText('Completed', { exact: true })).toBeVisible();
     await expect(page.getByText('+0.001 BTC', { exact: true }).first()).toBeVisible();
+    // The payment is on the regtest chain (networkId BitcoinRegtest), which no public explorer knows: no link.
+    await expect(page.getByRole('link', { name: 'View in block explorer' })).toHaveCount(0);
 
     // Back on the desk, the history still holds the entry.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -166,6 +168,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     test.fixme(true, WAITS_FOR_RECEIPTS);
     test.setTimeout(360_000);
     const { txid } = await walletWithPayment(page, 'E2E business export wallet');
+    // The exports are in the wallet settings, not on the home page.
+    await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
 
     // The payment is a deposit of the wallet, which the export of the DFX account never holds, so both carry it.
     for (const name of ['Export for CoinTracking (CSV)', 'Export without the DFX account (CSV)']) {

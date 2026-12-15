@@ -187,9 +187,12 @@ describe('exactFeatureFlags', () => {
       walletTradePages: false,
       walletFiatValues: true,
       walletCustomFee: false,
+      walletUltraFee: true,
       walletBtcAmount: true,
+      walletFiatAmount: false,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      walletDataCentral: true,
       walletSeedImport: false,
       walletOfflineView: true,
       walletOpaqueTxIds: true,
@@ -199,6 +202,7 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      walletEntryPoints: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -225,9 +229,12 @@ describe('checkedFeatureFlags', () => {
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
+      walletUltraFee: false,
       walletBtcAmount: false,
+      walletFiatAmount: true,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletDataCentral: false,
       walletSeedImport: true,
       walletOfflineView: false,
       walletOpaqueTxIds: false,
@@ -237,6 +244,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -258,9 +266,12 @@ describe('checkedFeatureFlags', () => {
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
+      walletUltraFee: false,
       walletBtcAmount: false,
+      walletFiatAmount: true,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletDataCentral: false,
       walletSeedImport: true,
       walletOfflineView: false,
       walletOpaqueTxIds: false,
@@ -270,6 +281,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
     });
     expect(flags).not.toBe(config);
   });
@@ -390,6 +402,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletTradePages to true or false',
     ],
     [
+      'a configuration without the walletDataCentral switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletDataCentral').map((name) => [name, true])),
+      'Feature configuration of test does not set walletDataCentral to true or false',
+    ],
+    [
       'a configuration without the opaque transaction links switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletOpaqueTxIds').map((name) => [name, true])),
       'Feature configuration of test does not set walletOpaqueTxIds to true or false',
@@ -403,6 +420,11 @@ describe('checkedFeatureFlags', () => {
       'a configuration without the BTC amount switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletBtcAmount').map((name) => [name, true])),
       'Feature configuration of test does not set walletBtcAmount to true or false',
+    ],
+    [
+      'a configuration without the fiat amount switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletFiatAmount').map((name) => [name, true])),
+      'Feature configuration of test does not set walletFiatAmount to true or false',
     ],
     [
       'a configuration without the walletOfflineView switch',

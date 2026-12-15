@@ -163,12 +163,20 @@ const addedHomeKeys = [
   'Available {{amount}} BTC',
   'BTC, switch to sats',
   'sats, switch to BTC',
+  '{{from}}, switch to {{to}}',
+  'Amount ({{currency}})',
+  'Available {{amount}}',
   'Send everything',
   'The network fee is taken from the amount.',
   'Network fee',
   'Fast',
   'Normal',
   'Slow',
+  'Ultra',
+  'Please check the network fee',
+  'The network fee is more than a tenth of the amount.',
+  'This fee rate is far above what the network asks for right now.',
+  'I have checked the network fee and want to pay it.',
   '{{rate}} sat/vB',
   'Fee estimates are not available.',
   'Check the payment',
@@ -216,6 +224,12 @@ const addedHomeKeys = [
   'Copy transaction ID',
   'Transaction ID copied',
   'View in block explorer',
+  // The transaction page: payment amount, fee and total, the recipient, and both transactions of a cancelled payment.
+  'Recipient',
+  'Total',
+  'Original transaction',
+  'Cancellation transaction',
+  'Refund to your wallet',
   'Display',
   'Language',
   'Test value at the Bitcoin price',
@@ -383,10 +397,17 @@ const addedHomeKeys = [
   'Enter password',
   'Some address types are still being checked. This list updates by itself.',
   'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.',
+  // The recipient of a send, checked when it is scanned, pasted or entered (passkey-send-recipient).
+  'This is not a valid Bitcoin address.',
+  'This address belongs to another Bitcoin network.',
+  'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+  'This payment request is not valid.',
+  'This payment request needs something this wallet does not support.',
+  'This amount is too small to send. The minimum is {{amount}}.',
 ];
 
-// Network names and the fee unit read the same in every language.
-const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats'];
+// Network names, the fee unit and the name of the Ultra fee read the same in every language.
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];
 
 const unchangedTranslations: Record<string, string[]> = {
   de: [
@@ -422,6 +443,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Wallets',
     '{{count}} transactions',
     'Taproot (bc1p…)',
+    'Total',
     ...sameEverywhere,
   ],
   it: [

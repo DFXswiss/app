@@ -241,6 +241,28 @@ async function staffWithWebAuthn(page: Page, walletIndex: HardwareKeyStaffWallet
   return { ...session, webAuthn };
 }
 
+/**
+ * A staff session on a computer whose helper answers but cannot register a YubiKey (it does not sign in the registration
+ * namespace), with the
+ * stand-in YubiKey for the WebAuthn path and the API process with the WebAuthn origin.
+ */
+async function staffWithOutdatedHelper(
+  page: Page,
+  walletIndex: HardwareKeyStaffWallet,
+  mode: 'outdated' | 'refuse-enrollment',
+) {
+  const session = await loginStaff(walletIndex);
+  const refused: string[] = [];
+  const signed = await serveFakeHelper(page, { key: createFakeHardwareKey(), mode }, refused);
+  const webAuthn = await serveFakeWebAuthn(page, new FakeYubiKey());
+  await useWebAuthnApi(page);
+  await ensurePasskeyPage();
+  return { ...session, signed, refused, webAuthn };
+}
+
+const HELPER_OUTDATED_HINT =
+  'Your DFX YubiKey app is outdated and cannot register your YubiKey, so this step uses your browser. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person.';
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('Staff hardware-key login', () => {
@@ -667,6 +689,57 @@ test.describe('Staff hardware-key login', () => {
       expect(staff.webAuthn.asserted).toEqual([]);
     });
 
+    // A helper from before the namespace contract knows the login namespace only and lists no namespaces in its status
+    // (or lists them and still refuses the registration namespace with 400 namespace_refused). The registration does not end on "The DFX YubiKey app refused the request":
+    // it takes the WebAuthn path, reaches the staff area and asks to set the helper up again.
+    for (const [mode, walletIndex, why] of [
+      ['outdated', 34, 'its status names no namespaces'],
+      ['refuse-enrollment', 33, 'it refuses the registration namespace with namespace_refused'],
+    ] as const) {
+      test(`an outdated helper (${why}): the first YubiKey is added with one touch, with the hint to set it up again`, async ({
+        page,
+      }) => {
+        const staff = await staffWithOutdatedHelper(page, walletIndex, mode);
+
+        await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+        await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+        await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+        await expect(page.getByRole('heading', { name: 'The DFX YubiKey app refused the request' })).toHaveCount(0);
+        // a helper that names no namespaces is not asked at all; one that names them is asked once, in the registration
+        // namespace only, and refuses: never a second try, never the login namespace for the registration challenge
+        expect(staff.signed).toEqual([]);
+        expect(staff.refused).toEqual(mode === 'outdated' ? [] : ['enrollment@api.dfx.swiss']);
+
+        const registration = page.waitForResponse((r) =>
+          new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+        );
+        await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+        expect((await registration).ok()).toBe(true);
+        await expectComplianceDashboard(page);
+        const stored = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+        if (!stored) throw new Error('the registration stored no key');
+        expect(stored.method).toBe('WebAuthn');
+        expect(stored.status).toBe('Active');
+        expect(await keyCount(staff.account)).toBe(1);
+        await expect.poll(() => loginRecorded(stored.id)).toBe(true);
+        expect(staff.signed).toEqual([]);
+      });
+    }
+
+    test('an outdated helper still signs in by itself with a key of the account, without the hint', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 32, 'Active', 'outdated');
+
+      await gotoWithSession(page, '/compliance', staff.jwt);
+
+      await expectComplianceDashboard(page);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      await expect.poll(() => loginRecorded(staff.keyId)).toBe(true);
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+    });
+
     test('without the helper, a registered YubiKey signs in with a touch and its stored counter grows', async ({
       page,
     }) => {
@@ -994,6 +1067,90 @@ test.describe('Staff hardware-key login', () => {
       expect(signed).toEqual(['enrollment@api.dfx.swiss', 'login@api.dfx.swiss']);
       await expect.poll(() => loginRecorded(stored.id)).toBe(true);
       expect(await loginRecorded(lostId)).toBe(false);
+    });
+
+    // /hardware-key/add on a computer whose helper cannot register (its status lists no registration namespace, or it
+    // refuses that namespace with 400 namespace_refused): the click does not end on "The DFX YubiKey app refused the
+    // request"; the helper signs nothing (asked once in the registration namespace at most), the page offers the touch in
+    // the browser with the hint to set the helper up again, and the second click adds the YubiKey
+    for (const [mode, walletIndex, why] of [
+      ['outdated', 19, 'its status lists no namespaces'],
+      ['refuse-enrollment', 18, 'it refuses the registration namespace with namespace_refused'],
+    ] as const) {
+      test(`/hardware-key/add with an outdated helper (${why}) adds the YubiKey in the browser, with the hint`, async ({
+        page,
+      }) => {
+        const registered = new FakeYubiKey();
+        const staff = await staffWithOutdatedHelper(page, walletIndex, mode);
+        const registeredId = await plantWebAuthnKey(staff.account, registered);
+
+        await gotoWithSession(page, SECURE_ADD, staff.jwt);
+        await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+        await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+        await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+        await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+        await expect(page.getByRole('heading', { name: 'The DFX YubiKey app refused the request' })).toHaveCount(0);
+        expect(staff.signed).toEqual([]);
+        expect(staff.refused).toEqual(mode === 'outdated' ? [] : ['enrollment@api.dfx.swiss']);
+        expect(staff.webAuthn.created).toEqual([]);
+
+        const registration = page.waitForResponse((r) =>
+          new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+        );
+        await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+        expect((await registration).ok()).toBe(true);
+        await expect(page.getByRole('heading', { name: 'Your YubiKey is added' })).toBeVisible();
+        expect(staff.webAuthn.created).toEqual([staff.webAuthn.key.id]);
+        const added = await webAuthnKeyOf(staff.account, staff.webAuthn.key);
+        if (!added) throw new Error('the registration stored no key');
+        expect(added.status).toBe('Active');
+        expect(await keyCount(staff.account)).toBe(2);
+        expect(await keyStatus(registeredId)).toBe('Active');
+        expect(staff.signed).toEqual([]);
+        expect(staff.refused).toEqual(mode === 'outdated' ? [] : ['enrollment@api.dfx.swiss']);
+      });
+    }
+
+    // the account's own Pending YubiKey plugged in, next to an active helper key, on a computer whose helper cannot
+    // register: the login (login namespace) answers HardwareKeyPending, the helper is not asked to sign the registration
+    // challenge, and this step takes the touch in the browser with the hint. The touch adds a WebAuthn key and signs in;
+    // the Pending key stays Pending
+    test('an outdated helper with the own Pending YubiKey: the browser adds a key with one touch, with the hint', async ({
+      page,
+    }) => {
+      const staff = await staffWithHelper(page, 17, 'Pending', 'outdated');
+      const activeId = await plantHardwareKey(staff.account, createFakeHardwareKey(), 'Active');
+      const webAuthn = await serveFakeWebAuthn(page, new FakeYubiKey());
+      await useWebAuthnApi(page);
+      await ensurePasskeyPage();
+
+      await gotoWithSession(page, SECURE_SIGN_IN, staff.jwt);
+      await expect(page.getByRole('heading', { name: 'Add your YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveText(HELPER_OUTDATED_HINT);
+      await expect(page.getByRole('heading', { name: 'The DFX YubiKey app refused the request' })).toHaveCount(0);
+      // the login signature of the Pending YubiKey only: no signature of the registration challenge
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      expect(webAuthn.created).toEqual([]);
+
+      const registration = page.waitForResponse((r) =>
+        new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
+      );
+      await page.getByRole('button', { name: 'Add this YubiKey' }).click();
+
+      expect((await registration).ok()).toBe(true);
+      await expectComplianceDashboard(page);
+      const stored = await webAuthnKeyOf(staff.account, webAuthn.key);
+      if (!stored) throw new Error('the registration stored no key');
+      expect(stored.method).toBe('WebAuthn');
+      expect(stored.status).toBe('Active');
+      await expect.poll(() => loginRecorded(stored.id)).toBe(true);
+      // the Pending key stays open for its own registration or an admin decision; the active key is unchanged
+      expect(await keyStatus(staff.keyId)).toBe('Pending');
+      expect(await keyStatus(activeId)).toBe('Active');
+      expect(await keyCount(staff.account)).toBe(3);
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
     });
 
     // owner decision 2026-12-12 (cross-path): an account whose keys are WebAuthn credentials only, on a computer with
@@ -1512,7 +1669,9 @@ test.describe('Staff hardware-key login', () => {
         page,
       }) => {
         const { jwt, account } = await loginStaff(walletIndex);
-        expect(tokenClaims(jwt)).toEqual(expect.objectContaining({ role: 'Account', hardwareKeyUser: expect.any(Number) }));
+        expect(tokenClaims(jwt)).toEqual(
+          expect.objectContaining({ role: 'Account', hardwareKeyUser: expect.any(Number) }),
+        );
         expect(await keyCount(account)).toBe(0);
         const key = createFakeHardwareKey();
         const signed = await serveFakeHelper(page, {

@@ -1,11 +1,13 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   assetSymbol,
   BUSINESS_STATES,
   BUSINESS_TITLES,
   businessFailed,
+  businessExplorerTxUrl,
   businessPending,
   businessRefusal,
   dfxStatusTexts,
@@ -22,13 +24,33 @@ import {
   returnedText,
   saveFile,
   signedAmount,
+  type BusinessChainTransaction,
   type BusinessDetail,
   type BusinessHistoryClient,
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
-import { fiatKey, readWalletCurrency } from './passkey-price';
+import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { getOpenPasskey } from './passkey-session';
+import { createWalletClient } from './wallet-client';
 
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
+
+// The currency of a receipt: the display currency of the account. Switch walletDataCentral off: the choice this device
+// kept (passkey-price.ts). On: as wallet-api stores it (GET /v1/wallet/settings), read when the receipt is asked for;
+// the device keeps none then. Without a session, a failed read (403 WalletFeatureDisabled while wallet-api has
+// walletSettings off, or any other failure) or an unknown currency in the answer the receipt comes in CHF, as the desk
+// shows until that answer.
+async function receiptCurrency(): Promise<WalletCurrency> {
+  if (!FeatureFlags.walletDataCentral) return readWalletCurrency();
+  const session = getOpenPasskey();
+  if (!session) return 'CHF';
+  try {
+    const { currency } = await createWalletClient().walletSettings(session);
+    return isWalletCurrency(currency) ? currency : 'CHF';
+  } catch {
+    return 'CHF';
+  }
+}
 
 // `other`: the id is no entry of the merged history, or wallet-api has it switched off; the page shows `fallback`.
 type View =
@@ -112,7 +134,7 @@ export default function PasskeyBusinessDetail({
     setReceiptError(undefined);
     try {
       const file = await api.getHistoryReceipt(entry.id, {
-        currency: fiatKey(readWalletCurrency()),
+        currency: fiatKey(await receiptCurrency()),
         language: receiptLanguage(language?.symbol),
       });
       saveFile(file, fileName(file, `dfx-receipt-${entry.id}.pdf`));
@@ -185,6 +207,31 @@ export default function PasskeyBusinessDetail({
 }
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// The block-explorer link of a chain transaction, as on the Bitcoin transaction page (passkey-tx-detail.tsx), also while
+// it is not confirmed; none for a chain without a public explorer (businessExplorerTxUrl).
+function ChainExplorerLink({
+  chain,
+  button,
+  t,
+}: {
+  chain: BusinessChainTransaction;
+  button: string;
+  t: Translate;
+}): JSX.Element | null {
+  const explorer = businessExplorerTxUrl(chain.networkId, chain.txId);
+  if (!explorer) return null;
+  return (
+    <a
+      href={explorer}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+    >
+      {t('View in block explorer')}
+    </a>
+  );
+}
 
 function EntryFacts({
   entry,
@@ -316,6 +363,7 @@ function EntryFacts({
                     ⧉
                   </button>
                 </div>
+                <ChainExplorerLink chain={chain} button={button} t={t} />
               </li>
             ))}
           </ul>
