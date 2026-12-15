@@ -1243,6 +1243,203 @@ describe('passkey-reload', () => {
       expect(mockCredentials).not.toHaveBeenCalled();
     });
 
+    // Tab A held the wallet; tab B opened ("open in another tab"), A was closed, and Use here in B is a passkey sign-in,
+    // not a restore: the new session replaces A's entry, and A's session ends.
+    describe('a sign-in that replaces the entry of another session', () => {
+      async function openedBesideAHoldingTab(token: string): Promise<void> {
+        plant(token);
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        start();
+        await settle();
+        expect(stored()?.token).toBe(token);
+        expect(mockLogout).not.toHaveBeenCalled();
+      }
+
+      afterEach(async () => {
+        setOpenPasskey(undefined);
+        await settle();
+      });
+
+      it("ends the replaced session of a PRF wallet's sign-in, never its own", async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => stored()?.token === session.token && mockLogout.mock.calls.length > 0);
+        expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
+      });
+
+      it("ends the replaced session of a password wallet's sign-in", async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        const password = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
+        const session: OpenPasskey = { ...prfSession(), keys: undefined, password };
+        setOpenPasskey(session);
+        await settle(() => stored()?.token === session.token && mockLogout.mock.calls.length > 0);
+        expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
+      });
+
+      it('ends it also when the new session cannot be kept and the entry is only removed', async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        mockReloadSecret.mockRejectedValue(Object.assign(new Error('Forbidden'), { statusCode: 403 }));
+        setOpenPasskey(prfSession());
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
+      });
+
+      it('ends nothing when the stored entry cannot be read, and keeps the new session', async () => {
+        await openedBesideAHoldingTab('unreadable');
+        mockStore.get.mockRejectedValueOnce(new Error('read'));
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('ends nothing when the stored entry is of the same session', async () => {
+        const session = prfSession();
+        await openedBesideAHoldingTab(session.token);
+        await keepOpenPasskey(session);
+        expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('ends nothing while the switch is off: the entry is replaced as before', async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        mockStore.get.mockClear();
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(mockStore.get).not.toHaveBeenCalled();
+      });
+    });
+
+    // An opening whose device part fails (the installed app opened offline before its worker kept the wallet's files):
+    // the marker goes at once, the entry and its copy stay; the removal runs again at `online` and at a sign-in here.
+    describe('a removal whose device part failed', () => {
+      const online = () => window.dispatchEvent(new Event('online'));
+      const copy = () => mockStoreData.get(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`);
+
+      // An opening of the app while the device part cannot be loaded; resolves once its removal failed.
+      async function openingWithoutDevice(token?: string): Promise<void> {
+        if (token === undefined) window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 3_600_000));
+        else plant(token);
+        mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
+        mockDeviceFails = true;
+        const loads = mockDeviceLoads;
+        start();
+        await settle(() => mockDeviceLoads > loads);
+        await settle();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        expect(stored()?.token).toBe(token);
+        expect(copy()).toEqual(shownCopy);
+        expect(mockLogout).not.toHaveBeenCalled();
+      }
+
+      afterEach(async () => {
+        mockDeviceFails = false;
+        setOpenPasskey(undefined);
+        online();
+        await settle();
+      });
+
+      it('removes the entry and its copy and ends its session once the browser is online', async () => {
+        await openingWithoutDevice('offline-app');
+        mockDeviceFails = false;
+        online();
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(copy()).toBeUndefined();
+        expect(mockLogout.mock.calls).toEqual([['offline-app']]);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+
+        // Done: nothing runs again.
+        mockLogout.mockClear();
+        const loads = mockDeviceLoads;
+        online();
+        await settle();
+        expect(mockDeviceLoads).toBe(loads);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('keeps trying while the device part still fails', async () => {
+        await openingWithoutDevice('still-offline');
+        const loads = mockDeviceLoads;
+        online();
+        await settle(() => mockDeviceLoads > loads);
+        await settle();
+        expect(stored()?.token).toBe('still-offline');
+        mockDeviceFails = false;
+        online();
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(mockLogout.mock.calls).toEqual([['still-offline']]);
+      });
+
+      it('runs again when a session opens on this page, before that session is kept, and keeps that session', async () => {
+        await openingWithoutDevice('before-sign-in');
+        mockDeviceFails = false;
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => stored()?.token === session.token && mockLogout.mock.calls.length > 0);
+        await settle();
+        expect(mockLogout.mock.calls).toEqual([['before-sign-in']]);
+        expect(stored()?.token).toBe(session.token);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+      });
+
+      it('leaves the session this page kept since', async () => {
+        await openingWithoutDevice('replaced-here');
+        mockDeviceFails = false;
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        // The keep replaced the entry and ended its session (switch on).
+        expect(mockLogout.mock.calls).toEqual([['replaced-here']]);
+        mockLogout.mockClear();
+        online();
+        await settle();
+        expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).not.toHaveBeenCalled();
+        await forgetOpenPasskey(session.token);
+      });
+
+      it('leaves an entry another tab kept since', async () => {
+        await openingWithoutDevice('replaced-elsewhere');
+        mockDeviceFails = false;
+        // Another tab kept its session (and ended the one it replaced there).
+        plant('other-tab');
+        online();
+        await settle();
+        expect(stored()?.token).toBe('other-tab');
+        expect(copy()).toEqual(shownCopy);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('removes a copy left without an entry, and ends no session', async () => {
+        await openingWithoutDevice();
+        mockDeviceFails = false;
+        online();
+        await settle(() => copy() === undefined);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('runs nothing again while the switch is off', async () => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('off');
+        mockDeviceFails = true;
+        start();
+        const loads = mockDeviceLoads;
+        await forgetOpenPasskey();
+        expect(mockDeviceLoads).toBeGreaterThan(loads);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        mockDeviceFails = false;
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        start();
+        online();
+        await settle();
+        expect(stored()?.token).toBe('off');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
     // An opening while wallet-api cannot be reached: the entry goes at once, and the sign-out wallet-api did not take is
     // held in this page's memory and sent again once the browser is online or a session opens here.
     describe('a sign-out wallet-api did not take', () => {

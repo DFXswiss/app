@@ -15,6 +15,10 @@
  * the next sign-in on the page, which the cases check in wallet-api's `wallet_session` rows. A page closed before either
  * leaves the session until it ends on wallet-api (CONTRIBUTING.md, "Passkey on every opening").
  *
+ * A tab that held the wallet and is closed while a new tab shows "Your wallet is open in another tab." leaves its entry
+ * and its live session; Use here in the new tab is a passkey sign-in, whose session replaces that entry and ends the
+ * closed tab's session, so exactly one session stays live.
+ *
  * The switches come from the test switch set the harness builds with (fixtures/feature-switches.ts): every case needs
  * `walletPasskeyOnOpen` and `walletReload` on, the offline start `pwaAppShell`, and the display copy is checked where
  * `walletOfflineView` is on.
@@ -393,6 +397,33 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       await third.goto(`${origin}/wallet?lang=en`);
       await expectAsksForPasskey(third, accountId, thirdSignIns);
       await signInWithPasskey(third, kind, thirdSignIns);
+    });
+
+    test('a new tab whose holding tab closes before Use here ends that tab’s session: exactly one live session', async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(300_000);
+      const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open closed before use here');
+
+      const second = await nextPage(context, kind, passkey);
+      const secondSignIns = countPasskeySignIns(second);
+      await second.goto(`${origin}/wallet?lang=en`);
+      await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      // The first tab is closed while the second shows this; a close is no lock, so its session stays live meanwhile.
+      await page.close();
+      expect(await liveSessions(accountId)).toBe(1);
+      const revoked = await revokedSessions(accountId);
+
+      // Use here is a passkey sign-in, not a restore: its session replaces the closed tab's entry and ends its session.
+      await second.getByRole('button', { name: 'Use here' }).click();
+      await expectDesk(second);
+      expect(secondSignIns()).toBe(1);
+      await expect.poll(() => revokedSessions(accountId), { timeout: 30_000 }).toBe(revoked + 1);
+      await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);
+      expect(await keptToken(second)).toBeDefined();
     });
 
     test('a closed and reopened browser with its profile and its restored tab asks for the passkey', async () => {
