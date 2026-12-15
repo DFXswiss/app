@@ -26,8 +26,10 @@ RUN apt-get update \
 # runtime of these cases does not change under them.
 ARG WRANGLER_VERSION=4.173.1
 RUN npm install -g "wrangler@${WRANGLER_VERSION}" && npm cache clean --force
-# The sandbox network has no internet: wrangler must neither report usage nor look for a newer version.
+# The sandbox network has no internet, and wrangler makes no call outside it: it neither reports usage, nor looks for
+# a newer version, nor fetches the Request.cf object from workers.cloudflare.com (a placeholder object instead).
 ENV WRANGLER_SEND_METRICS=false
+ENV CLOUDFLARE_CF_FETCH_ENABLED=false
 ENV NO_UPDATE_NOTIFIER=1
 ENV CI=true
 COPY functions /srv/functions
