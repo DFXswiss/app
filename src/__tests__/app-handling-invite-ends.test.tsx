@@ -11,11 +11,23 @@ let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockch
 // that sets a session without isLoggedIn means a live one.
 let mockAuth: { isInitialized: boolean; isLoggedIn?: boolean; session?: { account: number; address?: string } };
 const mockCall = jest.fn();
+// The token the SDK holds in memory; its setAuthToken(undefined) removes the stored token as the SDK's store does.
+let mockHeldToken: string | undefined;
+const mockSetAuthToken = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
-  useAuthContext: () => ({ isLoggedIn: Boolean(mockAuth.session), ...mockAuth }),
+  useAuthContext: () => ({
+    isLoggedIn: Boolean(mockAuth.session),
+    ...mockAuth,
+    getAuthToken: () => mockHeldToken,
+    setAuthToken: (token?: string) => {
+      mockSetAuthToken(token);
+      if (!token) localStorage.removeItem('dfx.authenticationToken');
+      mockHeldToken = token;
+    },
+  }),
   useApi: () => ({ call: mockCall }),
 }));
 
@@ -42,6 +54,8 @@ const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
 const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
 const HOST_KEY = 'Z'.repeat(43);
 const EARLIER_KEY = 'Y'.repeat(43);
+const TOKEN_KEY = 'dfx.authenticationToken';
+const EXPIRED_TOKEN = 'expired-token-of-a';
 const EXPIRES = '2026-12-19T00:00:00.000Z';
 
 let ctx: Context;
@@ -98,6 +112,7 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
     window.history.pushState({}, '', '/');
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: [] };
     mockAuth = { isInitialized: true, session: undefined };
+    mockHeldToken = undefined;
     FeatureFlags.walletInvitation = true;
   });
 
@@ -280,6 +295,25 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
     describe('a session that had already expired at the start', () => {
       const expired = { account: 1, address: '0xa' };
 
+      beforeEach(() => {
+        // the SDK never deletes an expired token: it stays stored and held until something removes it
+        localStorage.setItem(TOKEN_KEY, EXPIRED_TOKEN);
+        mockHeldToken = EXPIRED_TOKEN;
+      });
+
+      // The SDK's session follows its token: once the stored token is gone, it holds no session.
+      async function sdkFollowsStoredToken(result: ReturnType<typeof render>) {
+        if (!localStorage.getItem(TOKEN_KEY)) await setAuth(result, { isInitialized: true, session: undefined });
+      }
+
+      // A new page load: the SDK starts from the stored token, an expired one as an expired session.
+      function startSdkFromStoredToken() {
+        mockHeldToken = localStorage.getItem(TOKEN_KEY) ?? undefined;
+        mockAuth = mockHeldToken
+          ? { isInitialized: true, isLoggedIn: false, session: expired }
+          : { isInitialized: true, session: undefined };
+      }
+
       // A's session expired while the app was closed; B signs up on the same device
       it('ends the invite an earlier visit stored, so the next account signs up without it', async () => {
         localStorage.setItem(
@@ -293,9 +327,74 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
 
         expect(ctx.params.invite).toBeUndefined();
-        // the stored wallet is the same invitation for the API (SEC-275)
+        // the dead token is removed through the SDK, which then drops the session
+        expect(mockSetAuthToken).toHaveBeenCalledWith(undefined);
+        expect(localStorage.getItem(TOKEN_KEY)).toBeNull();
+        await setAuth(result, { isInitialized: true, session: undefined });
+
+        // the stored wallet is the same invitation for the API; it ends with the rest A stored (SEC-075)
         expect(walletParam(ctx.params)).toBeUndefined();
-        expect(storedQueryParams()).toEqual({ assetOut: 'BTC' });
+        expect(ctx.params.assetOut).toBeUndefined();
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      // the first reviewer's probe: the visit's own link survives a reload of the same visit
+      it("keeps what this visit's own link stored for the next load, and nothing the expired identity stored", async () => {
+        localStorage.setItem(
+          QUERY_PARAMS_KEY,
+          JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER', assetOut: 'ETH' }),
+        );
+        window.history.pushState({}, '', '/buy?wallet=Partner&refcode=111-111&invite=Inv');
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        const first = await renderProvider();
+        await sdkFollowsStoredToken(first);
+        first.unmount();
+
+        // load 2: a reload, the MetaMask timeout reload or a restored tab; the SDK reads the token store again
+        window.history.pushState({}, '', '/buy');
+        startSdkFromStoredToken();
+        await renderProvider();
+
+        expect(ctx.signInParams()).toEqual({
+          wallet: 'Partner',
+          refcode: '111-111',
+          recommendationCode: undefined,
+          invite: 'Inv',
+        });
+        expect(ctx.params.assetOut).toBeUndefined();
+      });
+
+      it('keeps nothing the expired identity stored for the next load when the address brought nothing', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER' }));
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        const first = await renderProvider();
+        await sdkFollowsStoredToken(first);
+        first.unmount();
+
+        startSdkFromStoredToken();
+        await renderProvider();
+
+        expect(ctx.signInParams()).toEqual({
+          wallet: undefined,
+          refcode: undefined,
+          recommendationCode: undefined,
+          invite: undefined,
+        });
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      // only the token this page read is removed: a session another tab opened meanwhile stays
+      it.each([
+        ['another tab signed in meanwhile', 'fresh-token-of-another-tab', EXPIRED_TOKEN],
+        ['the SDK holds no token', EXPIRED_TOKEN, undefined],
+      ])('removes no token when %s', async (_case, stored, held) => {
+        localStorage.setItem(TOKEN_KEY, stored);
+        mockHeldToken = held;
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        await renderProvider();
+
+        expect(mockSetAuthToken).not.toHaveBeenCalled();
+        expect(localStorage.getItem(TOKEN_KEY)).toBe(stored);
       });
 
       it('keeps the invite of this page load through a failed first sign-in for the retry', async () => {
@@ -332,7 +431,7 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       });
 
       // a stored `wallet` of A's visit is an invitation as well: the API sees only `wallet`
-      it('ends the wallet and codes an earlier visit stored and keeps its other parameters', async () => {
+      it('ends the wallet and codes an earlier visit stored once the SDK dropped the dead session', async () => {
         localStorage.setItem(
           QUERY_PARAMS_KEY,
           JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC', assetOut: 'BTC' }),
@@ -342,6 +441,7 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         expect(walletParam(ctx.params)).toBe('Earlier');
 
         await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+        await setAuth(result, { isInitialized: true, session: undefined });
 
         expect(ctx.signInParams()).toEqual({
           wallet: undefined,
@@ -349,16 +449,6 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
           recommendationCode: undefined,
           invite: undefined,
         });
-        expect(ctx.params.assetOut).toBe('BTC');
-        expect(storedQueryParams()).toEqual({ assetOut: 'BTC' });
-      });
-
-      it('removes stored parameters that held only an earlier wallet', async () => {
-        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier' }));
-        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
-        await renderProvider();
-
-        expect(ctx.params.wallet).toBeUndefined();
         expect(storedQueryParams()).toBeUndefined();
       });
 
@@ -501,6 +591,11 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
 
     describe('a session that had already expired at the start', () => {
       const expired = { account: 1, address: '0xa' };
+
+      beforeEach(() => {
+        localStorage.setItem(TOKEN_KEY, EXPIRED_TOKEN);
+        mockHeldToken = EXPIRED_TOKEN;
+      });
 
       // A's session expired while the app was closed; B signs in right after the start on the same device
       it('deletes the key an earlier visit left, so the next account signs in without it', async () => {

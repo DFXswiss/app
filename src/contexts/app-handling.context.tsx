@@ -20,7 +20,7 @@ import {
   storeInviteKey,
 } from '../util/pending-invite';
 import { isKnownReturnTarget } from '../util/return-target';
-import { storageRemove } from '../util/safe-storage';
+import { storageGet, storageRemove } from '../util/safe-storage';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
 
@@ -29,6 +29,8 @@ const HAND_OFF_BUSY_MS = 3000;
 // An older version kept the address and signature of a launch in this tab's session store to sign in again with them
 // (SEC-084); nothing reads it any more.
 const LEGACY_LAUNCH_CREDENTIALS_KEY = 'dfx.srv.launchCredentials';
+// The SDK keeps the session it sends as the Bearer token under this key.
+const SESSION_TOKEN_KEY = 'dfx.authenticationToken';
 
 // --- INTERFACES --- //
 // CAUTION: params need to be added to index-widget.tsx
@@ -335,7 +337,13 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { isUsedByIframe, sendMessage } = useIframe();
   const { readBalances } = useBalanceContext();
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
-  const { isInitialized: isAuthInitialized, isLoggedIn: isAuthLoggedIn, session } = useAuthContext();
+  const {
+    isInitialized: isAuthInitialized,
+    isLoggedIn: isAuthLoggedIn,
+    session,
+    getAuthToken,
+    setAuthToken,
+  } = useAuthContext();
   const { createPendingInvite, getPendingInviteStatus } = usePendingInviteApi();
   const sessionAccount = useRef<{ account?: number } | undefined>(undefined);
   const restoredParams = useRef<AppParams | undefined>(undefined);
@@ -386,9 +394,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // recommendation code, the invitation as long as no sign-in carried it and no other identity took over, and the key
   // the DFX API returned for it. A sign-in that replaces a session sends only these: what an earlier visit or another
   // identity stored never reaches the next account.
-  const [linkSignInParams] = useState(() =>
-    signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params))),
-  );
+  const [linkSignInParams] = useState(() => signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params))));
   const urlInvite = linkSignInParams.invite;
   const linkInvite = useRef(urlInvite);
   const linkInviteKey = useRef<string | undefined>(undefined);
@@ -505,9 +511,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     // them (minus the one-shot credentials and the invitation, which ended) so a forced logout returns to the
     // configured flow.
     const widgetParams = props.params && withoutInvite(removeNonStorageParams(extractWidgetParams(props.params)));
-    // at once, for a sign-in that is sent before the next render
-    paramsRef.current = { ...widgetParams };
-    setParams(paramsRef.current);
+    setParams({ ...widgetParams });
     setRedirectUri(undefined);
   }
 
@@ -533,32 +537,23 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   // SEC-275: the first session seen had already expired, so it is not the one the invitation was kept for. What an
-  // earlier visit stored ends - the key of its pending invite, its stored `invite` and, when this page load's address
-  // brings no parameters of its own, the `wallet`, `refcode` and `recommendationCode` it stored, which a sign-in sends
-  // as well - and what this page load's address brought stays for the next sign-in. A widget brings only its own
-  // mount's parameters and leaves the host page's storage alone (SEC-076).
+  // earlier visit stored ends: the key of its pending invite and its stored `invite` here, and, because the dead token
+  // is removed through the SDK, its other stored parameters - `wallet`, `refcode` and `recommendationCode` among them,
+  // which a sign-in sends - with the change of the account (SEC-075, above). What this page load's address brought
+  // stays for the next sign-in, and a reload of this visit then sees no session and keeps what this visit stored. A
+  // widget brings only its own mount's parameters and leaves the host page's storage and session alone (SEC-076).
   function endEarlierInvitation() {
     if (props.params) return;
 
     if (earlierInviteKey.current) forgetInviteKey(earlierInviteKey.current);
-    if (!urlHasStorableParams) endEarlierSignInParams();
+    // only the token this page read: a session another tab signed in meanwhile stays
+    const token = getAuthToken();
+    if (token && storageGet('localStorage', SESSION_TOKEN_KEY) === token) setAuthToken(undefined);
     if (urlInvite !== undefined) return;
 
     removeStoredInviteParam();
     inviteRef.current = undefined;
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
-  }
-
-  // The wallet, ref code and recommendation code an earlier visit stored: a sign-in sends them, so they end with the
-  // expired session they were stored under (SEC-275; the other stored parameters follow SEC-075).
-  function endEarlierSignInParams() {
-    const stored = storeQueryParams.get();
-    if (!stored) return;
-
-    const { wallet, refcode, recommendationCode, ...rest } = stored;
-    if (Object.keys(rest).length) storeQueryParams.set(rest);
-    else storeQueryParams.remove();
-    setParams((p) => withoutRestoredParams(p, { wallet, refcode, recommendationCode }));
   }
 
   function setParameters(params: Partial<AppParams>) {
