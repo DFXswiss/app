@@ -760,6 +760,24 @@
       "description": "Payment submitted with the value of the amount (switch walletFiatValues)"
     },
     {
+      "id": "send-amount-fiat-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-amount-fiat-stale",
+      "description": "Amount with its value of a price that is not current (wallet-api's stale, switch walletFiatValues)"
+    },
+    {
+      "id": "send-review-fiat-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-review-fiat-stale",
+      "description": "Review with the values of amount and fee of a price that is not current (switch walletFiatValues)"
+    },
+    {
+      "id": "send-done-fiat-stale",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-fiat-stale",
+      "description": "Payment submitted with the value of a price that is not current (switch walletFiatValues)"
+    },
+    {
       "id": "send-already",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-already",

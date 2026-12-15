@@ -568,6 +568,34 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-send-done-fiat.png');
   });
 
+  // The same values while wallet-api's stored price is older than its freshness limit: the value route and prepare's
+  // `fiat` answer `stale: true`, and every value carries the mark of a price that is not current (DFXswiss/app#2106).
+  test('marks the fiat values of a stale price on the amount, the review and the sent payment', async ({ page }) => {
+    await openLoadedWallet(page, { prepare: true, submit: 'ok', fiat: true, fiatStale: true });
+    const amount = await openSendAmount(page);
+    await amount.getByLabel('Amount (BTC)').fill(SEND_AMOUNT_BTC);
+    const hint = 'Test value at the Bitcoin price';
+    const mark = 'Prices are not current.';
+    await expect(amount.getByTestId('passkey-amount-fiat')).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}${mark}`);
+    await expect(amount.getByTestId('passkey-amount-fiat-stale')).toHaveText(mark);
+    await shot(page, 'passkey-send-amount-fiat-stale.png');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(review.getByTestId('passkey-review-fiat')).toHaveText(
+      `≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}${mark}`,
+    );
+    await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveText(`≈ CHF ${SEND_PREPARE_FIAT.chf.fee}`);
+    await expect(review.getByTestId('passkey-review-fee-fiat-stale')).toHaveText(mark);
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+    await shot(page, 'passkey-send-review-fiat-stale.png');
+    await review.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(page.getByText('Payment sent', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('passkey-send-done-fiat')).toHaveText(
+      `≈ CHF ${SEND_PREPARE_FIAT.chf.amount}${hint}${mark}`,
+    );
+    await shot(page, 'passkey-send-done-fiat-stale.png');
+  });
+
   test('shows a payment that was already submitted', async ({ page }) => {
     await openLoadedWallet(page, { prepare: true, submit: 'already' });
     await preparePayment(page);

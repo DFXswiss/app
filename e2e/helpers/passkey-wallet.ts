@@ -407,6 +407,9 @@ export interface DeskRouteOptions {
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
   fiat?: boolean;
+  // With `fiat`: wallet-api's stored price is older than its freshness limit, so the value route and prepare's `fiat`
+  // answer `stale: true` (DFXswiss/app#2106).
+  fiatStale?: boolean;
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
@@ -529,7 +532,8 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/prepare') && options.prepare) {
       const prepared = preparedPayment(request.postData());
       preparedTxid = String(prepared.txid);
-      return fulfillJson(route, options.fiat ? { ...prepared, fiat: SEND_PREPARE_FIAT } : prepared);
+      const fiat = { ...SEND_PREPARE_FIAT, stale: options.fiatStale === true };
+      return fulfillJson(route, options.fiat ? { ...prepared, fiat } : prepared);
     }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit') && options.submit) {
       if (options.submit === 'hold') return;
@@ -564,7 +568,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         currency: url.searchParams.get('currency'),
         value: SEND_FIAT_VALUE,
         sourceTime: SEND_PREPARE_FIAT.sourceTime,
-        stale: false,
+        stale: options.fiatStale === true,
         // As wallet-api: a test network named in `blockchain` is a test value.
         testValue: (url.searchParams.get('blockchain') ?? 'Bitcoin') !== 'Bitcoin',
       });
