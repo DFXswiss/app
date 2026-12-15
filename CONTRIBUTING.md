@@ -1466,9 +1466,14 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      `walletReload`): the one entry `passkey-open-session` / `current` in the IndexedDB store `dfx-wallet`, the record
      `ReloadRecord` of `passkey-reload.ts` as it is today (its version, the wallet-api session token, the passkey id,
      the account id, its end, the mark of a password wallet, and for a PRF wallet the words encrypted twice as that
-     section describes), and the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. Required,
-     because a reload must open the wallet before any server knows who the user is, and the owner decided that this
-     function is specific to the device.
+     section describes), the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`, and the time of
+     the user's last activity with the kept wallet in the `localStorage` key `dfx.wallet.reload.active.v1` (a time,
+     nothing else; written at the sign-in and on activity of the visible page that holds the entry, shared by every
+     tab, so the entry ends 15 minutes after the last activity, SEC-260; it goes with the entry, and every removal of
+     the entry removes it unless a marker in the future names another entry that is still kept). Required, because a
+     reload must open the wallet before any server knows who the user is, and the owner decided that this function is
+     specific to the device; the time of activity is required because the idle limit must hold also when no page of
+     the wallet stays open.
    - The mark of the tab that held the open wallet (switch `walletPasskeyOnOpen`, sessionStorage key
      `dfx.wallet.reload.tab.v1`): the time of that tab's `pagehide` and the end time of the kept entry (the value of
      `dfx.wallet.reload.v1`), nothing else. Written at `pagehide` only while the tab holds the kept entry, read and
@@ -2746,7 +2751,8 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   while another tab holds the entry removes it when it becomes idle"). The page's timer reads the marker at the idle
   end, and the removal takes the stored entry only while its end and the marker read after the store are still that end
   and the entry is still idle; activity meanwhile or a new marker leaves it. No session ends there, so Invariant B is
-  untouched. A page whose keep left another tab's entry in the store writes no time of activity for it.
+  untouched. A page whose keep left another tab's entry in the store writes no time of activity for it on later
+  activity; the sign-in itself writes the time once, before its keep knows whether it may write its entry.
 - Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
   that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
   (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
@@ -2763,7 +2769,16 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   any other stored entry at a reload is an opening, removed under A and B, and the sign-in shows. A sign-in whose keep
   left the store alone or failed gives up its marker and its end, so its `pagehide` writes no mark for an entry it did
   not write; it keeps its token, so the lock of its open wallet still ends that session at once. A lock without a token
-  in a page that keeps its own session clears only its own marker.
+  in a page that keeps its own session clears only its own marker. This is a limit: the entry is identified by its end
+  alone, so an entry of another session with exactly the same end would pass the comparison. It cannot happen in
+  practice: two entries share an end only when two sign-ins in one browser got tokens with the same expiry second (the
+  end is the token's `exp`, in seconds); the later sign-in replaces the earlier entry and marker; a tab writes its mark
+  only while the marker is the end of the session it still keeps, and a tab whose wallet another tab took locks and
+  ends its own session first; and the restore runs only after the tab claim, so while the tab that signed in later
+  still holds the wallet the reload shows "Your wallet is open in another tab." and opens nothing. It would take the
+  `pagehide` of the reload to come before the lock of the first tab, and the second tab to be closed within the 15
+  seconds of the reload window. A per-entry random value in the entry, the marker and the tab mark would close it, but
+  would change the form of the marker, which the start of the app and a DFX logout read as a time; it is not made.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429
