@@ -89,6 +89,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
   keepWalletDisplay: (...args: unknown[]) => mockKeepDisplay(...args),
 }));
 
+import { ApiException, DfxHttpClient } from '@dfx.swiss/core';
 import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useEffect } from 'react';
@@ -313,6 +314,21 @@ describe('passkey-offline', () => {
     expect(unreachableError({ statusCode: 502 })).toBe(true);
     expect(unreachableError({ statusCode: 503 })).toBe(true);
     expect(unreachableError({ statusCode: 504 })).toBe(true);
+  });
+
+  it('counts the network error of the wallet client as unreachable, as the browser offline gives it', async () => {
+    // The wallet client (DfxHttpClient of @dfx.swiss/core) wraps a fetch that rejects into ApiException with status 0;
+    // the browser's TypeError never reaches the caller. An offline reload of a kept wallet fails exactly this way.
+    expect(unreachableError(new ApiException(0, 'Network error: Failed to fetch'))).toBe(true);
+    const client = new DfxHttpClient({
+      apiUrl: 'https://wallet.example/v1',
+      fetchFn: () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    const caught = await client
+      .request({ url: 'wallet/passkey/credentials', method: 'GET' })
+      .catch((error: unknown) => error);
+    expect(caught).toMatchObject({ statusCode: 0 });
+    expect(unreachableError(caught)).toBe(true);
   });
 
   it('does not count a refusal or a check of this device as unreachable', () => {
@@ -813,7 +829,8 @@ describe('PasskeyDesk offline', () => {
       rejectWalletApi();
       await click('Reload wallet');
       await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+      // jsdom has no overscroll-behavior: a value never set reads undefined, as a browser's reads ''.
+      expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
       const loads = mockGetConfig.mock.calls.length;
       touch('touchstart', 0);
       touch('touchmove', 400);

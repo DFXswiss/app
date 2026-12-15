@@ -1362,7 +1362,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
   `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
   answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
-  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet (only its token is kept).
+  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet that opens (only its token
+  is kept). The idle limit of a reload (SEC-260) runs there in four DEV cases: the app alone jumps the page clock 15
+  minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
+  waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
+  `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
+  minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
+  15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
+  tests of `passkey-reload.ts` cover those).
   The DEV case also opens a new tab while the first one holds the wallet and checks the other-tab view (one tab,
   M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
@@ -2770,8 +2777,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/passkey-wallet.spec.ts` ("a delivered invitation signs in no more on its own…") removes
   `dfx.authenticationToken` from `localStorage` by script before it opens the link again, so the wallet starts without
   a DFX session but keeps the stored parameters and the delivery marker. A green run proves what the wallet does in
-  that state, not that a real logout keeps the invitation and its marker (`app-handling-context.test.tsx` covers the
-  invitation through a logout at unit level).
+  that state, not what a real logout does: a logout ends the invitation (SEC-275; `auth.spec.ts` covers it for a
+  pending invite, `app-handling-context.test.tsx` and `app-handling-invite-ends.test.tsx` at unit level).
 - **The in-app browser case sets its user agent and clipboard by script.** The same file's case "the link an in-app
   browser hands to the system browser…" adds `Telegram` to `navigator.userAgent` and replaces
   `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands
