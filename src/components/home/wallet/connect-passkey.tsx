@@ -66,6 +66,7 @@ import {
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
 import {
   RESTORE_CHECK_MS,
+  forgetOpenPasskey,
   reloadRemovals,
   restoreOpenPasskey,
   restoreWalletDisplay,
@@ -151,6 +152,13 @@ interface PasswordStep {
 const keptSessions = new Set<string>();
 
 // Ends a session that does not open the wallet on wallet-api, unless a reload reopened it (keptSessions).
+// wallet-api refused a request of a restore: 4xx, except a rate limit (429) or a timeout (408), which only say "not now"
+// (as `refused` of passkey-reload.ts).
+function refusedRestore(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
@@ -777,6 +785,12 @@ export default function ConnectPasskey(
           return next;
         } catch (caught) {
           if (locked()) return undefined;
+          // wallet-api refused the password part (a 4xx other than 408 and 429): after its idle limit it no longer hands
+          // this session the password seed (401, SEC-260). The kept entry goes with its session, and Log in shows.
+          if (refusedRestore(caught)) {
+            await forgetOpenPasskey(restored.token);
+            return undefined;
+          }
           if (unreachableError(caught)) shown = await showKept();
           if (shown) return undefined;
           throw caught;
