@@ -23,18 +23,18 @@ const SCROLL_BOX = '.dfx-wallet-scroll';
 const FINGER = { x: 195, y: 160 };
 
 interface AccountRequests {
-  // The next account request waits until the returned function is called; `held` tells when it arrived.
+  // From now on every account request waits until `release` is called; `held` tells whether one arrived.
   hold: () => { held: () => boolean; release: () => void };
 }
 
-// Can hold the next account request of the desk; the answer itself comes from the desk routes of
-// helpers/passkey-wallet.ts.
+// Can hold the account requests of the desk; the answers themselves come from the desk routes of
+// helpers/passkey-wallet.ts. While a hold is armed it holds every account POST, also a background load of live updates,
+// so the reload's own request is held whichever arrives first.
 async function watchAccount(page: Page): Promise<AccountRequests> {
-  let next: { arrived: boolean; wait: Promise<void> } | undefined;
+  let armed: { arrived: boolean; wait: Promise<void> } | undefined;
   await page.route(ACCOUNT_PATH, async (route: Route) => {
-    const current = next;
-    next = undefined;
-    if (current && route.request().method() === 'POST') {
+    const current = route.request().method() === 'POST' ? armed : undefined;
+    if (current) {
       current.arrived = true;
       await current.wait;
     }
@@ -42,10 +42,16 @@ async function watchAccount(page: Page): Promise<AccountRequests> {
   });
   return {
     hold: () => {
-      let release: () => void = () => undefined;
-      const current = { arrived: false, wait: new Promise<void>((resolve) => (release = resolve)) };
-      next = current;
-      return { held: () => current.arrived, release: () => release() };
+      let open: () => void = () => undefined;
+      const current = { arrived: false, wait: new Promise<void>((resolve) => (open = resolve)) };
+      armed = current;
+      return {
+        held: () => current.arrived,
+        release: () => {
+          if (armed === current) armed = undefined;
+          open();
+        },
+      };
     },
   };
 }

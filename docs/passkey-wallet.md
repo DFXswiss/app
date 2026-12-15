@@ -121,7 +121,8 @@ und **Outgoing payments** auch ohne die Einstellungen neu, auf demselben Weg wie
 steht ein Knopf **Reload wallet**, dessen Pfeil sich dreht, solange das Laden läuft, und ein Zug nach unten lädt
 ebenfalls neu: Steht die Seite ganz oben, zeigt sie beim Ziehen **Pull down to reload**, ab der Schwelle **Release to
 reload**, und nach dem Loslassen **Reloading…**, bis die Daten da sind. Ein Zug, während schon geladen wird, ein
-Fenster wie die Einstellungen offen ist oder die Wallet offline ist, lädt nichts. Im Browser-Tab, der sein eigenes
+Fenster wie die Einstellungen offen ist, das Gerät offline ist oder die Wallet ihren zuletzt synchronisierten Stand
+offline zeigt, lädt nichts. Im Browser-Tab, der sein eigenes
 Neuladen hat, gibt es weder Knopf noch Zug; ist der Schalter aus, auch in der installierten App nicht, und die Daten
 lädt **Reload data** in den Einstellungen neu.
 

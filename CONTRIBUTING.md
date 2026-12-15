@@ -586,11 +586,13 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   history. A pull only starts while the layout's scroll box (`.dfx-wallet-scroll`) and every box under the finger are
   at their top, ends when its first move goes more sideways or up than down, stops the scroll only while it pulls, and
   is ignored while a run or a payment of the desk holds it, a sheet is open, the browser is offline or the desk shows
-  its offline view; while pulling is possible, that scroll box keeps its overscroll to itself
+  its offline view (`walletOfflineView` with a kept copy; without a copy an unreachable wallet-api leaves the normal
+  home, where a pull reloads like the button); while pulling is possible, that scroll box keeps its overscroll to itself
   (`overscroll-behavior-y: contain`), and its earlier value comes back after. When it is off, the header has no such
   button, no touch is followed and the overscroll stays as it was. It has no route and no request of its own;
-  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions, and
-  `e2e/passkey-pull-refresh.spec.ts` tests the button and a pull in the installed app and their absence in a tab.
+  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions,
+  `src/__tests__/passkey-offline.test.tsx` the offline view, and `e2e/passkey-pull-refresh.spec.ts` tests the button
+  and a pull in the installed app and their absence in a tab.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

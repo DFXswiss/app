@@ -198,6 +198,7 @@ import {
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
+import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
 import { walletAnswerText } from '../components/home/wallet/passkey-submit';
 
 const onCancel = jest.fn();
@@ -589,6 +590,8 @@ describe('PasskeyDesk', () => {
     afterEach(() => {
       window.matchMedia = matchMedia;
       FeatureFlags.walletOfflineView = false;
+      // A display copy a case with walletOfflineView wrote stays in this module's memory otherwise.
+      dropWalletDisplay();
     });
 
     async function renderHome() {
@@ -708,49 +711,62 @@ describe('PasskeyDesk', () => {
     });
 
     it('changes nothing on the screen when the desk is gone before its reload ends', async () => {
-      const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
       open();
       const view = await renderHome();
       let answer: (value: unknown) => void = () => undefined;
       mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
       await click('Reload wallet');
-      view.unmount();
-      await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
-      expect(overscroll()).toBe('');
-      expect(error).not.toHaveBeenCalled();
-      error.mockRestore();
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        view.unmount();
+        await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+        expect(overscroll()).toBe('');
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+      }
     });
 
-    it('follows no pull while the browser is offline or the desk shows its offline view', async () => {
+    it('follows no pull while the browser is offline', async () => {
       const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        open();
+        await renderHome();
+        act(() => {
+          window.dispatchEvent(new Event('offline'));
+        });
+        expect(overscroll()).toBe('');
+        const card = totalButton();
+        pull(card, 400);
+        expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+        await release(card);
+        expect(mockGetAccount).toHaveBeenCalledTimes(1);
+
+        onLine.mockReturnValue(true);
+        act(() => {
+          window.dispatchEvent(new Event('online'));
+        });
+        expect(overscroll()).toBe('contain');
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it('keeps the pull when wallet-api could not be reached and the desk has no copy to show offline', async () => {
+      // walletOfflineView on, but no successful load wrote a display copy: the desk shows the normal home, and a pull
+      // there reloads like its button. passkey-offline.test.tsx covers the offline view of a kept copy.
+      FeatureFlags.walletOfflineView = true;
+      mockGetConfig.mockRejectedValueOnce(Object.assign(new Error('no answer'), { statusCode: 504 }));
       open();
-      await renderHome();
-      act(() => {
-        window.dispatchEvent(new Event('offline'));
-      });
-      expect(overscroll()).toBe('');
+      await renderDesk({ scrollRef: { current: scrollBox } });
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(overscroll()).toBe('contain');
       const card = totalButton();
       pull(card, 400);
-      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
       await release(card);
-      expect(mockGetAccount).toHaveBeenCalledTimes(1);
-
-      onLine.mockReturnValue(true);
-      act(() => {
-        window.dispatchEvent(new Event('online'));
-      });
-      expect(overscroll()).toBe('contain');
-      onLine.mockRestore();
-
-      // wallet-api could not be reached on the last load (walletOfflineView): no pull until a load succeeds.
-      FeatureFlags.walletOfflineView = true;
-      mockGetAccount.mockRejectedValueOnce(Object.assign(new Error('no answer'), { statusCode: 504 }));
-      fireEvent.click(reloadButton());
-      await waitFor(() => expect(overscroll()).toBe(''));
-      const calls = mockGetAccount.mock.calls.length;
-      pull(document.body, 400);
-      await release(document.body);
-      expect(mockGetAccount).toHaveBeenCalledTimes(calls);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
     });
 
     it('reloads on a pull past the threshold in the installed app and ignores pulls while the reload runs', async () => {
