@@ -345,7 +345,8 @@ jest.mock('../components/error-hint', () => ({
 }));
 jest.mock('../components/exchange-rate', () => ({
   ExchangeRate: () => <div data-testid="exchange-rate" />,
-  UnavailableFeeDisclosure: () => null,
+  // The wallet design's rate card without a quote: "Exchange rate —".
+  UnavailableFeeDisclosure: () => <div data-testid="exchange-rate-unavailable" />,
 }));
 jest.mock('../components/payment/address-switch', () => ({
   AddressSwitch: ({ onClose }: any) => (
@@ -407,6 +408,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
   useWalletContext: () => ({
     blockchain: mockWalletBlockchain,
     activeWallet: mockActiveWallet,
@@ -452,6 +454,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SellScreen, { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED } from 'src/screens/sell.screen';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 
 function baseAppParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -1067,6 +1070,15 @@ describe('SellScreen', () => {
       screen.getByTestId('input-amount-max').click();
     });
     expect(screen.getByTestId('input-amount')).toHaveValue('10');
+  });
+
+  it('offers no MAX on /sell while the passkey wallet pays, although it shows its balance', async () => {
+    // The passkey wallet pays the quoted amount with the network fee on top: its whole balance never fits.
+    mockActiveWallet = 'Passkey';
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('10');
+    expect(screen.queryByTestId('input-amount-max')).not.toBeInTheDocument();
   });
 
   it('filters assets when an asset filter is set', async () => {
@@ -2033,8 +2045,9 @@ describe('SellScreen', () => {
     const WALLET_LOGIN = 'bc1qwalletloginaddress';
     const DEPOSIT = 'bc1qdfxdepositaddress';
 
-    function renderWallet() {
-      return render(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+    function renderWallet(walletDesign = false) {
+      const form = <SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />;
+      return render(walletDesign ? <WalletDesignProvider enabled>{form}</WalletDesignProvider> : form);
     }
 
     beforeEach(() => {
@@ -2042,6 +2055,8 @@ describe('SellScreen', () => {
       mockSession = { address: WALLET_LOGIN, account: 7 };
       mockIsLoggedIn = true;
       mockActiveWallet = 'Passkey';
+      // What the wallet can spend (useTxHelper): enough for every quote unless a test says otherwise.
+      mockGetBalances.mockResolvedValue([{ asset: btc, amount: 10 }]);
       // The app's own state names another chain and asks for the address choice: the wallet page ignores both.
       mockWalletBlockchain = 'Ethereum';
       mockHideTarget = false;
@@ -2443,7 +2458,9 @@ describe('SellScreen', () => {
         await Promise.resolve();
       });
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      // The known cause, without the general error headline.
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
       expect(onBusy).toHaveBeenLastCalledWith(false);
       expect(mockResubmitTransaction).not.toHaveBeenCalled();
     });
@@ -2485,7 +2502,8 @@ describe('SellScreen', () => {
       });
       await act(async () => undefined);
       expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-      expect(screen.getByTestId('error-hint')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent('This payment cannot be sent.');
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
     });
 
     it('holds the wallet Back while a payment that may be on its way is kept', async () => {
@@ -2620,5 +2638,115 @@ describe('SellScreen', () => {
       expect(screen.queryByText(/deposit address/)).not.toBeInTheDocument();
       expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
     });
+
+    it('blocks an amount above the wallet balance inline, with the balance in the asset list and no MAX', async () => {
+      // The reported case: 0.001 BTC from a wallet that can spend 38,181 sats.
+      mockCanSendTransaction.mockReturnValue(true);
+      mockSendTransaction.mockResolvedValue('wallet-txid');
+      mockGetBalances.mockResolvedValue([{ asset: btc, amount: 0.00038181 }]);
+      renderWallet();
+      await flushQuote();
+      // The wallet names no address: it pays from its own (useTxHelper reads its balance without one).
+      expect(mockGetBalances).toHaveBeenCalledWith([btc], undefined, undefined);
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.001');
+      expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+        'Entered amount is higher than available balance of {{amount}} {{asset}}',
+      );
+      // No MAX: the sell pays the quoted amount with the network fee on top, so the whole balance never fits.
+      expect(screen.queryByTestId('input-amount-max')).not.toBeInTheDocument();
+      expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('0.00038181');
+      // The quote and its rate stay visible next to the balance message.
+      expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+
+      // An amount within the balance goes to the wallet; whether it also covers the network fee, wallet-api decides
+      // when it prepares the payment (its refusal shows as the wallet's error, see below).
+      await act(async () => {
+        fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0003' } });
+      });
+      await flushQuote();
+      expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0003 }));
+    });
+
+    it('checks the shown quote again when the wallet balance arrives after it', async () => {
+      mockCanSendTransaction.mockReturnValue(true);
+      let answerBalance: (balances: unknown) => void = () => undefined;
+      mockGetBalances.mockReturnValue(new Promise((resolve) => (answerBalance = resolve)));
+      renderWallet();
+      await flushQuote();
+      expect(screen.getByTestId('input-amount')).toHaveValue('0.001');
+      expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+
+      await act(async () => {
+        answerBalance([{ asset: btc, amount: 0.00038181 }]);
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
+        'Entered amount is higher than available balance of {{amount}} {{asset}}',
+      );
+      await act(async () => {
+        screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+        await Promise.resolve();
+      });
+      expect(mockSendTransaction).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'the text of its code',
+        Object.assign(new Error('InsufficientFunds'), { code: 'InsufficientFunds', statusCode: 400 }),
+        PASSKEY_ERROR_FUNDS,
+      ],
+      [
+        'its own sentence',
+        {
+          code: 'InsufficientFunds',
+          statusCode: 400,
+          message: 'InsufficientFunds',
+          userMessage: 'Your bitcoin is not enough for this payment.',
+          retryable: false,
+        },
+        'Your bitcoin is not enough for this payment.',
+      ],
+    ])(
+      'names a payment wallet-api refused before signing with %s, not the general failure',
+      async (_name, refusal, text) => {
+        mockCanSendTransaction.mockReturnValue(true);
+        mockSendTransaction.mockRejectedValue(refusal);
+        // The wallet's own design, where a hidden quote leaves the rate card with "Exchange rate —".
+        renderWallet(true);
+        await flushQuote();
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        await act(async () => {
+          screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+          await Promise.resolve();
+        });
+        expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+        expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+        expect(screen.queryByText(WALLET_SELL_FAILED)).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+        // The quote with its rate and the confirmation stay: nothing was sent, so the rate card keeps its rate.
+        expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
+        expect(screen.queryByTestId('exchange-rate-unavailable')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeInTheDocument();
+
+        // A new amount asks for a new quote, which clears the cause.
+        await act(async () => {
+          fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0002' } });
+        });
+        await flushQuote();
+        expect(screen.queryByTestId('wallet-sell-error')).not.toBeInTheDocument();
+      },
+    );
   });
 });
