@@ -17,8 +17,8 @@ import {
 } from './passkey-opening';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
-// A page reload, or a new tab of the same browser while no other tab holds the wallet (one open wallet per browser,
-// M-07: the restore claims the tab first, connect-passkey.tsx), keeps the open wallet as long as its wallet-api session
+// A page reload, or (switch walletPasskeyOnOpen off) a new tab of the same browser while no other tab holds the wallet
+// (one open wallet per browser, M-07: the restore claims the tab first, connect-passkey.tsx), keeps the open wallet as long as its wallet-api session
 // is valid (owner directive of 2026-12-10): no passkey prompt just for reloading. Switch `walletReload`: while it is off nothing
 // is kept, no restore runs, and an entry an earlier build kept is removed at the start of the app.
 //

@@ -285,12 +285,14 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+four runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
 switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
-gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them.
+gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them; and
+`window.__dfxWalletPasskeyOnOpenOff` (`passkeyOnOpen` in `src/components/home/wallet/passkey-opening.ts`) switches
+`walletPasskeyOnOpen` off under the same condition, so a full-stack case runs the wallet as a build with the switch off.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -407,6 +409,19 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   wallet-api runs `loc`), the secret is refused with 403 and only a password wallet is kept; a wallet whose seed comes
   from the passkey asks for the passkey after a reload, as before. Point 5 is not met for one request: a DFX logout in
   a browser that kept an entry still ends that session with `POST /v1/wallet/logout` while the switch is off.
+- `walletPasskeyOnOpen` (every opening of the app or the website asks for the passkey, see
+  [Reload of the passkey wallet](#reload-of-the-passkey-wallet)): when it is on, only the reload of the tab that held
+  the open wallet opens the entry `walletReload` keeps; every other load (a new, reopened or restored tab, a reopened
+  browser, the installed app started again, a link into the wallet, Back from another site) removes that entry and ends
+  its session at the start of the app unless a tab of this browser holds the wallet, opens nothing of it and shows the
+  passkey sign-in, and a page that goes into the back/forward cache locks the open wallet first. The tab keeps the time
+  of its `pagehide` in its sessionStorage for that (`dfx.wallet.reload.tab.v1`). When it is off, nothing of this runs
+  and `walletReload` behaves as described there; with `walletReload` off it has nothing to act on, because nothing is
+  kept. It has no route, menu entry or backend request of its own (the session it ends is ended with
+  `POST /v1/wallet/logout`, as every lock does). `src/__tests__/passkey-opening.test.ts`,
+  `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
+  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
+  way of opening with it on and a reopened tab with it off (`window.__dfxWalletPasskeyOnOpenOff`).
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -1365,6 +1380,12 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      section describes), and the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`. Required,
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
+   - The mark of the tab that held the open wallet (switch `walletPasskeyOnOpen`, sessionStorage key
+     `dfx.wallet.reload.tab.v1`): the time of that tab's `pagehide` and the end time of the kept entry (the value of
+     `dfx.wallet.reload.v1`), nothing else. Written at `pagehide` only while the tab holds the kept entry, read and
+     removed when the app starts again. Required, because the browser does not tell a reload of the tab from a reopened,
+     restored or duplicated tab in any other way the app can read, and only a reload of the same tab may open the kept
+     entry without the passkey; it opens nothing by itself.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
      `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.28 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
@@ -1497,7 +1518,8 @@ wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletA
 `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
-service), and
+service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-off of
+`passkey-opening.ts`), and
 `passkey-dfx-account.ts` what the DFX login and its history grant need (`useAuthContext`, `useSessionContext`,
 `WalletType`, `useWalletContext`, `useApi`). The hardware wallet screens (`passkey-hardware-*`) may also import the named exports of the
 device transport module `src/hardware/` (`openDeviceTransport`, `closeDeviceTransport`, `deviceError`,
@@ -2396,9 +2418,11 @@ decision of the product owner:
 
 ## Reload of the passkey wallet
 
-A page reload of `/wallet`, or a new tab of the same browser while no other tab holds the wallet, keeps the open
-passkey wallet while its wallet-api session is valid, without a passkey prompt (owner directive of 2026-12-10; the
-session lifetime stays 12 hours, owner decision of 2026-12-11). One open wallet per browser (measure M-07) comes
+A page reload of `/wallet`, or (while the switch `walletPasskeyOnOpen` is off) a new tab of the same browser while no
+other tab holds the wallet, keeps the open passkey wallet while its wallet-api session is valid, without a passkey
+prompt (owner directive of 2026-12-10; the session lifetime stays 12 hours, owner decision of 2026-12-11). The new tab
+is superseded by the owner's order of 2026-12-15 while `walletPasskeyOnOpen` is on (see
+[Passkey on every opening](#passkey-on-every-opening) below). One open wallet per browser (measure M-07) comes
 first: the restore claims the tab like every sign-in, so a new tab while another tab holds the wallet reopens nothing
 and shows "Your wallet is open in another tab."; Use here there signs in with the passkey. The switch `walletReload` (its value per environment is in `src/config/features/`)
 decides it: while it is off nothing is kept, `/wallet` starts no restore and shows Log in at once, and an entry an
@@ -2485,12 +2509,77 @@ DFX logout end this at once.
 
 The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
 by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
-minutes later opens the wallet without the passkey while `walletReload` is on (its value per environment is in `src/config/features/`). This deviates
+minutes later opens the wallet without the passkey while `walletReload` is on and `walletPasskeyOnOpen` is off (their
+values per environment are in `src/config/features/`). This deviates
 from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
 server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
-the entry. A change that keeps the
+the entry. While `walletPasskeyOnOpen` is on, such a later load is an opening: it removes the entry, ends its session
+and asks for the passkey (below). A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session, or keeps it after a lock breaks this rule.
+
+### Passkey on every opening
+
+Owner order of 2026-12-15, in the owner's words: "wenn ich die app bzw die website öffne, dann will ich immer passkey
+benötigen um die app aufmachen zu können. auch wenn ich es vor 1 min geschlossen habe." (Whenever I open the app or the
+website, I always want to need the passkey to open it, also when I closed it a minute ago.) It is newer than the
+directive of 2026-12-10 above and replaces it for the new tab: while the switch `walletPasskeyOnOpen` is on, a new tab
+asks for the passkey. A reload of the same, still open tab keeps the open wallet exactly as above (owner decision of
+2026-12-14). While the switch is off, everything stays as the section above describes.
+
+While it is on, every load of the app is an opening unless it is the reload of the tab that held the kept entry
+(`src/components/home/wallet/passkey-opening.ts`, decided once when the app starts). It counts as that reload only when
+all three hold, because no single value of the browser tells a reload from a reopened tab:
+
+- the navigation timing of the load says `reload`;
+- the previous document of the tab was of this origin and was unloaded right before (`unloadEventEnd` above 0; a new,
+  duplicated or restored tab has no previous document);
+- the tab wrote its mark at `pagehide` while it held the kept entry (also in its password step or the offline view of
+  that entry), no longer than `RELOAD_WINDOW_MS` (15 seconds) before, and the mark names exactly the entry that is kept
+  now. The mark is read and removed when the app starts.
+
+Measured with the engines of Playwright 1.65 (Chromium, Firefox, WebKit): a reload reports `reload` with an unload time
+above 0 in all three; a new tab and a tab opened by a script report `navigate` without one; Back from another site
+without the back/forward cache and Chromium's own session restore of a closed browser report `back_forward` without
+one, and the session restore brings the tab's sessionStorage, the mark included, back (so the mark alone would not
+be enough); typing the same address in the tab reports `navigate`. The session restore of Firefox and WebKit and a
+duplicated tab could not be reproduced under automation; by the specification they have no previous document of the
+tab, so they count as openings. Whatever a browser reports, the stricter answer wins: a load that is not proven to be
+the reload of that tab asks for the passkey.
+
+What an opening does: at the start of the app it removes the kept entry, its display copy and its reload marker and
+ends its session on wallet-api, unless a tab of this browser holds the wallet now (its Web Lock, one open wallet per
+browser, M-07); that tab's entry then stays for that tab, opens nothing in the new one, and goes when the new tab's
+restore finds the wallet free (it claims the tab first), at the next opening, with any lock, or when it ends. The new
+tab shows "Your wallet is open in another tab." while the other tab holds it, and its Use here is a passkey sign-in; the
+restore of an opening never opens the entry. A page that goes into the back/forward cache locks the open wallet, the
+offline view and the password step before the browser keeps it, removes the entry it kept and ends its session, and
+counts as an opening from then on, so Back from another site shows the passkey sign-in whether the browser restores the
+page from its cache or loads it again.
+
+The ways of opening, each with the passkey: a closed and reopened tab (also with its sessionStorage restored), a new tab,
+a closed and reopened browser with its session restore, the installed app started again (also swiped away on a phone),
+a link into the wallet in the same or a new tab, and Back from another site. The cases where the browser sets a limit:
+a reload that takes longer than 15 seconds from the `pagehide` of the tab to the start of the app (a very slow network
+before the app's script runs) asks for the passkey; a browser without Web Locks counts no tab as holding the wallet, so
+an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses. In
+both cases the customer sees the passkey sign-in.
+
+A password wallet (a passkey without PRF) follows the same rule (see
+[Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets)): an opening asks for the passkey
+ceremony first, as for a PRF wallet. After the ceremony the password wallet goes on as after every passkey sign-in of a
+password account: the data key "Keep the wallet unlocked on this device" kept opens it without the password, otherwise
+its password step follows. A kept data key never opens the wallet without the ceremony: without the kept entry there
+is no session to read the seed's ciphertext from wallet-api with, and the entry is removed at every opening. A reload
+of the tab that held the wallet opens a password wallet as above (the data key, otherwise the password step).
+
+What remains on the device between the closing and the next start of the app: the kept entry, its display copy and its
+reload marker, because a closing tab cannot tell whether it is being reloaded or closed, and the tab's mark in its
+sessionStorage (which the browser removes with the tab, or restores with it). The entry opens nothing by itself: only the
+reload of that tab within 15 seconds opens it, and every other start of the app removes it and ends its session first;
+until then what "What remains" above says applies to it unchanged (a script on the origin, a copy of the profile). The
+data key of "Keep the wallet unlocked on this device" stays for its 7 days, as without the switch; it opens no wallet
+without a session of a passkey sign-in. The app-shell cache holds no wallet data.
 
 ## Handbook
 
@@ -2855,7 +2944,7 @@ the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 the app built with the API and public URL of STG and DEV and the test switch set `test.json` on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
+also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
 `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").

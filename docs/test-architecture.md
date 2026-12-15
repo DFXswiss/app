@@ -1355,6 +1355,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
   real browser takes for that is not proven; Jest covers the retries with shortened waits.
+  Every opening that asks for the passkey (switch `walletPasskeyOnOpen`) runs in `e2e-stack/specs/passkey-open.spec.ts`
+  on the same DEV build, for a PRF wallet and a password wallet: a reload of the open tab, a closed and reopened tab, a
+  new tab, a reopened browser with its profile, the installed app started again, a link into the wallet, Back from
+  another site (also out of the back/forward cache), the idle lock, and the switch off.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
@@ -2708,6 +2712,30 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
   development build and a build of the test switch set). A green run does not prove a build whose file holds the
   switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file.
+- **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened
+  tab and of a reopened browser write the mark `dfx.wallet.reload.tab.v1` (a fresh time and the end of the kept entry)
+  into the first document of the new page, as a browser that restores the tab restores its sessionStorage; Playwright
+  cannot run a browser's own session restore. A green run does not prove what each browser restores; the session restore
+  of Chromium was measured once by hand with its own binary (CONTRIBUTING.md, "Passkey on every opening"), and Firefox,
+  WebKit and a duplicated tab were not measured.
+- **`e2e-stack/specs/passkey-open.spec.ts` runs Chromium only, and its reopened browser is a second Playwright browser
+  with the same profile directory.** The installed app started again is a new page at the start URL of the manifest, not
+  an installed app of the operating system, and a phone that swipes the app away is not run. A green run does not prove
+  how Firefox or Safari report a reload, a restored tab or an installed app's start; the unit tests of
+  `passkey-opening.ts` cover each combination of what a browser can report.
+- **`e2e-stack/specs/passkey-open.spec.ts` copies the passkey into each new page and reports one PRF result there.**
+  Chromium's virtual authenticator lives in one page and cannot export the secret of its PRF output, so a PRF wallet's
+  pages report a fixed PRF result (as a synced passkey answers the same on every device), as
+  `passkey-wallet-lock.spec.ts` does. The signatures stay the authenticator's own. A green run does not prove a synced
+  passkey of a real provider.
+- **`e2e-stack/specs/passkey-open.spec.ts` switches `walletPasskeyOnOpen` off at runtime, not by a build.** Its case
+  with the switch off sets `window.__dfxWalletPasskeyOnOpenOff` for every page of the browser before the app starts
+  (`passkey-opening.ts` reads it only in a development build and a build of the test switch set). A green run does not
+  prove a build whose file holds the switch off; the unit tests of `passkey-opening.ts` and `passkey-reload.ts` cover
+  that position.
+- **`e2e-stack/specs/passkey-open.spec.ts` uses the full Chromium build with the back/forward cache allowed for its
+  cache case.** Playwright starts Chromium with `--disable-back-forward-cache`; that case runs `channel: 'chromium'`
+  without it and fails unless the page really came back from the cache. The other Back case loads the page again.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but

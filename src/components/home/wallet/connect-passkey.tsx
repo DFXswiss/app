@@ -714,8 +714,9 @@ export default function ConnectPasskey(
     }
   }
 
-  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
-  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // A reload, or a new tab of this browser (only while the switch walletPasskeyOnOpen is off; with it on only the reload
+  // of the tab that held the wallet, passkey-opening.ts), opens the wallet the last load kept (passkey-reload.ts) without
+  // a passkey prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
   // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
   // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
   // wins as during the restore itself: nothing opens, no password step and no error shows. On a wallet page the
