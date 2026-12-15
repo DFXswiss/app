@@ -15,9 +15,10 @@
  *   (compose.yml, "The hosted relying parties"), because it needs wallet-api's feature `passwordWallet` (its value is in
  *   wallet-api's configuration); both wallet-apis of the harness read the same regtest chain.
  *
- * Every case follows the switch `walletExit` (the password case also `passwordWallet`) of the switch set the harness
- * builds with (fixtures/switch-positions.ts): while it is off it proves that the settings offer no way to the sheet (or
- * that no password wallet opens).
+ * Every case follows the switch `walletExit` of the switch set the harness builds with (fixtures/switch-positions.ts),
+ * and the password case first the password wallet on both sides (the app switch and wallet-api's feature
+ * `passwordWallet`, passwordWalletOn of fixtures/password-wallet.ts): while one is off it proves that the settings offer
+ * no way to the sheet, or that a passkey without PRF holds no wallet.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -41,7 +42,8 @@ import {
   registerWallet,
 } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mineBlocks, payTo } from './fixtures/regtest';
-import { expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
+import { passwordWalletOn } from './fixtures/password-wallet';
+import { followAppSwitch } from './fixtures/switch-positions';
 import {
   registeredAddresses,
   setPriceMockMode,
@@ -169,13 +171,14 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    const password = followAppSwitch('passwordWallet');
+    // The password wallet on both sides (the app switch and wallet-api's feature passwordWallet): while one is off,
+    // passwordWalletOn proves that a passkey without PRF holds no wallet, and the case ends there.
+    if (!(await passwordWalletOn(page, 'E2E exit password wallet'))) return;
     const exit = followAppSwitch('walletExit');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
     const origin = await ensureLocalBuildPage('dev');
     await openWalletAt(page, origin);
-    if (!password) return expectNoPasswordWallet(page, 'E2E exit password wallet');
     await registerPasswordWallet(page, 'E2E exit password wallet', 'correct horse battery exit');
     if (!exit) return expectNoExit(page);
     const credentialId = await device.onlyCredentialId();

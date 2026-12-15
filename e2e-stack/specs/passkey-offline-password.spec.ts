@@ -8,8 +8,9 @@
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
  * opens the wallet as a password account. The cases run on the DEV build of the app (test.json) on
  * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"), because
- * they need wallet-api's features `passwordWallet` and `sessionReloadSecret` (their values are in wallet-api's
- * configuration).
+ * they need wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration). The reload entry of a
+ * password wallet keeps only its token and needs no reload secret (passkey-reload.ts), so wallet-api's
+ * `sessionReloadSecret` does not decide these cases.
  *
  * Covered:
  * - kept: the copy lies beside the reload entry; a reload while wallet-api cannot be reached shows it read-only; once
@@ -18,9 +19,11 @@
  *   from memory; a reload while wallet-api cannot be reached shows no copy; once it answers a reload asks for the
  *   password, and the password opens the wallet.
  *
- * Both cases follow the switches `passwordWallet`, `walletOfflineView` and `walletReload` of the switch set the harness
- * builds with (fixtures/switch-positions.ts): while one is off they prove that no password wallet opens, that no
- * offline view shows, or that nothing is kept for a reload and a reload asks for the passkey without a password step.
+ * Both cases follow the password wallet on both sides (the app switch and wallet-api's feature `passwordWallet`,
+ * passwordWalletOn of fixtures/password-wallet.ts) and the switches `walletOfflineView` and `walletReload` of the switch
+ * set the harness builds with (fixtures/switch-positions.ts): while one is off they prove that a passkey without PRF
+ * holds no wallet, that no offline view shows, or that nothing is kept for a reload and a reload asks for the passkey
+ * without a password step.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -32,7 +35,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, openSettingsGroup, registerPasswordWallet } from './fixtures/passkey-wallet';
-import { expectNoOfflineView, expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
+import { passwordWalletOn } from './fixtures/password-wallet';
+import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -44,19 +48,17 @@ const PASSWORD = 'correct horse battery offline';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 
 /**
- * Registers a new password wallet on the DEV build, keeping it unlocked on this device or not. Follows the switch
- * `passwordWallet`: while it is off, proves that no password wallet opens and returns false.
+ * Registers a new password wallet on the DEV build, keeping it unlocked on this device or not. Follows the password
+ * wallet on both sides first (passwordWalletOn of fixtures/password-wallet.ts: the app switch `passwordWallet` and
+ * wallet-api's feature of the same name): while one is off, that helper proves on the page that a passkey without PRF
+ * holds no wallet, and this returns false.
  */
 async function passwordWallet(page: Page, name: string, keepUnlocked: boolean): Promise<boolean> {
-  const on = followAppSwitch('passwordWallet');
+  if (!(await passwordWalletOn(page, name))) return false;
   await allowHostedNames(page);
   await installPrfAuthenticator(page, { prf: false });
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);
-  if (!on) {
-    await expectNoPasswordWallet(page, name);
-    return false;
-  }
   await registerPasswordWallet(page, name, PASSWORD, keepUnlocked);
   return true;
 }

@@ -15,9 +15,13 @@
  *   (test.json) on http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying
  *   parties"), because it needs wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration).
  *
- * Both cases follow the switch `lastPasskeyWarning` (the password case also `passwordWallet`) of the switch set the
- * harness builds with (fixtures/switch-positions.ts): while it is off they prove that the block sheet shows no warning,
- * no way to the words and asks for no credential list (or that no password wallet opens).
+ * Both cases follow the app switch `lastPasskeyWarning` (fixtures/switch-positions.ts) and wallet-api's feature
+ * `lastPasskeyConfirmation` of the wallet-api they run against, as its GET /v1/wallet/config names it
+ * (walletApiFeatureOn of fixtures/password-wallet.ts): the warning shows only for a passkey that wallet-api marks as the
+ * last active one, and wallet-api marks one only while that feature is on. The password case first follows the password
+ * wallet on both sides (passwordWalletOn). While one is off they prove that the block sheet shows no warning and no way
+ * to the words (with the app switch off it also asks for no credential list), or that a passkey without PRF holds no
+ * wallet.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -38,7 +42,8 @@ import {
   registerPasswordWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
-import { expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
+import { LOC_WALLET_API_URL, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { followAppSwitch } from './fixtures/switch-positions';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
 
@@ -90,6 +95,24 @@ async function expectNoWarning(page: Page): Promise<void> {
   expect(listed, 'requests for the credential list').toEqual([]);
 }
 
+/**
+ * wallet-api's feature `lastPasskeyConfirmation` off (the app's warning on): wallet-api marks no passkey of the list as
+ * the last active one, so the sheet shows no warning and no way to the words; the sheet is closed again with Cancel and
+ * nothing is blocked.
+ */
+async function expectNoLastActiveMark(page: Page): Promise<void> {
+  const rows = await openBlockSheet(page);
+  expect(rows.filter((row) => row.lastActive === true)).toEqual([]);
+  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  await expect(dialog.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(dialog.getByTestId('passkey-revoke-last')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+}
+
 /** The warning's button opens the words sheet; ticks every warning of it. */
 async function wordsFromWarning(page: Page): Promise<void> {
   const warning = page.getByTestId('passkey-revoke-last');
@@ -128,13 +151,15 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
   }) => {
     test.setTimeout(180_000);
     const warning = followAppSwitch('lastPasskeyWarning');
+    // The mark of the last active passkey comes from the wallet-api of the loc build.
+    const confirmation = await walletApiFeatureOn('lastPasskeyConfirmation', LOC_WALLET_API_URL);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E last passkey words wallet');
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'loc');
-    if (!warning) {
-      await expectNoWarning(page);
+    if (!warning || !confirmation) {
+      await (warning ? expectNoLastActiveMark(page) : expectNoWarning(page));
       expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
       return;
     }
@@ -170,18 +195,21 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     page,
   }) => {
     test.setTimeout(300_000);
-    const password = followAppSwitch('passwordWallet');
+    // The password wallet on both sides (the app switch and wallet-api's feature passwordWallet): while one is off,
+    // passwordWalletOn proves that a passkey without PRF holds no wallet, and the case ends there.
+    if (!(await passwordWalletOn(page, 'E2E last passkey password wallet'))) return;
     const warning = followAppSwitch('lastPasskeyWarning');
+    // The mark of the last active passkey comes from the wallet-api behind front-api-dev.
+    const confirmation = await walletApiFeatureOn('lastPasskeyConfirmation');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
     const origin = await ensureLocalBuildPage('dev');
     await openWalletAt(page, origin);
-    if (!password) return expectNoPasswordWallet(page, 'E2E last passkey password wallet');
     await registerPasswordWallet(page, 'E2E last passkey password wallet', PASSWORD);
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'dev');
-    if (!warning) {
-      await expectNoWarning(page);
+    if (!warning || !confirmation) {
+      await (warning ? expectNoLastActiveMark(page) : expectNoWarning(page));
       expect((await walletAccountOfCredential(credentialId, 'dev'))?.revoked_at).toBeNull();
       return;
     }

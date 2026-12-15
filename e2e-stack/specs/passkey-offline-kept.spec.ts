@@ -23,10 +23,12 @@
  *   again opens the wallet with the same address. Such a start showed the login form instead of the offline view until
  *   #2084 fixed it (#2085); the case guards that fix.
  *
- * Every case follows the switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell`) of the switch
- * set the harness builds with (fixtures/switch-positions.ts): while one is off it proves that nothing is kept for the
- * offline view and a reload without wallet-api shows only the login form (and, with `pwaAppShell` off, that the page
- * registers no service worker).
+ * Every case follows the app switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell`) of the
+ * switch set the harness builds with (fixtures/switch-positions.ts) and wallet-api's feature `sessionReloadSecret` as
+ * the GET /v1/wallet/config of the wallet-api behind front-api-dev names it (walletApiFeatureOn of
+ * fixtures/password-wallet.ts): while one is off it proves that nothing is kept for the offline view (with the feature
+ * off, wallet-api refuses the reload secret itself) and a reload without wallet-api shows only the login form (and,
+ * with `pwaAppShell` off, that the page registers no service worker).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -52,6 +54,7 @@ import {
   openReceiveAddress,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
 import { followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -69,12 +72,16 @@ const RELOAD_ACTIVE = 'dfx.wallet.reload.active.v1';
 
 /**
  * Registers a new PRF wallet on the DEV build and returns origin, address and whether this build keeps it for the
- * offline view: both switches `walletReload` and `walletOfflineView` on (fixtures/switch-positions.ts). When it does,
- * waits until the display copy is kept.
+ * offline view: both app switches `walletReload` and `walletOfflineView` on (fixtures/switch-positions.ts) and
+ * wallet-api's feature `sessionReloadSecret` on, as the GET /v1/wallet/config of the wallet-api behind front-api-dev
+ * names it (walletApiFeatureOn of fixtures/password-wallet.ts): a PRF wallet keeps its entry only under the session's
+ * reload secret. While that feature is off, wallet-api refuses the secret itself (403 WalletFeatureDisabled), so nothing
+ * is kept. When the wallet is kept, waits until the display copy is.
  */
 async function keptWallet(page: Page, name: string): Promise<{ origin: string; address: string; kept: boolean }> {
   const reload = followAppSwitch('walletReload');
   const offline = followAppSwitch('walletOfflineView');
+  const secret = await walletApiFeatureOn('sessionReloadSecret');
   await allowHostedNames(page);
   await installPrfAuthenticator(page);
   const origin = await ensureLocalBuildPage(ENV);
@@ -82,7 +89,11 @@ async function keptWallet(page: Page, name: string): Promise<{ origin: string; a
   await registerWallet(page, name);
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
-  if (!reload || !offline) return { origin, address, kept: false };
+  if (!secret) {
+    await expectWalletApiRefuses('POST', '/v1/wallet/session/reload-secret');
+    expect(await keptReloadEntry(page)).toBeUndefined();
+  }
+  if (!reload || !offline || !secret) return { origin, address, kept: false };
   await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
   expect(await keptReloadEntry(page)).toBeDefined();
   expect(await reloadMarker(page)).not.toBeNull();
@@ -90,8 +101,9 @@ async function keptWallet(page: Page, name: string): Promise<{ origin: string; a
 }
 
 /**
- * One of the switches `walletReload` and `walletOfflineView` off: nothing is kept for the offline view, and a reload
- * while wallet-api cannot be reached shows no offline view, only the passkey login form.
+ * One of the app switches `walletReload` and `walletOfflineView`, or wallet-api's feature `sessionReloadSecret`, off:
+ * nothing is kept for the offline view, and a reload while wallet-api cannot be reached shows no offline view, only the
+ * passkey login form.
  */
 async function expectNoKeptOfflineView(page: Page): Promise<void> {
   expect(await keptDisplayCopy(page)).toBeUndefined();
