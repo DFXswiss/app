@@ -657,6 +657,22 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   });
 }
 
+/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
+export type SettingsGroup = 'Security' | 'Export' | 'Help';
+
+/**
+ * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
+ * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ */
+export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible();
+  const toggle = sheet.getByRole('button', { name: group, exact: true });
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',

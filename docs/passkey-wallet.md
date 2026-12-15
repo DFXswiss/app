@@ -173,12 +173,13 @@ verified on this device. Nothing was signed.**, derselbe Satz wie für eine Stor
 zurückzahlt). Die neue Gebühr darf höchstens das
 Grössere von zwei Grenzen sein: was eine Ersatz-Transaktion zum aktuellen schnellen Satz braucht, oder was die
 Ersatzregeln für genau diese Zahlung verlangen (ihre Gebühr plus 0,1 sat/vB der Ersatzgrösse, oder mehr als ihr eigener
-Satz) plus 1 sat/vB Reserve. Eine Zahlung mit einem eigenen Satz über dem schnellen bleibt so stornierbar. Schickt
-wallet-api die signierte Transaktion nicht mit, rechnet das Gerät mit der gemeldeten Gebühr (höchstens 1000 sat/vB) und
-zeigt sie nicht an; eine Zahlung, deren eigene Gebühr darüber liegt (etwa weil sie unbestätigte Vorgänger mitbezahlt
-hat), kann dann nicht storniert werden, bis wallet-api die signierte Transaktion mitschickt (DFXswiss/wallet-api#173).
-Darüber lehnt das Gerät ab, bevor die Stornierung angezeigt wird (**The network fee rate of this
-payment is above the current fast rate.**). **Cancel payment** signiert und sendet (**Sending the
+Satz) plus 1 sat/vB Reserve. Darüber lehnt das Gerät ab, bevor die Stornierung angezeigt wird (**The network fee rate of
+this payment is above the current fast rate.**). Eine Zahlung mit einem eigenen Satz über dem schnellen bleibt so
+stornierbar. Schickt wallet-api die signierte Transaktion nicht mit, rechnet das Gerät mit der gemeldeten Gebühr
+(höchstens 1000 sat/vB) und zeigt sie nicht an; eine Zahlung, deren eigene Gebühr darüber liegt (etwa weil sie
+unbestätigte Vorgänger mitbezahlt hat), kann dann nicht storniert werden, bis wallet-api die signierte Transaktion
+mitschickt (DFXswiss/wallet-api#173). Weil ein Server die signierte Transaktion auch weglassen kann, ist diese Grenze
+der schlimmste Fall, bis die App eine Stornierung ohne sie ablehnt. **Cancel payment** signiert und sendet (**Sending the
 cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
 **Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen
@@ -738,10 +739,15 @@ angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläch
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-darwin.png)
 
-Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
-Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
+Bei Fragen öffnet **Support for your questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf
+docs.dfx.swiss in deiner Sprache, in einem neuen Tab. Die Gruppen **Security**, **Export** und **Help** sind beim Öffnen der Einstellungen geschlossen, wie
+**Advanced** und **Danger zone**: Tippe auf ihre Überschrift, um sie zu öffnen, und noch einmal, um sie zu schließen.
 
-Wähle unter **Security** die Aktion **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
+Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
+Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung, und **Sign out**
+sperrt die Wallet.
+
+Öffne **Security** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
 Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
 in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
 Wer die Wörter kennt, kann über das Guthaben verfügen.

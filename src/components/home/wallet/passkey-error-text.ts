@@ -296,6 +296,16 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Listed by @dfx.swiss/core 1.0.0-beta.25 to beta.28. The rate limit of the wallet settings (walletDataRoutes in
+  // wallet-client.ts) as the other rate limits. The names of further wallets: the wallets sheet shows its own texts for
+  // them (walletMessage in passkey-wallets-sheet.tsx). The passkey confirmation of a payment (wallet-api feature
+  // transactionPasskeyConfirmation), which this app does not use yet: the general sentence, and the code goes to the
+  // diagnostic.
+  WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  WalletNameInvalid: null,
+  WalletNameNotSupported: null,
+  TransactionConfirmationInvalid: null,
+  TransactionConfirmationRequired: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its

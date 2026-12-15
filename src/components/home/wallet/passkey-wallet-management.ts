@@ -6,8 +6,8 @@ import type {
   WalletManagement as PackageWalletManagement,
 } from '@dfx.swiss/wallet';
 
-// The types of the further wallets (switch walletManagement) as the pinned @dfx.swiss/wallet 1.0.0-beta.29 and
-// @dfx.swiss/core 1.0.0-beta.23 export them. Every wallet file takes them from here, so these imports are the only places that need
+// The types of the further wallets (switch walletManagement) as the pinned @dfx.swiss/wallet 1.0.0-beta.34 and
+// @dfx.swiss/core 1.0.0-beta.28 export them. Every wallet file takes them from here, so these imports are the only places that need
 // those package versions for their types.
 
 // The wallet management of a session: list, add, remove; it encrypts private keys on this device.
@@ -20,8 +20,8 @@ export type ManagedWallet = PackageManagedWallet;
 export type ManagedWalletKind = ManagedWallet['wallet']['kind'];
 
 // The name wallet-api lists for an address or xpub wallet (its feature walletNames; switch walletDataCentral). The
-// pinned @dfx.swiss/core types the list entry without it (DFXswiss/packages#334 adds an optional `name`), so it is read
-// here as an optional field: absent from an older wallet-api, null without a name.
+// pinned @dfx.swiss/core 1.0.0-beta.28 types it as an optional `name` (DFXswiss/packages#334); it is read here as an
+// unknown field all the same: absent from an older wallet-api, null without a name.
 export function listedWalletName(wallet: ManagedWallet['wallet']): string | undefined {
   const name: unknown = (wallet as { name?: unknown }).name;
   return typeof name === 'string' && name !== '' ? name : undefined;
