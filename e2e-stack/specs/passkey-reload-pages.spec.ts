@@ -59,6 +59,7 @@ import {
   PASSWORD,
   PASSWORD_ENV,
   registerPasswordWallet,
+  setKeepUnlocked,
   submitPassword,
   switchOn,
   UNLOCK_HEADING,
@@ -448,7 +449,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       // The next load runs under the worker; the reload keeps the open wallet (walletReload).
       await controlledByWorker(page, origin);
       if (kind === 'password not kept') {
+        // The unlock step proposes "Keep the wallet unlocked on this device"; this account keeps nothing.
         await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+        await setKeepUnlocked(page, false);
         await submitPassword(page, PASSWORD);
       }
       await expectDesk(page);
@@ -471,8 +474,10 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         // Back online without a reload: the restore runs again and the wallet opens from wallet-api.
         await expect(notice).toHaveCount(0, { timeout: 60_000 });
       } else {
+        // Nothing of the device unlock was kept: the reload asks for the password again.
         await page.reload();
         await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+        await setKeepUnlocked(page, false);
         await submitPassword(page, PASSWORD);
       }
       await expectDesk(page);
