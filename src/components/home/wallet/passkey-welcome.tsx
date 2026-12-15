@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyMiniCard } from './passkey-login-frame';
@@ -169,9 +169,9 @@ export function PasskeyCreating({ name, onCancel }: { name: string; onCancel: ()
         {translate('screens/home', PASSKEY_CREATING_HEADING)}
       </h2>
       <div className="grid w-full justify-items-center gap-4 text-center">
-        <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+        <picture className="block w-40" data-testid="passkey-dfx-spinner">
           <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
-          <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
+          <img className="block h-auto w-40" src="/images/passkey-loader.svg" alt="" />
         </picture>
         <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
           {translate('screens/home', PASSKEY_CREATING_STATUS)}

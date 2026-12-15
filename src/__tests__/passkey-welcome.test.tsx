@@ -193,9 +193,12 @@ describe('PasskeyCreating', () => {
     expect(card).toHaveTextContent('DFX Wallet 2026-11-28 09:05');
     expect(card.querySelector('#dfxcreating_p0')).not.toBeNull();
     const spinner = screen.getByTestId('passkey-dfx-spinner');
+    expect(spinner).toHaveClass('w-40');
     expect(spinner.querySelector('source')).toHaveAttribute('media', '(prefers-reduced-motion: reduce)');
     expect(spinner.querySelector('source')).toHaveAttribute('srcset', '/images/passkey-loader-still.svg');
-    expect(spinner.querySelector('img')).toHaveAttribute('src', '/images/passkey-loader.svg');
+    const img = spinner.querySelector('img');
+    expect(img).toHaveAttribute('src', '/images/passkey-loader.svg');
+    expect(img).toHaveClass('h-auto', 'w-40');
     const status = screen.getByRole('status');
     expect(status).toHaveTextContent(
       'Your browser now asks you to save the passkey. Confirm it with your fingerprint, face or device PIN.',
