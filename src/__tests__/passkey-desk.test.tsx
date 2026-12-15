@@ -3891,6 +3891,8 @@ describe('PasskeyDesk', () => {
   });
 
   it('passes the enabled families and the discovered receive address to the receive panel', async () => {
+    const lightningConfigured = FeatureFlags.walletLightningAddress;
+    FeatureFlags.walletLightningAddress = true;
     const scrollRef = { current: document.createElement('div') };
     open();
     await renderDesk({ scrollRef });
@@ -3940,6 +3942,22 @@ describe('PasskeyDesk', () => {
     mockClient.lightningAddress.mockClear();
     await expect(props.readLightningAddress()).rejects.toThrow('locked');
     expect(mockClient.lightningAddress).not.toHaveBeenCalled();
+    FeatureFlags.walletLightningAddress = lightningConfigured;
+  });
+
+  it('gives the receive panel the Lightning address reader only with the switch walletLightningAddress on', async () => {
+    const configured = FeatureFlags.walletLightningAddress;
+    try {
+      FeatureFlags.walletLightningAddress = false;
+      open();
+      await renderDesk();
+      await click('Receive');
+      const off = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress?: () => Promise<unknown> };
+      expect(off.readLightningAddress).toBeUndefined();
+      expect(mockClient.lightningAddress).not.toHaveBeenCalled();
+    } finally {
+      FeatureFlags.walletLightningAddress = configured;
+    }
   });
 
   it('reloads data, counts the passkeys, records a diagnostic and shows the words', async () => {

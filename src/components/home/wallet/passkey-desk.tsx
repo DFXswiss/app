@@ -1605,7 +1605,7 @@ export default function PasskeyDesk({
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
-            readLightningAddress={readLightningAddress}
+            readLightningAddress={FeatureFlags.walletLightningAddress ? readLightningAddress : undefined}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);

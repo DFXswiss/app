@@ -472,6 +472,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
   `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
   `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
+- `walletLightningAddress` (the wallet's own Lightning address on the Receive screen, Spark family; wallet-api
+  `GET /v1/wallet/spark/lightning-address`, its feature `lightningAddress`): when it is on, the Spark family reads the
+  address and offers it beside the Spark address once it is registered (QR code, copy and share), or says that it is
+  being set up or not available right now; while wallet-api answers 403 `WalletFeatureDisabled` nothing of it shows.
+  When it is off, the Receive screen shows the Spark address alone and no request goes to that route.
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-lightning-address.test.tsx` test both positions.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with

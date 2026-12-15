@@ -712,6 +712,24 @@
       "description": "Receive page with a derivation error"
     },
     {
+      "id": "receive-lightning-address",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet client has no source of the Lightning address until the packages release with WalletApi.sparkLightningAddress is pinned (LIGHTNING_ADDRESS_SOURCE in wallet-client.ts), so the address is always off and the choice never shows.",
+      "description": "Spark family: choice between the Spark address and the registered Lightning address"
+    },
+    {
+      "id": "receive-lightning-address-pending",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet client has no source of the Lightning address until the packages release with WalletApi.sparkLightningAddress is pinned (LIGHTNING_ADDRESS_SOURCE in wallet-client.ts), so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is being set up"
+    },
+    {
+      "id": "receive-lightning-address-failed",
+      "source": "src/components/home/wallet/passkey-lightning-address.tsx",
+      "unreachable": "The wallet client has no source of the Lightning address until the packages release with WalletApi.sparkLightningAddress is pinned (LIGHTNING_ADDRESS_SOURCE in wallet-client.ts), so the address is always off and the note never shows.",
+      "description": "Spark family: the Lightning address is not available right now"
+    },
+    {
       "id": "send-unavailable",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-unavailable",

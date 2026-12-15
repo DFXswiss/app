@@ -208,6 +208,7 @@ describe('exactFeatureFlags', () => {
       walletAssetIcons: false,
       walletOnchainIcon: false,
       walletSettingsGroups: true,
+      walletLightningAddress: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -255,6 +256,7 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      walletLightningAddress: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -297,6 +299,7 @@ describe('checkedFeatureFlags', () => {
       walletAssetIcons: true,
       walletOnchainIcon: true,
       walletSettingsGroups: false,
+      walletLightningAddress: true,
     });
     expect(flags).not.toBe(config);
   });

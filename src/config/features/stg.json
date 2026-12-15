@@ -36,5 +36,6 @@
   "walletLiveUpdates": true,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
-  "walletOnchainIcon": false
+  "walletOnchainIcon": false,
+  "walletLightningAddress": false
 }

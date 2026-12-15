@@ -53,6 +53,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
   'walletSettingsGroups', // passkey wallet settings: Security, Export and Help collapsed like Advanced, and a Support row; off means open groups, no row
+  'walletLightningAddress', // passkey wallet Receive, Spark family: the wallet's own Lightning address (wallet-api lightningAddress); off means nothing shown and no request
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
