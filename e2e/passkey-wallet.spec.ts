@@ -750,7 +750,8 @@ test.describe('Passkey wallet', () => {
     });
 
     // Switch walletCustomFee (on in test.json): the fourth fee option, its field with wallet-api's bounds, the applied
-    // rate, and wallet-api's refusal of a rate above the bounds, which keeps the fee choice to correct it.
+    // rate, a rate above the shown bounds refused at the field, and wallet-api's refusal of a rate inside them, both
+    // with the payment summary of the last valid rate kept and Confirm and send disabled.
     test(`shows a custom fee rate on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -785,20 +786,43 @@ test.describe('Passkey wallet', () => {
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
 
+      // Above the shown bounds: refused at the field before wallet-api is asked; the payment at 12 sat/vB stays on the
+      // screen and cannot be confirmed until a rate is applied again.
       await field.fill('40');
       await review.getByRole('button', { name: 'Apply' }).click();
-      const notice = review.getByTestId('passkey-send-review-error');
-      await expect(notice).toContainText('The payment could not be prepared');
-      await expect(notice).toContainText(
-        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
-      );
-      await expect(notice).not.toContainText('FeeRateOutOfRange');
-      await expect(notice).not.toContainText('Nothing was sent. Try again.');
+      const inline = review.getByTestId('passkey-custom-fee-error');
+      await expect(inline).toHaveText('Enter a fee rate from 1 to 15 sat/vB.');
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+      await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       await expect(field).toHaveValue('40');
-      await expect(review.getByRole('button', { name: /Custom/ })).toHaveText('Custom');
+      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
+      await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
+
+      // A fractional rate inside the shown bounds, but wallet-api refuses it (installHandbookSend refuses 14 and more):
+      // its sentence at the field, the payment at 12 sat/vB stays and cannot be confirmed, its review being declined.
+      await field.fill('14.5');
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(inline).toHaveText(
+        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
+      );
+      await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
+      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
+      await expect(confirm).toBeDisabled();
+      // 12 in the field again: the line asks for Apply, which describes the disabled Confirm and send.
+      await field.fill('12');
+      await expect(inline).toHaveCount(0);
+      await expect(confirm).toBeDisabled();
+      await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
+      // Normal prepares that payment again, and it can be confirmed.
+      await review.getByRole('button', { name: /^Normal/ }).click();
+      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(confirm).toBeEnabled();
     });
 
     test(`shows a prepare failure on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {

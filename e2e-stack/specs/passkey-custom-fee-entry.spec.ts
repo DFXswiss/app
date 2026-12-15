@@ -45,8 +45,6 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 /** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` on. */
 const ENV = 'dev';
 
-const REFUSAL = 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
-
 test.describe('Passkey wallet: what the Custom fee field takes', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -115,6 +113,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const field = review.getByLabel('Fee rate (sat/vB)');
     const apply = review.getByRole('button', { name: 'Apply' });
     const custom = review.getByRole('button', { name: /^Custom/ });
+    const inline = review.getByTestId('passkey-custom-fee-error');
     // wallet-api's bounds: 1 sat/vB to five times Fast, at least 10 (its fallback rates give 15, the node's estimates
     // of a long run 100). The digits of most of the texts below lie inside them, so wallet-api would prepare them.
     const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
@@ -130,11 +129,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(apply).toBeDisabled();
     }
 
-    // No rate: each stays as typed, is refused on the device, and no prepare reaches wallet-api. 1.5 is the case that
-    // turned into 15 and was prepared at it.
+    // No rate: each stays as typed, is refused on the device, and no prepare reaches wallet-api. 1.5 and 2.5 are rates
+    // in steps of 0.1 now; 2,5 is none in English, whose separator is the point.
     for (const [text, digits] of [
-      ['1.5', '15'],
-      ['2.5', '25'],
       ['2,5', '25'],
       ['1e1', '11'],
       ['-5', '5'],
@@ -149,10 +146,14 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await field.fill(text);
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
-      await expect(notice, `the refusal of ${text}`).toContainText(REFUSAL, { timeout: 30_000 });
-      await expect(notice).not.toContainText('FeeRateOutOfRange');
+      // Refused at the field; the payment at Normal stays on the review and cannot be confirmed.
+      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from 1 to ${max} sat/vB.`, {
+        timeout: 30_000,
+      });
+      await expect(notice).toHaveCount(0);
       await expect(custom).not.toContainText(`${digits} sat/vB`);
-      await expect(confirm).toHaveCount(0);
+      await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+      await expect(confirm).toBeDisabled();
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
     // Only the payment at Normal that opened the review was prepared, nothing at a rate made of the digits.
@@ -164,6 +165,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await apply.click();
     await expect(custom).toContainText('7 sat/vB', { timeout: 30_000 });
     await expect(notice).toHaveCount(0);
+    await expect(inline).toHaveCount(0);
     await expect(confirm).toBeEnabled();
     await waitFor('the payment to be prepared at 7 sat/vB', preparedRates, (rates) => rates.at(-1) === '7');
   });

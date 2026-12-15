@@ -1265,10 +1265,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   no kept payment), or never settles, and never signs. The failed-submit shots do not press Try
   again. Amount shots do not install it. The three custom fee shots (`send-review-custom`, `-applied` and
   `-refused`, switch `walletCustomFee`) use the same callback: for `{ custom: n }` it confirms a fee of 141 sats × n
-  at n sat/vB, i.e. a fixed size of 141 vB, about twice the size the preset fees imply (about 71 vB), and above
-  15 sat/vB, the `max` of the `fees` answer, it throws
+  at n sat/vB, i.e. a fixed size of 141 vB, about twice the size the preset fees imply (about 71 vB), and from
+  14 sat/vB on, inside the `max` of 15 of the `fees` answer, it throws
   wallet-api's refusal 422 `FeeRateOutOfRange` in the shape `@dfx.swiss/core` hands over (`userMessage`,
-  `retryable: false`, `min`, `max`). A green run of them does not prove wallet-api's bounds, the size of a real
+  `retryable: false`, `min`, `max`); the `-refused` shot applies 40, which the app refuses at the field against the
+  shown bounds before that callback is reached, and the case then applies 14.5, whose refusal the app shows at the
+  field with the payment summary kept. A green run of them does not prove wallet-api's bounds, the size of a real
   payment, the fee wallet-api prepares for a custom rate or its refusal. A green run does not prove a real clipboard read,
   a real camera permission, a real camera, a real QR image, a wallet-api prepare, a signature or
   a broadcast. It does not prove a prepared, verified, signed or submitted payment, and it does
@@ -1377,7 +1379,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-custom-fee.spec.ts` (switch `walletCustomFee`) runs the same way on the DEV build, because wallet-api's `loc` environment keeps
   `customFeeRate` off and has no switch to turn it on; it fails when wallet-api in DEV names no bounds. Regtest has no
   fee estimates, so wallet-api's rates and with them its bounds are its fallback rates, and the case picks a rate
-  inside the bounds that no preset has. A green run proves the bounds, the 422 `FeeRateOutOfRange` refusal above
+  inside the bounds that no preset has. A green run proves the bounds, the app's refusal at the field of a rate above
   them, and a payment prepared, sent and confirmed at the custom rate (the outbox fee equals the prepared fee and
   the mempool entry pays that rate on its virtual size). It does not prove the bounds from real fee estimates of
   mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 1 sat/vB, or the loc app, and it proves

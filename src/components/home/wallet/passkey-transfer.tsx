@@ -19,7 +19,7 @@ import {
   type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
+import { isFeeRateRefusal, PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -118,6 +118,20 @@ export function customFeeRate(entry: string, separator = '.'): number | undefine
   return isAllowedCustomFeeRate(rate) ? rate : undefined;
 }
 
+// The rate Apply sends for the text of the Custom field: a valid rate (customFeeRate, which alone parses the text, with
+// the same `separator`) that is also within wallet-api's bounds where the device knows them (SendFees.custom),
+// compared as numbers, so fractional rates and bounds work too; undefined for a text Apply refuses at the field
+// without asking wallet-api.
+export function applicableCustomFeeRate(
+  entry: string,
+  bounds?: { min: number; max: number },
+  separator = '.',
+): number | undefined {
+  const rate = customFeeRate(entry, separator);
+  if (rate === undefined || (bounds !== undefined && (rate < bounds.min || rate > bounds.max))) return undefined;
+  return rate;
+}
+
 export function isAllowedCustomFeeRate(rate: number): boolean {
   const steps = feeRateSteps(rate);
   return (
@@ -211,6 +225,10 @@ const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
 // Under the Custom field while the payment on the review does not have the rate in the field yet (switch
 // walletCustomFee); it describes the disabled Confirm and send.
 export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
+// Under the Custom field for a text Apply refuses on the device (applicableCustomFeeRate), with the bounds it checked.
+// It names no number format (customFeeRate decides what a rate is). One short line, so the review with its payment
+// summary still fits a 1280×720 desktop.
+export const CUSTOM_FEE_RANGE_ERROR = 'Enter a fee rate from {{min}} to {{max}} sat/vB.';
 
 const ACTION_TILE =
   'grid min-h-[72px] min-w-0 shrink-0 content-start justify-items-center gap-1 rounded-[16px] px-1 pb-2 pt-[14px] text-center text-sm font-semibold leading-[1.25] break-words [hyphens:auto] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
@@ -1406,6 +1424,12 @@ export function PasskeySendPanel({
   const enteredCustomRate = (entry: string): number | undefined => customFeeRate(entry, typed);
   const customHintId = useId();
   const applyHintId = useId();
+  const customErrorId = useId();
+  // A refused custom rate shows its sentence at the field (`customError`) and the review keeps the payment of the last
+  // valid rate. `reviewStale`: wallet-api refused the new rate after the review of that payment was declined, so the
+  // shown payment can no longer be confirmed; Confirm and send stays disabled until a rate is applied again.
+  const [customError, setCustomError] = useState<{ text: string; values?: Record<string, string | number> }>();
+  const [reviewStale, setReviewStale] = useState(false);
   const customFieldId = useId();
   const [fees, setFees] = useState<SendFees>();
   const [feesFailed, setFeesFailed] = useState(false);
@@ -1643,7 +1667,13 @@ export function PasskeySendPanel({
     if (isCustomFeeRate(rate)) setCustomEntry(feeRateText(rate.custom, separator));
   }
 
-  async function prepareSend(choice: SendFeeRate, requested: string, keepReview = false): Promise<void> {
+  // `previous` is the rate of the shown review when a change of the fee prepares again (changeFee).
+  async function prepareSend(
+    choice: SendFeeRate,
+    requested: string,
+    keepReview = false,
+    previous?: SendFeeRate,
+  ): Promise<void> {
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
     setSendError(undefined);
@@ -1666,6 +1696,8 @@ export function PasskeySendPanel({
         if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);
         setRefreshingReview(false);
+        setReviewStale(false);
+        setCustomError(undefined);
         setStage('review');
         return new Promise<boolean>((resolve) => {
           decideRef.current = resolve;
@@ -1677,6 +1709,22 @@ export function PasskeySendPanel({
     } catch (caught) {
       if (generation !== sendGenerationRef.current) return;
       setRefreshingReview(false);
+      if (
+        !confirmedRef.current &&
+        keepReview &&
+        review !== undefined &&
+        previous !== undefined &&
+        isCustomFeeRate(choice) &&
+        isFeeRateRefusal(caught)
+      ) {
+        // A refused custom rate ends at the field: the review keeps the payment of the last valid rate, which cannot
+        // be confirmed any more (its review was declined for the new rate) until a rate is applied again.
+        setFeeRate(previous);
+        setReviewStale(true);
+        setCustomError({ text: paymentErrorText(caught) });
+        setStage('review');
+        return;
+      }
       setSendError(paymentErrorText(caught));
       if (confirmedRef.current) {
         if (submitFailureCode(caught)) setSubmitFailure(caught);
@@ -1697,6 +1745,8 @@ export function PasskeySendPanel({
       setRefreshingReview(false);
       setSendError(undefined);
       setSubmitFailure(undefined);
+      setCustomError(undefined);
+      setReviewStale(false);
       confirmedRef.current = false;
       setStage('amount');
     } else {
@@ -1736,18 +1786,20 @@ export function PasskeySendPanel({
   }
 
   function changeFee(choice: SendFeeRate): void {
-    if (sameFeeRate(choice, feeRate) || stage === 'send-failed') return;
+    // The rate of a review that can no longer be confirmed (reviewStale) prepares again.
+    if ((sameFeeRate(choice, feeRate) && !reviewStale) || stage === 'send-failed') return;
     const resolve = decideRef.current;
     decideRef.current = undefined;
     resolve?.(false);
     setFeeRate(choice);
-    void prepareSend(choice, satsAmount as string, true);
+    void prepareSend(choice, satsAmount as string, true, feeRate);
   }
 
   // One of wallet-api's rates: closes the Custom option and prepares again when the rate changes.
   function choosePreset(choice: FeeChoice): void {
     if (stage === 'send-failed') return;
     setCustomOpen(false);
+    setCustomError(undefined);
     changeFee(choice);
   }
 
@@ -1757,12 +1809,26 @@ export function PasskeySendPanel({
     setCustomOpen(true);
   }
 
-  // Apply prepares again with the typed rate in sat/vB (steps of 0.1), as a change of the fee does. Any other text names
-  // no rate (NaN) and is refused by prepareSend without a request; a rate outside wallet-api's bounds comes back as its
-  // refusal with its sentence.
+  // Apply prepares again with the typed rate in sat/vB (steps of 0.1, enteredCustomRate), as a change of the fee does. A
+  // text that names no rate, and a rate outside wallet-api's bounds where the device knows them, is refused at the field
+  // without a request; the review keeps the payment of the last valid rate. A rate wallet-api still refuses ends at the
+  // field (prepareSend). Without bounds of wallet-api the line names the package's (CUSTOM_FEE_RATE_MIN to
+  // CUSTOM_FEE_RATE_MAX), written as the app language writes rates.
   function applyCustom(): void {
     if (!hasCustomFeeEntry(customEntry)) return;
-    changeFee({ custom: enteredCustomRate(customEntry) ?? Number.NaN });
+    const rate = applicableCustomFeeRate(customEntry, fees?.custom, typed);
+    if (rate === undefined) {
+      setCustomError({
+        text: CUSTOM_FEE_RANGE_ERROR,
+        values: {
+          min: feeRateText(fees?.custom?.min ?? CUSTOM_FEE_RATE_MIN, separator),
+          max: feeRateText(fees?.custom?.max ?? CUSTOM_FEE_RATE_MAX, separator),
+        },
+      });
+      return;
+    }
+    setCustomError(undefined);
+    changeFee({ custom: rate });
   }
 
   // The recipient field has stopped its camera and its paste before it hands the value on; leaving the camera stage
@@ -1911,16 +1977,18 @@ export function PasskeySendPanel({
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
-    // confirmed until Apply prepares it with the rate in the field.
+    // confirmed until Apply prepares it with the rate in the field. After wallet-api refused a rate (reviewStale) the
+    // shown payment's review is declined, so even its own rate in the field needs Apply again.
     const customPending =
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(
-        isCustomFeeRate(feeRate) &&
-        hasCustomFeeEntry(customEntry) &&
-        feeRate.custom === enteredCustomRate(customEntry)
-      );
+      (reviewStale ||
+        !(
+          isCustomFeeRate(feeRate) &&
+          hasCustomFeeEntry(customEntry) &&
+          feeRate.custom === enteredCustomRate(customEntry)
+        ));
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -2069,8 +2137,16 @@ export function PasskeySendPanel({
                     inputMode="decimal"
                     autoComplete="off"
                     value={customEntry}
-                    aria-describedby={fees?.custom ? customHintId : undefined}
-                    onChange={(event) => setCustomEntry(customFeeEntry(event.target.value))}
+                    aria-invalid={customError !== undefined || undefined}
+                    aria-describedby={
+                      [fees?.custom ? customHintId : undefined, customError !== undefined ? customErrorId : undefined]
+                        .filter(Boolean)
+                        .join(' ') || undefined
+                    }
+                    onChange={(event) => {
+                      setCustomEntry(customFeeEntry(event.target.value));
+                      setCustomError(undefined);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return;
                       event.preventDefault();
@@ -2090,7 +2166,16 @@ export function PasskeySendPanel({
                   >
                     {t('Apply')}
                   </button>
-                  {customPending ? (
+                  {customError !== undefined ? (
+                    <p
+                      id={customErrorId}
+                      role="alert"
+                      className="col-span-2 text-sm leading-[1.43] text-dfxRed-100"
+                      data-testid="passkey-custom-fee-error"
+                    >
+                      {t(customError.text, customError.values)}
+                    </p>
+                  ) : customPending ? (
                     <p id={applyHintId} className="col-span-2 text-sm leading-[1.43] text-dfxGray-800">
                       {t(CUSTOM_APPLY_HINT)}
                     </p>
@@ -2139,8 +2224,10 @@ export function PasskeySendPanel({
             <button
               type="button"
               className={primary}
-              disabled={busyReview || customPending}
-              aria-describedby={customPending ? applyHintId : undefined}
+              disabled={busyReview || customPending || reviewStale}
+              aria-describedby={
+                customError !== undefined && customOpen ? customErrorId : customPending ? applyHintId : undefined
+              }
               onClick={() => decide(true)}
             >
               {t(stage === 'submitting' ? 'Sending…' : 'Confirm and send')}

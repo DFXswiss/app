@@ -132,16 +132,15 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     expect(min).toBe(1);
     expect(max).toBe(Math.min(1000, Math.max(10, 5 * rates[0])));
 
-    // Above the bounds: wallet-api refuses the rate (422 FeeRateOutOfRange), in its words, and the fee choice stays.
+    // Above the shown bounds: refused at the field with those bounds, before wallet-api is asked; the payment at
+    // Normal stays on the review and cannot be confirmed until a rate is applied.
     await field.fill(String(max + 1));
     await review.getByRole('button', { name: 'Apply' }).click();
-    const notice = review.getByTestId('passkey-send-review-error');
-    await expect(notice).toContainText('The payment could not be prepared', { timeout: 30_000 });
-    await expect(notice).toContainText(
-      'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
-    );
-    await expect(notice).not.toContainText('FeeRateOutOfRange');
-    await expect(review.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
+    const notice = review.getByTestId('passkey-custom-fee-error');
+    await expect(notice).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`);
+    await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
+    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await expect(confirm).toBeDisabled();
     await expect(field).toHaveValue(String(max + 1));
 
     // Inside the bounds, a rate none of the three choices has: Apply prepares the payment at that rate.

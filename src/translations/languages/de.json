@@ -1155,6 +1155,7 @@
     "Apply": "Übernehmen",
     "Apply the fee rate to update the payment.": "Übernimm die Gebührenrate, um die Zahlung zu aktualisieren.",
     "{{min}} to {{max}} sat/vB": "{{min}} bis {{max}} sat/vB",
+    "Enter a fee rate from {{min}} to {{max}} sat/vB.": "Gib eine Gebührenrate von {{min}} bis {{max}} sat/vB ein.",
     "This fee rate is not possible right now. Please enter a fee rate within the limits shown.": "Diese Gebührenrate ist gerade nicht möglich. Bitte gib eine Gebührenrate innerhalb der angezeigten Grenzen ein.",
     "The history could not be loaded with these settings.": "Der Verlauf konnte mit diesen Einstellungen nicht geladen werden.",
     "This wallet has asked for too many addresses. Please try again in a few days.": "Diese Wallet hat zu viele Adressen angefragt. Bitte versuche es in ein paar Tagen erneut.",
