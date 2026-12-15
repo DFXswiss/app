@@ -30,5 +30,6 @@
   "optionalMails": false,
   "complianceOrganizationEdit": false,
   "complianceCustomerBankData": false,
+  "walletEntryPoints": false,
   "walletLiveUpdates": false
 }

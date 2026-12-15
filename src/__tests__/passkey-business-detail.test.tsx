@@ -343,6 +343,58 @@ describe('PasskeyBusinessDetail', () => {
     expect(rows[1]).not.toHaveTextContent('Not confirmed yet');
   });
 
+  it('links every chain transaction of a Bitcoin chain to its block explorer, also an unconfirmed one', async () => {
+    const confirmed = 'a'.repeat(64);
+    const unconfirmed = 'b'.repeat(64);
+    mockUseWalletApi.mockReturnValue(
+      client({
+        getHistoryEntry: jest.fn().mockResolvedValue({
+          ...swap,
+          chainTransactions: [
+            { networkId: 'Bitcoin', txId: confirmed, direction: 'out', amount: '1', assetId: 'Bitcoin:BTC' },
+            {
+              networkId: 'BitcoinTestnet4',
+              txId: unconfirmed,
+              direction: 'in',
+              amount: null,
+              assetId: 'BitcoinTestnet4:BTC',
+              confirmed: false,
+            },
+            {
+              networkId: 'BitcoinRegtest',
+              txId: 'c'.repeat(64),
+              direction: 'in',
+              amount: '1',
+              assetId: 'BitcoinRegtest:BTC',
+            },
+            {
+              networkId: 'Ethereum',
+              txId: `0x${'d'.repeat(64)}`,
+              direction: 'in',
+              amount: '22',
+              assetId: 'Ethereum:ETH',
+            },
+          ],
+        }),
+      }),
+    );
+
+    await show();
+
+    const rows = within(screen.getByRole('region', { name: 'Chain transactions' })).getAllByRole('listitem');
+    const link = (row: HTMLElement) => within(row).getByRole('link', { name: 'View in block explorer' });
+    expect(link(rows[0])).toHaveAttribute('href', `https://mempool.space/tx/${confirmed}`);
+    expect(rows[1]).toHaveTextContent('Not confirmed yet');
+    expect(link(rows[1])).toHaveAttribute('href', `https://mempool.space/testnet4/tx/${unconfirmed}`);
+    for (const row of rows.slice(0, 2)) {
+      expect(link(row)).toHaveAttribute('target', '_blank');
+      expect(link(row)).toHaveAttribute('rel', 'noopener noreferrer');
+    }
+    // A regtest chain is local and no other chain has an explorer the wallet knows: no link there.
+    expect(within(rows[2]).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(rows[3]).queryByRole('link')).not.toBeInTheDocument();
+  });
+
   it('shows a pending buy without the optional fields wallet-api left out', async () => {
     mockUseWalletApi.mockReturnValue(
       client({

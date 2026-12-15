@@ -1778,6 +1778,7 @@ export default function PasskeyDesk({
           busy={busy}
           returnFocus={sheetOrigin.current}
           askPassword={open.password !== undefined}
+          accountId={open.accountId}
           onReveal={(password) => void showWords(password)}
           onClose={requestCloseSheet}
           onDone={closeSheet}
@@ -1805,6 +1806,7 @@ export default function PasskeyDesk({
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
+          accountId={open.accountId}
           onChange={async (currentPassword, newPassword) => {
             const client = createWalletClient();
             await client.changePassword(open, currentPassword, newPassword);

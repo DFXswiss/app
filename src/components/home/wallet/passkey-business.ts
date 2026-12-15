@@ -7,6 +7,7 @@ import type {
   WalletHistoryPage,
   WalletHistoryState,
 } from '@dfx.swiss/core';
+import { bitcoinExplorerTxUrl, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
@@ -177,6 +178,21 @@ export function dfxStatusTexts(detail: BusinessDetail): { state: string; reason?
 // Only a key the map itself lists (never an inherited one such as `constructor`).
 function listedText(texts: Record<string, string>, key: string | null | undefined): string | undefined {
   return typeof key === 'string' && Object.prototype.hasOwnProperty.call(texts, key) ? texts[key] : undefined;
+}
+
+// wallet-api names the chain of a chain transaction by its DFX blockchain (`blockchain` of src/bitcoin/bitcoin-network.ts
+// there, or the input or output blockchain the DFX API reports). Only the Bitcoin chains have an explorer the wallet
+// knows (bitcoinExplorerTxUrl); any other chain, and a regtest one, gets no link.
+const EXPLORER_NETWORKS: Record<string, PasskeyBitcoinNetwork> = {
+  Bitcoin: 'mainnet',
+  BitcoinTestnet4: 'testnet4',
+  BitcoinRegtest: 'regtest',
+};
+
+// The block-explorer address of a chain transaction of an entry, or undefined when its chain has no public explorer.
+export function businessExplorerTxUrl(networkId: string, txId: string): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(EXPLORER_NETWORKS, networkId)) return undefined;
+  return bitcoinExplorerTxUrl(EXPLORER_NETWORKS[networkId], txId);
 }
 
 // 'all': every completed entry; 'withoutDfxExport': only what the CoinTracking connection of the DFX account leaves

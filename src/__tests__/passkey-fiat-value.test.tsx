@@ -15,6 +15,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-testid="qr" /> }));
 
@@ -38,7 +39,8 @@ import {
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { FeatureFlags } from '../config/feature-flags';
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
+// A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 } };
 const INPUT: SendInput = { destination: ADDR, amount: '15000', feeRate: 'normal' };
 const FIAT = {

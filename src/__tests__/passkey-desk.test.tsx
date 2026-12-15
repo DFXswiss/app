@@ -60,6 +60,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   bitcoinSegwitAccountKey: (keys: { bitcoinAccount: () => { xpub: string } }) =>
     keys.bitcoinAccount().xpub.replace('tpub', 'vpub'),
   PASSWORD_MIN_LENGTH: 10,
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
   checkNewPassword: (password: string) => {
     if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
   },
@@ -3506,6 +3507,8 @@ describe('PasskeyDesk', () => {
       expect.objectContaining({ token: session.token, password: session.password }),
     );
     expect(await within(dialog).findByTestId('passkey-password-device')).toBeInTheDocument();
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(within(dialog).getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
     await click('Ask for the password on this device', dialog);
     expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(
       expect.objectContaining({ token: session.token, password: session.password }),
@@ -3555,6 +3558,8 @@ describe('PasskeyDesk', () => {
     within(dialog)
       .getAllByRole('checkbox')
       .forEach((box) => fireEvent.click(box));
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(within(dialog).getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
     const reveal = async () => {
       fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
       await click('Show recovery phrase', dialog);

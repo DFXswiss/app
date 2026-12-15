@@ -12,6 +12,7 @@ jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
@@ -33,7 +34,8 @@ import type { WalletCurrency } from '../components/home/wallet/passkey-price';
 import { PasskeySendPanel, type SendPayment, type SendReview } from '../components/home/wallet/passkey-transfer';
 import { FeatureFlags } from '../config/feature-flags';
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
+// A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
 const FEES = { rates: { fast: 9, normal: 4, slow: 1 } };
 // Prices of one bitcoin, as wallet-api's value route answers them for SATS_PER_BTC.
 const PRICES: Record<WalletCurrency, string> = { CHF: '80000', EUR: '74000', USD: '90000' };
@@ -311,6 +313,32 @@ describe('the send amount in fiat', () => {
   const type = (name: string, text: string) => fireEvent.change(field(name), { target: { value: text } });
   const chip = (name: string) => screen.getByRole('button', { name });
   const continueButton = () => screen.getByRole('button', { name: 'Continue' });
+
+  it('refuses a fiat amount below the dust limit, and fills the BTC of a BIP21 URI into BTC again', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    // CHF 0.10 at CHF 80 000 are 125 sats, below the 294 sats of the P2WPKH recipient; a fiat entry keeps the unit BTC,
+    // so the minimum shows in BTC.
+    type('Amount (CHF)', '0.10');
+    expect(screen.getByTestId('passkey-send-dust')).toHaveTextContent('The minimum is 0.00000294 BTC.');
+    expect(field('Amount (CHF)')).toHaveAttribute('aria-invalid', 'true');
+    expect(continueButton()).toBeDisabled();
+    // The URI names BTC: its amount goes into the BTC field, not the CHF one.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const dialog = screen.getByRole('dialog', { name: 'Enter address' });
+    fireEvent.change(within(dialog).getByLabelText('Bitcoin address'), {
+      target: { value: `bitcoin:${ADDR}?amount=0.0002` },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await act(async () => undefined);
+    expect(screen.queryByLabelText('Amount (CHF)')).not.toBeInTheDocument();
+    expect(field('Amount (BTC)')).toHaveValue('0.0002');
+    expect(screen.queryByTestId('passkey-send-dust')).not.toBeInTheDocument();
+    expect(continueButton()).toBeEnabled();
+  });
 
   it('with the switch off offers BTC and sats only and asks for no price', async () => {
     FeatureFlags.walletFiatAmount = false;

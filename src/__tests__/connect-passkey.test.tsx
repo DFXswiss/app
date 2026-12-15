@@ -1619,6 +1619,8 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     await loginLocked(null);
     expect(mockUnlockFromDevice).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { name: 'Set your wallet password' })).toBeInTheDocument();
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(screen.getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
   });
 
   it('shows a seed mismatch of the device key as an error and opens nothing', async () => {

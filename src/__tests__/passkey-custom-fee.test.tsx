@@ -19,6 +19,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-testid="qr" /> }));
 
@@ -45,8 +46,10 @@ import {
   PASSKEY_ERROR_FEE_RATE,
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
+import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
+// A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 }, custom: { min: 0.1, max: 45 } };
 // mempool.space /api/v1/fees/precise of 2026-12-15 (fastest 2.484, hour 0.621, economy 0.2) as wallet-api rounds them.
 const QUIET_FEES: SendFees = { rates: { fast: 2.5, normal: 0.7, slow: 0.2 }, custom: { min: 0.1, max: 12.5 } };
@@ -788,5 +791,73 @@ describe('the custom fee rate on "Check the payment"', () => {
   it('names a rate the wallet package refuses before wallet-api with the same sentence', () => {
     expect(PASSKEY_ERROR_FEE_RATE).toBe(SENTENCE);
     expect(WALLET_PACKAGE_ERROR_TEXTS['invalid-fee-rate']).toBe(SENTENCE);
+  });
+
+  // The panel inside its wallet page, whose Back (the first one on the page) runs the step's own Back.
+  function inPage(panel: JSX.Element): JSX.Element {
+    return (
+      <PasskeyWalletPage title="Send" onBack={jest.fn()}>
+        {panel}
+      </PasskeyWalletPage>
+    );
+  }
+  const pageBack = () => fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
+
+  it('refuses a restored custom rate the package does not take on the device, without a prepare, and keeps the Custom field', async () => {
+    FeatureFlags.walletCustomFee = true;
+    // A payment of an earlier version restored after a remount, with a rate finer than 0.1 sat/vB.
+    const input: SendInput = { destination: ADDR, amount: '15000', feeRate: { custom: 0.15 } };
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>();
+    const props = { loadFees: async () => FEES, send, onDone: jest.fn(), network: 'regtest' as const };
+    const view = render(
+      inPage(<PasskeySendPanel {...props} progress={{ status: 'submitting', input, review: REVIEW }} />),
+    );
+    await act(async () => undefined);
+    view.rerender(
+      inPage(<PasskeySendPanel {...props} progress={{ status: 'failed', input, review: REVIEW, error: SENTENCE }} />),
+    );
+    expect(await screen.findByTestId('passkey-send-confirmed-error')).toHaveTextContent(SENTENCE);
+
+    pageBack();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByTestId('passkey-send-review-error')).toHaveTextContent(SENTENCE);
+    expect(send).not.toHaveBeenCalled();
+    // wallet-api calls nothing final here, but the device does: no Try again of the same rate.
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    // No payment to show; the fee choice stays so another rate can be applied.
+    expect(screen.queryByRole('button', { name: 'Confirm and send' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Network fee' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('0.15');
+  });
+
+  it('offers no fee choice on a failed prepare of one of wallet-api rates, also with the Custom option left open', async () => {
+    FeatureFlags.walletCustomFee = true;
+    const { send } = reviewingSend([REVIEW, new Error('network down')]);
+    render(inPage(<PasskeySendPanel loadFees={async () => FEES} send={send} onDone={jest.fn()} network="regtest" />));
+    await act(async () => undefined);
+    await toReview();
+    // Custom opens its field and prepares nothing; Back leaves the review with the option still open.
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    pageBack();
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByTestId('passkey-send-review-error')).toBeInTheDocument();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0].feeRate).toBe('normal');
+    expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it("names the package's bounds for a refused rate when wallet-api sent none", async () => {
+    FeatureFlags.walletCustomFee = true;
+    const { send } = reviewingSend([REVIEW]);
+    await renderSend(send, async () => ({ rates: FEES.rates }));
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '1001' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByTestId('passkey-custom-fee-error')).toHaveTextContent(RANGE_1000);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 });

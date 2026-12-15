@@ -71,6 +71,15 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   67: 'Compliance',
   68: 'Compliance',
   69: 'Compliance',
+  // 17 to 19 and 32 to 34: a computer with an outdated helper (its status lists no registration namespace, or it
+  // refuses that namespace): the own Pending YubiKey on the sign-in (17), a further YubiKey on /hardware-key/add (18,
+  // 19), the sign-in with a key of the account (32) and the first YubiKey of an account (33, 34)
+  17: 'Compliance',
+  18: 'Compliance',
+  19: 'Compliance',
+  32: 'Compliance',
+  33: 'Compliance',
+  34: 'Compliance',
   // 35: an account whose keys are WebAuthn credentials only, on a computer with the helper
   35: 'Compliance',
   // 36 and 37: a pending admin session on /buy and on /account goes to the staff sign-in and comes back (describe

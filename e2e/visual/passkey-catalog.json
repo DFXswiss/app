@@ -1329,6 +1329,24 @@
       "description": "Amount without a value (desktop)"
     },
     {
+      "id": "desk-send-amount-dust",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-dust",
+      "description": "Amount below the dust limit of the recipient: the minimum at the amount field, Continue off (desktop)"
+    },
+    {
+      "id": "desk-send-manual-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-invalid",
+      "description": "Enter address sheet with a refused address and its reason at the field (desktop)"
+    },
+    {
+      "id": "desk-send-recipient-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-recipient-invalid",
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (desktop)"
+    },
+    {
       "id": "desk-send-amount-sats",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-sats",
@@ -1549,6 +1567,24 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
       "description": "Amount without a value (phone)"
+    },
+    {
+      "id": "phone-send-amount-dust",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-dust",
+      "description": "Amount below the dust limit of the recipient: the minimum at the amount field, Continue off (phone)"
+    },
+    {
+      "id": "phone-send-manual-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-invalid",
+      "description": "Enter address sheet with a refused address and its reason at the field (phone)"
+    },
+    {
+      "id": "phone-send-recipient-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-recipient-invalid",
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (phone)"
     },
     {
       "id": "phone-send-amount-sats",
