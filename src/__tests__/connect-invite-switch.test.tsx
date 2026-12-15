@@ -202,7 +202,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   const NOTHING = { wallet: undefined, refcode: undefined, recommendationCode: undefined };
 
-  it('sends B no invite an earlier visit stored on the device (pendingInviteoff)', async () => {
+  it('sends B no invite an earlier visit stored on the device (pendingInvite off)', async () => {
     setInviteSwitches({ invitation: true, pendingInvite: false });
     localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
 
@@ -212,7 +212,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     expect(sentByB()).toEqual(NOTHING);
   });
 
-  it('sends B no key an earlier visit left on the device (pendingInviteon)', async () => {
+  it('sends B no key an earlier visit left on the device (pendingInvite on)', async () => {
     setInviteSwitches({ invitation: true, pendingInvite: true });
     localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
 
@@ -224,7 +224,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the API sees only `wallet`: a stored `wallet` of an earlier visit is the same invitation
   it.each([false, true])(
-    'sends B no wallet, ref code or recommendation code an earlier visit stored (pendingInvite%p)',
+    'sends B no wallet, ref code or recommendation code an earlier visit stored (pendingInvite %p)',
     async (pendingInvite) => {
       setInviteSwitches({ invitation: true, pendingInvite });
       localStorage.setItem(
@@ -238,7 +238,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     },
   );
 
-  it.each([false, true])('sends B what this page load own link brought (pendingInvite%p)', async (pendingInvite) => {
+  it.each([false, true])('sends B what this page load own link brought (pendingInvite %p)', async (pendingInvite) => {
     setInviteSwitches({ invitation: true, pendingInvite });
     localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
     window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
@@ -251,7 +251,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the first reviewer's probe: A opens the link, A's session expires, B connects
   it.each([false, true])(
-    'sends B nothing of the link A opened once A session expired (pendingInvite%p)',
+    'sends B nothing of the link A opened once A session expired (pendingInvite %p)',
     async (pendingInvite) => {
       setInviteSwitches({ invitation: true, pendingInvite });
       window.history.pushState({}, '', '/?invite=Partner');
@@ -267,7 +267,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the second reviewer's probe: the retry finds no session any more, and still replaces A's
   it.each([false, true])(
-    'sends this page load own link again on the retry after a failed sign-in logged A out (pendingInvite%p)',
+    'sends this page load own link again on the retry after a failed sign-in logged A out (pendingInvite %p)',
     async (pendingInvite) => {
       setInviteSwitches({ invitation: true, pendingInvite });
       localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
@@ -302,7 +302,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the opposite risk: the kept replacement sends this page load's own values only, never stored ones
   it.each([false, true])(
-    'sends nothing an earlier visit or A stored on the retry after a failed sign-in logged A out (pendingInvite%p)',
+    'sends nothing an earlier visit or A stored on the retry after a failed sign-in logged A out (pendingInvite %p)',
     async (pendingInvite) => {
       setInviteSwitches({ invitation: true, pendingInvite });
       localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);

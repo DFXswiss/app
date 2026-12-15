@@ -25,7 +25,6 @@
   "walletOpaqueTxIds": true,
   "lastPasskeyWarning": true,
   "walletSeedImport": true,
-  "staffHardwareKey": true,
   "optionalMails": true,
   "complianceOrganizationEdit": true,
   "walletSettingsGroups": true,
