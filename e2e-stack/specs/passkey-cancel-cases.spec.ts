@@ -78,7 +78,7 @@ import {
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
-import { setWalletApiReachable, waitFor, waitForAccountSynced } from './fixtures/wallet-api';
+import { REGTEST, setWalletApiReachable, waitFor, walletDb } from './fixtures/wallet-api';
 
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
@@ -454,27 +454,31 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     // carries the first review but not the payment at 1 sat/vB.
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
-    await payTo(address, 100_000);
-    await waitForAccountSynced(accountId, 90_000, ENV);
+    const incoming = await payTo(address, 100_000);
+    // Prepare reads the coins from wallet-api's `btc_utxo` (with their stored transaction in `btc_transaction`); the
+    // case waits until the sync service stored the unconfirmed coin there, so the first prepare sees it. (A prepare
+    // refused meanwhile would count towards wallet-api's ten prepares per minute.)
+    await waitFor(
+      'wallet-api to store the unconfirmed incoming coin',
+      () =>
+        walletDb<{ value: string }>(
+          `SELECT u."value"::text AS "value" FROM "btc_utxo" u
+             JOIN "btc_transaction" t ON t."blockchain" = u."blockchain" AND t."txid" = u."txid"
+            WHERE u."blockchain" = $1 AND u."txid" = $2 AND u."address" = $3 AND u."block_height" IS NULL
+              AND u."spent_by_txid" IS NULL`,
+          [REGTEST, incoming, address],
+          ENV,
+        ),
+      (rows) => rows.length === 1 && rows[0].value === '100000',
+    );
 
-    // A first review of 50 000 sats at the preselected rate: only the unconfirmed coin pays it. The visitor waits
-    // and tries again while wallet-api has not read that coin yet (its words: the balance is not enough).
+    // A first review of 50 000 sats at the preselected rate: only the unconfirmed coin pays it. preparedReview tries
+    // again only while wallet-api answers 409 AccountSyncPending, at most five times.
     const destination = await receiverAddress();
     const step = await openSendAmount(page, destination);
     await fillAmount(step, 50_000);
-    const review = page.getByTestId('passkey-send-review');
-    const confirm = review.getByRole('button', { name: 'Confirm and send' });
-    const notice = page.getByTestId('passkey-send-review-error');
     await step.getByRole('button', { name: 'Continue', exact: true }).click();
-    for (let attempt = 0; ; attempt += 1) {
-      await expect(confirm.or(notice)).toBeVisible({ timeout: 30_000 });
-      if (await confirm.isVisible()) break;
-      await expect(notice).toContainText(/still being synchronised|Your balance is not enough/);
-      expect(attempt, 'wallet-api reads the unconfirmed coin').toBeLessThan(12);
-      await waitForAccountSynced(accountId, 90_000, ENV);
-      await review.getByRole('button', { name: 'Back' }).click();
-      await step.getByRole('button', { name: 'Continue', exact: true }).click();
-    }
+    const review = await preparedReview(page, accountId);
     // The switch walletCustomFee and wallet-api's customFeeRate: without either the rate of the payment cannot be set
     // below the preselected one, which this coin cannot pay (customFeeOn proves the off position); the case ends there.
     if (!(await customFeeOn(review, accountId))) return;
@@ -489,7 +493,9 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
     await review.getByRole('button', { name: 'Back' }).click();
 
-    // The payment of 300 sats at 1 sat/vB: the confirmed coin alone pays it, its remainder of 9 sats goes to the fee.
+    // The payment of 300 sats at 1 sat/vB: the confirmed coin alone pays it (450 ≥ 300 + 110 for 110 vB without
+    // change). A change output would be 450 − 300 − 141 (its 141 vB with change) = 9 sats, under the dust limit, so it
+    // is not created and the fee is the whole remainder, 450 − 300 = 150 (110 plus 40 added to the fee).
     const shown = await fillAmount(step, amount);
     await step.getByRole('button', { name: 'Continue', exact: true }).click();
     const payment = await preparedReview(page, accountId);
