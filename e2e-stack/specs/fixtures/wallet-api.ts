@@ -218,6 +218,47 @@ export async function whileWalletApiUnreachable<T>(run: () => Promise<T>, env: W
   }
 }
 
+/** The submit of a signed payment: `<api>/v1/wallet/bitcoin/<blockchain>/submit`. */
+export const isSubmit = (url: URL): boolean => /\/v1\/wallet\/bitcoin\/[^/]+\/submit$/.test(url.pathname);
+
+/**
+ * Runs `run` and cuts wallet-api off the moment the page submits a signed payment: everything before it (the prepare,
+ * the passkey confirmation of the payment, switch walletPasskeyPerTransaction) reaches wallet-api, the submit and its
+ * retries meet front-api's 503, so nobody can tell whether it was sent. Switches wallet-api back on at the end.
+ */
+export async function whileSubmitUnreachable<T>(
+  page: import('@playwright/test').Page,
+  run: () => Promise<T>,
+  env: WalletApiEnv = 'loc',
+): Promise<T> {
+  let cut = false;
+  const handler = async (route: import('@playwright/test').Route) => {
+    if (!cut && route.request().method() === 'POST') {
+      cut = true;
+      await setWalletApiReachable(false, env);
+    }
+    await route.continue();
+  };
+  await page.route(isSubmit, handler);
+  try {
+    const result = await run();
+    if (!cut) throw new Error('the page submitted no signed payment');
+    return result;
+  } finally {
+    await setWalletApiReachable(true, env);
+    await page.unroute(isSubmit, handler);
+  }
+}
+
+/** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */
+export function countPaymentConfirmations(page: import('@playwright/test').Page): () => number {
+  let begins = 0;
+  page.on('request', (request) => {
+    if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(request.url()).pathname)) begins += 1;
+  });
+  return () => begins;
+}
+
 export type PriceMockMode = 'ok' | 'malformed' | 'error' | 'rate-limited';
 
 /** Sets the answer of the price mock: a valid price, a malformed answer, HTTP 500 or CoinGecko's 429. */

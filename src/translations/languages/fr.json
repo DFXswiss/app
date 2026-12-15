@@ -1397,6 +1397,7 @@
     "Not confirmed with your passkey. Nothing was sent.": "Non confirmé avec votre passkey. Rien n’a été envoyé.",
     "Your passkey could not confirm this. Nothing was sent. Please try again.": "Votre passkey n’a pas pu le confirmer. Rien n’a été envoyé. Veuillez réessayer.",
     "Please confirm this payment with your passkey. Nothing was sent.": "Veuillez confirmer ce paiement avec votre passkey. Rien n’a été envoyé.",
+    "The passkey confirmation of this payment is not valid. Nothing was sent.": "La confirmation de ce paiement par passkey n’est pas valable. Rien n’a été envoyé.",
     "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Un autre paiement dépense déjà une sortie de ce paiement. Veuillez attendre qu’il soit confirmé.",
     "Refund to your wallet": "Remboursement sur votre wallet",
     "The cancellation may have been sent. Try again submits this same cancellation again.": "L’annulation a peut-être été envoyée. « Réessayer » renvoie cette même annulation.",

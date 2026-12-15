@@ -34,6 +34,16 @@ export type VirtualPasskeyDevice = {
   addPasskey(passkey: Omit<StoredPasskey, 'signCount'> & { signCount?: number }): Promise<void>;
   /** Removes every passkey of the device. */
   clear(): Promise<void>;
+  /**
+   * Whether the next ceremonies verify the user (default true). `false` is a person who does not confirm: a ceremony
+   * that requires user verification then fails in the browser (`NotAllowedError`), as a cancelled passkey prompt does.
+   */
+  setUserVerified(verified: boolean): Promise<void>;
+  /**
+   * With `true` the device answers the next ceremonies with the user-verified flag cleared although it ran them: an
+   * assertion a relying party that requires user verification refuses (a failed ceremony on the server's side).
+   */
+  setBadUserVerification(bad: boolean): Promise<void>;
 };
 
 function base64UrlOfBase64(value: string): string {
@@ -85,6 +95,17 @@ export async function installPrfAuthenticator(
     },
     async clear() {
       await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    },
+    async setUserVerified(verified) {
+      await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
+    },
+    async setBadUserVerification(bad) {
+      await cdp.send('WebAuthn.setResponseOverrideBits', {
+        authenticatorId,
+        isBogusSignature: false,
+        isBadUV: bad,
+        isBadUP: false,
+      });
     },
   };
 }

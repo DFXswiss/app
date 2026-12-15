@@ -1,0 +1,654 @@
+/**
+ * The passkey confirmation of every transaction of the passkey wallet, against the real wallet-api (switch
+ * `walletPasskeyPerTransaction` of the app, on in test.json; wallet-api's feature `transactionPasskeyConfirmation`; the
+ * owner's order of 2026-12-15). After the final review the page asks wallet-api for a challenge bound to the prepared
+ * payment (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`), the passkey confirms it, and only
+ * then the device signs; wallet-api queues the payment only with that confirmation. Every case runs for a wallet whose
+ * passkey has PRF and for a password wallet (a passkey without PRF), which confirms with its passkey alone and is never
+ * asked for its password while it is open.
+ *
+ * The cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against wallet-api
+ * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"): its `dev` environment has
+ * `transactionPasskeyConfirmation`, `bitcoinCancel` and `passwordWallet` on. The switch matrix case runs the STG build
+ * against wallet-api in STG, whose `stg` environment has `transactionPasskeyConfirmation` off: the app then confirms
+ * with a ceremony of the device alone. The first case checks the positions of the two wallet-apis before any screen.
+ *
+ * A ceremony is cancelled with the virtual authenticator's user verification off (the browser refuses it, as a person who
+ * closes the passkey prompt), and it fails on wallet-api's side with the authenticator's answer that clears the
+ * user-verified flag (wallet-api refuses an assertion without user verification). The submits that try to send without a
+ * valid confirmation are the page's own submit requests, changed on their way (the confirmation left out, replaced by
+ * another payment's, another account's, or made stale in wallet-api's database).
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address and the
+ * blocks the tests mine; for the sale, what passkey-wallet.spec.ts plants for it (a BitcoinRegtest deposit of the DFX
+ * API, KYC level 50, personal data, a limit and an IBAN of the account the wallet's own sign-in opened); for the stale
+ * confirmation, the expiry of the challenge in wallet-api's database. Outcomes are checked on the screen first, then
+ * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
+ * its challenges (`passkey_challenge`) and the chain.
+ *
+ * Not covered here: the app with its switch off (no build of the harness has it off; the unit tests cover both
+ * positions: src/__tests__/wallet-client.test.ts), and a speed-up, which does not exist yet.
+ */
+
+import type { Browser, Page, Request, Route } from '@playwright/test';
+import { expect, test, trackRow, waitForRow } from './fixtures';
+import { queryRows } from './fixtures/db';
+import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
+import {
+  allowHostedNames,
+  ensureLocalBuildPage,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+  type HostedEnv,
+} from './fixtures/hosted-wallet';
+import {
+  backToDesk,
+  expectDesk,
+  installPrfAuthenticator,
+  loginWallet,
+  openReceiveAddress,
+  openSendAmount,
+  registerPasswordWallet,
+  registerWallet,
+  reloadUntilShown,
+  walletPage,
+  type VirtualPasskeyDevice,
+} from './fixtures/passkey-wallet';
+import { blockCount, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
+import { TEST_IBAN } from './fixtures/test-data';
+import {
+  countPaymentConfirmations,
+  isSubmit,
+  setWalletApiReachable,
+  waitFor,
+  waitForAccountSynced,
+  waitForChainTip,
+  walletAccountOfCredential,
+  walletApiGet,
+  walletDb,
+  whileSubmitUnreachable,
+} from './fixtures/wallet-api';
+
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The wallet-api with the feature on: DEV. */
+const ENV = 'dev';
+const PASSWORD = 'correct horse battery staple 42';
+
+const CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
+const REFUSED = 'The passkey confirmation of this payment is not valid. Nothing was sent.';
+const REQUIRED = 'Please confirm this payment with your passkey. Nothing was sent.';
+
+type Kind = 'prf' | 'password';
+const KINDS: Kind[] = ['prf', 'password'];
+
+type Wallet = { page: Page; device: VirtualPasskeyDevice; accountId: string; address: string };
+
+type Outbox = { txid: string; status: string; replaces_txid: string | null; destination: string };
+
+const outbox = (accountId: string) =>
+  walletDb<Outbox>(
+    `SELECT txid, status, replaces_txid, destination FROM btc_outgoing_transaction
+     WHERE wallet_account_id = $1 ORDER BY created_at`,
+    [accountId],
+    ENV,
+  );
+
+/** Live prepared payments of the account: 0 once a payment that was not sent is released. */
+const livePrepares = async (accountId: string) =>
+  Number(
+    (
+      await walletDb<{ n: string }>(
+        `SELECT count(*)::text AS n FROM bitcoin_prepared_payment
+         WHERE wallet_account_id = $1 AND submitted_at IS NULL AND expires_at > now()`,
+        [accountId],
+        ENV,
+      )
+    )[0].n,
+  );
+
+/** Unused confirmation challenges of the account. */
+const liveConfirmations = async (accountId: string) =>
+  Number(
+    (
+      await walletDb<{ n: string }>(
+        `SELECT count(*)::text AS n FROM passkey_challenge
+         WHERE wallet_account_id = $1 AND purpose = 'confirm' AND expires_at > now()`,
+        [accountId],
+        ENV,
+      )
+    )[0].n,
+  );
+
+/** No password field shows: a password wallet is never asked for its password to confirm a transaction. */
+async function expectNoPasswordPrompt(page: Page): Promise<void> {
+  await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+}
+
+/** A new wallet of `kind` on the build of `env`, funded with 300 000 sats and synced. */
+async function fundedWallet(page: Page, kind: Kind, name: string, env: HostedEnv = ENV): Promise<Wallet> {
+  await allowHostedNames(page);
+  const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
+  await openWalletAt(page, await ensureLocalBuildPage(env));
+  if (kind === 'prf') await registerWallet(page, name);
+  // Kept unlocked on this device, so a reload (the sale) opens it with the passkey alone, as before this feature.
+  else await registerPasswordWallet(page, name, PASSWORD, true);
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  await payTo(address, 300_000);
+  await mineBlocks(1);
+  if (env !== ENV) {
+    // wallet-api in STG has no database helper here: the desk shows the coins once its sync service has them.
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
+    return { page, device, accountId: '', address };
+  }
+  await waitForChainTip(await blockCount(), 60_000, ENV);
+  const credentialId = await device.onlyCredentialId();
+  const account = await waitFor(
+    'wallet-api in DEV to store the passkey',
+    () => walletAccountOfCredential(credentialId, ENV),
+    (row) => row !== undefined,
+  );
+  await waitForAccountSynced(account!.wallet_account_id, 90_000, ENV);
+  return { page, device, accountId: account!.wallet_account_id, address };
+}
+
+/** Send, a destination and 15 000 sats, up to "Check the payment" with Confirm and send. */
+async function reviewPayment(wallet: Wallet, destination: string): Promise<void> {
+  const { page } = wallet;
+  const amount = await openSendAmount(page, destination);
+  await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+  await amount.getByLabel('Amount (sats)').fill('15000');
+  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+  const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
+  const prepareError = page.getByTestId('passkey-send-review-error');
+  for (let attempt = 0; ; attempt += 1) {
+    await expect(confirm.or(prepareError)).toBeVisible({ timeout: 30_000 });
+    if (await confirm.isVisible()) return;
+    await expect(prepareError).toContainText('still being synchronised');
+    expect(attempt, 'prepare still refused after the account was synced').toBeLessThan(5);
+    if (wallet.accountId) await waitForAccountSynced(wallet.accountId, 90_000, ENV);
+    else await page.waitForTimeout(10_000);
+    await page.getByRole('button', { name: 'Try again' }).click();
+  }
+}
+
+const confirmButton = (page: Page) =>
+  page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
+
+/** A sent payment of the desk: Payment sent, then back to the desk. */
+async function expectSent(page: Page): Promise<void> {
+  const done = page.getByTestId('passkey-send-done');
+  await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+  await done.getByRole('button', { name: 'Done' }).click();
+  await expectDesk(page);
+}
+
+/** The body of the page's next signed submit, changed by `change` on its way to wallet-api; answers what it sent. */
+async function changeNextSubmit(
+  page: Page,
+  change: (body: Record<string, unknown>) => Promise<Record<string, unknown>> | Record<string, unknown>,
+): Promise<{ sent: () => Record<string, unknown> | undefined }> {
+  let sent: Record<string, unknown> | undefined;
+  const handler = async (route: Route, request: Request) => {
+    const body = request.postDataJSON() as Record<string, unknown>;
+    if (sent !== undefined || typeof body?.transactionHex !== 'string') return route.continue();
+    sent = await change(body);
+    await page.unroute(isSubmit, handler);
+    await route.continue({ postData: JSON.stringify(sent) });
+  };
+  await page.route(isSubmit, handler);
+  return { sent: () => sent };
+}
+
+/** The confirmation of the page's next signed submit, which is stopped before it reaches wallet-api. */
+async function captureConfirmation(page: Page): Promise<() => unknown> {
+  let confirmation: unknown;
+  await page.route(isSubmit, async (route, request) => {
+    const body = request.postDataJSON() as { transactionHex?: string; confirmation?: unknown };
+    if (typeof body?.transactionHex === 'string' && confirmation === undefined) confirmation = body.confirmation;
+    await route.abort('failed');
+  });
+  return () => confirmation;
+}
+
+test.describe('Passkey wallet: every transaction is confirmed with the passkey', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('the switches: wallet-api in DEV checks the confirmation, wallet-api in STG does not, the app confirms', async () => {
+    expect(testSwitch('walletPasskeyPerTransaction')).toBe(true);
+    const dev = await walletApiGet('/v1/wallet/config', ENV);
+    expect((dev.body as { features?: Record<string, boolean> }).features?.transactionPasskeyConfirmation).toBe(true);
+    expect((dev.body as { features?: Record<string, boolean> }).features?.bitcoinCancel).toBe(true);
+    expect((dev.body as { features?: Record<string, boolean> }).features?.passwordWallet).toBe(true);
+  });
+
+  for (const kind of KINDS) {
+    test(`${kind}: a payment is signed and sent only after one passkey confirmation of exactly this payment`, async ({
+      page,
+    }) => {
+      test.setTimeout(360_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm send ${kind}`);
+      const confirmations = countPaymentConfirmations(page);
+      const destination = await receiverAddress();
+      await reviewPayment(wallet, destination);
+      expect(confirmations()).toBe(0);
+      const submitted = await changeNextSubmit(page, (body) => body);
+      await confirmButton(page).click();
+      await expectNoPasswordPrompt(page);
+      await expectSent(page);
+      expect(confirmations()).toBe(1);
+      expect(submitted.sent()).toMatchObject({ confirmation: { challengeId: expect.any(String) } });
+      const [row] = await waitFor(
+        'the payment to be broadcast',
+        () => outbox(wallet.accountId),
+        (rows) => rows[0]?.status === 'broadcast',
+      );
+      expect(row.destination).toBe(destination);
+      expect(await mempoolTxids()).toContain(row.txid);
+      // The confirmation was used up with the payment.
+      expect(await liveConfirmations(wallet.accountId)).toBe(0);
+    });
+
+    test(`${kind}: a cancelled or failed confirmation sends nothing, releases the payment and says so`, async ({
+      page,
+    }) => {
+      test.setTimeout(420_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm refused ${kind}`);
+      const destination = await receiverAddress();
+
+      // Cancelled: the person does not confirm with the passkey. Nothing is signed; the prepared payment is released.
+      await reviewPayment(wallet, destination);
+      await wallet.device.setUserVerified(false);
+      await confirmButton(page).click();
+      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
+      await wallet.device.setUserVerified(true);
+      await expectNoPasswordPrompt(page);
+      expect(await outbox(wallet.accountId)).toEqual([]);
+      await waitFor(
+        'the prepared payment to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+
+      // Failed on wallet-api's side: the passkey answers without user verification. wallet-api queues nothing, the
+      // prepared payment is released and the page shows wallet-api's sentence.
+      await page.getByRole('button', { name: 'Back' }).first().click();
+      await reviewPayment(wallet, destination);
+      await wallet.device.setBadUserVerification(true);
+      await confirmButton(page).click();
+      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
+      await wallet.device.setBadUserVerification(false);
+      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      expect(await outbox(wallet.accountId)).toEqual([]);
+      await waitFor(
+        'the prepared payment to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+    });
+
+    test(`${kind}: wallet-api refuses a submit without a confirmation, with another payment's, a used or a stale one`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm forged ${kind}`);
+      const destination = await receiverAddress();
+
+      // Without a confirmation: a script in the page that submits the signed payment without it.
+      await reviewPayment(wallet, destination);
+      await changeNextSubmit(page, ({ confirmation: _left, ...body }) => body);
+      await confirmButton(page).click();
+      await expect(page.getByText(REQUIRED)).toBeVisible({ timeout: 60_000 });
+      expect(await outbox(wallet.accountId)).toEqual([]);
+
+      // A first payment goes through; its confirmation is kept to be replayed.
+      await page.getByRole('button', { name: 'Back' }).first().click();
+      await reviewPayment(wallet, destination);
+      const first = await changeNextSubmit(page, (body) => body);
+      await confirmButton(page).click();
+      await expectSent(page);
+      const used = first.sent()?.confirmation;
+      expect(used).toBeDefined();
+      await waitFor(
+        'the first payment',
+        () => outbox(wallet.accountId),
+        (rows) => rows.length === 1,
+      );
+
+      // Another payment with the first one's confirmation: used up, and bound to the other payment.
+      await reviewPayment(wallet, destination);
+      await changeNextSubmit(page, (body) => ({ ...body, confirmation: used }));
+      await confirmButton(page).click();
+      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
+      expect(await outbox(wallet.accountId)).toHaveLength(1);
+
+      // Its own confirmation, made stale in wallet-api's database before the submit arrives.
+      await page.getByRole('button', { name: 'Back' }).first().click();
+      await reviewPayment(wallet, destination);
+      await changeNextSubmit(page, async (body) => {
+        const { challengeId } = body.confirmation as { challengeId: string };
+        await walletDb(
+          `UPDATE passkey_challenge SET expires_at = now() - interval '1 second' WHERE id = $1`,
+          [challengeId],
+          ENV,
+        );
+        return body;
+      });
+      await confirmButton(page).click();
+      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
+      expect(await outbox(wallet.accountId)).toHaveLength(1);
+    });
+
+    test(`${kind}: a submit with the confirmation of another account is refused`, async ({ page, browser }) => {
+      test.setTimeout(600_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm account ${kind}`);
+      const destination = await receiverAddress();
+      const otherConfirmation = await confirmationOfAnotherAccount(browser, destination);
+
+      await reviewPayment(wallet, destination);
+      await changeNextSubmit(page, (body) => ({ ...body, confirmation: otherConfirmation }));
+      await confirmButton(page).click();
+      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
+      expect(await outbox(wallet.accountId)).toEqual([]);
+    });
+
+    test(`${kind}: a payment whose submit got no answer is submitted again without a second confirmation`, async ({
+      page,
+    }) => {
+      test.setTimeout(420_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm retry ${kind}`);
+      const confirmations = countPaymentConfirmations(page);
+      const destination = await receiverAddress();
+
+      // The submit never reaches wallet-api: Try again sends the same signed payment with the same confirmation.
+      await reviewPayment(wallet, destination);
+      await whileSubmitUnreachable(
+        page,
+        async () => {
+          await confirmButton(page).click();
+          await expect(page.getByTestId('passkey-send-confirmed-error')).toContainText(
+            'The payment may have been sent.',
+            {
+              timeout: 90_000,
+            },
+          );
+        },
+        ENV,
+      );
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expectSent(page);
+      expect(confirmations()).toBe(1);
+
+      // wallet-api queued the payment but its answer is lost: Try again gets wallet-api's answer of the queued payment;
+      // the confirmation is used up already, and no second ceremony is asked.
+      await reviewPayment(wallet, destination);
+      let lost = true;
+      const loseAnswers = async (route: Route) => {
+        if (!lost) return route.continue();
+        await route.fetch();
+        await route.abort('failed');
+      };
+      await page.route(isSubmit, loseAnswers);
+      await confirmButton(page).click();
+      await expect(page.getByTestId('passkey-send-confirmed-error')).toContainText('The payment may have been sent.', {
+        timeout: 120_000,
+      });
+      lost = false;
+      await page.unroute(isSubmit, loseAnswers);
+      expect(await liveConfirmations(wallet.accountId)).toBe(0);
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await expectSent(page);
+      expect(confirmations()).toBe(2);
+      await expectNoPasswordPrompt(page);
+      const rows = await waitFor(
+        'both payments',
+        () => outbox(wallet.accountId),
+        (found) => found.length === 2 && found.every((row) => row.status === 'broadcast'),
+      );
+      expect(new Set(rows.map((row) => row.txid)).size).toBe(2);
+    });
+
+    test(`${kind}: cancelling a payment is confirmed with the passkey; a cancelled or failed confirmation sends nothing`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm cancel ${kind}`);
+      await reviewPayment(wallet, await receiverAddress());
+      await confirmButton(page).click();
+      await expectSent(page);
+      const [payment] = await waitFor(
+        'the payment to be broadcast',
+        () => outbox(wallet.accountId),
+        (rows) => rows[0]?.status === 'broadcast',
+      );
+      const confirmations = countPaymentConfirmations(page);
+
+      const openCancel = async () => {
+        const row = page
+          .getByTestId('passkey-outgoing')
+          .getByRole('button')
+          .filter({ hasText: 'Sent, waiting for confirmation' });
+        await reloadUntilShown(page, row);
+        await row.click();
+        const cancel = page.getByRole('button', { name: 'Cancel payment' });
+        await expect(cancel).toBeVisible({ timeout: 90_000 });
+        await cancel.click();
+        const review = page.getByTestId('passkey-cancel-payment');
+        await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+        return review;
+      };
+      const closeReview = async () => {
+        await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Close' }).click();
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await expectDesk(page);
+      };
+
+      // Cancelled confirmation: no replacement, the prepared one is released.
+      let review = await openCancel();
+      await wallet.device.setUserVerified(false);
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(review.getByRole('alert')).toHaveText(CANCELLED, { timeout: 60_000 });
+      await wallet.device.setUserVerified(true);
+      expect((await outbox(wallet.accountId)).map((row) => row.txid)).toEqual([payment.txid]);
+      await waitFor(
+        'the prepared cancellation to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+      await closeReview();
+
+      // Failed on wallet-api's side: no replacement, released.
+      review = await openCancel();
+      await wallet.device.setBadUserVerification(true);
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(review.getByRole('alert')).toContainText('Nothing was sent', { timeout: 60_000 });
+      await wallet.device.setBadUserVerification(false);
+      expect((await outbox(wallet.accountId)).map((row) => row.txid)).toEqual([payment.txid]);
+      await waitFor(
+        'the prepared cancellation to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+      await closeReview();
+
+      // Confirmed: the replacement is sent.
+      review = await openCancel();
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
+        timeout: 60_000,
+      });
+      await expectNoPasswordPrompt(page);
+      const rows = await waitFor(
+        'the replacement to be broadcast',
+        () => outbox(wallet.accountId),
+        (found) => found.some((row) => row.replaces_txid === payment.txid && row.status === 'broadcast'),
+      );
+      expect(rows.filter((row) => row.replaces_txid === payment.txid)).toHaveLength(1);
+      expect(confirmations()).toBe(3);
+    });
+
+    test(`${kind}: a sale to DFX is confirmed with the passkey; a cancelled or failed confirmation sends nothing`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      const wallet = await fundedWallet(page, kind, `E2E confirm sell ${kind}`);
+      const confirmations = countPaymentConfirmations(page);
+
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+      const deposit = await seedRegtestDeposit();
+      await makeTradeReady(page, wallet.address);
+      const sell = walletPage(page, 'Sell');
+      await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+      const complete = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
+
+      // Cancelled, then failed on wallet-api's side: nothing goes to the deposit address, each payment is released.
+      await wallet.device.setUserVerified(false);
+      await complete.click();
+      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 90_000 });
+      await wallet.device.setUserVerified(true);
+      expect(await outbox(wallet.accountId)).toEqual([]);
+      await waitFor(
+        'the prepared sale to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+
+      await page.reload();
+      await loginWallet(page).catch(() => undefined);
+      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+      await wallet.device.setBadUserVerification(true);
+      await walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await expect(page.getByText(/Nothing was sent/).first()).toBeVisible({ timeout: 90_000 });
+      await wallet.device.setBadUserVerification(false);
+      expect(await outbox(wallet.accountId)).toEqual([]);
+      await waitFor(
+        'the prepared sale to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+
+      // Confirmed: the wallet pays the deposit address.
+      await page.reload();
+      await loginWallet(page).catch(() => undefined);
+      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+      await walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
+      await expectNoPasswordPrompt(page);
+      const [sent] = await waitFor(
+        'the sale to be broadcast',
+        () => outbox(wallet.accountId),
+        (rows) => rows[0]?.status === 'broadcast',
+      );
+      expect(sent.destination).toBe(deposit);
+      expect(await mempoolTxids()).toContain(sent.txid);
+      await mineBlocks(1);
+      await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
+      expect(confirmations()).toBe(3);
+    });
+  }
+
+  test('with wallet-api’s switch off (STG), the app confirms on the device alone and sends no confirmation', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    const stg = await walletApiGetStg();
+    expect(stg.features?.transactionPasskeyConfirmation).toBe(false);
+    const wallet = await fundedWallet(page, 'prf', 'E2E confirm STG', 'stg');
+    const begins: number[] = [];
+    page.on('response', (response) => {
+      if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(response.url()).pathname)) begins.push(response.status());
+    });
+    const destination = await receiverAddress();
+
+    // A cancelled device ceremony stops the payment as well.
+    await reviewPayment(wallet, destination);
+    await wallet.device.setUserVerified(false);
+    await confirmButton(page).click();
+    await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
+    await wallet.device.setUserVerified(true);
+    expect(begins).toEqual([403]);
+
+    // Confirmed on the device: the payment goes out, its submit carries no confirmation.
+    await page.getByRole('button', { name: 'Back' }).first().click();
+    await reviewPayment(wallet, destination);
+    const submitted = await changeNextSubmit(page, (body) => body);
+    await confirmButton(page).click();
+    await expectSent(page);
+    expect(begins).toEqual([403, 403]);
+    expect(submitted.sent()).not.toHaveProperty('confirmation');
+  });
+});
+
+/** GET /v1/wallet/config of wallet-api in STG, through the STG app host's API, as the STG build reads it. */
+async function walletApiGetStg(): Promise<{ features?: Record<string, boolean> }> {
+  const response = await fetch(
+    `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
+  );
+  return (await response.json()) as { features?: Record<string, boolean> };
+}
+
+/**
+ * The confirmation of a payment of another account: a second wallet in a browser context of its own reviews a payment,
+ * confirms it with its own passkey, and its submit is stopped before it reaches wallet-api.
+ */
+async function confirmationOfAnotherAccount(browser: Browser, destination: string): Promise<unknown> {
+  const context = await browser.newContext();
+  const other = await context.newPage();
+  try {
+    const wallet = await fundedWallet(other, 'prf', 'E2E confirm other account');
+    await reviewPayment(wallet, destination);
+    const captured = await captureConfirmation(other);
+    await confirmButton(other).click();
+    await expect.poll(() => captured(), { timeout: 60_000 }).toBeDefined();
+    return captured();
+  } finally {
+    await context.close();
+  }
+}
+
+/** An unused BitcoinRegtest deposit of the DFX API (as passkey-wallet.spec.ts plants it for a sale). */
+async function seedRegtestDeposit(): Promise<string> {
+  await queryRows(
+    `DELETE FROM deposit d WHERE d.blockchains = 'BitcoinRegtest'
+     AND NOT EXISTS (SELECT 1 FROM deposit_route r WHERE r."depositId" = d.id)`,
+  );
+  const address = await receiverAddress();
+  const [row] = await queryRows<{ id: number }>(
+    `INSERT INTO deposit (address, blockchains, created, updated) VALUES ($1, 'BitcoinRegtest', NOW(), NOW()) RETURNING id`,
+    [address],
+  );
+  trackRow('deposit', row.id);
+  return address;
+}
+
+/** The wallet's DFX account ready to trade (as passkey-wallet.spec.ts makes it), then a reload and the passkey sign-in. */
+async function makeTradeReady(page: Page, address: string): Promise<void> {
+  const user = await waitForRow<{ id: number; userDataId: number }>(
+    `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+    [address],
+    30000,
+  );
+  trackRow('user_data', user.userDataId);
+  await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+  await ensurePersonalDataComplete(user.userDataId, {});
+  const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+  expect(jwt).toBeTruthy();
+  await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet confirm BA' });
+  await page.reload();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Log in' }).click();
+}

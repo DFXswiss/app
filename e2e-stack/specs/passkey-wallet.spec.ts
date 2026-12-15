@@ -95,7 +95,10 @@ import {
   receiverAddress,
   spendAccountElsewhere,
 } from './fixtures/regtest';
+import { testSwitch } from './fixtures/feature-switches';
 import {
+  countPaymentConfirmations,
+  whileSubmitUnreachable,
   outgoingTransactions,
   registeredAddresses,
   waitFor,
@@ -541,9 +544,11 @@ test.describe('Passkey wallet with wallet-api', () => {
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
 
-    // The payment is prepared; wallet-api goes away before the signed payment reaches it. front-api answers 503, so
-    // nobody can tell whether it was sent: the page says so and offers to submit this same payment again.
-    await whileWalletApiUnreachable(async () => {
+    // The payment is prepared and confirmed with the passkey (switch walletPasskeyPerTransaction, on in test.json and in
+    // wallet-api's loc environment); wallet-api goes away the moment the signed payment is submitted. front-api answers
+    // 503, so nobody can tell whether it was sent: the page says so and offers to submit this same payment again.
+    const confirmations = countPaymentConfirmations(page);
+    await whileSubmitUnreachable(page, async () => {
       await review.getByRole('button', { name: 'Confirm and send' }).click();
       const failed = page.getByTestId('passkey-send-confirmed-error');
       await expect(failed).toContainText('The payment may have been sent.', { timeout: 90_000 });
@@ -551,7 +556,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     });
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
 
-    // wallet-api is back: Try again submits the signed payment again, never a new one.
+    // wallet-api is back: Try again submits the signed payment again, never a new one, and asks the passkey no second
+    // time (the confirmation of the payment goes with it again).
     await review.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText('Payment sent', {
       timeout: 60_000,
@@ -564,6 +570,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ amount: '15000', destination });
     expect(await mempoolTxids()).toContain(sent[0].txid);
+    expect(confirmations()).toBe(testSwitch('walletPasskeyPerTransaction') ? 1 : 0);
   });
 
   test('a payment whose coins were spent elsewhere is refused by the Bitcoin network, after signing and later', async ({

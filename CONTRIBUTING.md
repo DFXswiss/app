@@ -530,6 +530,26 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `LastCredential`, and the sheet then shows the warning with the button to the recovery words, asks again, and the
   confirmed block sends `confirmLast`. `src/__tests__/passkey-desk.test.tsx` tests both positions, the refusal while
   the switch is off included.
+- `walletPasskeyPerTransaction` (the owner's order of 2026-12-15: every transaction is confirmed with the passkey; see
+  [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a password wallet):
+  while it is on, every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`, which
+  `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk or
+  from an imported wallet, a sale to DFX and the replacement that cancels a payment. The gate asks wallet-api for a
+  challenge bound to that prepared payment (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`,
+  wallet-api switch `transactionPasskeyConfirmation`), runs the ceremony of the session's passkey and hands the
+  assertion to the submit. A cancelled or failed ceremony signs nothing, the package releases the prepared payment and
+  the page shows "Not confirmed with your passkey. Nothing was sent." or "Your passkey could not confirm this. Nothing
+  was sent. Please try again."; a retry of a payment signed already sends the same confirmation again and asks no
+  second ceremony. The four positions with wallet-api's switch: both on, wallet-api checks the confirmation before it
+  queues the payment; the app's on and wallet-api's off, wallet-api answers the begin with 403 `WalletFeatureDisabled`
+  and the gate confirms with a ceremony of this device alone (one refused request more per payment, nothing more at
+  submit); the app's off and wallet-api's on, the app signs without a ceremony and wallet-api refuses the submit with
+  403 `TransactionConfirmationRequired` ("Please confirm this payment with your passkey. Nothing was sent."), so
+  wallet-api's switch is switched on in an environment only where this one is on; both off, nothing changes and no
+  request is added. It has no route and no menu entry; `src/__tests__/wallet-client.test.ts`,
+  `src/__tests__/passkey-transaction-gate.test.ts`, `src/__tests__/passkey-payment.test.ts` and
+  `src/__tests__/passkey-cancel-payment.test.tsx` test both positions, and
+  `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness.
 - `optionalMails`: the Emails section of `/settings` is not rendered when it is off, so nothing calls
   `/v1/mailPreference`, and `src/__tests__/settings-danger-zone.test.tsx` tests both positions.
 - `complianceOrganizationEdit`: when it is off, the Organization Data section of the compliance dossier stays read
@@ -1764,6 +1784,15 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 5. Allowed differences are only those of the factor itself: registering as a password account, setting, entering and
    changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
    the passkey prompt. Any other difference needs a decision of the owner, written into this section.
+
+   Decision of the owner of 2026-12-15, in his words: "wenn ich eine transaktion mache, will ich immer mit passkey
+   bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen" (every transaction is confirmed with the
+   passkey; for a passkey without PRF the passkey alone is enough). So the passkey confirmation of a transaction (switch
+   `walletPasskeyPerTransaction`, `passkey-transaction-gate.ts`) is the same passkey ceremony for a password account as
+   for a PRF account: a password account does not enter its password for it while the wallet is open. This differs from
+   item 2 ("Where a PRF account confirms with its passkey, a password account enters its password") for this
+   confirmation only; the ceremony opens no secret, asks no PRF output, and a password account's texts name its passkey
+   because the passkey is the factor here.
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
