@@ -316,7 +316,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
-  the group "Advanced", which then holds no entry and is not shown either) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+  the group Export, which keeps the recovery phrase) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
@@ -604,11 +604,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
-- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
-  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
-  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
-  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
-  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
+  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
+  visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
+  (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security and Help
+  are open groups with plain headings and there is no Support row. In both positions Display and Wallets stay open,
+  Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
+  closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
+  the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
