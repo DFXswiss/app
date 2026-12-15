@@ -2743,9 +2743,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`,
-  none of which checks anything about the worker. A green run does not prove the update from one build to the next or
-  the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
-  browser.
+  none of which checks anything about the worker, and for `offline-start.spec.ts`, whose case on the DEV build only
+  waits until the worker controls the page before its reload while offline. A green run does not prove the update
+  from one build to the next or the removal of the worker by a build with `pwaAppShell` off; the unit tests of
+  `src/pwa/` cover those paths without a browser.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
   harness builds only the test switch set `test.json`, where the switch is on; the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
