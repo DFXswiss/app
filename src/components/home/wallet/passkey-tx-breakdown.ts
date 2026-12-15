@@ -1,6 +1,7 @@
 import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
+import { isCancellationRow, type ChildState, type SpeedUpView } from './passkey-speed-up-state';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -26,7 +27,7 @@ export interface TxAmounts {
 // is not more than the fee.
 export function txAmounts(row: PasskeyBitcoinHistoryRow, payment?: WalletBitcoinOutgoing): TxAmounts | undefined {
   if (row.direction !== 'outgoing') return undefined;
-  if (payment && !payment.replacesTxid) {
+  if (payment && !isCancellationRow(payment)) {
     return { amount: payment.amount, fee: payment.fee, total: payment.amount + payment.fee };
   }
   if (typeof row.fee !== 'number') return undefined;
@@ -45,7 +46,7 @@ export interface TxRecipient {
 // history row without an outbox row (older than the outbox keeps) names none, and a cancelling replacement pays only the
 // wallet itself; both show no recipient.
 export function txRecipients(row: PasskeyBitcoinHistoryRow, payment?: WalletBitcoinOutgoing): TxRecipient[] {
-  if (row.direction !== 'outgoing' || !payment || payment.replacesTxid || !payment.destination) return [];
+  if (row.direction !== 'outgoing' || !payment || isCancellationRow(payment) || !payment.destination) return [];
   return [{ address: payment.destination, amount: payment.amount }];
 }
 
@@ -119,9 +120,9 @@ export function cancelPair(
   let replacement: WalletBitcoinOutgoing | undefined;
   let cancellation: Pick<WalletBitcoinCancellation, 'txid' | 'state' | 'fee' | 'refund'>;
   let originalTxid: string;
-  if (payment.replacesTxid) {
+  if (isCancellationRow(payment)) {
     replacement = payment;
-    originalTxid = payment.replacesTxid;
+    originalTxid = payment.replacesTxid as string;
     original = payments.find((candidate) => candidate.txid === originalTxid);
     cancellation =
       original?.cancellation?.txid === payment.txid
@@ -152,5 +153,71 @@ export function cancelPair(
     },
     // Only a cancellation that waits or is in a block pays anything back; a refused one or one the payment beat does not.
     refund: state === 'pending' || state === 'cancelled' ? cancellation.refund : undefined,
+  };
+}
+
+// Switch walletBitcoinSpeedUp: the two transactions of a payment with a speed-up (speedUpOf), or of an incoming payment
+// with the child that pays for it (childOf), as the page shows them, one card each.
+export const REPLACED_BY_FASTER = 'Replaced by the faster transaction';
+
+export interface TxPair {
+  original: CancelTx;
+  replacement: CancelTx;
+}
+
+const SPEED_UP_ORIGINAL_STATUS: Record<SpeedUpView['state'], string> = {
+  pending: 'Unconfirmed',
+  spedUp: REPLACED_BY_FASTER,
+  confirmedFirst: OUTGOING_TITLES.confirmed,
+  failed: 'Unconfirmed',
+};
+
+const SPEED_UP_REPLACEMENT_STATUS: Record<SpeedUpView['state'], string> = {
+  pending: 'Unconfirmed',
+  spedUp: OUTGOING_TITLES.confirmed,
+  confirmedFirst: OUTGOING_TITLES.failed,
+  failed: OUTGOING_TITLES.rejected,
+};
+
+export function speedUpPair(view: SpeedUpView): TxPair {
+  return {
+    original: {
+      txid: view.original.txid,
+      fee: view.original.fee,
+      status: SPEED_UP_ORIGINAL_STATUS[view.state],
+      sent: sentAt(view.original),
+    },
+    replacement: {
+      txid: view.replacement.txid,
+      fee: view.replacement.fee,
+      status: SPEED_UP_REPLACEMENT_STATUS[view.state],
+      sent: sentAt(view.replacement),
+    },
+  };
+}
+
+const CHILD_STATUS: Record<ChildState, string> = {
+  pending: 'Unconfirmed',
+  confirmed: OUTGOING_TITLES.confirmed,
+  failed: OUTGOING_TITLES.rejected,
+};
+
+// The incoming payment (the sender's fee is not this wallet's, so none is shown) and the child that pays for it.
+export function childPair(
+  parent: PasskeyBitcoinHistoryRow,
+  child: { state: ChildState; child: WalletBitcoinOutgoing },
+): TxPair {
+  return {
+    original: {
+      txid: parent.txid,
+      status: parent.confirmed ? OUTGOING_TITLES.confirmed : 'Unconfirmed',
+      sent: typeof parent.time === 'number' ? parent.time : null,
+    },
+    replacement: {
+      txid: child.child.txid,
+      fee: child.child.fee,
+      status: CHILD_STATUS[child.state],
+      sent: sentAt(child.child),
+    },
   };
 }

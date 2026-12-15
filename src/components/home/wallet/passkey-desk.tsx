@@ -35,7 +35,7 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import PasskeyOutgoing, { outgoingOfHistoryRow } from './passkey-outgoing';
+import PasskeyOutgoing, { outgoingOfHistoryRow, pendingBitcoinRow } from './passkey-outgoing';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -1581,7 +1581,13 @@ export default function PasskeyDesk({
             entry?.chainTxIds?.map((chain) => chain.txId),
           )
         : undefined;
-    const page = payment ? txPageId(payment, opaqueIds) : undefined;
+    // Switch walletBitcoinSpeedUp: a pending incoming or self entry opens its Bitcoin page too (Speed up is there).
+    const pending =
+      !payment && entry !== undefined && businessPending(entry.state)
+        ? pendingBitcoinRow(account?.history ?? [], entry.chainTxIds?.map((chain) => chain.txId) ?? [])
+        : undefined;
+    const handed = payment ?? pending;
+    const page = handed ? txPageId(handed, opaqueIds) : undefined;
     if (page) openPayment(page);
     else navigate(walletTxPath(id));
   };

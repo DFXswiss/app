@@ -1,0 +1,152 @@
+import type { WalletBitcoinOutgoing, WalletBitcoinSpeedUpState } from '@dfx.swiss/core';
+import { FeatureFlags } from '../../../config/feature-flags';
+import {
+  PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
+  PASSKEY_ERROR_UNCONFIRMED_CHAIN,
+} from './passkey-error-text';
+
+// Speed up an unconfirmed transaction of the passkey wallet (switch walletBitcoinSpeedUp, wallet-api `bitcoinSpeedUp`,
+// DFXswiss/wallet-api#172): what the account answer says about it, read without any state of this app. With the switch
+// off every function here answers as if wallet-api had sent nothing of the speed-up, so nothing existing changes.
+
+export const SPEED_UP = 'Speed up';
+export const SPEEDING_UP_TITLE = 'Speeding up…';
+export const SPED_UP_TX = 'Faster transaction';
+export const INCOMING_TX = 'Incoming transaction';
+export const CONFIRMED_WITHOUT_SPEED_UP = 'Confirmed, without the speed-up';
+
+// The state of the newest speed-up of a payment, from its outbox rows: `pending` (a faster version is on its way),
+// `spedUp` (a faster version is in a block), `confirmedFirst` (the payment itself is in a block, so the faster one never
+// will be) and `failed` (the node refused the faster version; the payment still waits).
+export type SpeedUpState = 'pending' | 'spedUp' | 'confirmedFirst' | 'failed';
+
+export const SPEED_UP_TEXTS: Record<SpeedUpState, string> = {
+  pending: 'A faster version of this payment is being sent. It waits for confirmation.',
+  spedUp: 'This payment was confirmed with the higher network fee.',
+  confirmedFirst: 'This payment was confirmed before its faster version. It was confirmed without the speed-up.',
+  failed: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
+};
+
+// The state of a child that pays for an incoming transaction (child pays for parent).
+export type ChildState = 'pending' | 'confirmed' | 'failed';
+
+export const CHILD_TEXTS: Record<ChildState, string> = {
+  pending: 'A transaction that speeds up this payment is being sent. It waits for confirmation.',
+  confirmed: 'This payment was confirmed together with the transaction that sped it up.',
+  failed: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
+};
+
+// Why wallet-api says a transaction cannot be sped up (`speedUp.reason`), where a sentence helps the customer: the page
+// shows it instead of the button. Every other reason shows nothing (already confirmed, a cancellation on its way, a
+// payment still being sent, a transaction the wallet did not send, and the like): the page says enough already.
+export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
+  SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  InsufficientFunds: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
+  PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  PaymentSpentOnward: PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+};
+
+type Row = Pick<WalletBitcoinOutgoing, 'replacesTxid' | 'replacementKind' | 'parentTxid'>;
+
+// A replacement that speeds its payment up: still a payment to the recipient, never a payment to the wallet itself.
+export function isSpeedUpRow(row: Row): boolean {
+  return FeatureFlags.walletBitcoinSpeedUp && Boolean(row.replacesTxid) && row.replacementKind === 'speedUp';
+}
+
+// A replacement that cancels its payment (today's behaviour): every replacement but a speed-up.
+export function isCancellationRow(row: Row): boolean {
+  return Boolean(row.replacesTxid) && !isSpeedUpRow(row);
+}
+
+// A child that pays for an incoming transaction: one transfer to the wallet itself that costs its fee.
+export function isChildRow(row: Row): boolean {
+  return FeatureFlags.walletBitcoinSpeedUp && !row.replacesTxid && typeof row.parentTxid === 'string' && row.parentTxid !== '';
+}
+
+// Whether the page offers Speed up for a row: the switch, and wallet-api's answer that it is possible now.
+export function offersSpeedUp(state: WalletBitcoinSpeedUpState | undefined): boolean {
+  return FeatureFlags.walletBitcoinSpeedUp && state?.possible === true;
+}
+
+// The sentence the page shows instead of Speed up, or undefined (see SPEED_UP_REASON_TEXTS).
+export function speedUpReasonText(state: WalletBitcoinSpeedUpState | undefined): string | undefined {
+  if (!FeatureFlags.walletBitcoinSpeedUp || state === undefined || state.possible || !state.reason) return undefined;
+  return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, state.reason)
+    ? SPEED_UP_REASON_TEXTS[state.reason]
+    : undefined;
+}
+
+const OPEN: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
+const REFUSED: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed'];
+
+function newest(rows: WalletBitcoinOutgoing[]): WalletBitcoinOutgoing {
+  return rows.reduce((latest, row) => (Date.parse(row.createdAt) > Date.parse(latest.createdAt) ? row : latest));
+}
+
+// The payment a row stands for: a speed-up stands for the payment it speeds up (one entry), every other row for itself.
+export function paymentOfRow(
+  row: WalletBitcoinOutgoing | undefined,
+  payments: WalletBitcoinOutgoing[],
+): WalletBitcoinOutgoing | undefined {
+  if (!row || !isSpeedUpRow(row)) return row;
+  return payments.find((candidate) => candidate.txid === row.replacesTxid && !candidate.replacesTxid) ?? row;
+}
+
+export interface SpeedUpView {
+  state: SpeedUpState;
+  original: WalletBitcoinOutgoing;
+  // The faster version shown: the one in a block, else the newest.
+  replacement: WalletBitcoinOutgoing;
+}
+
+// The speed-up of a payment from the outbox rows of one answer, or undefined for a payment without one. `confirmedTxid`
+// is the txid of a chain row in a block the page shows: wallet-api updates its chain view and its outbox in separate
+// jobs, so a chain row in a block decides which version won while the outbox still waits.
+export function speedUpOf(
+  payment: WalletBitcoinOutgoing | undefined,
+  payments: WalletBitcoinOutgoing[],
+  confirmedTxid?: string,
+): SpeedUpView | undefined {
+  if (!payment || payment.replacesTxid) return undefined;
+  const speedUps = payments.filter((row) => isSpeedUpRow(row) && row.replacesTxid === payment.txid);
+  if (speedUps.length === 0) return undefined;
+  const inBlock =
+    speedUps.find((row) => row.status === 'confirmed') ?? speedUps.find((row) => row.txid === confirmedTxid);
+  if (inBlock) return { state: 'spedUp', original: payment, replacement: inBlock };
+  const latest = newest(speedUps);
+  if (payment.status === 'confirmed' || confirmedTxid === payment.txid) {
+    return { state: 'confirmedFirst', original: payment, replacement: latest };
+  }
+  return { state: OPEN.includes(latest.status) ? 'pending' : 'failed', original: payment, replacement: latest };
+}
+
+// The newest child that pays for the incoming transaction `parentTxid`, with its state; undefined without one.
+export function childOf(
+  parentTxid: string,
+  payments: WalletBitcoinOutgoing[],
+): { state: ChildState; child: WalletBitcoinOutgoing } | undefined {
+  const children = payments.filter((row) => isChildRow(row) && row.parentTxid === parentTxid);
+  if (children.length === 0) return undefined;
+  const child = newest(children);
+  const state: ChildState =
+    child.status === 'confirmed' ? 'confirmed' : REFUSED.includes(child.status) ? 'failed' : 'pending';
+  return { state, child };
+}
+
+// Whether a payment of Outgoing payments has a faster version on its way: wallet-api names its live version
+// (`currentTxid`), which is another transaction than the payment while a speed-up is queued or broadcast.
+export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
+  return (
+    FeatureFlags.walletBitcoinSpeedUp &&
+    typeof row.currentTxid === 'string' &&
+    row.currentTxid !== row.txid &&
+    OPEN.includes(row.status)
+  );
+}

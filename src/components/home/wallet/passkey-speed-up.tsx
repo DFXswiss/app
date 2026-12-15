@@ -1,0 +1,597 @@
+import { walletApiRefusal, type WalletBitcoinFees } from '@dfx.swiss/core';
+import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
+import { useEffect, useId, useRef, useState } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
+import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
+import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { formatFiatValue, reviewFiat } from './passkey-fiat-value';
+import { holdWalletLock } from './passkey-guard';
+import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { getOpenPasskey } from './passkey-session';
+import {
+  applicableCustomFeeRate,
+  CUSTOM_APPLY_HINT,
+  CUSTOM_FEE_RANGE_ERROR,
+  customFeeEntry,
+  feeRateText,
+  HIGH_FEE_CONFIRM,
+  HIGH_FEE_RATE_TEXT,
+  HIGH_FEE_SHARE_TEXT,
+  HIGH_FEE_TITLE,
+  highFeeReasons,
+  sendableFeeRate,
+} from './passkey-transfer';
+import { TEST_VALUE_HINT } from './passkey-wallet-card';
+import { createWalletClient } from './wallet-client';
+
+export const SPEED_UP_TITLE_OUTGOING = 'Speed up this payment?';
+export const SPEED_UP_TITLE_INCOMING = 'Speed up this incoming payment?';
+export const SPEED_UP_BODY_OUTGOING =
+  'The wallet sends this payment again with a higher network fee, so that it is confirmed sooner. Recipient and amount stay the same. Only one of the two transactions can be confirmed.';
+export const SPEED_UP_BODY_INCOMING =
+  'The wallet sends the incoming amount on to itself with a higher network fee. That fee also pays for the incoming payment, so both are confirmed sooner.';
+// The owner's hint on the incoming review (DFXswiss/app#2016 and DFXswiss/wallet-api#169 made it true).
+export const SPEED_UP_INCOMING_HINT =
+  'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.';
+export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
+export const SPEED_UP_SENDING = 'Sending the speed-up…';
+export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this page.';
+export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again submits this same speed-up again.';
+export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. The transaction is still waiting for confirmation.';
+export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
+export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
+export const SPEED_UP_CONFIRM = 'Speed up';
+export const SPEED_UP_KEEP = 'Keep as it is';
+export const SPEED_UP_RETRY = 'Try again';
+export const SPEED_UP_APPLY = 'Apply';
+export const SPEED_UP_CURRENT_RATE = 'Current fee rate';
+export const SPEED_UP_NEW_RATE = 'New fee rate';
+export const SPEED_UP_ADDITIONAL_FEE = 'Additional network fee';
+export const SPEED_UP_TOTAL_FEE = 'New total network fee';
+export const SPEED_UP_RECIPIENT = 'Recipient';
+export const SPEED_UP_AMOUNT = 'Amount';
+export const SPEED_UP_REMAINING = 'Stays in your wallet';
+export const SPEED_UP_OFFLINE = 'You are offline. Sending, receiving and changes need a connection.';
+
+type Translate = (key: string, values?: Record<string, string | number>) => string;
+
+// The parts of @dfx.swiss/wallet's BitcoinSubmitError this step needs: the speed-up it can submit again.
+type SubmitFailure = {
+  code: 'submit-unknown' | 'submit-refused';
+  prepared: PreparedBitcoinSpeedUp;
+  signed: Parameters<BitcoinSend['submit']>[1];
+  refusal?: { retryable?: boolean };
+};
+
+// wallet-api's refusals that say the shown state of the transaction is old (confirmed meanwhile, replaced by the
+// sender, already spent, cancelled, sped up elsewhere): the page reads wallet-api's answer again, as cancel does.
+export const SPEED_UP_STALE_CODES = [
+  'PaymentNotFound',
+  'PaymentAlreadyConfirmed',
+  'PaymentCancelled',
+  'CancelPending',
+  'PaymentSpentOnward',
+  'PaymentNotReplaceable',
+  'SpeedUpNotPossible',
+  'PaymentSpedUp',
+  'ParentNotFound',
+  'ParentConfirmed',
+  'ParentReplaced',
+  'OutputAlreadySpent',
+];
+
+function submitFailure(error: unknown): SubmitFailure | undefined {
+  const candidate = error as Partial<SubmitFailure> | null;
+  return candidate &&
+    (candidate.code === 'submit-unknown' || candidate.code === 'submit-refused') &&
+    candidate.prepared &&
+    candidate.signed
+    ? (candidate as SubmitFailure)
+    : undefined;
+}
+
+function refusedText(error: unknown): string {
+  const code = passkeyErrorCode(error);
+  if (code === 'PrepareExpired' || code === 'PrepareNotFound') return SPEED_UP_EXPIRED;
+  if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) return passkeyErrorMessage(error);
+  return SPEED_UP_NOT_SENT;
+}
+
+// The display currency of the fiat lines (switch walletFiatValues), as the receipt reads it: the device's choice while
+// walletDataCentral is off, else wallet-api's settings (CHF on any failure).
+export async function speedUpCurrency(): Promise<WalletCurrency> {
+  if (!FeatureFlags.walletDataCentral) return readWalletCurrency();
+  const session = getOpenPasskey();
+  if (!session) return 'CHF';
+  try {
+    const { currency } = await createWalletClient().walletSettings(session);
+    return isWalletCurrency(currency) ? currency : 'CHF';
+  } catch {
+    return 'CHF';
+  }
+}
+
+// The same speed-up as the one shown: the second prepare of the confirmation must pay exactly the shown fee and send
+// the same amount to the same address, with the same amount staying in the wallet. Anything else is shown anew.
+export function sameSpeedUp(next: PreparedBitcoinSpeedUp, shown: PreparedBitcoinSpeedUp): boolean {
+  return (
+    next.direction === shown.direction &&
+    next.prepare.fee === shown.prepare.fee &&
+    next.prepare.destination === shown.prepare.destination &&
+    next.prepare.amount === shown.prepare.amount &&
+    next.prepare.remaining === shown.prepare.remaining
+  );
+}
+
+// The lowest rate a replacement may choose: the rate of the version it replaces plus 0.1 sat/vB (wallet-api answers a
+// lower one with FeeRateTooLow). A child has no such floor.
+export function speedUpRateBounds(
+  prepared: PreparedBitcoinSpeedUp,
+  fees: Pick<WalletBitcoinFees, 'custom'> | undefined,
+): { min: number; max: number } {
+  const limits = prepared.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
+  if (prepared.direction !== 'outgoing') return limits;
+  const floor = (Math.round(prepared.prepare.currentFeeRate * 10) + 1) / 10;
+  return { min: Math.max(limits.min, floor), max: limits.max };
+}
+
+type Step =
+  | { status: 'preparing' }
+  | { status: 'review'; prepared: PreparedBitcoinSpeedUp; rate: number }
+  | { status: 'sending'; prepared: PreparedBitcoinSpeedUp; rate: number }
+  | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
+  | { status: 'error'; message: string };
+
+interface Context {
+  addresses: string[];
+  fees: WalletBitcoinFees;
+  currency?: WalletCurrency;
+}
+
+// The review of Speed up (switch walletBitcoinSpeedUp), opened only by the click on the page's button. It prepares a
+// speed-up at the fast rate (never below what a replacement must pay), which @dfx.swiss/wallet checks on this device,
+// and shows what is paid now, the new rate and fee, the recipient and amount (read from the checked transaction) and
+// what stays in the wallet. A changed rate prepares anew. Speed up signs only through BitcoinSend.speedUp, the
+// confirmation point of sending and cancelling, with the fee shown as maxFee: the shown preview is released, the
+// confirmation prepares again, and only the same speed-up is confirmed, so the device never signs more than shown. The
+// wallet lock is held from the click to the end of the submit. Keep, leaving the page and a closed review release every
+// prepare. A submit without an outcome keeps the signed speed-up and submits that same one again. Nothing is stored.
+export default function PasskeySpeedUp({
+  target,
+  send,
+  t,
+  locale,
+  online,
+  onClose,
+  onSent,
+  onRefused,
+}: {
+  target: BitcoinSpeedUpTarget;
+  send: BitcoinSend;
+  t: Translate;
+  locale: string;
+  online: boolean;
+  onClose: () => void;
+  onSent: () => void;
+  onRefused: () => void;
+}): JSX.Element {
+  const [step, setStep] = useState<Step>({ status: 'preparing' });
+  const [entry, setEntry] = useState('');
+  const [entryError, setEntryError] = useState(false);
+  const [highFeeChecked, setHighFeeChecked] = useState(false);
+  const [note, setNote] = useState<string>();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const highFeeId = useId();
+  const separator = decimalSeparator(locale);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  const onSentRef = useRef(onSent);
+  onSentRef.current = onSent;
+  const onRefusedRef = useRef(onRefused);
+  onRefusedRef.current = onRefused;
+  const alive = useRef(true);
+  const context = useRef<Context>();
+  // The shown preview, released when it is left, replaced or confirmed.
+  const preview = useRef<PreparedBitcoinSpeedUp>();
+  // Counts the prepares, so an answer to an older one is released and not shown.
+  const generation = useRef(0);
+
+  function release(prepareId: string): Promise<void> {
+    return sendRef.current.cancel(prepareId).catch(() => undefined);
+  }
+
+  async function releasePreview(): Promise<void> {
+    const shown = preview.current;
+    preview.current = undefined;
+    if (shown) await release(shown.prepare.prepareId);
+  }
+
+  function failed(error: unknown): void {
+    const code = passkeyErrorCode(error);
+    if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) onRefusedRef.current();
+    const failure = submitFailure(error);
+    if (failure) {
+      setStep({
+        status: 'submit-failed',
+        failure,
+        message: failure.code === 'submit-unknown' ? SPEED_UP_MAY_BE_SENT : refusedText(error),
+        retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
+      });
+      return;
+    }
+    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+  }
+
+  // Prepares the speed-up at `rate` and shows it. `suggested`: the rate is the app's suggestion, so a FeeRateTooLow of
+  // wallet-api prepares once more at the lowest rate it names.
+  async function prepare(rate: number, suggested: boolean): Promise<void> {
+    const ctx = context.current as Context;
+    const run = ++generation.current;
+    setStep({ status: 'preparing' });
+    setEntryError(false);
+    await releasePreview();
+    try {
+      const prepared = await sendRef.current.prepareSpeedUp(target, { feeRateSatPerVb: rate, addresses: ctx.addresses });
+      if (!alive.current || run !== generation.current) {
+        await release(prepared.prepare.prepareId);
+        return;
+      }
+      preview.current = prepared;
+      setEntry(feeRateText(rate, separator));
+      setHighFeeChecked(false);
+      setStep({ status: 'review', prepared, rate });
+    } catch (error) {
+      if (!alive.current || run !== generation.current) return;
+      const refusal = walletApiRefusal(error);
+      if (suggested && refusal?.code === 'FeeRateTooLow' && typeof refusal.min === 'number' && refusal.min > rate) {
+        await prepare(sendableFeeRate(refusal.min), false);
+        return;
+      }
+      failed(error);
+    }
+  }
+
+  useEffect(() => {
+    alive.current = true;
+    (async () => {
+      const [account, fees, currency] = await Promise.all([
+        sendRef.current.receiveAccount(),
+        sendRef.current.fees(),
+        FeatureFlags.walletFiatValues ? speedUpCurrency() : Promise.resolve(undefined),
+      ]);
+      if (!alive.current) return;
+      context.current = {
+        addresses: account.addresses.map((row) => row.address).slice(0, MAX_ADDRESSES),
+        fees,
+        currency,
+      };
+      await prepare(sendableFeeRate(fees.rates.fast), true);
+    })().catch((error: unknown) => {
+      if (alive.current) failed(error);
+    });
+    return () => {
+      alive.current = false;
+      generation.current += 1;
+      // Leaving the page or closing the review releases the shown preview.
+      void releasePreview();
+    };
+  }, [target.direction, target.txid]);
+
+  useEffect(() => {
+    heading.current?.focus();
+  }, [step.status]);
+
+  function keep(): void {
+    generation.current += 1;
+    void releasePreview();
+    onClose();
+  }
+
+  function apply(prepared: PreparedBitcoinSpeedUp): void {
+    const rate = applicableCustomFeeRate(entry, speedUpRateBounds(prepared, context.current?.fees), separator);
+    if (rate === undefined) {
+      setEntryError(true);
+      return;
+    }
+    setNote(undefined);
+    void prepare(rate, false);
+  }
+
+  async function confirm(shown: PreparedBitcoinSpeedUp, rate: number): Promise<void> {
+    // From the click to the end of the submit no lock wipes the key ring (passkey-guard.ts), as for a payment.
+    const hold = holdWalletLock();
+    const ctx = context.current as Context;
+    setStep({ status: 'sending', prepared: shown, rate });
+    setNote(undefined);
+    let changed = false;
+    try {
+      // The shown preview is released first: a child's outputs stay reserved by it otherwise.
+      await releasePreview();
+      await sendRef.current.speedUp(
+        target,
+        (next) => {
+          if (!alive.current) return false;
+          if (sameSpeedUp(next, shown)) return true;
+          changed = true;
+          return false;
+        },
+        { feeRateSatPerVb: rate, addresses: ctx.addresses, maxFee: shown.prepare.fee },
+      );
+      if (alive.current) onSentRef.current();
+    } catch (error) {
+      if (!alive.current) return;
+      if (passkeyErrorCode(error) === 'send-cancelled' && changed) {
+        // Declined on this device because the new prepare is not the shown one (and released): show the new figures.
+        setNote(SPEED_UP_CHANGED);
+        await prepare(rate, false);
+        return;
+      }
+      failed(error);
+    } finally {
+      hold();
+    }
+  }
+
+  async function retry(failure: SubmitFailure): Promise<void> {
+    const hold = holdWalletLock();
+    setStep({ status: 'sending', prepared: failure.prepared, rate: failure.prepared.feeRate });
+    try {
+      await sendRef.current.submit(failure.prepared, failure.signed, {
+        outcomeUnknown: failure.code === 'submit-unknown',
+      });
+      if (alive.current) onSentRef.current();
+    } catch (error) {
+      if (alive.current) failed(error);
+    } finally {
+      hold();
+    }
+  }
+
+  const button =
+    'min-h-[44px] w-full rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50';
+  const shown = step.status === 'review' || step.status === 'sending' ? step : undefined;
+  const outgoing = target.direction === 'outgoing';
+  const title = outgoing ? SPEED_UP_TITLE_OUTGOING : SPEED_UP_TITLE_INCOMING;
+
+  return (
+    <section
+      className="mt-6 rounded-[16px] border border-dfxGray-500 p-4"
+      aria-labelledby="passkey-speed-up-title"
+      data-testid="passkey-speed-up"
+    >
+      <h2 id="passkey-speed-up-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
+        {t(title)}
+      </h2>
+      {note && (
+        <p role="status" className="pt-3 text-dfxGray-800">
+          {t(note)}
+        </p>
+      )}
+      {step.status === 'preparing' && (
+        <p role="status" className="py-3 text-dfxGray-700">
+          {t(SPEED_UP_PREPARING)}
+        </p>
+      )}
+      {(step.status === 'error' || step.status === 'submit-failed') && (
+        <>
+          <p role="alert" className="py-3 text-dfxRed-150">
+            {t(step.message)}
+          </p>
+          <div className="grid gap-2">
+            {step.status === 'submit-failed' && step.retry && (
+              <button
+                type="button"
+                className={`${button} bg-dfxBlue-800 text-white`}
+                onClick={() => void retry(step.failure)}
+              >
+                {t(SPEED_UP_RETRY)}
+              </button>
+            )}
+            <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+              {t('Close')}
+            </button>
+          </div>
+        </>
+      )}
+      {shown && (
+        <SpeedUpFigures
+          prepared={shown.prepared}
+          rate={shown.rate}
+          sending={step.status === 'sending'}
+          online={online}
+          entry={entry}
+          entryError={entryError}
+          highFeeChecked={highFeeChecked}
+          highFeeId={highFeeId}
+          context={context.current}
+          separator={separator}
+          locale={locale}
+          button={button}
+          t={t}
+          onEntry={(value) => {
+            setEntry(customFeeEntry(value));
+            setEntryError(false);
+          }}
+          onApply={() => apply(shown.prepared)}
+          onHighFee={setHighFeeChecked}
+          onConfirm={() => void confirm(shown.prepared, shown.rate)}
+          onKeep={keep}
+        />
+      )}
+    </section>
+  );
+}
+
+function SpeedUpFigures({
+  prepared,
+  rate,
+  sending,
+  online,
+  entry,
+  entryError,
+  highFeeChecked,
+  highFeeId,
+  context,
+  separator,
+  locale,
+  button,
+  t,
+  onEntry,
+  onApply,
+  onHighFee,
+  onConfirm,
+  onKeep,
+}: {
+  prepared: PreparedBitcoinSpeedUp;
+  rate: number;
+  sending: boolean;
+  online: boolean;
+  entry: string;
+  entryError: boolean;
+  highFeeChecked: boolean;
+  highFeeId: string;
+  context?: Context;
+  separator: string;
+  locale: string;
+  button: string;
+  t: Translate;
+  onEntry: (value: string) => void;
+  onApply: () => void;
+  onHighFee: (checked: boolean) => void;
+  onConfirm: () => void;
+  onKeep: () => void;
+}): JSX.Element {
+  const p = prepared.prepare;
+  const outgoing = prepared.direction === 'outgoing';
+  const rateText = (value: number) => t('{{rate}} sat/vB', { rate: feeRateText(value, separator) });
+  // wallet-api's values in the display currency, only while it sent some (switch walletFiatValues): display only.
+  const fiat = FeatureFlags.walletFiatValues && context?.currency ? reviewFiat(p.fiat, context.currency) : undefined;
+  const money = (value: string) => formatFiatValue(value, context?.currency as WalletCurrency, locale);
+  // The recipient and the amount as this device decoded them from the checked transaction.
+  const recipient = outgoing ? prepared.summary.outputs.find((output) => output.address === p.destination) : undefined;
+  const bounds = speedUpRateBounds(prepared, context?.fees);
+  const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
+  const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context?.fees);
+  const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
+  const rows: { label: string; value: string; extra?: string }[] = [
+    { label: SPEED_UP_CURRENT_RATE, value: rateText(p.currentFeeRate) },
+    { label: SPEED_UP_NEW_RATE, value: rateText(p.feeRate) },
+    { label: SPEED_UP_ADDITIONAL_FEE, value: formatBtc(p.additionalFee) },
+    { label: SPEED_UP_TOTAL_FEE, value: formatBtc(p.fee), extra: fiat ? money(fiat.fee) : undefined },
+  ];
+  if (recipient) {
+    rows.push(
+      { label: SPEED_UP_RECIPIENT, value: recipient.address as string },
+      {
+        label: SPEED_UP_AMOUNT,
+        value: formatBtc(recipient.amount.toString()),
+        extra: fiat ? money(fiat.amount) : undefined,
+      },
+    );
+  }
+  rows.push({ label: SPEED_UP_REMAINING, value: formatBtc(p.remaining) });
+
+  return (
+    <>
+      <p className="py-3 text-dfxGray-800">{t(outgoing ? SPEED_UP_BODY_OUTGOING : SPEED_UP_BODY_INCOMING)}</p>
+      {!outgoing && (
+        <p className="mb-3 rounded-[12px] bg-dfxGray-300 px-3 py-2" data-testid="passkey-speed-up-hint">
+          {t(SPEED_UP_INCOMING_HINT)}
+        </p>
+      )}
+      <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+        {rows.map((row) => (
+          <div
+            key={row.label}
+            className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3 last:border-b-0"
+          >
+            <dt className="text-dfxGray-800">{t(row.label)}</dt>
+            <dd className="min-w-0 break-all text-right font-semibold">
+              {row.value}
+              {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {fiat?.testValue && <p className="pt-1 text-sm text-dfxGray-800">{t(TEST_VALUE_HINT)}</p>}
+      <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1">
+        <label htmlFor="passkey-speed-up-rate" className="col-span-2 text-sm text-dfxGray-800">
+          {t('Fee rate (sat/vB)')}
+        </label>
+        <input
+          id="passkey-speed-up-rate"
+          inputMode="decimal"
+          className="min-h-[44px] rounded-lg border border-dfxGray-500 px-3"
+          value={entry}
+          disabled={sending}
+          aria-invalid={entryError}
+          onChange={(event) => onEntry(event.target.value)}
+        />
+        <button
+          type="button"
+          className={`${button} w-auto border border-dfxGray-500`}
+          disabled={sending}
+          onClick={onApply}
+        >
+          {t(SPEED_UP_APPLY)}
+        </button>
+        <p className="col-span-2 text-sm text-dfxGray-800">
+          {t('{{min}} to {{max}} sat/vB', {
+            min: feeRateText(bounds.min, separator),
+            max: feeRateText(bounds.max, separator),
+          })}
+        </p>
+        {entryError && (
+          <p role="alert" className="col-span-2 text-sm text-dfxRed-150">
+            {t(CUSTOM_FEE_RANGE_ERROR, {
+              min: feeRateText(bounds.min, separator),
+              max: feeRateText(bounds.max, separator),
+            })}
+          </p>
+        )}
+        {!entryError && !applied && <p className="col-span-2 text-sm text-dfxGray-800">{t(CUSTOM_APPLY_HINT)}</p>}
+      </div>
+      {highFee.length > 0 && (
+        <div className="mt-3 rounded-[12px] bg-dfxGray-300 px-3 py-2" data-testid="passkey-speed-up-high-fee">
+          <strong className="block">{t(HIGH_FEE_TITLE)}</strong>
+          {highFee.includes('share') && <p>{t(HIGH_FEE_SHARE_TEXT)}</p>}
+          {highFee.includes('rate') && <p>{t(HIGH_FEE_RATE_TEXT)}</p>}
+          <label htmlFor={highFeeId} className="mt-2 flex items-start gap-2">
+            <input
+              id={highFeeId}
+              type="checkbox"
+              checked={highFeeChecked}
+              disabled={sending}
+              onChange={(event) => onHighFee(event.target.checked)}
+            />
+            <span>{t(HIGH_FEE_CONFIRM)}</span>
+          </label>
+        </div>
+      )}
+      {!online && (
+        <p role="status" className="pt-3 text-dfxGray-800">
+          {t(SPEED_UP_OFFLINE)}
+        </p>
+      )}
+      {sending ? (
+        <p role="status" className="py-3 text-dfxGray-700">
+          {t(SPEED_UP_SENDING)}
+        </p>
+      ) : (
+        <div className="mt-4 grid gap-2">
+          <button
+            type="button"
+            className={`${button} bg-dfxBlue-800 text-white`}
+            disabled={blocked}
+            onClick={onConfirm}
+          >
+            {t(SPEED_UP_CONFIRM)}
+          </button>
+          <button type="button" className={`${button} border border-dfxGray-500`} onClick={onKeep}>
+            {t(SPEED_UP_KEEP)}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}

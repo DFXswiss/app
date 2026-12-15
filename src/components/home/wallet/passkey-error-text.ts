@@ -90,6 +90,22 @@ export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
+// Speed up (feature walletBitcoinSpeedUp, wallet-api bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
+// of a speed-up and the device's own check (DFXswiss/packages#350).
+export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction can no longer be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_CONFIRMED = 'This transaction is already confirmed. It does not need to be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW =
+  'The new fee rate must be higher than the current one. Choose a higher fee rate.';
+export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS = 'Your balance is not enough for the higher network fee.';
+export const PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED =
+  'The sender replaced this transaction. It can no longer be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
+  'The amount of this transaction was already sent on. It can no longer be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL = 'This incoming amount is too small to pay for a faster confirmation.';
+export const PASSKEY_ERROR_SPEED_UP_RATE_PAID = 'This transaction already pays this fee rate.';
+export const PASSKEY_ERROR_SPEED_UP_SPED_UP = 'A faster version of this transaction was already confirmed.';
+export const PASSKEY_ERROR_SPEED_UP_MISMATCH =
+  'The prepared speed-up does not match this transaction. Nothing was signed.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -294,6 +310,25 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350). PaymentSpentOnward means what
+  // PaymentHasDescendants means for a cancellation; ParentIsOutgoingPayment only follows a request of the wrong route,
+  // which this app does not build, so the general sentence shows and the code goes to the diagnostic.
+  SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  PaymentAlreadyConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
+  PaymentSpentOnward: PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  FeeRateTooLow: PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW,
+  SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  ParentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  ParentConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
+  ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  ParentIsOutgoingPayment: null,
+  OutputNotSpendable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
+  AncestryUnknown: PASSKEY_ERROR_SYNCING,
+  ParentFeeSufficient: PASSKEY_ERROR_SPEED_UP_RATE_PAID,
+  PaymentSpedUp: PASSKEY_ERROR_SPEED_UP_SPED_UP,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
@@ -464,6 +499,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // recognition), before anything is sent.
   'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#350: the device's check of a prepared speed-up, before anything is
+  // signed, and an address list of the request that is no list (a mistake of the caller).
+  'speed-up-mismatch': PASSKEY_ERROR_SPEED_UP_MISMATCH,
+  'invalid-addresses': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
