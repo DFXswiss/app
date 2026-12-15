@@ -1329,7 +1329,11 @@ test.describe('Passkey cancel payment', () => {
       fee: 282,
       direction: 'outgoing',
     };
-    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] } });
+    // wallet-api prepares the cancellation, so the review shows Keep payment.
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'ok',
+    });
     const list = page.getByTestId('passkey-outgoing');
     const row = list.getByRole('button', { name: /Sent, waiting for confirmation/ });
     await expect(row).toBeVisible();
@@ -1345,6 +1349,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // Its pending row in the history opens the same page.
