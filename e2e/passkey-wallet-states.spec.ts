@@ -518,7 +518,11 @@ test.describe('Passkey receive and send states', () => {
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue(String(SEND_AMOUNT));
     await expect(amountFiat).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // walletFiatAmount (test.json): with a price the chip offers the display currency and the others before BTC; the
+    // way back gives the same sats.
+    for (const name of ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']) {
+      await amount.getByRole('button', { name }).click();
+    }
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue(SEND_AMOUNT_BTC);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');

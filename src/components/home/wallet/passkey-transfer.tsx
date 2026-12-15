@@ -34,6 +34,19 @@ import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
 import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
+import {
+  entrySats,
+  entryUnits,
+  exceedsBalance,
+  isFiatUnit,
+  nextEntryUnit,
+  satsToFiat,
+  switchEntryUnit,
+  useBtcPrices,
+  type EntryUnit,
+} from './passkey-fiat-amount';
+import { PASSKEY_ERROR_FUNDS } from './passkey-error-text';
+import type { WalletCurrency } from './passkey-price';
 
 export type ReceiveFamily = 'evm' | 'bitcoin' | 'spark';
 export const RECEIVE_FAMILIES: ReceiveFamily[] = ['evm', 'bitcoin', 'spark'];
@@ -1368,6 +1381,14 @@ export function PasskeySendPanel({
   );
   const [amount, setAmount] = useState(() => (progress === undefined ? '' : inputText(progress.input)));
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
+  // Switch walletFiatAmount (with walletBtcAmount and walletFiatValues): the unit chip also offers the display
+  // currencies. `fiatUnit` is the currency the amount is typed in (`unit` then stays BTC, so review and result show
+  // BTC), `keptSats` the sats a unit switch converted while the field still holds its text, `frozenSats` the sats
+  // Continue asked the review for. Off, none of them is set and the amount step works as before.
+  const fiatAmount = FeatureFlags.walletFiatAmount && btcAmount && fiat !== undefined;
+  const [fiatUnit, setFiatUnit] = useState<WalletCurrency>();
+  const [keptSats, setKeptSats] = useState<{ text: string; sats: string }>();
+  const [frozenSats, setFrozenSats] = useState<string>();
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
   // Switch walletCustomFee: a fourth fee option "Custom" with a field for a rate in sat/vB in steps of 0.1 (0.2, 1.5,
   // 12). `customOpen` is the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry);
@@ -1428,6 +1449,7 @@ export function PasskeySendPanel({
       restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
+      setFiatUnit(undefined);
       setAmount(inputText(progress.input));
       setReview(progress.review);
       setResult(progress.result);
@@ -1437,6 +1459,7 @@ export function PasskeySendPanel({
       restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
+      setFiatUnit(undefined);
       setAmount(inputText(progress.input));
       setReview(progress.review);
       setResult(undefined);
@@ -1464,8 +1487,26 @@ export function PasskeySendPanel({
     };
   }, []);
 
-  const satsAmount = sendMax ? 'max' : amountSats(amount, unit, typed);
-  const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount';
+  // The prices of one bitcoin in the display currencies (switch walletFiatAmount), asked on the amount step only.
+  const prices = useBtcPrices(fiat, fiatAmount && (stage === 'amount' || stage === 'preparing'));
+  const priceOf = (currency: WalletCurrency): string | undefined => prices[currency]?.price;
+  const entryUnit: EntryUnit = fiatUnit ?? unit;
+  const units = fiatAmount
+    ? entryUnits((fiat as SendFiat).currency, (currency) => priceOf(currency) !== undefined)
+    : [];
+  const liveSats = sendMax
+    ? 'max'
+    : fiatAmount
+      ? keptSats !== undefined && keptSats.text === amount
+        ? keptSats.sats
+        : entrySats(amount, entryUnit, fiatUnit && priceOf(fiatUnit), typed)
+      : amountSats(amount, unit, typed);
+  // The sats are fixed when Continue asks for the review: review, a change of the fee and Try again use them, never a
+  // new conversion at a later price.
+  const satsAmount = frozenSats !== undefined && stage !== 'amount' ? frozenSats : liveSats;
+  // With the switch the amount step refuses more than the balance in every unit (wallet-api still decides the rest).
+  const overBalance = fiatAmount && stage === 'amount' && exceedsBalance(liveSats, availableSats);
+  const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount' && !overBalance;
   // The unit is passed along only with the switch on, so a request without it stays as it was.
   const unitInput = btcAmount ? { unit } : {};
 
@@ -1476,6 +1517,16 @@ export function PasskeySendPanel({
   }
 
   function switchUnit(): void {
+    if (fiatAmount) {
+      const to = nextEntryUnit(entryUnit, units);
+      const kept = keptSats !== undefined && keptSats.text === amount ? keptSats.sats : undefined;
+      const switched = switchEntryUnit(amount, entryUnit, to, priceOf, separator, typed, kept);
+      setAmount(switched.text);
+      setKeptSats(switched.sats === undefined ? undefined : { text: switched.text, sats: switched.sats });
+      setFiatUnit(isFiatUnit(to) ? to : undefined);
+      setUnit(isFiatUnit(to) ? 'btc' : to);
+      return;
+    }
     const next: AmountUnit = unit === 'btc' ? 'sats' : 'btc';
     setAmount(switchAmountUnit(amount, unit, next, separator, typed));
     setUnit(next);
@@ -1506,7 +1557,9 @@ export function PasskeySendPanel({
   // amounts wallet-api values is its decision; a refusal shows nothing.
   const amountFiat = useFiatValue(
     fiat,
-    (stage === 'amount' || stage === 'preparing') && satsAmount !== 'max' ? satsAmount : undefined,
+    (stage === 'amount' || stage === 'preparing') && satsAmount !== 'max' && fiatUnit === undefined
+      ? satsAmount
+      : undefined,
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
   // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
@@ -2102,6 +2155,22 @@ export function PasskeySendPanel({
   }
 
   if (stage === 'amount' || stage === 'preparing') {
+    // The chip names the unit and the one it switches to; the two labels of BTC and sats stay as before the switch.
+    const nextUnit: EntryUnit = fiatAmount ? nextEntryUnit(entryUnit, units) : unit === 'btc' ? 'sats' : 'btc';
+    const unitName = (shown: EntryUnit): string => (shown === 'btc' ? 'BTC' : shown === 'sats' ? t('sats') : shown);
+    const unitLabel =
+      entryUnit === 'btc' && nextUnit === 'sats'
+        ? t('BTC, switch to sats')
+        : entryUnit === 'sats' && nextUnit === 'btc'
+          ? t('sats, switch to BTC')
+          : t('{{from}}, switch to {{to}}', { from: unitName(entryUnit), to: unitName(nextUnit) });
+    // A fiat entry shows the BTC it sends, and the balance in that currency.
+    const fiatPrice = fiatUnit ? prices[fiatUnit] : undefined;
+    const enteredBtc =
+      fiatUnit && liveSats !== undefined && liveSats !== 'max' ? btcText(liveSats, separator) : undefined;
+    // Rounded down, so typing the shown balance never exceeds the balance in sats.
+    const availableFiat =
+      fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit), '.', 'down') : undefined;
     return (
       <SendStageFrame
         scrollRef={scrollRef}
@@ -2132,7 +2201,11 @@ export function PasskeySendPanel({
                 type="text"
                 ref={amountInputRef}
                 inputMode={unit === 'btc' ? 'decimal' : 'numeric'}
-                aria-label={t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)')}
+                aria-label={
+                  fiatUnit
+                    ? t('Amount ({{currency}})', { currency: fiatUnit })
+                    : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)')
+                }
                 aria-describedby={feesFailed ? feeHelpId : undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
@@ -2146,11 +2219,11 @@ export function PasskeySendPanel({
               <button
                 type="button"
                 className="passkey-amount-unit absolute right-2 top-1/2 min-h-[44px] min-w-[60px] -translate-y-1/2 rounded-[12px] bg-dfxGray-300 px-3 text-base font-semibold text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800 disabled:text-dfxGray-800"
-                aria-label={t(unit === 'btc' ? 'BTC, switch to sats' : 'sats, switch to BTC')}
+                aria-label={unitLabel}
                 disabled={stage === 'preparing'}
                 onClick={switchUnit}
               >
-                {unit === 'btc' ? 'BTC' : t('sats')}
+                {unitName(entryUnit)}
               </button>
             </div>
           ) : (
@@ -2179,11 +2252,35 @@ export function PasskeySendPanel({
           {amountFiat !== undefined
             ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
             : null}
+          {enteredBtc !== undefined ? (
+            <p
+              className="text-center text-sm leading-[1.43] tabular-nums text-dfxGray-800"
+              data-testid="passkey-amount-btc"
+            >
+              {`${enteredBtc} BTC`}
+              {fiatPrice?.testValue ? (
+                <span className="block" data-testid="passkey-amount-btc-test">
+                  {t(TEST_VALUE_HINT)}
+                </span>
+              ) : null}
+            </p>
+          ) : null}
           {availableSats !== undefined && availableSats !== '' ? (
             <p className="text-sm leading-[1.43] text-dfxGray-800">
-              {unit === 'btc' && btcText(availableSats, separator) !== undefined
-                ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
-                : t('Available {{amount}} sats', { amount: availableSats })}
+              {fiatUnit && availableFiat !== undefined
+                ? t('Available {{amount}}', { amount: formatFiatValue(availableFiat, fiatUnit, locale) })
+                : unit === 'btc' && btcText(availableSats, separator) !== undefined
+                  ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
+                  : t('Available {{amount}} sats', { amount: availableSats })}
+            </p>
+          ) : null}
+          {overBalance ? (
+            <p
+              role="alert"
+              className="text-sm leading-[1.43] text-dfxRed-100"
+              data-testid="passkey-amount-over-balance"
+            >
+              {t(PASSKEY_ERROR_FUNDS)}
             </p>
           ) : null}
         </div>
@@ -2207,7 +2304,10 @@ export function PasskeySendPanel({
             className={`${primary} passkey-amount-continue`}
             disabled={stage === 'preparing' || !canContinue}
             aria-busy={stage === 'preparing' || undefined}
-            onClick={() => void prepareSend(feeRate, satsAmount as string)}
+            onClick={() => {
+              if (fiatAmount) setFrozenSats(satsAmount as string);
+              void prepareSend(feeRate, satsAmount as string);
+            }}
           >
             {t('Continue')}
           </button>

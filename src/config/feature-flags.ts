@@ -33,6 +33,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
   'walletCustomFee', // passkey wallet "Check the payment": a fourth fee option Custom with a sat/vB field (wallet-api customFeeRate)
   'walletBtcAmount', // passkey wallet send: the amount in BTC (default) or sats with a unit switch; off means sats only
+  'walletFiatAmount', // with walletBtcAmount and walletFiatValues: the unit switch also offers CHF, EUR and USD; off means BTC and sats only
   'languageFromAccount', // app language: the visit's lang, else the signed-in DFX account's, else the browser's; nothing stored on the device
   'walletBitcoinCancel', // passkey wallet: Cancel payment of an unconfirmed outgoing payment (wallet-api bitcoinCancel); off means no entry and no request
   'walletSeedImport', // passkey wallet: imported BIP39 seeds (M-03 part B, wallet-api imported-seeds); off means no Settings row, no sheet and no request
