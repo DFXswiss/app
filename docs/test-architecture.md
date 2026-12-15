@@ -1343,7 +1343,24 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
   whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
-  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. Speed up (switch `walletBitcoinSpeedUp`,
+  wallet-api's `bitcoinSpeedUp` of DFXswiss/wallet-api#172, on only in its `dev` environment) runs in
+  `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`,
+  `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` on the DEV build against wallet-api in DEV,
+  each case for a PRF and a password wallet, with the helpers of `e2e-stack/specs/fixtures/mempool.ts` (a slow payment
+  at a chosen rate, the mempool entry and the rate paid, `prioritisetransaction` to make the node refuse a replacement
+  or keep a payment out of a block, the sender's `bumpfee`, a long unconfirmed chain) and the shared steps of
+  `fixtures/speed-up.ts`. Bitcoin Core 31.3 of the harness has a cluster limit (64 transactions, 101 000 vB) and no
+  25-ancestor limit, and full replace-by-fee is on; wallet-api and the device bound a spend by 24 unconfirmed
+  ancestors, so the chain case meets their bound, not the node's. Limits: the race of a payment mined while its
+  speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
+  (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
+  replacement reaches the same state); the off position of the switch is Jest only, because every build of the harness
+  uses the test switch set (`passkey-speed-up-switch.spec.ts` follows the position it finds); the business history of
+  DFX, its receipts and the CoinTracking exports of a sped-up payment are not covered, because the harness's wallet-api
+  holds no DFX transactions for these wallets, so the history cases read the Bitcoin history, the balance and
+  Outgoing payments; a run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of
+  DFXswiss/packages#350. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the

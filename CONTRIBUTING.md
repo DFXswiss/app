@@ -434,11 +434,18 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
 - `walletBitcoinSpeedUp` (Speed up an unconfirmed payment of the passkey wallet, wallet-api `bitcoinSpeedUp`: an
   outgoing payment by a replacement with a higher fee, an incoming one by a child that pays for its parent): when it is
-  on, the payment's transaction page will offer Speed up where wallet-api says a speed-up is possible, for a PRF and a
-  password account alike; when it is off, no Speed up shows anywhere and no request goes to wallet-api's speed-up
-  routes. Until the speed-up screens are built (pull request #2030), the switch gates nothing yet, so both positions
-  behave alike: no entry, no route, no request. Each part of the feature that comes with #2030 reads it through
-  `FeatureFlags` and is tested in both positions there.
+  on, the transaction page offers Speed up where wallet-api says a speed-up is possible (`speedUp.possible`), for a PRF
+  and a password account alike, and shows wallet-api's reason instead where it helps; only the click opens the review,
+  no route, query parameter, history state or stored value does. A replacement wallet-api marks as a speed-up
+  (`replacementKind`) stays the payment to its recipient, a child (`parentTxid`) is one transfer to the wallet itself.
+  When it is off, no Speed up and no reason shows anywhere, no request goes to
+  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/speed-up` or `.../incoming/:txid/speed-up`, and every replacement
+  is shown as a cancellation, as before. `src/__tests__/passkey-speed-up.test.tsx`,
+  `src/__tests__/passkey-speed-up-state.test.ts`, `src/__tests__/passkey-outgoing.test.tsx`,
+  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-tx-breakdown.test.ts` test both positions. The
+  full-stack specs `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`,
+  `passkey-speed-up-incoming.spec.ts`, `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` run with
+  the test switch set (on) and need wallet-api's `bitcoinSpeedUp` (on in its `dev` environment).
 - `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
   session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
   the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
@@ -2897,8 +2904,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts` and
-`passkey-unconfirmed-forward.spec.ts`;
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
+`passkey-unconfirmed-forward.spec.ts` and the five `passkey-speed-up*.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

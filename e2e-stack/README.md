@@ -203,7 +203,8 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-fiat-values.spec.ts`,
-`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts` and `specs/passkey-unconfirmed-forward.spec.ts`):
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-unconfirmed-forward.spec.ts` and the
+speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`, `-incoming`, `-history` and `-switch`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

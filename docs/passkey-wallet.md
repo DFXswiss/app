@@ -183,6 +183,70 @@ Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Se
 
 ![Vom Netzwerk abgelehnte Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-failed-chromium-linux.png)
 
+### Transaktion beschleunigen
+
+Diese Funktion steht hinter dem Schalter `walletBitcoinSpeedUp` (sein Wert je Umgebung steht in `src/config/features/`)
+und braucht den Schalter `bitcoinSpeedUp` von wallet-api. Eine Transaktion, die noch in keinem Block ist, kannst du
+beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
+
+- **Eigene ausgehende Zahlung:** Die Wallet sendet die Zahlung noch einmal mit höherer Netzwerkgebühr
+  (Replace-by-Fee). Empfänger und Betrag bleiben gleich; nur eine der beiden Transaktionen kann bestätigt werden.
+- **Eingehende Zahlung:** Die Wallet sendet den unbestätigten Betrag an sich selbst weiter, mit einer Gebühr, die auch
+  die eingehende Zahlung bezahlt (Child Pays for Parent), so dass beide früher bestätigt werden. Die Prüfung sagt dazu:
+  **You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming
+  amounts can be sent directly.** (deutsch: Du musst nicht auf die Bestätigung dieser Zahlung warten. Du kannst den
+  Betrag schon jetzt weitersenden: Unbestätigte Eingänge lassen sich direkt weitersenden.)
+
+Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
+**Speed up**, neben **Cancel payment**, nie auf der Startseite. Wo der Grund dagegen hilft, steht er statt des Knopfs,
+zum Beispiel **Your balance is not enough for the higher network fee.** für eine Zahlung, die alles gesendet hat, oder
+**The amount of this transaction was already sent on. It can no longer be sped up.** Nur der Klick öffnet die Prüfung;
+kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
+
+**Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
+**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate, nie unter dem, was ein Ersatz mindestens
+zahlen muss), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+**Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Die Rate lässt sich in
+den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
+signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet
+wallet-api inzwischen andere Zahlen vor, zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
+them and confirm again.**). **Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
+wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
+submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht.
+
+![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
+
+![Prüfung der Beschleunigung einer ausgehenden Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-review-chromium-linux.png)
+
+![Prüfung der Beschleunigung einer eingehenden Zahlung mit dem Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review-chromium-linux.png)
+
+![Hohe Gebühr: Speed up erst nach der Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee-chromium-linux.png)
+
+![Von wallet-api abgelehnte Beschleunigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-error-chromium-linux.png)
+
+![Grund statt Speed up](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-reason-chromium-linux.png)
+
+Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, mit beiden Transaktionen: die schnellere wird
+gesendet (**Speeding up…**), sie ist bestätigt (**This payment was confirmed with the higher network fee.**), die
+ursprüngliche wurde zuerst bestätigt (**Confirmed, without the speed-up**), oder das Netzwerk hat die schnellere
+abgelehnt (**The Bitcoin network refused the faster transaction. The original one is still waiting for
+confirmation.**). Nach einer Beschleunigung bietet die Seite **Cancel payment** weiter an, solange wallet-api es erlaubt;
+nach einer Stornierung keine Beschleunigung. Outgoing payments und der Verlauf zeigen die Zahlung einmal, mit der
+wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
+dich selbst, die nur ihre Gebühr kostet.
+
+![Beschleunigung wird gesendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent-chromium-linux.png)
+
+![Mit der höheren Gebühr bestätigt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sped-up-chromium-linux.png)
+
+![Ohne die Beschleunigung bestätigt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmed-first-chromium-linux.png)
+
+![Vom Netzwerk abgelehnte Beschleunigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-failed-chromium-linux.png)
+
+![Eingehende Zahlung, die beschleunigt wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-pending-chromium-linux.png)
+
+![Startseite mit einer Zahlung, die beschleunigt wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-speeding-up-chromium-linux.png)
+
 Ohne bisherige Transaktionen zeigt der Verlauf **No transactions yet.**
 
 ![Leerer Transaktionsverlauf](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-empty-chromium-darwin.png)
