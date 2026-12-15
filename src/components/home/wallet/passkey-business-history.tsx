@@ -7,7 +7,6 @@ import {
   businessHistoryClient,
   businessRefusal,
   businessRow,
-  dfxLinkState,
   fileName,
   HISTORY_PAGE_SIZE,
   saveFile,
@@ -15,9 +14,7 @@ import {
   type BusinessHistoryClient,
   type BusinessHistoryPage,
   type CoinTrackingScope,
-  type DfxLinkState,
 } from './passkey-business';
-import PasskeyDfxLink from './passkey-dfx-link';
 import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -43,15 +40,7 @@ type Loaded = {
   token?: string;
   entries: BusinessEntry[];
   nextCursor?: string | null;
-  link?: DfxLinkState;
 };
-
-// The link state of the DFX account, read beside the first page; a package without the call, a failed read or an
-// answer without a known state shows the history without a notice.
-function readLink(api: BusinessHistoryClient): Promise<DfxLinkState | undefined> {
-  if (!api.getDfxLink) return Promise.resolve(undefined);
-  return api.getDfxLink().then(dfxLinkState, () => undefined);
-}
 
 // A page whose entries are no list (an answer that is not wallet-api's history) is a failed load, never a broken screen.
 function checkedPage(page: BusinessHistoryPage): BusinessHistoryPage {
@@ -102,12 +91,14 @@ export default function PasskeyBusinessHistory({
     const reloading = loadedFor.current === key;
     loadedFor.current = key;
     setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
-    Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }).then(checkedPage), readLink(api)])
-      .then(([page, link]) => {
+    api
+      .getHistory({ limit: HISTORY_PAGE_SIZE })
+      .then(checkedPage)
+      .then((page) => {
         if (current !== generation.current) return;
         // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
         generation.current += 1;
-        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor, link });
+        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor });
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
@@ -186,7 +177,6 @@ export default function PasskeyBusinessHistory({
     'flex min-h-[48px] w-full items-center justify-center rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2';
   return (
     <>
-      <PasskeyDfxLink state={view.link} />
       <PasskeyWalletHistory
         history={{
           items: view.entries.map((entry) => businessRow(entry, t, locale)),

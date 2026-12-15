@@ -1092,31 +1092,13 @@
       "id": "business-history",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history",
-      "description": "Merged history of a linked DFX account (the linked note): a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more) and both CoinTracking exports"
+      "description": "Merged history of a linked DFX account: a swap as one entry, a pending buy, a failed sell, a returned bank payout of the fiat balance, an unassigned deposit (a returned bank deposit and a received payment behind Show more) and both CoinTracking exports"
     },
     {
       "id": "business-history-chain-only",
       "source": "src/components/home/wallet/passkey-business-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-business-history-chain-only",
-      "description": "Merged history while the DFX account was never linked: the notice, when the link is granted (at the next DFX login, no button) and only the wallet's own chain transactions"
-    },
-    {
-      "id": "business-link-revoked",
-      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-revoked",
-      "description": "Merged history after the link of the DFX account was removed: the notice only, no new grant is offered"
-    },
-    {
-      "id": "business-link-revoking",
-      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-revoking",
-      "description": "Merged history while the link of the DFX account is being removed: the notice only"
-    },
-    {
-      "id": "business-link-refused",
-      "source": "src/components/home/wallet/passkey-dfx-link.tsx",
-      "baseline": "passkey-wallet-states.spec.ts-passkey-business-link-refused",
-      "description": "Merged history after DFX refused the link of the DFX account: the notice only"
+      "description": "Merged history while the DFX account was never linked: only the wallet's own chain transactions, without a hint about the link and without a link button"
     },
     {
       "id": "business-history-empty",
