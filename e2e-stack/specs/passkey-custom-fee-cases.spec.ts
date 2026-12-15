@@ -62,7 +62,6 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 const HIGH_FEE_SHARE_TEXT = 'The network fee is more than a tenth of the amount.';
 const HIGH_FEE_RATE_TEXT = 'This fee rate is far above what the network asks for right now.';
 
-
 test.describe('Passkey wallet: further cases of the custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);

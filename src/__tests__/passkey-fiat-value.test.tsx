@@ -23,6 +23,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   FIAT_VALUE_DEBOUNCE_MS,
   formatFiatValue,
+  PRICES_NOT_CURRENT,
   reviewFiat,
   withPrepareFiat,
   type FiatValueAnswer,
@@ -333,6 +334,23 @@ describe('fiat values in the send flow', () => {
     expect(load).toHaveBeenCalledWith('15000', 'chf', 'BitcoinRegtest');
     expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
     expect(screen.getByTestId('passkey-amount-fiat-test')).toHaveTextContent(TEST_VALUE_HINT);
+  });
+
+  it('marks a value whose price wallet-api calls stale as not current, and a fresh one not (DFXswiss/app#2106)', async () => {
+    const load = jest.fn(
+      async (sats: string): Promise<FiatValueAnswer> => ({ value: '10.88', stale: sats === '15000' }),
+    );
+    await renderPanel({ currency: 'CHF', load, blockchain: 'Bitcoin' });
+    enterAddress();
+    typeAmount('15000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-amount-fiat-stale')).toHaveTextContent(PRICES_NOT_CURRENT);
+
+    typeAmount('16000');
+    await wait(FIAT_VALUE_DEBOUNCE_MS);
+    expect(screen.getByTestId('passkey-amount-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.queryByTestId('passkey-amount-fiat-stale')).not.toBeInTheDocument();
   });
 
   it('asks without a blockchain when the page names none', async () => {

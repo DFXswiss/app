@@ -40,7 +40,14 @@ import {
 } from './passkey-submit';
 import PasskeySheet from './passkey-sheet';
 import { useSendPageStep } from './passkey-wallet-page';
-import { formatFiatValue, reviewFiat, useFiatValue, type PrepareFiat, type SendFiat } from './passkey-fiat-value';
+import {
+  formatFiatValue,
+  PRICES_NOT_CURRENT,
+  reviewFiat,
+  useFiatValue,
+  type PrepareFiat,
+  type SendFiat,
+} from './passkey-fiat-value';
 import { TEST_VALUE_HINT } from './passkey-wallet-card';
 import {
   entrySats,
@@ -1737,13 +1744,19 @@ export function PasskeySendPanel({
       : undefined,
   );
   const fiatOf = (shown: SendReview) => (fiat ? reviewFiat(shown.fiat, fiat.currency) : undefined);
-  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it.
-  const fiatLine = (value: string, testValue: boolean, className: string, testId: string) => (
+  // A test value of wallet-api (`testValue`) carries the hint of the wallet card below it, and a value whose price is
+  // not current (wallet-api's `stale`) the mark the portfolio chart shows for such prices (DFXswiss/app#2106).
+  const fiatLine = (value: string, testValue: boolean, className: string, testId: string, stale = false) => (
     <p className={`${className} text-sm leading-[1.43] tabular-nums text-dfxGray-800`} data-testid={testId}>
       {formatFiatValue(value, (fiat as SendFiat).currency, locale)}
       {testValue ? (
         <span className="block" data-testid={`${testId}-test`}>
           {t(TEST_VALUE_HINT)}
+        </span>
+      ) : null}
+      {stale ? (
+        <span className="block" data-testid={`${testId}-stale`}>
+          {t(PRICES_NOT_CURRENT)}
         </span>
       ) : null}
     </p>
@@ -2614,7 +2627,7 @@ export function PasskeySendPanel({
             </p>
           ) : null}
           {amountFiat !== undefined
-            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
+            ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat', amountFiat.stale)
             : null}
           {enteredBtc !== undefined ? (
             <p

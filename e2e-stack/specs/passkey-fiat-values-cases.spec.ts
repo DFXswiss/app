@@ -22,8 +22,8 @@
  * then where they land: wallet-api's value route, its outbox (`btc_outgoing_transaction`) and the mempool.
  *
  * A stale price: while the price source fails, wallet-api's stored price ages past its 60 seconds and the value route
- * answers `stale: true`; the case asserts the mark «Prices are not current.» on the amount step's value, which the app
- * does not show yet (DFXswiss/app#2106): that case stays red until the app marks a stale value.
+ * answers `stale: true`; the case asserts the mark «Prices are not current.» the app shows on the amount step's value
+ * for such an answer (DFXswiss/app#2106).
  *
  * Not covered here (docs/test-architecture.md; the harness cannot reach them yet, DFXswiss/app#2107): the values on
  * mainnet (the harness runs regtest, whose values wallet-api always marks `testValue`), and the loc app (the harness
@@ -308,8 +308,8 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
 
     // While the source fails, the sync service stores no new price, and the stored one ages past wallet-api's 60
     // seconds: the value route still values the amount, marked `stale`. whilePriceSource restores the source in any
-    // case; the finally below waits until wallet-api's price is fresh again even when an assertion failed (the mark is
-    // expected to fail until DFXswiss/app#2106), so the next case does not start with a stale price.
+    // case; the finally below waits until wallet-api's price is fresh again even when an assertion failed, so the next
+    // case does not start with a stale price.
     try {
       await whilePriceSource('error', async () => {
         await expect
@@ -323,11 +323,8 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         await fillAmount(step, 16_000);
         expect((await answered).status()).toBe(200);
         await expect(amountFiat).toContainText(`CHF ${chfOf(16_000)}`, { timeout: 30_000 });
-        // The intended mark of a stale value, as the portfolio chart writes it. The send flow does not show it yet
-        // (DFXswiss/app#2106): this assertion fails until it does.
-        await expect(amountFiat, 'a stale value is marked (DFXswiss/app#2106)').toContainText(
-          'Prices are not current.',
-        );
+        // The mark of a stale value, as the portfolio chart writes it (DFXswiss/app#2106).
+        await expect(amountFiat.getByTestId('passkey-amount-fiat-stale')).toHaveText('Prices are not current.');
       });
     } finally {
       await expect

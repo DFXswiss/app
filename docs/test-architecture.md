@@ -1455,8 +1455,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without any stored price: that case deletes `price_quote` of wallet-api in DEV while the price source fails and lets
   the sync service store the prices again. Its values are those wallet-api returns; none is a value the app would have
   to hide. It also lets the stored price age past wallet-api's 60 seconds while the price source fails, so the value
-  route answers `stale: true`, and asserts the mark «Prices are not current.» on the amount step's value; the send flow
-  does not show that mark yet, so this case stays red until it does (DFXswiss/app#2106).
+  route answers `stale: true`, and asserts the mark «Prices are not current.» that the send flow shows on the amount
+  step's value for such an answer (DFXswiss/app#2106; the unit test is `src/__tests__/passkey-fiat-value.test.tsx`).
   `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
   from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
   the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the

@@ -19,14 +19,23 @@ import { fiatKey, formatMoney, WALLET_CURRENCIES, type WalletCurrency } from './
 // Waits this long after the last change of the amount before it asks wallet-api, so typing sends one request.
 export const FIAT_VALUE_DEBOUNCE_MS = 300;
 
-// wallet-api's answer of the value route (`WalletBtcValue`), as far as the send flow reads it.
-export type FiatValueAnswer = Pick<WalletBtcValue, 'value'> & Partial<Pick<WalletBtcValue, 'testValue'>>;
+// wallet-api's answer of the value route (`WalletBtcValue`), as far as the send flow reads it. `stale` is wallet-api's
+// mark of a value computed from a stored price older than its freshness limit (60 seconds; GET
+// /v1/wallet/prices/btc/value).
+type FiatValueMarks = Partial<Pick<WalletBtcValue, 'testValue'>> & { stale?: boolean };
+export type FiatValueAnswer = Pick<WalletBtcValue, 'value'> & FiatValueMarks;
 
-// A value the send page shows: the decimal value and whether wallet-api marked it as a test value.
+// A value the send page shows: the decimal value, whether wallet-api marked it as a test value, and whether its price
+// is not current (`stale`).
 export interface ShownFiatValue {
   value: string;
   testValue: boolean;
+  stale: boolean;
 }
+
+// The mark of a value whose price is not current (wallet-api's `stale`), as the portfolio chart writes it
+// (DFXswiss/app#2106).
+export const PRICES_NOT_CURRENT = 'Prices are not current.';
 
 // The value of whole sats of `blockchain` in the display currency (`getBtcValue` of useWalletApi); rejects for any
 // failure (403 while wallet-api has the feature off, 503 without a price, a lost answer).
@@ -164,7 +173,10 @@ export function useFiatValue(fiat: SendFiat | undefined, sats: string | undefine
         (answer) => {
           // An answer without a decimal value (another shape than wallet-api's) shows nothing, like a failure.
           if (current && typeof answer?.value === 'string') {
-            setShown({ key, value: { value: answer.value, testValue: answer.testValue === true } });
+            setShown({
+              key,
+              value: { value: answer.value, testValue: answer.testValue === true, stale: answer.stale === true },
+            });
           }
         },
         () => undefined,
