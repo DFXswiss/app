@@ -91,6 +91,7 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
 
 import type { WalletPortfolioAsset, WalletRegistryAsset, WalletRegistryNetwork } from '@dfx.swiss/react';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import { MemoryRouter, useLocation, useNavigate, type Location, type NavigateFunction } from 'react-router-dom';
 import { FeatureFlags } from '../config/feature-flags';
 import { RECEIVE_MISMATCH } from '../components/home/wallet/passkey-bitcoin';
@@ -119,6 +120,8 @@ import {
   getDeskSend,
   getOpenPasskey,
   clearDeskSendProgress,
+  dropKeptSellPayment,
+  keepSellPayment,
   reserveDeskSend,
   setOpenPasskey,
   settleDeskSend,
@@ -460,14 +463,24 @@ function portfolioAnswer(currency: string, total: number | null = 1200) {
   };
 }
 
-function trade(kind: 'buy' | 'sell', actions: { onBusy: (busy: boolean) => void }): JSX.Element {
+// The form of a trade page reports its hold of the wallet through onBusy, and ends it when it unmounts, as the sell
+// screen does.
+function TradeForm({ kind, onBusy }: { kind: 'buy' | 'sell'; onBusy: (busy: boolean) => void }): JSX.Element {
+  useEffect(() => () => onBusy(false), [onBusy]);
   return (
     <div data-testid={`trade-${kind}`}>
-      <button type="button" onClick={() => actions.onBusy(true)}>
+      <button type="button" onClick={() => onBusy(true)}>
         Start payment
+      </button>
+      <button type="button" onClick={() => onBusy(false)}>
+        End payment
       </button>
     </div>
   );
+}
+
+function trade(kind: 'buy' | 'sell', actions: { onBusy: (busy: boolean) => void }): JSX.Element {
+  return <TradeForm kind={kind} onBusy={actions.onBusy} />;
 }
 
 async function renderDesk(path = '/wallet') {
@@ -541,6 +554,7 @@ describe('PasskeyDesk offline', () => {
     now.mockRestore();
     const pending = getDeskSend();
     if (pending?.operation && pending.kind === 'desk') settleDeskSend(pending.session, pending.operation, undefined);
+    dropKeptSellPayment(getOpenPasskey());
   });
 
   afterAll(() => {
@@ -635,7 +649,10 @@ describe('PasskeyDesk offline', () => {
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.currency).toBe('EUR'));
     await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
-    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith('BitcoinRegtest', expect.objectContaining({ currency: 'eur' }));
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'eur' }),
+    );
     expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.anything(), getWalletDisplay()?.display);
 
     setOnline(false);
@@ -916,6 +933,151 @@ describe('PasskeyDesk offline', () => {
     await click('Start payment');
     setOnline(false);
     expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+  });
+
+  async function navigateTo(path: string): Promise<void> {
+    await act(async () => {
+      routerNavigate(path);
+    });
+  }
+
+  // wallet-api stops answering: the reload when the browser is back online fails, and the desk counts it unreachable.
+  async function loseWalletApi(): Promise<void> {
+    const loads = mockGetConfig.mock.calls.length;
+    mockGetConfig.mockRejectedValue(new Error('Failed to fetch'));
+    setOnline(false);
+    setOnline(true);
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 1));
+    await act(async () => undefined);
+  }
+
+  // A sell whose submission got no answer is kept in the session (sell.screen.tsx) and stays reachable from Send (To bank)
+  // after the sell page was left, while wallet-api is still counted unreachable; the home page goes offline.
+  it('keeps the send pages and the sell page while a sell payment of this session is kept', async () => {
+    mockOwnSession = true;
+    const session = open();
+    await renderDesk('/wallet/sell');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    await click('Start payment');
+    keepSellPayment(session, { failure: 'submit-unknown' });
+    await loseWalletApi();
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+    const loads = mockGetConfig.mock.calls.length;
+
+    // Back to Send: the sell form ends its hold, and the desk asks wallet-api again; it still does not answer.
+    await navigateTo('/wallet/send');
+    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 1));
+    await act(async () => undefined);
+    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    await navigateTo('/wallet/send/address');
+    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    // To bank opens the sell page again, which shows the kept order before its form holds the wallet.
+    await navigateTo('/wallet/sell');
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+
+    await navigateTo('/wallet');
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    await navigateTo('/wallet/buy');
+    expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
+    // Once the payment is no longer kept (sent, or refused for good), the send page goes offline as well.
+    dropKeptSellPayment(session);
+    await navigateTo('/wallet/send');
+    expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
+    expect(screen.queryByTestId('send-panel')).not.toBeInTheDocument();
+  });
+
+  it('keeps a trade page after its payment and loads the wallet again, which ends the offline view', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/sell');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    await click('Start payment');
+    await loseWalletApi();
+    const loads = mockGetConfig.mock.calls.length;
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+
+    // The payment went through: the page keeps showing its result while the desk asks wallet-api again.
+    await click('End payment');
+    expect(screen.getByTestId('trade-sell')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+    await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(loads + 1));
+
+    // wallet-api answered: the home page shows the wallet, not the offline view.
+    await navigateTo('/wallet');
+    await waitFor(() => expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument());
+    expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
+  });
+
+  it('loads nothing again when the hold of a trade page ends while wallet-api answers', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/buy');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    const loads = mockGetConfig.mock.calls.length;
+    await click('Start payment');
+    await click('End payment');
+    expect(mockGetConfig.mock.calls.length).toBe(loads);
+  });
+
+  it('keeps a trade page with the result of its payment while the browser is offline, until it is left', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/buy');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    await click('Start payment');
+    setOnline(false);
+    await click('End payment');
+    expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
+    await navigateTo('/wallet');
+    await navigateTo('/wallet/buy');
+    expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
+  });
+
+  it('loads nothing again when the hold of a trade page ends while wallet-api is unreachable and the browser offline', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/sell');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    await click('Start payment');
+    await loseWalletApi();
+    setOnline(false);
+    const loads = mockGetConfig.mock.calls.length;
+    await click('End payment');
+    await act(async () => undefined);
+    expect(mockGetConfig.mock.calls.length).toBe(loads);
+  });
+
+  it('shows the offline view on the send page while the browser is offline, also with a kept sell payment', async () => {
+    const session = open();
+    await renderDesk('/wallet/send');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    keepSellPayment(session, { failure: 'submit-unknown' });
+    setOnline(false);
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    expect(screen.queryByTestId('send-panel')).not.toBeInTheDocument();
+  });
+
+  it('with the switch off, loads nothing again when the hold of a trade page ends and shows no offline view', async () => {
+    FeatureFlags.walletOfflineView = false;
+    mockOwnSession = true;
+    mockGetConfig.mockRejectedValue(new Error('Failed to fetch'));
+    const session = open();
+    await renderDesk('/wallet/sell');
+    await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+    await act(async () => undefined);
+    const loads = mockGetConfig.mock.calls.length;
+    await click('Start payment');
+    keepSellPayment(session, { failure: 'submit-unknown' });
+    await click('End payment');
+    await navigateTo('/wallet/send');
+    expect(mockGetConfig.mock.calls.length).toBe(loads);
+    // The send page as before: the failed first load named no Bitcoin family.
+    expect(screen.getByText('Sending is not available for this wallet yet.')).toBeInTheDocument();
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
   });
 

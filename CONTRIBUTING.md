@@ -476,7 +476,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  page keeps showing the result
+  of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
+  unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
+  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
