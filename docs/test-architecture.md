@@ -272,8 +272,9 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   customer endpoint writes; `GET /v1/paymentLink/payment` with invoice parameters answers `403` without it. The
   `/invoice` valid-recipient case and the `/pl` valid-lightning-parameter case of `e2e-stack/specs/payment-links.spec.ts`
   and the `/stickers` valid-route case of `e2e-stack/specs/sepa-misc.spec.ts` set it with `openToAnonymousInvoices`
-  (`e2e-stack/specs/fixtures/factories.ts`). A green run does not prove how staff set it or that a route stays hidden
-  without it.
+  (`e2e-stack/specs/fixtures/factories.ts`); the `/invoice` case also checks that another owner's Lightning route
+  without it is not recognized. A green run does not prove how staff set it, that a route stays hidden without it on
+  `/stickers`, or the `403` of `GET /v1/paymentLink/payment` without it.
 - **No payment is driven through `/pl` or `/pl/pos`, and no Lightning invoice is paid.** The `Lightning` process is on
   in the stack (`e2e-stack/compose.yml`), so a payment link's quote has its Lightning method and the `/pl` cases of
   `e2e-stack/specs/payment-links.spec.ts` assert the pending payment with its quote; the block "Payment links: EVM
