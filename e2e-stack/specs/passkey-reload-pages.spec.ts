@@ -17,8 +17,10 @@
  * the 15 minutes (a new tab after the last one closed opens the kept wallet), the second tab (other-tab view), PW-RL-003
  * and PW-RL-006 for a password account (a session wallet-api ended: the login, the entry gone), PW-RL-009 (the idle lock
  * removes the entry: a reload shows the login), a reload with wallet-api unreachable (PRF and password kept: the copy
- * read-only; password not kept: the login, no copy; the wallet opens once wallet-api answers), and a reload while a
- * payment is being entered (nothing is sent; the open wallet shows the send page again).
+ * read-only; password not kept: the login, no copy; the wallet opens once wallet-api answers), a reload while the
+ * browser is offline under the app-shell worker (password kept: the copy read-only, and back online the wallet opens
+ * without a reload; password not kept: the login, no copy; offline-start.spec.ts covers the PRF account), and a reload
+ * while a payment is being entered (nothing is sent; the open wallet shows the send page again).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -29,14 +31,18 @@
  * can only cut the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it), a reload
  * secret wallet-api refuses for a live session on the DEV build (PW-RL-002 runs on the loc app, whose wallet-api has
  * `sessionReloadSecret` off: passkey-wallet.spec.ts › without a reload secret from wallet-api a reload asks for the passkey
- * again), a DFX logout on another page (PW-RL-011), and a reload while the browser is offline together with the offline
- * view: the app shell serves the page, but /wallet stays on the loading spinner while the DFX API cannot be reached
- * (HomeScreen waits for the DFX session to initialise), a defect reported on its own with its case.
+ * again), and a DFX logout on another page (PW-RL-011).
  */
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import {
+  allowHostedNames,
+  controlledByWorker,
+  ensureLocalBuildPage,
+  HOSTED_RESOLVER_ARGS,
+  openWalletAt,
+} from './fixtures/hosted-wallet';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -413,6 +419,54 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       }
       await expectDesk(page);
       await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+    });
+  }
+
+  // A reload while the browser itself is offline, under the app-shell worker (switch pwaAppShell): the app starts
+  // (DFXswiss/app#1995), and the wallet shows what its factor allows. offline-start.spec.ts covers the PRF account.
+  for (const kind of ['password kept', 'password not kept'] as const) {
+    test(`${kind}: a reload while the browser is offline shows ${
+      kind === 'password kept'
+        ? 'the kept copy read-only, and back online the wallet opens without a reload'
+        : 'the login and no copy, and back online the password opens the wallet'
+    }`, async ({ page, context }) => {
+      test.setTimeout(300_000);
+      expect(switchOn('pwaAppShell'), 'this case covers pwaAppShell').toBe(true);
+      expect(switchOn('walletOfflineView'), 'this case covers walletOfflineView').toBe(true);
+      const { origin } = await openWalletOf(page, kind, `E2E reload offline ${kind}`);
+      await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+
+      // The next load runs under the worker; the reload keeps the open wallet (walletReload).
+      await controlledByWorker(page, origin);
+      if (kind === 'password not kept') {
+        await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+        await submitPassword(page, PASSWORD);
+      }
+      await expectDesk(page);
+
+      await context.setOffline(true);
+      await page.reload();
+      const notice = page.getByTestId('passkey-offline');
+      if (kind === 'password kept') {
+        await expect(notice).toBeVisible({ timeout: 60_000 });
+        await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
+      } else {
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+        await expect(notice).toHaveCount(0);
+      }
+      await expect(page.getByText('Loading ...')).toHaveCount(0);
+      expect(await keptEntry(page)).toBeDefined();
+
+      await context.setOffline(false);
+      if (kind === 'password kept') {
+        // Back online without a reload: the restore runs again and the wallet opens from wallet-api.
+        await expect(notice).toHaveCount(0, { timeout: 60_000 });
+      } else {
+        await page.reload();
+        await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
+        await submitPassword(page, PASSWORD);
+      }
+      await expectDesk(page);
     });
   }
 

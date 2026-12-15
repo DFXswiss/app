@@ -66,6 +66,7 @@ import {
   MISMATCH,
   NEW_PASSWORD,
   openPasswordDevice,
+  openSettingsGroup,
   PASSWORD,
   PASSWORD_ENV,
   passwordStep,
@@ -522,6 +523,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
+    await openSettingsGroup(page, 'Danger zone');
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
       timeout: 30_000,

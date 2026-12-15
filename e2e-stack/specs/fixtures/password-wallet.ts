@@ -222,15 +222,38 @@ export function recordSeedAnswers(page: Page): { status: number; method: string;
 }
 
 /**
+ * Opens a group of the open settings that starts closed (Advanced, Danger zone): a tap on its heading, as a visitor
+ * does. The sheet closes both again each time it opens.
+ */
+export async function openSettingsGroup(page: Page, name: 'Advanced' | 'Danger zone'): Promise<void> {
+  const toggle = page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name, exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/** Settings › Danger zone › Block passkey: opens the block dialog of the passkey. */
+export async function openBlockPasskey(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Danger zone');
+  await page.getByRole('button', { name: 'Block passkey' }).click();
+}
+
+/**
  * The open settings of a password account show what the switches of the build allow, as for a PRF account: the
- * password change (the factor), the words and the exit data; Manage wallets, Imported wallets, Hardware wallets and DFX
- * Ultra exactly while their switch is on. Closes the settings again.
+ * password change (the factor), the words and the exit data (under Advanced, which exists only while walletExit is on);
+ * Manage wallets, Imported wallets, Hardware wallets and DFX Ultra exactly while their switch is on. Closes the settings
+ * again.
  */
 export async function expectPasswordSettings(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
   await expect(settings.getByRole('button', { name: 'Change password' })).toBeVisible();
   await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
+  await expect(settings.getByRole('button', { name: 'Advanced', exact: true })).toHaveCount(
+    switchOn('walletExit') ? 1 : 0,
+  );
+  if (switchOn('walletExit')) await openSettingsGroup(page, 'Advanced');
   await expect(settings.getByRole('button', { name: /^Open your wallet outside DFX/ })).toHaveCount(
     switchOn('walletExit') ? 1 : 0,
   );

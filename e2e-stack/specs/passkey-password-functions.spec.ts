@@ -14,9 +14,10 @@
  * Covered: PW-PW-008 and PW-PF-003 (receive: unconfirmed, then confirmed, the transaction page, the total, the asset
  * list and the chart from the portfolio, another currency), PW-PW-009 with BTC and sats, the values in CHF and a custom
  * fee rate (prepared by wallet-api, signed on the device, broadcast by the sync service, confirmed), PW-CA-009 (Cancel
- * payment from the home screen: replaced in the mempool, then cancelled for good), PW-EX-004 (the data of "Open your
- * wallet outside DFX" open the same wallet watch-only in Bitcoin Core), PW-LP-006 (the last-passkey warning, its way to
- * the recovery words with the password, and the confirmed block), PW-OF-007 (the offline view of a password wallet, with
+ * payment on the payment's page, opened from its history row: replaced in the mempool, then cancelled for good),
+ * PW-EX-004 (the data of "Open your wallet outside DFX", under Settings › Advanced, open the same wallet watch-only in
+ * Bitcoin Core), PW-LP-006 (the last-passkey warning under Settings › Danger zone, its way to the recovery words with the
+ * password, and the confirmed block), PW-OF-007 (the offline view of a password wallet, with
  * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
  *
  * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-IN-007 / PW-XI-006 (a new wallet
@@ -41,6 +42,8 @@ import { backToDesk, expectDesk, openReceiveAddress, reloadUntilShown, walletPag
 import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
+  openBlockPasskey,
+  openSettingsGroup,
   PASSWORD,
   PASSWORD_ENV,
   recordWalletRequests,
@@ -158,6 +161,51 @@ function history(page: Page): Locator {
   return page.getByRole('region', { name: 'History' });
 }
 
+/**
+ * The history row of a payment wallet-api still sends, by the status it names (there is no list of outgoing payments
+ * of its own; passkey-cancel.spec.ts).
+ */
+function paymentRow(
+  page: Page,
+  status: string | RegExp = /Being sent|Sent, waiting for confirmation|Cancelling…/,
+): Locator {
+  return history(page).getByRole('button').filter({ hasText: status });
+}
+
+/** From the payment's page back to the home screen and in again through its history row: wallet-api's answer anew. */
+async function reopenPayment(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectDesk(page);
+  const row = paymentRow(page).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.click();
+}
+
+/**
+ * The review of Cancel payment, opened as a visitor does: the home screen offers no Cancel payment; the payment's
+ * history row opens its page, which offers it once wallet-api says the payment can be cancelled (until then the
+ * visitor opens the payment again).
+ */
+async function openCancelReview(page: Page): Promise<Locator> {
+  const row = paymentRow(page, 'Sent, waiting for confirmation');
+  await reloadUntilShown(page, row);
+  await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  await row.click();
+  const cancel = page.getByRole('button', { name: 'Cancel payment' });
+  await expect(async () => {
+    try {
+      await expect(cancel).toBeVisible({ timeout: 10_000 });
+    } catch (error) {
+      await reopenPayment(page);
+      throw error;
+    }
+  }).toPass({ timeout: 90_000 });
+  await cancel.click();
+  const review = page.getByTestId('passkey-cancel-payment');
+  await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+  return review;
+}
+
 test.describe('Every wallet function with a password account', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -256,7 +304,11 @@ test.describe('Every wallet function with a password account', () => {
     await expect(amountFiat).toContainText(`CHF ${CHF_15000}`, { timeout: 30_000 });
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // With walletFiatAmount and wallet-api's price the chip offers CHF, EUR and USD before BTC again.
+    const back = switchOn('walletFiatAmount')
+      ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
+      : ['sats, switch to BTC'];
+    for (const name of back) await amount.getByRole('button', { name }).click();
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
 
@@ -264,16 +316,22 @@ test.describe('Every wallet function with a password account', () => {
     await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
     await expect(review.getByTestId('passkey-review-fiat')).toContainText(`CHF ${CHF_15000}`);
 
-    // A custom rate inside wallet-api's bounds, none of the three choices: Apply prepares the payment at that rate.
+    // A custom rate inside wallet-api's bounds that none of the choices has: Apply prepares the payment at that rate.
+    // wallet-api's rates are sat/vB in steps of 0.1 (DFXswiss/wallet-api#168); the choices are Fast and Normal, and
+    // Ultra while wallet-api sends its next-block rate (walletUltraFee), as in passkey-custom-fee.spec.ts.
     const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
-    const rates = (await options.allTextContents()).slice(0, 3).map((text) => Number(/(\d+) sat\/vB/.exec(text)?.[1]));
+    const rates = (await options.allTextContents())
+      .filter((text) => !/^Custom/.test(text))
+      .map((text) => Number(/(\d+(?:\.\d)?) sat\/vB/.exec(text)?.[1]));
+    expect(rates.length > 0 && rates.every((value) => value >= 0.1), `rates ${rates.join(', ')}`).toBe(true);
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
-    const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
+    const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
     await expect(bounds).toBeVisible({ timeout: 10_000 });
-    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
-    const rate = Array.from({ length: max - min + 1 }, (_, index) => min + index).find(
-      (candidate) => candidate > 1 && !rates.includes(candidate),
+    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+    const rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
+      (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
     )!;
+    expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
     await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
     await review.getByRole('button', { name: 'Apply' }).click();
     await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
@@ -299,13 +357,12 @@ test.describe('Every wallet function with a password account', () => {
     expect(Math.round(entry.fees.base * 100_000_000)).toBe(fee);
     expect(fee / entry.vsize).toBeGreaterThanOrEqual(rate);
 
-    // The desk lists it as outgoing; a block confirms it, and the receiver has exactly the sats.
+    // The history names the payment's state (there is no list of outgoing payments of its own); a block confirms it,
+    // and the receiver has exactly the sats.
     await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
-    await reloadUntilShown(
-      page,
-      page.getByTestId('passkey-outgoing').getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' }),
-    );
+    await reloadUntilShown(page, paymentRow(page, 'Sent, waiting for confirmation'));
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     await mineBlocks(1);
     await waitFor(
       'the payment to be confirmed',
@@ -321,17 +378,14 @@ test.describe('Every wallet function with a password account', () => {
     expectNoRequestOfExcludedFeatures(requests);
   });
 
-  test('cancel a payment: replaced in the mempool, then cancelled for good', async ({ page }) => {
+  test('cancel a payment on its page: replaced in the mempool, then cancelled for good', async ({ page }) => {
     test.setTimeout(480_000);
     requireSwitch('walletBitcoinCancel');
     const { accountId } = await fundedPasswordWallet(page, 'E2E password cancel', 200_000);
     const txid = await sendUnconfirmed(page, accountId);
 
-    const outgoing = page.getByTestId('passkey-outgoing');
-    await reloadUntilShown(page, outgoing.getByRole('button', { name: 'Cancel payment' }));
-    await outgoing.getByRole('button', { name: 'Cancel payment' }).click();
-    const review = page.getByTestId('passkey-cancel-payment');
-    await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+    // The payment's page, opened from its history row, offers Cancel payment; the home screen does not.
+    const review = await openCancelReview(page);
     await review.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
       timeout: 60_000,
@@ -353,25 +407,34 @@ test.describe('Every wallet function with a password account', () => {
     const mempool = await mempoolTxids();
     expect(mempool).toContain(replacement.txid);
     expect(mempool).not.toContain(txid);
+    // The visitor opens the payment again from the home screen until the sync service has seen the replacement.
+    await expect(async () => {
+      await reopenPayment(page);
+      await expect(page.getByTestId('passkey-cancellation')).toContainText(
+        'A cancellation of this payment is being sent. It waits for confirmation.',
+        { timeout: 10_000 },
+      );
+    }).toPass({ timeout: 90_000 });
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveText('Cancelling…');
 
+    // A block holds the replacement: the page, still open, says the payment was cancelled.
     await mineBlocks(1);
     await waitFor(
       'the payment to be replaced',
       outbox,
       (rows) => rows[0]?.status === 'replaced' && rows[1]?.status === 'confirmed',
     );
-    // The home screen lists it as cancelled, and its page says so.
+    await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+      timeout: 90_000,
+    });
+    await expect(heading).toHaveText('Cancelled');
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+
+    // Back home, no history row names a sending state any more.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
-    await expect(async () => {
-      await page.reload();
-      await expectDesk(page);
-      const row = outgoing.getByRole('listitem').first().getByRole('button').first();
-      await row.click({ timeout: 10_000 });
-      await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
-        timeout: 10_000,
-      });
-    }).toPass({ timeout: 120_000 });
+    await expect(paymentRow(page)).toHaveCount(0, { timeout: 30_000 });
   });
 
   test('the data of "Open your wallet outside DFX" open the same wallet watch-only in Bitcoin Core', async ({
@@ -384,6 +447,7 @@ test.describe('Every wallet function with a password account', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Advanced');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     const shown = async (testId: string) => ((await sheet.getByTestId(testId).innerText()) ?? '').replace(/\s+/g, '');
@@ -428,8 +492,7 @@ test.describe('Every wallet function with a password account', () => {
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password last passkey');
     const credentialId = await device.onlyCredentialId();
 
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await openBlockPasskey(page);
     const warning = page.getByTestId('passkey-revoke-last');
     await expect(warning).toContainText('This is your only passkey.', { timeout: 30_000 });
     const dialog = page.getByRole('dialog', { name: 'Block passkey' });
@@ -450,9 +513,8 @@ test.describe('Every wallet function with a password account', () => {
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
 
     // The confirmed block revokes the last passkey.
-    await page.getByRole('button', { name: 'Settings' }).click();
     const finish = page.waitForRequest('**/v1/wallet/revoke/finish');
-    await page.getByRole('button', { name: 'Block passkey' }).click();
+    await openBlockPasskey(page);
     await expect(warning).toContainText('This is your only passkey.', { timeout: 30_000 });
     await page.getByLabel('I understand that this cannot be undone.').check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
