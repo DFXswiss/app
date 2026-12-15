@@ -878,10 +878,6 @@ test.describe('Passkey wallet', () => {
       await expect(highFee).toContainText('This fee rate is far above what the network asks for right now.');
       await expect(confirm).toBeDisabled();
       await field.blur();
-      // The warning for a high fee (switch walletUltraFee) makes the review about 850 px tall: it scrolls in the 720 px
-      // desk window (127 px), and a fitted shot needs the whole review in view. The desk shots from here on are taken in
-      // a window of 900 px; the phone window of 844 px fits it. The layout is top-aligned, so the extra height is blank.
-      if (viewport.tag === 'desk') await page.setViewportSize({ width: viewport.width, height: 900 });
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
       await review.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
       await expect(confirm).toBeEnabled();
