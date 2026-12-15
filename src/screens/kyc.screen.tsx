@@ -628,10 +628,11 @@ function KycContent({ kycCode, canStartStep }: KycContentProps): JSX.Element {
       });
   }
 
+  // the header offers this way back only inside a step, the link hint or the consent (onBack below)
   const handleBack = () => {
     if (stepInProgress) {
       setStepInProgress(undefined);
-    } else if (showLinkHint || consentClient) {
+    } else {
       onLoad(false);
     }
   };
