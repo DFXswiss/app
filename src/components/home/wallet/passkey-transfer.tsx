@@ -19,7 +19,7 @@ import {
   type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -51,8 +51,8 @@ export type FeeChoice = 'fast' | 'normal' | 'slow';
 export const FEE_CHOICES: FeeChoice[] = ['fast', 'normal', 'slow'];
 const FEE_LABELS: Record<FeeChoice, string> = { fast: 'Fast', normal: 'Normal', slow: 'Slow' };
 
-// A custom fee rate in whole sat/vB (switch walletCustomFee). The app only collects the number; wallet-api checks it
-// against its bounds and refuses one outside them (FeeRateOutOfRange).
+// A custom fee rate in sat/vB, a multiple of 0.1 such as 0.2 (switch walletCustomFee). The app only collects the
+// number; wallet-api checks it against its bounds and refuses one outside them (FeeRateOutOfRange).
 export interface CustomFeeRate {
   custom: number;
 }
@@ -62,6 +62,75 @@ export type SendFeeRate = FeeChoice | CustomFeeRate;
 
 export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
   return typeof rate === 'object';
+}
+
+// The text of the Custom field: exactly as typed or pasted, only a number of digits (with a decimal separator) loses
+// its leading zeros ("012" is the rate 12, "00,2" the rate 0.2; the zero before the separator stays). No character is
+// dropped, so no text turns into another number: "1e2" never becomes 12, "1a2" never 12.
+export function customFeeEntry(typed: string): string {
+  return /^\d+(?:[.,]\d*)?$/.test(typed) ? typed.replace(/^0+(?=\d)/, '') : typed;
+}
+
+// The lowest custom rate: the minimum relay fee of Bitcoin Core since 29.1, 0.1 sat/vB. wallet-api's own bounds come
+// with the fees (custom.min is this relay minimum).
+export const CUSTOM_FEE_RATE_MIN = 0.1;
+
+// The highest custom rate @dfx.swiss/wallet takes; wallet-api's own bounds are narrower and come with the fees.
+export const CUSTOM_FEE_RATE_MAX = 1000;
+
+// Fee rates are multiples of 0.1 sat/vB, the step of the relay fees of Bitcoin Core since 29.1.
+const FEE_RATE_STEPS_PER_SAT = 10;
+
+// The rate in steps of 0.1 sat/vB (0.2 is 2), or undefined for no finite number or a finer rate (0.15).
+function feeRateSteps(rate: number): number | undefined {
+  if (!Number.isFinite(rate)) return undefined;
+  const steps = Math.round(rate * FEE_RATE_STEPS_PER_SAT);
+  return Math.abs(rate * FEE_RATE_STEPS_PER_SAT - steps) < 1e-6 ? steps : undefined;
+}
+
+// The rate Apply sends for the text of the Custom field: ASCII digits with at most one decimal separator (spaces around
+// it allowed) naming a multiple of 0.1 from CUSTOM_FEE_RATE_MIN to CUSTOM_FEE_RATE_MAX ("0.2", "1.5", "12"), or
+// undefined for any other text (a finer fraction such as 0.15, an exponent, a sign, letters, other digits, 0, a number
+// above the maximum). '.' is always a separator, ',' only where the language writes it so (`separator`, as for the
+// amount). The conversion is on the digits, never a float of the text. Apply refuses undefined on the device and asks
+// wallet-api nothing.
+export function customFeeRate(entry: string, separator = '.'): number | undefined {
+  const match = /^(\d+)(?:([.,])(\d+))?$/.exec(entry.trim());
+  if (!match) return undefined;
+  const [, whole, mark, fraction = ''] = match;
+  if (mark === ',' && separator !== ',') return undefined;
+  // A digit after the first decimal one other than 0 is finer than 0.1 sat/vB.
+  if (/[1-9]/.test(fraction.slice(1))) return undefined;
+  const rate = (Number(whole) * FEE_RATE_STEPS_PER_SAT + Number(fraction.charAt(0) || '0')) / FEE_RATE_STEPS_PER_SAT;
+  return isAllowedCustomFeeRate(rate) ? rate : undefined;
+}
+
+export function isAllowedCustomFeeRate(rate: number): boolean {
+  const steps = feeRateSteps(rate);
+  return (
+    steps !== undefined &&
+    steps >= CUSTOM_FEE_RATE_MIN * FEE_RATE_STEPS_PER_SAT &&
+    steps <= CUSTOM_FEE_RATE_MAX * FEE_RATE_STEPS_PER_SAT
+  );
+}
+
+// A fee rate as the app language writes it, with its decimal separator and without grouping: 0.2 is "0,2" in German,
+// 1000 is "1000". A rate in steps of 0.1 gets exactly one decimal when it has one; a finer rate (should wallet-api ever
+// answer one) keeps its digits.
+export function feeRateText(rate: number, separator = '.'): string {
+  const steps = feeRateSteps(rate);
+  const text =
+    steps === undefined
+      ? String(rate)
+      : `${Math.floor(steps / FEE_RATE_STEPS_PER_SAT)}${
+          steps % FEE_RATE_STEPS_PER_SAT === 0 ? '' : `.${steps % FEE_RATE_STEPS_PER_SAT}`
+        }`;
+  return text.replace('.', separator);
+}
+
+// Whether the Custom field holds anything to apply.
+export function hasCustomFeeEntry(entry: string): boolean {
+  return entry.trim() !== '';
 }
 
 export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
@@ -141,6 +210,8 @@ const FEE_OPTION =
   'grid min-h-[56px] place-content-center gap-1 rounded-[12px] px-2 text-sm font-semibold leading-[1.43] disabled:cursor-not-allowed disabled:text-dfxGray-700';
 
 const SEND_TILES = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-cols-4 gap-2 px-4 pb-4 pt-2';
+// The same row with three tiles (Add wallet: Paste, Enter, Choose type).
+const SEND_TILES_3 = 'passkey-camera-tools passkey-send-tiles grid shrink-0 grid-cols-3 gap-2 px-4 pb-4 pt-2';
 
 const TILE_ICON = 'block h-6 w-6 shrink-0';
 
@@ -170,6 +241,8 @@ const CAMERA_DESK_INSET = 24;
 const CAMERA_PHONE_MAX_WIDTH = 640;
 const CAMERA_SURFACE =
   'passkey-camera-surface relative flex min-h-0 w-full flex-col overflow-hidden text-dfxBlue-800 max-sm:rounded-none sm:rounded-[20px]';
+// Inside a sheet no scrollport is measured: the surface takes this height, so the stage (a size container) has one.
+const CAMERA_CONTAINED = 'h-[min(560px,70dvh)] rounded-[20px]';
 
 // Only the camera stage shrinks. Tiles and notices stay at their content height below it.
 // On a desk the dark stage is inset by the same 16px the notices and the tile row already use,
@@ -497,14 +570,20 @@ export function bindCameraSurface(scroll: HTMLElement | null | undefined, panel:
 function CameraSurface({
   children,
   scrollRef,
+  className,
 }: {
   children: ReactNode;
   scrollRef?: RefObject<HTMLDivElement | null>;
+  className?: string;
 }): JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => bindCameraSurface(scrollRef?.current, panelRef.current), [scrollRef]);
   return (
-    <div data-testid="passkey-send-camera" ref={panelRef} className={CAMERA_SURFACE}>
+    <div
+      data-testid="passkey-send-camera"
+      ref={panelRef}
+      className={className ? `${CAMERA_SURFACE} ${className}` : CAMERA_SURFACE}
+    >
       {children}
     </div>
   );
@@ -758,7 +837,7 @@ function sendStepHeading(stage: SendStage): { heading: 'Send' | 'Check the payme
   return { heading: 'Send', inset: true };
 }
 
-function DangerNotice({
+export function DangerNotice({
   title,
   hint,
   testId,
@@ -807,6 +886,432 @@ function GroupedAddress({ address }: { address: string }): JSX.Element {
   );
 }
 
+// The texts of the recipient field. Send names a Bitcoin address; Add wallet (passkey-wallets-sheet.tsx) names what a
+// wallet can be added from. Every text is an English source, translated on screen.
+export interface RecipientCaptureTexts {
+  hint: string;
+  pasteInvalid: string;
+  pasteInvalidHint: string;
+  manualTitle: string;
+  manualLabel: string;
+  cameraOffHint: string;
+  cameraState: Record<Exclude<CameraState, 'live' | 'denied'>, string>;
+}
+
+export const SEND_RECIPIENT_TEXTS: RecipientCaptureTexts = {
+  hint: 'Point the camera at a Bitcoin QR code',
+  pasteInvalid: PASTE_INVALID,
+  pasteInvalidHint: PASTE_INVALID_HINT,
+  manualTitle: 'Enter address',
+  manualLabel: 'Bitcoin address',
+  cameraOffHint: CAMERA_OFF_HINT,
+  cameraState: CAMERA_STATE_TEXT,
+};
+
+// The recipient field of Send, shared with Add wallet: the camera stage that reads the first QR code, Paste, Enter (a
+// field typed by hand) and the tiles of the host. The camera starts when the field mounts and stops when it hands a
+// value on, when the manual entry opens, and when it unmounts, so a host leaves the camera by leaving the field. What it
+// reads is handed on as read (trimmed); the host judges it.
+//
+// `contained` is for a host inside a sheet: the camera stage gets its own height instead of the measured page
+// (bindCameraSurface needs the page's scrollport), and Enter shows its field in place of the camera, not in a second
+// dialog above the sheet.
+export function PasskeyRecipientCapture({
+  scrollRef,
+  onSelect,
+  busy = false,
+  contained = false,
+  texts = SEND_RECIPIENT_TEXTS,
+  notices,
+  tiles,
+  tileColumns = 4,
+  manualHint,
+  multiline = false,
+}: {
+  scrollRef?: RefObject<HTMLDivElement | null>;
+  onSelect: (value: string) => void;
+  busy?: boolean;
+  contained?: boolean;
+  texts?: RecipientCaptureTexts;
+  notices?: ReactNode;
+  tiles?: ReactNode;
+  tileColumns?: 3 | 4;
+  manualHint?: string;
+  multiline?: boolean;
+}): JSX.Element {
+  const { translate, locale } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [entry, setEntry] = useState('');
+  const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraState, setCameraState] = useState<CameraState>('live');
+  const enterButtonRef = useRef<HTMLButtonElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | undefined>(undefined);
+  const decoderRef = useRef<QrDecoder | undefined>(undefined);
+  const frameIdRef = useRef<number | undefined>(undefined);
+  const cancelledRef = useRef(true);
+  const scanGenRef = useRef(0);
+  const pasteGenRef = useRef(0);
+  // frame() and a paste keep running after this render, so they have to see a later busy.
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+
+  function stopScan(): void {
+    scanGenRef.current += 1;
+    cancelledRef.current = true;
+    if (frameIdRef.current !== undefined) {
+      cancelAnimationFrame(frameIdRef.current);
+      frameIdRef.current = undefined;
+    }
+    const media = streamRef.current;
+    streamRef.current = undefined;
+    media?.getTracks().forEach((track) => track.stop());
+    const video = videoRef.current;
+    if (video) {
+      try {
+        video.srcObject = null;
+      } catch {
+        // Some browsers expose a read-only srcObject; the tracks above still stop the camera.
+      }
+    }
+    setCameraOpen(false);
+  }
+
+  function select(value: string): void {
+    pasteGenRef.current += 1;
+    setPasteState(undefined);
+    stopScan();
+    setManualOpen(false);
+    onSelectRef.current(value);
+  }
+
+  // Leaving the field stops everything it started: a live camera, a camera or QR reader still awaited (through the
+  // generation checks of onScan) and a paste still awaited.
+  useEffect(() => {
+    return () => {
+      scanGenRef.current += 1;
+      pasteGenRef.current += 1;
+      cancelledRef.current = true;
+      if (frameIdRef.current !== undefined) cancelAnimationFrame(frameIdRef.current);
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!cameraOpen) return;
+    // onScan sets the reader and the stream before it opens the camera, and the camera stage renders the video with
+    // cameraOpen; every way out of that stage runs stopScan first.
+    const video = videoRef.current as HTMLVideoElement;
+    const decode = decoderRef.current as QrDecoder;
+    const media = streamRef.current as MediaStream;
+    try {
+      video.srcObject = media;
+    } catch {
+      // Detection can still work when a test browser rejects assigning the stream.
+    }
+    let alive = true;
+    async function frame(): Promise<void> {
+      if (scanFrameStale(alive, cancelledRef.current)) return;
+      let found: string | undefined;
+      try {
+        found = await decode(video);
+      } catch {
+        // A failed frame does not close a camera that can recover on the next one.
+      }
+      if (scanFrameStale(alive, cancelledRef.current)) return;
+      if (found !== undefined && !busyRef.current) {
+        select(found);
+        return;
+      }
+      frameIdRef.current = requestAnimationFrame(() => void frame());
+    }
+    try {
+      void Promise.resolve(video.play()).catch(() => undefined);
+    } catch {
+      // Detection is the deciding capability, not autoplay.
+    }
+    void frame();
+    return () => {
+      alive = false;
+    };
+  }, [cameraOpen]);
+
+  async function onPaste(): Promise<void> {
+    const generation = ++pasteGenRef.current;
+    const clipboard = navigator.clipboard;
+    if (clipboard === undefined || clipboard.readText === undefined) {
+      setPasteState('unavailable');
+      return;
+    }
+    try {
+      const text = await clipboard.readText();
+      if (generation !== pasteGenRef.current) return;
+      if (busyRef.current) return;
+      const trimmed = text.trim();
+      if (trimmed === '') {
+        setPasteState('invalid');
+        return;
+      }
+      select(trimmed);
+    } catch {
+      if (generation !== pasteGenRef.current) return;
+      setPasteState('unavailable');
+    }
+  }
+
+  async function onScan(): Promise<void> {
+    stopScan();
+    const devices = navigator.mediaDevices;
+    const unsupported = cameraSupport(devices, (globalThis as { isSecureContext?: boolean }).isSecureContext);
+    if (unsupported !== undefined) {
+      setCameraState(unsupported);
+      return;
+    }
+    const generation = scanGenRef.current;
+    let media: MediaStream;
+    try {
+      media = await devices.getUserMedia({ video: { facingMode: 'environment' } });
+    } catch (error) {
+      if (generation !== scanGenRef.current) return;
+      setCameraState(cameraErrorState(error));
+      return;
+    }
+    if (generation !== scanGenRef.current) {
+      media.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    // Every browser with a camera can scan: its own BarcodeDetector where it reads QR codes, jsQR otherwise.
+    const decode = await qrDecoder((globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector);
+    if (generation !== scanGenRef.current) {
+      media.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    decoderRef.current = decode;
+    cancelledRef.current = false;
+    streamRef.current = media;
+    setCameraState('live');
+    setCameraOpen(true);
+  }
+
+  useEffect(() => {
+    void onScan();
+  }, []);
+
+  function openManual(): void {
+    pasteGenRef.current += 1;
+    stopScan();
+    setEntry('');
+    setManualOpen(true);
+  }
+
+  function closeManual(): void {
+    setManualOpen(false);
+    void onScan();
+  }
+
+  const primary =
+    'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
+  const entryField =
+    'w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
+  const manualForm = (
+    <div className="grid gap-4">
+      <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
+        {t(texts.manualLabel)}
+        {multiline ? (
+          <textarea
+            autoFocus
+            value={entry}
+            aria-label={t(texts.manualLabel)}
+            aria-describedby="passkey-send-address-hint"
+            autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            data-1p-ignore="true"
+            data-lpignore="true"
+            data-form-type="other"
+            onChange={(event) => setEntry(event.target.value)}
+            className={`${entryField} min-h-[120px] break-all py-3 font-mono text-sm`}
+          />
+        ) : (
+          <input
+            autoFocus
+            value={entry}
+            aria-label={t(texts.manualLabel)}
+            aria-describedby="passkey-send-address-hint"
+            onChange={(event) => setEntry(event.target.value)}
+            className={`h-[52px] ${entryField}`}
+          />
+        )}
+      </label>
+      <p id="passkey-send-address-hint" className="text-sm leading-[1.43] text-dfxGray-800">
+        {manualHint ? t(manualHint) : ''}
+      </p>
+      <button
+        type="button"
+        className={`${primary} passkey-manual-submit`}
+        disabled={enteredDestination(entry) === undefined}
+        onClick={() => acceptEnteredAddress(enteredDestination(entry), select)}
+      >
+        {t('Continue')}
+      </button>
+      {contained ? (
+        <button
+          type="button"
+          className="min-h-[44px] w-full rounded-[12px] border-0 bg-[transparent] px-4 py-1 text-sm font-semibold leading-[1.43] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
+          onClick={closeManual}
+        >
+          {t('Back')}
+        </button>
+      ) : null}
+    </div>
+  );
+
+  if (contained && manualOpen) {
+    return (
+      <div data-testid="passkey-recipient-manual">
+        <h3 className="mb-4 text-base font-semibold leading-[1.5]">{t(texts.manualTitle)}</h3>
+        {manualForm}
+      </div>
+    );
+  }
+
+  const cameraOff = cameraState !== 'live';
+
+  return (
+    <CameraSurface scrollRef={scrollRef} className={contained ? CAMERA_CONTAINED : undefined}>
+      <div className={CAMERA_STAGE}>
+        {!cameraOff ? (
+          <div
+            aria-hidden="true"
+            data-testid="passkey-send-radial"
+            className="passkey-camera-backdrop pointer-events-none absolute inset-0"
+          />
+        ) : null}
+        {cameraOpen ? (
+          <video
+            ref={videoRef}
+            data-testid="passkey-send-scan"
+            autoPlay
+            muted
+            playsInline
+            className="absolute inset-0 z-0 h-full w-full object-cover"
+          />
+        ) : null}
+        {cameraOff ? (
+          <div
+            data-testid="passkey-send-camera-off"
+            className="passkey-camera-off relative z-10 m-auto grid max-w-[300px] justify-items-center gap-3 px-5 text-center"
+          >
+            {cameraState !== 'denied' ? (
+              <p role="status" className="passkey-camera-text text-base font-semibold leading-[1.3]">
+                {t(texts.cameraState[cameraState])}
+              </p>
+            ) : (
+              <>
+                <strong className="passkey-camera-text text-base font-semibold">{t(CAMERA_OFF)}</strong>
+                <p className="text-sm leading-[1.43]">{t(texts.cameraOffHint)}</p>
+                <button
+                  type="button"
+                  className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
+                  onClick={() => void onScan()}
+                >
+                  {t('Allow camera')}
+                </button>
+              </>
+            )}
+          </div>
+        ) : (
+          <p className={CAMERA_HINT}>{t(texts.hint)}</p>
+        )}
+        {!cameraOff ? (
+          <div className={CAMERA_FINDER_LAYER}>
+            <div
+              aria-hidden="true"
+              data-testid="passkey-send-finder"
+              className={CAMERA_FINDER}
+              style={{ boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.35)' }}
+            >
+              <i className="absolute left-0 top-0 h-11 w-11 rounded-tl-[22px] border-l-4 border-t-4 border-white" />
+              <i className="absolute right-0 top-0 h-11 w-11 rounded-tr-[22px] border-r-4 border-t-4 border-white" />
+              <i className="absolute bottom-0 left-0 h-11 w-11 rounded-bl-[22px] border-b-4 border-l-4 border-white" />
+              <i className="absolute bottom-0 right-0 h-11 w-11 rounded-br-[22px] border-b-4 border-r-4 border-white" />
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <div className="passkey-send-notices grid shrink-0 gap-2 px-4" data-testid="passkey-send-scan-notice">
+        {notices}
+        {pasteState === 'invalid' ? (
+          <DangerNotice
+            testId="passkey-send-paste-invalid"
+            title={t(texts.pasteInvalid)}
+            hint={t(texts.pasteInvalidHint)}
+          />
+        ) : null}
+        {pasteState === 'unavailable' ? (
+          <DangerNotice testId="passkey-send-paste-unavailable" title={t(PASTE_UNAVAILABLE)} />
+        ) : null}
+      </div>
+      <div className={tileColumns === 3 ? SEND_TILES_3 : SEND_TILES} lang={locale}>
+        <button
+          type="button"
+          onClick={() => void onPaste()}
+          disabled={busy}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
+          </svg>
+          {t('Paste')}
+        </button>
+        <button
+          ref={enterButtonRef}
+          type="button"
+          onClick={openManual}
+          disabled={busy}
+          className={`${RECEIVE_TILE} passkey-send-tile`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            className={TILE_ICON}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
+          </svg>
+          {t('Enter')}
+        </button>
+        {tiles}
+      </div>
+      {manualOpen ? (
+        <div className="passkey-camera-sheet">
+          <PasskeySheet title={t(texts.manualTitle)} onClose={closeManual} returnFocus={enterButtonRef.current}>
+            {manualForm}
+          </PasskeySheet>
+        </div>
+      ) : null}
+    </CameraSurface>
+  );
+}
+
 export function PasskeySendPanel({
   scrollRef,
   loadFees,
@@ -849,8 +1354,6 @@ export function PasskeySendPanel({
   const reportSendStep = sendPageStep?.report;
   const setSendBack = sendPageStep?.setBack;
   const [destination, setDestination] = useState(progress?.review.destination ?? '');
-  const [manualOpen, setManualOpen] = useState(false);
-  const [entry, setEntry] = useState('');
   // With walletBtcAmount the user types the amount in BTC (the default) or sats; without it in sats only. The text
   // stays the user's own; only the whole sats it names go to wallet-api.
   const btcAmount = FeatureFlags.walletBtcAmount;
@@ -866,15 +1369,20 @@ export function PasskeySendPanel({
   const [amount, setAmount] = useState(() => (progress === undefined ? '' : inputText(progress.input)));
   const [sendMax, setSendMax] = useState(progress?.input.amount === 'max');
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
-  // Switch walletCustomFee: a fourth fee option "Custom" with a field for a whole number of sat/vB. `customOpen` is
-  // the chosen Custom option (its field shows), `customEntry` the digits typed; Apply prepares with them. Off, the
-  // fee choice is the three options of wallet-api's rates.
+  // Switch walletCustomFee: a fourth fee option "Custom" with a field for a rate in sat/vB in steps of 0.1 (0.2, 1.5,
+  // 12). `customOpen` is the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry);
+  // Apply prepares with the rate it names (customFeeRate). Off, the fee choice is the three options of wallet-api's
+  // rates.
   const customFeeOn = FeatureFlags.walletCustomFee;
   const restoredCustom = progress !== undefined && isCustomFeeRate(progress.input.feeRate);
   const [customOpen, setCustomOpen] = useState(restoredCustom);
   const [customEntry, setCustomEntry] = useState(
-    progress !== undefined && isCustomFeeRate(progress.input.feeRate) ? String(progress.input.feeRate.custom) : '',
+    progress !== undefined && isCustomFeeRate(progress.input.feeRate)
+      ? feeRateText(progress.input.feeRate.custom, separator)
+      : '',
   );
+  // The rate the Custom field names, with the separators the user may type (as for the amount).
+  const enteredCustomRate = (entry: string): number | undefined => customFeeRate(entry, typed);
   const customHintId = useId();
   const applyHintId = useId();
   const customFieldId = useId();
@@ -899,9 +1407,6 @@ export function PasskeySendPanel({
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
-  const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [cameraState, setCameraState] = useState<CameraState>('live');
   const [refreshingReview, setRefreshingReview] = useState(false);
   const decideRef = useRef<((accepted: boolean) => void) | undefined>(undefined);
   const confirmedRef = useRef(false);
@@ -910,21 +1415,16 @@ export function PasskeySendPanel({
   const feeHelpId = useId();
   const reviewHeadingRef = useRef<HTMLHeadingElement>(null);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
-  const enterButtonRef = useRef<HTMLButtonElement>(null);
   const loadFeesRef = useRef(loadFees);
   const progressStatusRef = useRef(progress?.status);
-  // frame() keeps running after this render, so it has to see a later sellBusy.
-  const sellBusyRef = useRef(sellBusy);
   loadFeesRef.current = loadFees;
-  sellBusyRef.current = sellBusy;
 
   // Back during submitting can reopen the scanner before the payment ends. Done and send-failed leave the camera stage
-  // like every other way out: stopScan stops a live camera and, through the generation checks of onScan, a camera or
-  // QR reader that is still awaited; a paste still awaited is dropped as well.
+  // like every other way out: the stage change unmounts the recipient field, whose cleanup stops a live camera and,
+  // through the generation checks of its onScan, a camera or QR reader that is still awaited; a paste still awaited is
+  // dropped as well.
   useEffect(() => {
     if (progress?.status === 'done' && progressStatusRef.current === 'submitting') {
-      pasteGenRef.current += 1;
-      stopScan();
       restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
@@ -934,8 +1434,6 @@ export function PasskeySendPanel({
       setSendError(undefined);
       setStage('done');
     } else if (progress?.status === 'failed' && progressStatusRef.current === 'submitting') {
-      pasteGenRef.current += 1;
-      stopScan();
       restoreFeeRate(progress.input.feeRate);
       setSendMax(progress.input.amount === 'max');
       setUnit(inputUnit(progress.input));
@@ -1089,7 +1587,7 @@ export function PasskeySendPanel({
   function restoreFeeRate(rate: SendFeeRate): void {
     setFeeRate(rate);
     setCustomOpen(isCustomFeeRate(rate));
-    if (isCustomFeeRate(rate)) setCustomEntry(String(rate.custom));
+    if (isCustomFeeRate(rate)) setCustomEntry(feeRateText(rate.custom, separator));
   }
 
   async function prepareSend(choice: SendFeeRate, requested: string, keepReview = false): Promise<void> {
@@ -1097,6 +1595,16 @@ export function PasskeySendPanel({
     confirmedRef.current = false;
     setSendError(undefined);
     setSubmitFailure(undefined);
+    // A custom rate that is no multiple of 0.1 from 0.1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
+    // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
+    if (isCustomFeeRate(choice) && !isAllowedCustomFeeRate(choice.custom)) {
+      setRefreshingReview(false);
+      setReview(undefined);
+      setSendError(PASSKEY_ERROR_FEE_RATE);
+      setPrepareFinal(true);
+      setStage('review-error');
+      return;
+    }
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
@@ -1196,175 +1704,23 @@ export function PasskeySendPanel({
     setCustomOpen(true);
   }
 
-  // Apply prepares again with the typed whole number of sat/vB, as a change of the fee does. Its bounds are
-  // wallet-api's: a rate outside them comes back as a refusal with wallet-api's sentence.
+  // Apply prepares again with the typed rate in sat/vB (steps of 0.1), as a change of the fee does. Any other text names
+  // no rate (NaN) and is refused by prepareSend without a request; a rate outside wallet-api's bounds comes back as its
+  // refusal with its sentence.
   function applyCustom(): void {
-    if (customEntry === '') return;
-    changeFee({ custom: Number(customEntry) });
+    if (!hasCustomFeeEntry(customEntry)) return;
+    changeFee({ custom: enteredCustomRate(customEntry) ?? Number.NaN });
   }
 
+  // The recipient field has stopped its camera and its paste before it hands the value on; leaving the camera stage
+  // unmounts it, which stops whatever it still runs.
   function selectDestination(value: string): void {
-    pasteGenRef.current += 1;
     setDestination(value);
-    setPasteState(undefined);
     setSendError(undefined);
-    stopScan();
-    setManualOpen(false);
     setStage('amount');
   }
 
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | undefined>(undefined);
-  const decoderRef = useRef<QrDecoder | undefined>(undefined);
-  const frameIdRef = useRef<number | undefined>(undefined);
-  const cancelledRef = useRef(true);
-  const scanGenRef = useRef(0);
-  const pasteGenRef = useRef(0);
-
-  function stopScan(): void {
-    scanGenRef.current += 1;
-    cancelledRef.current = true;
-    if (frameIdRef.current !== undefined) {
-      cancelAnimationFrame(frameIdRef.current);
-      frameIdRef.current = undefined;
-    }
-    const media = streamRef.current;
-    streamRef.current = undefined;
-    media?.getTracks().forEach((track) => track.stop());
-    const video = videoRef.current;
-    if (video) {
-      try {
-        video.srcObject = null;
-      } catch {
-        // Some browsers expose a read-only srcObject; the tracks above still stop the camera.
-      }
-    }
-    setCameraOpen(false);
-  }
-
-  useEffect(() => {
-    return () => {
-      scanGenRef.current += 1;
-      pasteGenRef.current += 1;
-      cancelledRef.current = true;
-      if (frameIdRef.current !== undefined) cancelAnimationFrame(frameIdRef.current);
-      streamRef.current?.getTracks().forEach((track) => track.stop());
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!cameraOpen) return;
-    // onScan sets the reader and the stream before it opens the camera, and the camera stage renders the video with
-    // cameraOpen; every way out of that stage runs stopScan first, the progress effect included.
-    const video = videoRef.current as HTMLVideoElement;
-    const decode = decoderRef.current as QrDecoder;
-    const media = streamRef.current as MediaStream;
-    try {
-      video.srcObject = media;
-    } catch {
-      // Detection can still work when a test browser rejects assigning the stream.
-    }
-    let alive = true;
-    async function frame(): Promise<void> {
-      if (scanFrameStale(alive, cancelledRef.current)) return;
-      let found: string | undefined;
-      try {
-        found = await decode(video);
-      } catch {
-        // A failed frame does not close a camera that can recover on the next one.
-      }
-      if (scanFrameStale(alive, cancelledRef.current)) return;
-      if (found !== undefined && !sellBusyRef.current) {
-        selectDestination(found);
-        return;
-      }
-      frameIdRef.current = requestAnimationFrame(() => void frame());
-    }
-    try {
-      void Promise.resolve(video.play()).catch(() => undefined);
-    } catch {
-      // Detection is the deciding capability, not autoplay.
-    }
-    void frame();
-    return () => {
-      alive = false;
-    };
-  }, [cameraOpen]);
-
-  async function onPaste(): Promise<void> {
-    const generation = ++pasteGenRef.current;
-    const clipboard = navigator.clipboard;
-    if (clipboard === undefined || clipboard.readText === undefined) {
-      setPasteState('unavailable');
-      return;
-    }
-    try {
-      const text = await clipboard.readText();
-      if (generation !== pasteGenRef.current) return;
-      // The read stays in flight after this render, so it has to see a later sellBusy.
-      if (sellBusyRef.current) return;
-      const trimmed = text.trim();
-      if (trimmed === '') {
-        setPasteState('invalid');
-        return;
-      }
-      selectDestination(trimmed);
-    } catch {
-      if (generation !== pasteGenRef.current) return;
-      setPasteState('unavailable');
-    }
-  }
-
-  async function onScan(): Promise<void> {
-    stopScan();
-    const devices = navigator.mediaDevices;
-    const unsupported = cameraSupport(devices, (globalThis as { isSecureContext?: boolean }).isSecureContext);
-    if (unsupported !== undefined) {
-      setCameraState(unsupported);
-      return;
-    }
-    const generation = scanGenRef.current;
-    let media: MediaStream;
-    try {
-      media = await devices.getUserMedia({ video: { facingMode: 'environment' } });
-    } catch (error) {
-      if (generation !== scanGenRef.current) return;
-      setCameraState(cameraErrorState(error));
-      return;
-    }
-    if (generation !== scanGenRef.current) {
-      media.getTracks().forEach((track) => track.stop());
-      return;
-    }
-    // Every browser with a camera can scan: its own BarcodeDetector where it reads QR codes, jsQR otherwise.
-    const decode = await qrDecoder((globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector);
-    if (generation !== scanGenRef.current) {
-      media.getTracks().forEach((track) => track.stop());
-      return;
-    }
-    decoderRef.current = decode;
-    cancelledRef.current = false;
-    streamRef.current = media;
-    setCameraState('live');
-    setCameraOpen(true);
-  }
-
-  useEffect(() => {
-    if (progress === undefined) void onScan();
-  }, []);
-
-  function openManual(): void {
-    pasteGenRef.current += 1;
-    stopScan();
-    setEntry('');
-    setManualOpen(true);
-  }
-
-  function closeManual(): void {
-    setManualOpen(false);
-    void onScan();
-  }
-
+  // The camera stage mounts the recipient field, which starts the camera.
   function goToScan(): void {
     sendGenerationRef.current += 1;
     const resolve = decideRef.current;
@@ -1372,9 +1728,7 @@ export function PasskeySendPanel({
     resolve?.(false);
     setSendError(undefined);
     setReview(undefined);
-    setManualOpen(false);
     setStage('camera');
-    void onScan();
   }
 
   goToScanRef.current = goToScan;
@@ -1509,7 +1863,11 @@ export function PasskeySendPanel({
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(isCustomFeeRate(feeRate) && customEntry !== '' && feeRate.custom === Number(customEntry));
+      !(
+        isCustomFeeRate(feeRate) &&
+        hasCustomFeeEntry(customEntry) &&
+        feeRate.custom === enteredCustomRate(customEntry)
+      );
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -1607,7 +1965,7 @@ export function PasskeySendPanel({
                       <span className="block font-semibold">{t(FEE_LABELS[choice])}</span>
                       {fees ? (
                         <small className="block text-sm font-normal leading-[1.43]">
-                          {t('{{rate}} sat/vB', { rate: fees.rates[choice] })}
+                          {t('{{rate}} sat/vB', { rate: feeRateText(fees.rates[choice], separator) })}
                         </small>
                       ) : null}
                     </button>
@@ -1628,7 +1986,7 @@ export function PasskeySendPanel({
                     {/* The rate of the prepared payment; a refused rate has none and stays only in the field. */}
                     {isCustomFeeRate(feeRate) && review ? (
                       <small className="block text-sm font-normal leading-[1.43]">
-                        {t('{{rate}} sat/vB', { rate: feeRate.custom })}
+                        {t('{{rate}} sat/vB', { rate: feeRateText(feeRate.custom, separator) })}
                       </small>
                     ) : null}
                   </button>
@@ -1644,7 +2002,10 @@ export function PasskeySendPanel({
                   </label>
                   {fees?.custom ? (
                     <p id={customHintId} className="text-right text-sm leading-[1.43] text-dfxGray-800">
-                      {t('{{min}} to {{max}} sat/vB', { min: fees.custom.min, max: fees.custom.max })}
+                      {t('{{min}} to {{max}} sat/vB', {
+                        min: feeRateText(fees.custom.min, separator),
+                        max: feeRateText(fees.custom.max, separator),
+                      })}
                     </p>
                   ) : (
                     <span aria-hidden="true" />
@@ -1652,12 +2013,11 @@ export function PasskeySendPanel({
                   <input
                     id={customFieldId}
                     type="text"
-                    inputMode="numeric"
+                    inputMode="decimal"
                     autoComplete="off"
                     value={customEntry}
                     aria-describedby={fees?.custom ? customHintId : undefined}
-                    // Digits only, without leading zeros: "012" is the rate 12, as Apply sends it.
-                    onChange={(event) => setCustomEntry(event.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+                    onChange={(event) => setCustomEntry(customFeeEntry(event.target.value))}
                     onKeyDown={(event) => {
                       if (event.key !== 'Enter') return;
                       event.preventDefault();
@@ -1669,10 +2029,10 @@ export function PasskeySendPanel({
                       its accent, also a disabled one (wallet-design.css). */}
                   <button
                     type="button"
-                    disabled={customEntry === ''}
+                    disabled={!hasCustomFeeEntry(customEntry)}
                     onClick={applyCustom}
                     className={`min-h-[48px] rounded-[12px] px-4 text-base font-semibold ${
-                      customEntry === '' ? 'bg-dfxGray-400 text-dfxGray-800' : 'bg-dfxBlue-800 text-white'
+                      hasCustomFeeEntry(customEntry) ? 'bg-dfxBlue-800 text-white' : 'bg-dfxGray-400 text-dfxGray-800'
                     }`}
                   >
                     {t('Apply')}
@@ -1856,183 +2216,50 @@ export function PasskeySendPanel({
     );
   }
 
-  const cameraOff = cameraState !== 'live';
-
   return (
-    <CameraSurface scrollRef={scrollRef}>
-      <div className={CAMERA_STAGE}>
-        {!cameraOff ? (
-          <div
-            aria-hidden="true"
-            data-testid="passkey-send-radial"
-            className="passkey-camera-backdrop pointer-events-none absolute inset-0"
-          />
-        ) : null}
-        {cameraOpen ? (
-          <video
-            ref={videoRef}
-            data-testid="passkey-send-scan"
-            autoPlay
-            muted
-            playsInline
-            className="absolute inset-0 z-0 h-full w-full object-cover"
-          />
-        ) : null}
-        {cameraOff ? (
-          <div
-            data-testid="passkey-send-camera-off"
-            className="passkey-camera-off relative z-10 m-auto grid max-w-[300px] justify-items-center gap-3 px-5 text-center"
-          >
-            {cameraState !== 'denied' ? (
-              <p role="status" className="passkey-camera-text text-base font-semibold leading-[1.3]">
-                {t(CAMERA_STATE_TEXT[cameraState])}
-              </p>
-            ) : (
-              <>
-                <strong className="passkey-camera-text text-base font-semibold">{t(CAMERA_OFF)}</strong>
-                <p className="text-sm leading-[1.43]">{t(CAMERA_OFF_HINT)}</p>
-                <button
-                  type="button"
-                  className="min-h-[44px] rounded-[12px] bg-white px-4 text-sm font-semibold text-dfxBlue-800"
-                  onClick={() => void onScan()}
-                >
-                  {t('Allow camera')}
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          <p className={CAMERA_HINT}>{t('Point the camera at a Bitcoin QR code')}</p>
-        )}
-        {!cameraOff ? (
-          <div className={CAMERA_FINDER_LAYER}>
-            <div
-              aria-hidden="true"
-              data-testid="passkey-send-finder"
-              className={CAMERA_FINDER}
-              style={{ boxShadow: '0 0 0 999px rgba(0, 0, 0, 0.35)' }}
-            >
-              <i className="absolute left-0 top-0 h-11 w-11 rounded-tl-[22px] border-l-4 border-t-4 border-white" />
-              <i className="absolute right-0 top-0 h-11 w-11 rounded-tr-[22px] border-r-4 border-t-4 border-white" />
-              <i className="absolute bottom-0 left-0 h-11 w-11 rounded-bl-[22px] border-b-4 border-l-4 border-white" />
-              <i className="absolute bottom-0 right-0 h-11 w-11 rounded-br-[22px] border-b-4 border-r-4 border-white" />
-            </div>
-          </div>
-        ) : null}
-      </div>
-      <div className="passkey-send-notices grid shrink-0 gap-2 px-4" data-testid="passkey-send-scan-notice">
-        {dfxUnreachable ? (
+    <PasskeyRecipientCapture
+      scrollRef={scrollRef}
+      busy={sellBusy}
+      onSelect={selectDestination}
+      manualHint={network ? bitcoinAddressHint(network) : undefined}
+      notices={
+        dfxUnreachable ? (
           <DangerNotice
             testId="passkey-send-dfx"
             title={t('DFX could not be reached')}
             hint={t('Your wallet is fine. Try again in a moment.')}
           />
-        ) : null}
-        {pasteState === 'invalid' ? (
-          <DangerNotice testId="passkey-send-paste-invalid" title={t(PASTE_INVALID)} hint={t(PASTE_INVALID_HINT)} />
-        ) : null}
-        {pasteState === 'unavailable' ? (
-          <DangerNotice testId="passkey-send-paste-unavailable" title={t(PASTE_UNAVAILABLE)} />
-        ) : null}
-      </div>
-      <div className={SEND_TILES} lang={locale}>
-        <button
-          type="button"
-          onClick={() => void onPaste()}
-          disabled={sellBusy}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        ) : null
+      }
+      tiles={
+        <>
+          <button type="button" disabled className={`${RECEIVE_TILE} passkey-send-tile`}>
+            <svg
+              viewBox="0 0 24 24"
+              className={TILE_ICON}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 8.5a2 2 0 110 4 2 2 0 010-4zM8.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M3 7h2M3 12h2M3 17h2" />
+            </svg>
+            {t('Contacts')}
+          </button>
+          <button
+            type="button"
+            onClick={() => onSell?.()}
+            disabled={sellDisabled || sellBusy}
+            aria-busy={sellBusy || undefined}
+            className={`${RECEIVE_TILE} passkey-send-tile`}
           >
-            <path d="M9 4h6v3H9zM7 5H5v15h14V5h-2" />
-          </svg>
-          {t('Paste')}
-        </button>
-        <button
-          ref={enterButtonRef}
-          type="button"
-          onClick={openManual}
-          disabled={sellBusy}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 7a1 1 0 011-1h16a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1zM7 10h.01M11 10h.01M15 10h.01M7 14h10" />
-          </svg>
-          {t('Enter')}
-        </button>
-        <button type="button" disabled className={`${RECEIVE_TILE} passkey-send-tile`}>
-          <svg
-            viewBox="0 0 24 24"
-            className={TILE_ICON}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM12 8.5a2 2 0 110 4 2 2 0 010-4zM8.5 16.5c.7-1.6 2-2.4 3.5-2.4s2.8.8 3.5 2.4M3 7h2M3 12h2M3 17h2" />
-          </svg>
-          {t('Contacts')}
-        </button>
-        <button
-          type="button"
-          onClick={() => onSell?.()}
-          disabled={sellDisabled || sellBusy}
-          aria-busy={sellBusy || undefined}
-          className={`${RECEIVE_TILE} passkey-send-tile`}
-        >
-          <BankMark />
-          {t(sellBusy ? 'Opening…' : 'To bank')}
-        </button>
-      </div>
-      {manualOpen ? (
-        <div className="passkey-camera-sheet">
-          <PasskeySheet title={t('Enter address')} onClose={closeManual} returnFocus={enterButtonRef.current}>
-            <div className="grid gap-4">
-              <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
-                {t('Bitcoin address')}
-                <input
-                  autoFocus
-                  value={entry}
-                  aria-label={t('Bitcoin address')}
-                  aria-describedby="passkey-send-address-hint"
-                  onChange={(event) => setEntry(event.target.value)}
-                  className="h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800"
-                />
-              </label>
-              <p id="passkey-send-address-hint" className="text-sm leading-[1.43] text-dfxGray-800">
-                {network ? t(bitcoinAddressHint(network)) : ''}
-              </p>
-              <button
-                type="button"
-                className={`${primary} passkey-manual-submit`}
-                disabled={enteredDestination(entry) === undefined}
-                onClick={() => acceptEnteredAddress(enteredDestination(entry), selectDestination)}
-              >
-                {t('Continue')}
-              </button>
-            </div>
-          </PasskeySheet>
-        </div>
-      ) : null}
-    </CameraSurface>
+            <BankMark />
+            {t(sellBusy ? 'Opening…' : 'To bank')}
+          </button>
+        </>
+      }
+    />
   );
 }
