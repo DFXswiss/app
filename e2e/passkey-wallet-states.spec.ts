@@ -759,16 +759,21 @@ test.describe('Passkey transaction page', () => {
   });
 });
 
-test.describe('Passkey outgoing payments', () => {
-  test('lists the payments wallet-api still sends or could not send on the home page', async ({ page }) => {
+test.describe('Passkey payments in the history', () => {
+  test('shows the payments wallet-api still sends or could not send as rows of the history', async ({ page }) => {
     const queued = deskOutgoing('9'.repeat(64), 'queued');
     await openLoadedWallet(page, {
       account: { unresolvedPayment: queued, outgoing: [queued, deskOutgoing('8'.repeat(64), 'rejected')] },
     });
-    const list = page.getByTestId('passkey-outgoing');
-    await expect(list.getByText('Being sent', { exact: true })).toBeVisible();
-    await expect(list.getByText('Refused by the Bitcoin network', { exact: true })).toBeVisible();
+    // There is no list of its own: each payment is a row of the history with wallet-api's status.
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    const history = page.getByRole('region', { name: 'History' });
+    await expect(history.getByRole('button', { name: /Being sent/ })).toBeVisible();
+    await expect(history.getByRole('button', { name: /Refused by the Bitcoin network/ })).toBeVisible();
     await shot(page, 'passkey-home-outgoing.png');
+    // A tap on the row opens the payment's transaction page.
+    await history.getByRole('button', { name: /Being sent/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
   });
 });
 
@@ -1323,7 +1328,8 @@ test.describe('Passkey cancel payment', () => {
   test('offers Cancel payment on the transaction page of a payment wallet-api can cancel, not on the home page', async ({
     page,
   }) => {
-    // The payment is in Outgoing payments and, unconfirmed, in the Bitcoin history.
+    // The payment is wallet-api's and, unconfirmed, in the Bitcoin history: one row of the history, with wallet-api's
+    // status, and no list of its own.
     const pending: typeof DESK_RECEIVED = {
       txid: TXID,
       confirmed: false,
@@ -1333,8 +1339,10 @@ test.describe('Passkey cancel payment', () => {
     };
     // Keep payment belongs to the prepared review: wallet-api answers the cancellation.
     await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] }, cancel: 'ok' });
-    const list = page.getByTestId('passkey-outgoing');
-    const row = list.getByRole('button', { name: /Sent, waiting for confirmation/ });
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    const history = page.getByRole('region', { name: 'History' });
+    const row = history.getByRole('button', { name: /Sent, waiting for confirmation/ });
+    await expect(row).toHaveCount(1);
     await expect(row).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     // The page scrolls inside its container: the state is in the picture only once it is scrolled into view.
@@ -1342,7 +1350,7 @@ test.describe('Passkey cancel payment', () => {
     await expect(row).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancel.png');
 
-    // A tap on the payment opens its transaction page, the only place of Cancel payment.
+    // A tap on the payment's history row opens its transaction page, the only place of Cancel payment.
     await row.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
     await page.getByRole('button', { name: 'Cancel payment' }).click();
@@ -1350,9 +1358,9 @@ test.describe('Passkey cancel payment', () => {
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
-    // Its pending row in the history opens the same page.
+    // Back home, the row opens the same page again.
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
-    await page.getByRole('button', { name: /Sent Bitcoin/ }).click();
+    await history.getByRole('button', { name: /Sent, waiting for confirmation/ }).click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
   });
@@ -1439,16 +1447,17 @@ test.describe('Passkey cancel payment', () => {
     });
   }
 
-  test('shows a payment being cancelled on the home page, and no longer a cancelled one', async ({ page }) => {
+  test('shows a payment being cancelled in the history, and no longer a cancelled one', async ({ page }) => {
     const cancelling = sent({ txid: '5'.repeat(64), cancellable: false, cancellation: cancellation('pending') });
     const cancelled = sent({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') });
     await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
-    const list = page.getByTestId('passkey-outgoing');
-    const cancellingRow = list.getByText('Cancelling…', { exact: true });
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    const history = page.getByRole('region', { name: 'History' });
+    const cancellingRow = history.getByRole('button', { name: /Cancelling…/ });
     await expect(cancellingRow).toBeVisible();
-    // A cancelled payment never reaches the chain: Outgoing payments no longer lists it.
-    await expect(list.getByRole('listitem')).toHaveCount(1);
-    await expect(list.getByText('Cancelled', { exact: true })).toHaveCount(0);
+    // A cancelled payment never reaches the chain: the history shows no row of it.
+    await expect(history.getByRole('button', { name: /Sent Bitcoin/ })).toHaveCount(1);
+    await expect(history.getByText('Cancelled', { exact: true })).toHaveCount(0);
     await cancellingRow.scrollIntoViewIfNeeded();
     await expect(cancellingRow).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancelling.png');
