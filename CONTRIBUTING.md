@@ -110,11 +110,16 @@ needs the owner's order:
 
 - The same mainnets in every build: `src/wagmi.config.ts` and
   `src/hooks/web3.hook.ts` name the same chains and use the same RPC endpoints
-  for every environment (the endpoints of most chains come from the chain
-  definitions of the wagmi package), so nothing keeps the builds of Develop and
-  Staging off mainnet RPCs. What must hold: the builds of Develop and Staging
-  reach no mainnet, and Staging shows no network that Production does not;
-  how is left to the owner's decision on the test networks.
+  for every environment (in `src/wagmi.config.ts` the endpoints of all chains
+  but the two Citrea chains come from the chain definitions of the wagmi
+  package), so nothing keeps the builds of Develop and
+  Staging off mainnet RPCs. What must hold, as far as it is decided: the builds
+  of Develop and Staging reach no mainnet (interpretation above), and Staging
+  shows what Production shows (the last paragraph of
+  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)).
+  How both are met, for example the same networks backed by a mock or a
+  simulator, or test networks that Production names as well, is left to the
+  owner's decision on the test networks.
 - WalletConnect: one project ID for every build, and the wallet list comes from
   the real WalletConnect explorer API
   (`src/hooks/wallets/wallet-connect.hook.ts`); there is no mock of the relay
@@ -123,16 +128,21 @@ needs the owner's order:
   the API of the environment hands out, and for other ident sessions the same
   screen frames the session URL that API hands out; whether Develop and
   Staging get a sandbox is set by that API.
-- Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map tiles
+- Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map style
   (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
   from the real services in the Develop and Staging builds too, whenever a
   payment page shows the map.
 - Geolocation: wherever the KYC screen uses `src/hooks/geo-location.hook.ts`,
   it asks the real geolocation service, in the Develop and Staging builds too.
-- Web fonts: `src/Main.lib.tsx` and `src/Main.widget.tsx` load
-  `fonts.googleapis.com` from the browser in every build, the Develop and
-  Staging builds included; whether a host that only serves static assets
-  counts as a provider is open.
+
+Open, not decided here: whether a host that only serves static assets counts as
+an external provider. Such a host is the font host of the widget build: the
+widget (`src/index-widget.tsx`, `src/Main.widget.tsx`), the Develop and Staging
+widget builds included (`npm run widget:dev`, `widget:stg`), loads its font
+stylesheet from `fonts.googleapis.com` in the browser; the app build
+self-hosts its font (`src/index.tsx`), and `src/Main.lib.tsx` loads the same
+stylesheet in any app that bundles the npm package. If such a host counts,
+that is an open bug of this part.
 
 Not yet checked for the test suites: Jest and the full-stack harness mock their
 providers, but whether every visual and full-stack case blocks every
