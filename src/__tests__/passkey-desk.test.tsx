@@ -609,7 +609,8 @@ describe('PasskeyDesk', () => {
     }
 
     function overscroll(): string {
-      return scrollBox.style.overscrollBehaviorY;
+      // jsdom has no overscroll-behavior: an element never set reads undefined, as a browser's reads ''.
+      return scrollBox.style.overscrollBehaviorY || '';
     }
 
     function reloadButton(): HTMLElement {
@@ -657,7 +658,7 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
       // The scroll box keeps its overscroll to itself, not the document.
       expect(overscroll()).toBe('contain');
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+      expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
 
       let answer: (value: unknown) => void = () => undefined;
       mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
