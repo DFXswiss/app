@@ -2611,7 +2611,23 @@ tab. A tab the browser discards fires no `pagehide` and writes no mark, so its n
 the browser may still report the Web Lock of a document that was just closed as held for a moment: the start asks for
 the lock again `LOCK_RECHECKS` times, `LOCK_RECHECK_MS` apart (150 ms in all), and removes the entry once no tab holds
 it; a lock still held after that leaves the entry to its tab, and a reload marker that changes meanwhile (a sign-in
-or a lock in a tab) ends the wait and leaves the store alone.
+or a lock in a tab) ends the wait and leaves the store alone. The removal of an opening takes only the entry whose
+marker the start saw: the marker goes at once while it is still that value, and the queued step, which reads the store
+only after the wallet's files loaded, removes the stored entry only when its end is that value and no marker was set
+again meanwhile. A tab that signs in while the opening tab is still loading therefore keeps its entry and its session,
+and its sign-in ends the session of the closed tab's entry it replaces (`keepOpenPasskey`).
+
+The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
+of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429
+and no display copy shows, Close or unmount while the restore ran, or `walletOfflineView` off), the entry of the reload
+goes with its session, as at an opening, and any later restore in the same document (the wallet screen mounted again
+after an in-app navigation, the sign-in opened again) is an opening; when another tab held the wallet, so the restore
+did not ask for the entry, only the proof is spent. A restore that shows the offline view keeps the proof, so the
+restore when the browser is back online or on Try again still opens the entry. Leaving the password step of a session
+the reload reopened (Cancel, unmount) spends the proof as well; the entry stays for a reload of that tab, and the next
+restore in the document removes it and ends its session as an opening. While the switch is off a later restore in the
+same document opens the entry as before, without a time bound other than the end of the session (a behaviour of
+`walletReload` this change does not alter).
 
 The ways of opening, each with the passkey: a closed and reopened tab (also with its sessionStorage restored), a new tab,
 a closed and reopened browser with its session restore, the installed app started again (also swiped away on a phone),
@@ -2621,6 +2637,12 @@ before the app's script runs) asks for the passkey; a browser without Web Locks 
 an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses; and
 a reload whose restore could not reach wallet-api and shows no offline view does not hold the entry, so its `pagehide`
 writes no mark and the next reload of that tab is an opening. In each case the customer sees the passkey sign-in.
+A page the browser evicts from the back/forward cache runs nothing after its `pagehide`: the marker is cleared at
+once there, so nothing opens, but the queued removal never runs, so the entry stays in IndexedDB without its marker
+until the next load of the wallet (whose restore removes it and ends its session) and the session stays live until it
+ends on wallet-api (at most 12 hours after its sign-in). A sign-out sent at the `pagehide` itself would need a request
+that outlives the page (`keepalive`), which the wallet client of `@dfx.swiss/core` does not send, and the wallet may
+send no request of its own (Wallet client rule), so the sign-out stays in the queue.
 
 An opening while wallet-api cannot be reached (an offline start, the installed app opened offline from the app-shell
 worker, or wallet-api down) asks for the passkey in the same way: the entry, its display copy and its reload marker are
