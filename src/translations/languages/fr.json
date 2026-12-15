@@ -1140,7 +1140,6 @@
     "The network fee would be higher than the amount.": "Les frais de réseau seraient supérieurs au montant.",
     "This amount needs too many coins for one payment. Please send a smaller amount.": "Ce montant nécessite trop de coins pour un seul paiement. Veuillez envoyer un montant plus faible.",
     "Too many requests were sent for your payments. Please try again in a minute.": "Trop de demandes ont été envoyées pour vos paiements. Veuillez réessayer dans une minute.",
-    "Outgoing payments": "Paiements sortants",
     "Being sent": "En cours d’envoi",
     "Sent, waiting for confirmation": "Envoyé, en attente de confirmation",
     "Refused by the Bitcoin network": "Refusé par le réseau Bitcoin",

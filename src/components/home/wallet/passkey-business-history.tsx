@@ -1,3 +1,4 @@
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -16,6 +17,7 @@ import {
   type CoinTrackingScope,
 } from './passkey-business';
 import { useLiveVersion } from './passkey-live';
+import { historyWithPayments } from './passkey-outgoing';
 import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -68,6 +70,13 @@ function checkedPage(page: BusinessHistoryPage): BusinessHistoryPage {
 
 type View = { status: 'loading' } | { status: 'unavailable' } | { status: 'error' } | Loaded;
 
+// wallet-api's payments that it still sends or could not send (shownOutgoing of the account answer) and the page id each
+// opens: the list shows each as a row (historyWithPayments).
+export interface HistoryPayments {
+  rows: WalletBitcoinOutgoing[];
+  pageId: (row: WalletBitcoinOutgoing) => string | undefined;
+}
+
 // The merged history of buys, sells, swaps, bank deposits, payouts and chain transactions (wallet-api).
 // Every entry opens its detail page; the list keeps the order and the pages wallet-api answers. Without
 // the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`. A new `reload` (the
@@ -79,12 +88,15 @@ export default function PasskeyBusinessHistory({
   fallback,
   reload = 0,
   onShown,
+  payments,
 }: {
-  // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page.
+  // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page; none for
+  // the row of a payment the merged history does not hold.
   onOpen: (id: string, entry?: BusinessEntry) => void;
   fallback: JSX.Element;
   reload?: number;
   onShown?: (shown: ShownHistoryList) => void;
+  payments?: HistoryPayments;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
@@ -191,7 +203,13 @@ export default function PasskeyBusinessHistory({
   return (
     <PasskeyWalletHistory
       history={{
-        items: view.entries.map((entry) => businessRow(entry, t, locale)),
+        items: historyWithPayments(
+          view.entries.map((entry) => businessRow(entry, t, locale)),
+          view.entries.map((entry) => ({ id: entry.id, txids: (entry.chainTxIds ?? []).map((chain) => chain.txId) })),
+          payments?.rows ?? [],
+          payments?.pageId ?? (() => undefined),
+          t,
+        ),
         hasMore: Boolean(cursor),
         loadMore: cursor ? () => loadMore(cursor) : undefined,
       }}

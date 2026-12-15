@@ -1,9 +1,8 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
-import { useSettingsContext } from '../../../contexts/settings.context';
-import { formatBtc, shortMiddle } from './passkey-bitcoin';
+import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
+import type { PasskeyTx } from './passkey-wallet-history';
 
-export const OUTGOING_HEADING = 'Outgoing payments';
 // The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
 export const CANCEL_PAYMENT = 'Cancel payment';
 // wallet-api's status of a payment it received, in the words of the wallet. The app keeps no payment state of its own:
@@ -57,10 +56,10 @@ export function shownOutgoing(
   return rows;
 }
 
-// The payment of Outgoing payments a row of the history names, or undefined: by its page id (`pageId` of the payment,
-// for a row of the Bitcoin history, or an entry of the merged history with wallet-api's opaque id), or by one of the
-// chain transactions of an entry of the merged history. A tap on that row opens the payment's transaction page, the
-// only place of Cancel payment, instead of the row's own page.
+// The payment a row of the history names, or undefined: by its page id (`pageId` of the payment, for a row of the
+// Bitcoin history, a row of a payment the history does not hold yet, or an entry of the merged history with
+// wallet-api's opaque id), or by one of the chain transactions of an entry of the merged history. A tap on that row
+// opens the payment's transaction page, the only place of Cancel payment, instead of the row's own page.
 export function outgoingOfHistoryRow(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
@@ -71,61 +70,73 @@ export function outgoingOfHistoryRow(
   return shownOutgoing(unresolved, outgoing).find((row) => pageId(row) === id || chainTxids.includes(row.txid));
 }
 
-// A payment opens its detail page with the id pageId names; without pageId, with its txid.
-const txidPage = (row: WalletBitcoinOutgoing): string | undefined => row.txid;
+// A payment that ended without reaching the chain (refused by the network, or not sent at all) and whose cancellation
+// does not run: the history names its state in red, like a failed entry. Every other shown payment can still change and
+// names its state in yellow.
+function paymentEnded(row: WalletBitcoinOutgoing): boolean {
+  return row.cancellation?.state !== 'pending' && (row.status === 'rejected' || row.status === 'failed');
+}
 
-export default function PasskeyOutgoing({
-  unresolved,
-  outgoing,
-  onOpen,
-  pageId = txidPage,
-}: {
-  unresolved?: WalletBitcoinOutgoing;
-  outgoing: WalletBitcoinOutgoing[];
-  // Opens the payment's transaction page, which offers Cancel payment while wallet-api allows it.
-  onOpen: (id: string) => void;
-  pageId?: (row: WalletBitcoinOutgoing) => string | undefined;
-}): JSX.Element | null {
-  const { translate } = useSettingsContext();
-  const t = (key: string) => translate('screens/home', key);
-  const rows = shownOutgoing(unresolved, outgoing);
-  if (rows.length === 0) return null;
-  const line = 'flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-2 text-left';
-  return (
-    <section className="mt-6" data-testid="passkey-outgoing">
-      <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t(OUTGOING_HEADING)}</h2>
-      <ul className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-        {rows.map((row) => {
-          const id = pageId(row);
-          const content = (
-            <>
-              <span className="min-w-0">
-                <b className="block font-semibold">{t(outgoingTitle(row))}</b>
-                <span className="block truncate font-mono text-sm leading-[1.43] text-dfxBlue-400">
-                  {shortMiddle(row.destination)}
-                </span>
-              </span>
-              <span className="shrink-0 text-right">-{formatBtc(row.amount)}</span>
-            </>
-          );
-          return (
-            <li key={`${row.txid}:${row.prepareId ?? ''}`} className="border-b border-dfxGray-400 last:border-b-0">
-              {/* A payment without a page id (with opaque links: no historyId) is shown without a link. */}
-              {id ? (
-                <button
-                  type="button"
-                  className={`${line} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
-                  onClick={() => onOpen(id)}
-                >
-                  {content}
-                </button>
-              ) : (
-                <div className={line}>{content}</div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
+// The state of a payment as the history row shows it: wallet-api's status under the date.
+function paymentState(row: WalletBitcoinOutgoing): Pick<PasskeyTx, 'pending' | 'pendingLabel' | 'statusLabel'> {
+  const title = outgoingTitle(row);
+  return paymentEnded(row)
+    ? { pending: false, pendingLabel: undefined, statusLabel: title }
+    : { pending: true, pendingLabel: title, statusLabel: undefined };
+}
+
+// The history row of a payment the history does not hold (yet): queued by wallet-api and not yet seen by the chain
+// sync, refused by the network, or not sent at all. `id` is the id its row opens (the payment's page id); without one
+// (with opaque links: no historyId) the row is shown without a link.
+export function paymentRow(
+  row: WalletBitcoinOutgoing,
+  id: string | undefined,
+  translate: (key: string) => string,
+): PasskeyTx {
+  return {
+    txid: id,
+    historyId: id,
+    type: 'send',
+    title: translate(HISTORY_TITLES.outgoing),
+    date: '',
+    amount: `-${formatBtc(row.amount)}`,
+    direction: 'out',
+    fiatValue: '',
+    ...paymentState(row),
+  };
+}
+
+// What a row of the history names of its payment: its page id and the chain transactions it holds (the txid of a row
+// of the Bitcoin history, the chain transactions of an entry of the merged history).
+export interface HistoryRowRef {
+  id?: string;
+  txids: string[];
+}
+
+// The history with wallet-api's payments merged in (there is no list of its own for them): every payment wallet-api still sends or could not send
+// (shownOutgoing) is one row of the history. A pending row that already is the payment (by its page id or a chain
+// transaction) names the payment's state instead of its own; every other payment is a row of its own on top of the
+// list, newest first as wallet-api answers them. A row that has ended keeps its own state.
+export function historyWithPayments(
+  items: PasskeyTx[],
+  refs: HistoryRowRef[],
+  payments: WalletBitcoinOutgoing[],
+  pageId: (row: WalletBitcoinOutgoing) => string | undefined,
+  translate: (key: string) => string,
+): PasskeyTx[] {
+  if (payments.length === 0) return items;
+  const merged = [...items];
+  const own: PasskeyTx[] = [];
+  for (const payment of payments) {
+    const id = pageId(payment);
+    const index = refs.findIndex(
+      (ref, i) =>
+        merged[i]?.pending === true && ((id !== undefined && ref.id === id) || ref.txids.includes(payment.txid)),
+    );
+    if (index >= 0) merged[index] = { ...merged[index], ...paymentState(payment) };
+    else if (!refs.some((ref) => (id !== undefined && ref.id === id) || ref.txids.includes(payment.txid))) {
+      own.push(paymentRow(payment, id, translate));
+    }
+  }
+  return [...own, ...merged];
 }
