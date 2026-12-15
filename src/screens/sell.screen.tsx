@@ -55,7 +55,7 @@ import { SellAddressCheckHint } from '../components/sell-address-check-hint';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
+import { WalletType, useWalletContext } from '../contexts/wallet.context';
 import { TradeForm } from '../components/trade-form';
 import type { WalletTradeMode } from '../components/home/wallet-trade';
 import { useWalletDesign } from '../contexts/wallet-design.context';
@@ -890,9 +890,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                         placeholder="0.00"
                         prefix={selectedAsset && selectedAsset.name}
                         name="amount"
-                        // The wallet's page offers no MAX: a sell pays exactly the quoted amount with the network fee
-                        // on top, so the whole balance can never be paid, and no fee-aware maximum exists yet.
-                        buttonLabel={availableBalance && !wallet ? 'MAX' : undefined}
+                        // No MAX while the passkey wallet pays (its page, or the app's /sell with it active): a sell
+                        // pays exactly the quoted amount with the network fee on top, so the whole balance can never
+                        // be paid, and no fee-aware maximum exists yet.
+                        buttonLabel={
+                          availableBalance && !wallet && activeWallet !== WalletType.PASSKEY ? 'MAX' : undefined
+                        }
                         buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
                         forceError={
                           (kycError &&

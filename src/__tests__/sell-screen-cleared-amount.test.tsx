@@ -398,6 +398,7 @@ jest.mock('../contexts/settings.context', () => ({
   }),
 }));
 jest.mock('../contexts/wallet.context', () => ({
+  WalletType: { PASSKEY: 'Passkey' },
   useWalletContext: () => ({
     blockchain: mockWalletBlockchain,
     activeWallet: mockActiveWallet,
@@ -1048,6 +1049,15 @@ describe('SellScreen', () => {
       screen.getByTestId('input-amount-max').click();
     });
     expect(screen.getByTestId('input-amount')).toHaveValue('10');
+  });
+
+  it('offers no MAX on /sell while the passkey wallet pays, although it shows its balance', async () => {
+    // The passkey wallet pays the quoted amount with the network fee on top: its whole balance never fits.
+    mockActiveWallet = 'Passkey';
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('10');
+    expect(screen.queryByTestId('input-amount-max')).not.toBeInTheDocument();
   });
 
   it('filters assets when an asset filter is set', async () => {
