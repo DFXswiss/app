@@ -18,6 +18,8 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  // the recipient check at entry (#2013) decodes the address with the real function
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-testid="qr" /> }));
 
@@ -42,7 +44,8 @@ import {
   type SendReview,
 } from '../components/home/wallet/passkey-transfer';
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
+// A valid regtest address (BIP173 test vector): the send screen checks the recipient at entry since #2013.
+const ADDR = 'bcrt1qw508d6qejxtdg4y5r3zarvary0c5xw7kygt080';
 // wallet-api with customFeeRate and nextBlockFee on: the next-block rate and the wide custom bound.
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 }, custom: { min: 1, max: 1000 }, nextBlock: 12 };
 // wallet-api with nextBlockFee off (or before DFXswiss/wallet-api#167): no next-block rate, the narrow bound.
