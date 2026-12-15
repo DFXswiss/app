@@ -478,21 +478,29 @@ stammen beide Werte aus der neuen Vorbereitung mit diesem Satz.
 
 ![Zahlungsprüfung mit den Werten von Betrag und Netzwerkgebühr in CHF](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-review-fiat-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Normal, 0.00015 BTC und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
+Mit dem Schalter `walletUltraFee` (sein Wert je Umgebung steht in `src/config/features/`) ist die Wahl **Ultra**,
+**Fast**, **Normal** und **Custom**, **Fast** ist vorgewählt, und **Slow** gibt es nicht. **Ultra** zeigt die
+Next-Block-Rate von wallet-api (`nextBlock` von `GET fees`, Feature `nextBlockFee` von wallet-api, DFXswiss/wallet-api#167)
+und bereitet die Zahlung mit genau dieser Rate vor (`feeRateSatPerVb`); die Methode ist die von wallet-api, die App
+rechnet nichts dazu. Nennt wallet-api keine solche Rate (Feature aus, ältere wallet-api, noch kein Mempool-Histogramm,
+oder die Gebühren konnten nicht geladen werden), fehlt **Ultra**, und **Fast** bleibt vorgewählt. Ohne den Schalter
+bleibt die Wahl Fast, Normal und Slow mit Normal vorgewählt wie bisher.
 
-![Zahlungsprüfung auf dem Telefon mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit Fast, 0.00015 BTC und 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
 
-![Zahlungsprüfung bei 390×667 mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h667-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-darwin.png)
 
-![Zahlungsprüfung bei 390×560 mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h560-chromium-darwin.png)
+![Zahlungsprüfung bei 390×667 mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h667-chromium-darwin.png)
 
-![Zahlungsprüfung am Desktop mit Fast und 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-fast-chromium-darwin.png)
+![Zahlungsprüfung bei 390×560 mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h560-chromium-darwin.png)
 
-![Zahlungsprüfung auf dem Telefon mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-fast-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit Ultra und 284 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-ultra-chromium-darwin.png)
 
-![Zahlungsprüfung am Desktop mit Slow und 71 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-slow-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon mit Ultra](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-ultra-chromium-darwin.png)
 
-![Zahlungsprüfung auf dem Telefon mit Slow](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-slow-chromium-darwin.png)
+![Zahlungsprüfung am Desktop mit Normal und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-normal-chromium-darwin.png)
+
+![Zahlungsprüfung auf dem Telefon mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-normal-chromium-darwin.png)
 
 Mit dem Schalter `walletCustomFee` (sein Wert je Umgebung steht in `src/config/features/`) hat **Network fee** eine
 vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine ganze Zahl (nur Ziffern; die App prüft
@@ -506,6 +514,12 @@ das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl 
 Beschreibung der Schaltfläche). **Back** zum Betrag und wieder weiter behält die eigene Rate. Ohne den Schalter bleibt die
 Wahl Fast, Normal und Slow wie bisher.
 
+Mit `walletUltraFee` schützt eine Warnung vor einem Tippfehler, denn die Grenze von wallet-api reicht dann bis
+1000 sat/vB: Ist die Gebühr einer Zahlung mit eigener Rate mehr als ein Zehntel des Betrags, oder liegt die Rate über
+dem Doppelten der höchsten angebotenen Rate (Ultra, sonst Fast) und über 10 sat/vB, steht unter der Zusammenfassung
+**Please check the network fee** mit dem Grund, und **Confirm and send** geht erst, wenn **I have checked the network
+fee and want to pay it.** angekreuzt ist. Abgelehnt wird die Zahlung dafür nie; jede neue Vorbereitung fragt neu.
+
 ![Zahlungsprüfung am Desktop mit Custom und dem Feld für die Gebührenrate](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-chromium-darwin.png)
 
 ![Zahlungsprüfung auf dem Telefon mit Custom](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-chromium-darwin.png)
@@ -516,8 +530,8 @@ Wahl Fast, Normal und Slow wie bisher.
 
 Lehnt wallet-api die Rate ab (ausserhalb der Grenzen, `FeeRateOutOfRange`), steht **The payment could not be
 prepared** mit dem Satz von wallet-api, ohne **Try again**, weil wallet-api die Ablehnung endgültig nennt. Die Wahl
-der Gebühr bleibt mit dem Feld und der abgelehnten Zahl stehen, damit eine andere Rate oder Fast, Normal oder Slow
-gleich gewählt werden kann.
+der Gebühr bleibt mit dem Feld und der abgelehnten Zahl stehen, damit eine andere Rate oder eine der Raten von
+wallet-api gleich gewählt werden kann.
 
 ![Desktop: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-darwin.png)
 

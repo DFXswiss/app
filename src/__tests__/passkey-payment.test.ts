@@ -369,6 +369,19 @@ describe('passkey payment', () => {
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('feeRateSatPerVb');
   });
 
+  it("sends the Ultra rate as feeRateSatPerVb, wallet-api's next-block rate unchanged (switch walletUltraFee)", async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async () => ({ txid: 'txid-ultra' }));
+    await expect(
+      passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { ultra: 37 } }, async () => true),
+    ).resolves.toEqual({ txid: 'txid-ultra' });
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ amount: BigInt(5000), feeRateSatPerVb: 37 });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('feeRate');
+    // No integer is assumed: a fractional next-block rate goes on as it is.
+    await passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { ultra: 1.5 } }, async () => true);
+    expect(mockSend.mock.calls[1][0]).toMatchObject({ feeRateSatPerVb: 1.5 });
+  });
+
   it('converts the sats string to bigint, keeps max and rejects anything else', async () => {
     expect(sendAmount('max')).toBe('max');
     expect(sendAmount('0')).toBe(BigInt(0));

@@ -168,6 +168,11 @@ const addedHomeKeys = [
   'Fast',
   'Normal',
   'Slow',
+  'Ultra',
+  'Please check the network fee',
+  'The network fee is more than a tenth of the amount.',
+  'This fee rate is far above what the network asks for right now.',
+  'I have checked the network fee and want to pay it.',
   '{{rate}} sat/vB',
   'Fee estimates are not available.',
   'Check the payment',
@@ -332,8 +337,8 @@ const addedHomeKeys = [
   'This browser cannot use the camera here. Paste the text instead.',
 ];
 
-// Network names and the fee unit read the same in every language.
-const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats'];
+// Network names, the fee unit and the name of the Ultra fee read the same in every language.
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];
 
 const unchangedTranslations: Record<string, string[]> = {
   de: [

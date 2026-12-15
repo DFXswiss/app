@@ -14,7 +14,11 @@ export type HistoryWindow = {
   __dfxHandbookShared?: ShareData;
   __dfxHandbookPasskeyBalance?: { chf: number; eur: number };
   __dfxHandbookPasskeySend?: (
-    input: { destination: string; amount: string; feeRate: 'fast' | 'normal' | 'slow' | { custom: number } },
+    input: {
+      destination: string;
+      amount: string;
+      feeRate: 'fast' | 'normal' | 'slow' | { custom: number } | { ultra: number };
+    },
     confirm: (review: {
       destination: string;
       amount: number;
@@ -184,13 +188,16 @@ const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
 
-// `custom`: the bounds of a custom rate wallet-api answers while its feature customFeeRate is on (1 to 5 × fast).
+// `custom`: the bounds of a custom rate wallet-api answers while its feature customFeeRate is on; `nextBlock`: its
+// next-block rate (feature nextBlockFee, the Ultra option of the app switch walletUltraFee), which also widens the
+// bound to 1000 sat/vB.
 const DESK_FEES = {
   blockchain: 'BitcoinRegtest',
   source: 'fallback',
   unit: 'sat/vB',
   rates: { fast: 3, normal: 2, slow: 1 },
-  custom: { min: 1, max: 15 },
+  custom: { min: 1, max: 1000 },
+  nextBlock: 4,
 };
 
 // The fiat value wallet-api names for the account's 150 000 sats per currency (the SDK asks in lower
@@ -613,21 +620,27 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
         throw new Error('The network fee rate of this payment is above the current fast rate.');
       }
       // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
-      // preset fees imply (about 71 vB); one above the bounds of DESK_FEES (max 15) is refused with wallet-api's
-      // FeeRateOutOfRange, as @dfx.swiss/core hands it over.
-      const custom = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
-      if (custom !== undefined && custom > 15) {
+      // preset fees imply (about 71 vB); one above the bounds of DESK_FEES (max 1000) is refused with wallet-api's
+      // FeeRateOutOfRange, as @dfx.swiss/core hands it over. The Ultra rate (switch walletUltraFee) is priced like a
+      // preset: 71 sats × n.
+      const custom = typeof input.feeRate === 'object' && 'custom' in input.feeRate ? input.feeRate.custom : undefined;
+      const ultra = typeof input.feeRate === 'object' && 'ultra' in input.feeRate ? input.feeRate.ultra : undefined;
+      if (custom !== undefined && custom > 1000) {
         throw Object.assign(new Error('FeeRateOutOfRange'), {
           statusCode: 422,
           code: 'FeeRateOutOfRange',
           userMessage: 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
           retryable: false,
           min: 1,
-          max: 15,
+          max: 1000,
         });
       }
       const summary =
-        custom === undefined ? fees[input.feeRate as keyof typeof fees] : { fee: 141 * custom, feeRate: custom };
+        custom !== undefined
+          ? { fee: 141 * custom, feeRate: custom }
+          : ultra !== undefined
+            ? { fee: 71 * ultra, feeRate: ultra }
+            : fees[input.feeRate as keyof typeof fees];
       const amount = input.amount === 'max' ? 15000 : Number(input.amount);
       const accepted = await confirm({
         destination: input.destination,

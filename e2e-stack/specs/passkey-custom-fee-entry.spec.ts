@@ -155,9 +155,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(confirm).toHaveCount(0);
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
-    // Only the payment at Normal that opened the review was prepared, nothing at a rate made of the digits.
-    const normalText = (await review.getByRole('button', { name: /^Normal/ }).textContent()) ?? '';
-    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(normalText)?.[1]]);
+    // Only the payment at Fast that opened the review was prepared (preselected with walletUltraFee, on in test.json),
+    // nothing at a rate made of the digits.
+    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(fastText)?.[1]]);
 
     // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');

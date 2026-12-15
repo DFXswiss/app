@@ -666,22 +666,26 @@ test.describe('Passkey wallet', () => {
       const review = page.getByTestId('passkey-send-review');
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible();
       await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      // Switch walletUltraFee (on in test.json): Ultra, Fast, Normal and Custom, Fast preselected, no Slow.
+      await expect(review.getByRole('button', { name: /^Fast/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Slow/ })).toHaveCount(0);
       await expect(review.getByLabel(SEND_DESTINATION)).toBeVisible();
       await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
       await expect(review.getByText('Speed')).toHaveCount(0);
       await expect(review.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-review'), review);
       if (viewport.tag !== 'desk' && viewport.tag !== 'phone') return;
-      await review.getByRole('button', { name: /Fast/ }).click();
-      await expect(review.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
-      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
-      await shootFitted(page, sendShot(viewport.tag, 'send-review-fast'), review);
-      await review.getByRole('button', { name: /Slow/ }).click();
-      await expect(review.getByRole('button', { name: /Slow/ })).toHaveAttribute('aria-pressed', 'true');
-      await expect(review.getByText('71 sats', { exact: true })).toBeVisible();
+      await review.getByRole('button', { name: /^Ultra/ }).click();
+      await expect(review.getByRole('button', { name: /^Ultra/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByRole('button', { name: /^Ultra/ })).toContainText('4 sat/vB');
+      await expect(review.getByText('284 sats', { exact: true })).toBeVisible();
       await repaintVisibleStage(review);
-      await shootFitted(page, sendShot(viewport.tag, 'send-review-slow'), review);
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-ultra'), review);
+      await review.getByRole('button', { name: /^Normal/ }).click();
+      await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-normal'), review);
     });
 
     test(`shows the sent payment at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -721,7 +725,7 @@ test.describe('Passkey wallet', () => {
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-sats'), review);
       await review.getByRole('button', { name: 'Confirm and send' }).click();
@@ -749,8 +753,10 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-review-sending'), review);
     });
 
-    // Switch walletCustomFee (on in test.json): the fourth fee option, its field with wallet-api's bounds, the applied
-    // rate, and wallet-api's refusal of a rate above the bounds, which keeps the fee choice to correct it.
+    // Switch walletCustomFee (on in test.json): the fee option Custom, its field with wallet-api's bounds, the applied
+    // rate, and the refusal of a rate above the bounds, which keeps the fee choice to correct it. With walletUltraFee
+    // (on in test.json) the applied rate of 12 sat/vB is far above Ultra (4) and its fee more than a tenth of the
+    // amount: the review warns and asks for an explicit confirmation.
     test(`shows a custom fee rate on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -761,14 +767,14 @@ test.describe('Passkey wallet', () => {
       await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
       await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const field = review.getByLabel('Fee rate (sat/vB)');
       await expect(field).toBeVisible();
-      await expect(review.getByText('1 to 15 sat/vB', { exact: true })).toBeVisible();
+      await expect(review.getByText('1 to 1000 sat/vB', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: 'Apply' })).toBeDisabled();
-      // The shown payment is still the one at Normal: no confirm before Apply, and the line under the field says why.
+      // The shown payment is still the one at Fast: no confirm before Apply, and the line under the field says why.
       const confirm = review.getByRole('button', { name: 'Confirm and send' });
       await expect(confirm).toBeDisabled();
       await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
@@ -780,12 +786,19 @@ test.describe('Passkey wallet', () => {
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
-      await expect(confirm).toBeEnabled();
       await expect(review.getByText('Apply the fee rate to update the payment.', { exact: true })).toHaveCount(0);
+      const highFee = review.getByTestId('passkey-send-high-fee');
+      await expect(highFee).toContainText('Please check the network fee');
+      await expect(highFee).toContainText('The network fee is more than a tenth of the amount.');
+      await expect(highFee).toContainText('This fee rate is far above what the network asks for right now.');
+      await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
+      await review.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
+      await expect(confirm).toBeEnabled();
 
-      await field.fill('40');
+      // Above the bounds the device refuses the rate in wallet-api's words, without a prepare.
+      await field.fill('1001');
       await review.getByRole('button', { name: 'Apply' }).click();
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
@@ -795,7 +808,7 @@ test.describe('Passkey wallet', () => {
       await expect(notice).not.toContainText('FeeRateOutOfRange');
       await expect(notice).not.toContainText('Nothing was sent. Try again.');
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      await expect(field).toHaveValue('40');
+      await expect(field).toHaveValue('1001');
       await expect(review.getByRole('button', { name: /Custom/ })).toHaveText('Custom');
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);

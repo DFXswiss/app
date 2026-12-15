@@ -105,9 +105,14 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
       await page.getByRole('button', { name: 'Try again' }).click();
     }
     await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-    const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
-    // Fast, Normal and Slow with wallet-api's rates, then Custom.
-    const rates = (await options.allTextContents()).slice(0, 3).map((text) => Number(/(\d+) sat\/vB/.exec(text)?.[1]));
+    const options = review.getByRole('group', { name: 'Network fee' });
+    // Fast and Normal with wallet-api's rates (test.json has walletUltraFee on: no Slow, and Ultra only while wallet-api
+    // sends its next-block rate), then Custom.
+    const rates: number[] = [];
+    for (const name of [/^Fast/, /^Normal/]) {
+      const text = (await options.getByRole('button', { name }).textContent()) ?? '';
+      rates.push(Number(/(\d+) sat\/vB/.exec(text)?.[1]));
+    }
     expect(
       rates.every((rate) => Number.isInteger(rate) && rate > 0),
       `rates ${rates.join(', ')}`,
@@ -116,7 +121,7 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     const field = review.getByLabel('Fee rate (sat/vB)');
     await expect(field).toBeVisible();
-    // The payment on the review is still the one at Normal: no confirm before Apply.
+    // The payment on the review is still the one at Fast (preselected with walletUltraFee): no confirm before Apply.
     await expect(confirm).toBeDisabled();
     await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
 
