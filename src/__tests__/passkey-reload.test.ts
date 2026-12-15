@@ -1128,6 +1128,19 @@ describe('passkey-reload', () => {
       installReloadPersistence();
     }
 
+    // The delayed end of a replaced session (REPLACED_SESSION_DELAY_MS): its timer is captured, so a case sees the state
+    // before the delay ends and then lets it end. Every other timer runs as usual.
+    function holdReplacedEnd(): { pending: () => number; end: () => void } {
+      const realSetTimeout = global.setTimeout;
+      const ends: (() => void)[] = [];
+      jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+        if (ms !== REPLACED_SESSION_DELAY_MS) return realSetTimeout(handler, ms);
+        ends.push(handler);
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }) as typeof setTimeout);
+      return { pending: () => ends.length, end: () => ends.splice(0).forEach((handler) => handler()) };
+    }
+
     beforeEach(() => {
       onOpen.passkeyOnOpen.mockReturnValue(true);
       onOpen.reloadedEntry.mockReturnValue(undefined);
@@ -1275,19 +1288,6 @@ describe('passkey-reload', () => {
         await settle();
       });
 
-      // The delayed end of a replaced session (REPLACED_SESSION_DELAY_MS): its timer is captured, so a case sees the
-      // state before the delay ends and then lets it end. Every other timer runs as usual.
-      function holdReplacedEnd(): { pending: () => number; end: () => void } {
-        const realSetTimeout = global.setTimeout;
-        const ends: (() => void)[] = [];
-        jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
-          if (ms !== REPLACED_SESSION_DELAY_MS) return realSetTimeout(handler, ms);
-          ends.push(handler);
-          return 0 as unknown as ReturnType<typeof setTimeout>;
-        }) as typeof setTimeout);
-        return { pending: () => ends.length, end: () => ends.splice(0).forEach((handler) => handler()) };
-      }
-
       it('keeps the replaced session while its tab may still pay, then ends it, never its own', async () => {
         await openedBesideAHoldingTab('closed-tab-a');
         const delay = holdReplacedEnd();
@@ -1431,9 +1431,13 @@ describe('passkey-reload', () => {
       it('leaves the session this page kept since', async () => {
         await openingWithoutDevice('replaced-here');
         mockDeviceFails = false;
+        const delay = holdReplacedEnd();
         const session = prfSession();
         await keepOpenPasskey(session);
-        // The keep replaced the entry and ended its session (switch on).
+        // The keep replaced the entry and ends its session after the delay (switch on).
+        expect(mockLogout).not.toHaveBeenCalled();
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['replaced-here']]);
         mockLogout.mockClear();
         online();
@@ -1933,9 +1937,7 @@ describe('passkey-reload', () => {
       function holdFirstStoreRead(): { release: () => void } {
         const record = mockStoreData.get(ENTRY);
         const hold = { release: () => undefined as void };
-        mockStore.get.mockImplementationOnce(
-          () => new Promise((resolve) => (hold.release = () => resolve(record))),
-        );
+        mockStore.get.mockImplementationOnce(() => new Promise((resolve) => (hold.release = () => resolve(record))));
         held = hold;
         return hold;
       }
@@ -1958,16 +1960,20 @@ describe('passkey-reload', () => {
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
-      it('the sign-in that replaces the closed tab’s entry ends that session (keepOpenPasskey)', async () => {
+      it('the sign-in that replaces the closed tab’s entry ends that session after the delay', async () => {
         plant('closed-tab');
         const hold = holdFirstStoreRead();
         start();
         await settle(() => mockStore.get.mock.calls.length > 0);
+        const delay = holdReplacedEnd();
         const session = prfSession();
         const keeping = keepOpenPasskey(session);
         hold.release();
         await keeping;
         expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).not.toHaveBeenCalled();
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout).toHaveBeenCalledWith('closed-tab');
         expect(mockLogout).not.toHaveBeenCalledWith(session.token);
       });

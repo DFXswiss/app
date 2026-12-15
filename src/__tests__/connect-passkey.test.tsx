@@ -3374,7 +3374,11 @@ describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOp
     offlineView: FeatureFlags.walletOfflineView,
     password: FeatureFlags.passwordWallet,
   };
-  const locked = (token = 'wallet-token'): OpenPasskey => ({ token, accountId: 'account-1', bitcoinNetwork: 'regtest' });
+  const locked = (token = 'wallet-token'): OpenPasskey => ({
+    token,
+    accountId: 'account-1',
+    bitcoinNetwork: 'regtest',
+  });
 
   function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
     let resolve: (value: T) => void = () => undefined;
@@ -3420,10 +3424,13 @@ describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOp
         mockRestore.mockResolvedValue(undefined);
       },
     ],
-    ['the password part failed', () => {
-      mockRestore.mockResolvedValue(locked());
-      mockSeedState.mockRejectedValue({ statusCode: 503 });
-    }],
+    [
+      'the password part failed',
+      () => {
+        mockRestore.mockResolvedValue(locked());
+        mockSeedState.mockRejectedValue({ statusCode: 503 });
+      },
+    ],
   ])('ends the reload when %s', async (_case, arrange) => {
     arrange();
     await renderReady();
