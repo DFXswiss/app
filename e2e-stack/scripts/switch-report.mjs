@@ -7,9 +7,9 @@
 // 2. Fails when a switch of the run's set (src/config/features/<set>.json) was followed by no case: a switch no case
 //    follows is a switch whose positions nothing proves.
 // 3. Fails on a skipped case. A skipped case is no evidence, whatever its reason: a case that depends on a switch runs
-//    its function while the switch is on and proves the feature unreachable while it is off. Only two kinds of skip
-//    stay, and both are listed: a pending case (`test.fixme`, a gap the spec declares in every switch set) and a skip
-//    named in specs/registry/expected-skips.json with its reason (a limit of the harness that is no switch).
+//    its function while the switch is on and proves the feature unreachable while it is off, and a case whose backend
+//    offers no feature proves that and ends. Only one kind of skip stays, and it is listed: a pending case
+//    (`test.fixme`, a gap the spec declares in every switch set).
 // 4. Fails when a case failed, or when the report holds no case at all.
 //
 // Usage: node e2e-stack/scripts/switch-report.mjs <report.json> <switch set> [<features dir>]
@@ -29,7 +29,6 @@ if (!['test', 'prd'].includes(set)) {
 }
 const featuresDir = featuresDirArg ?? path.join(here, '../../src/config/features');
 const switches = JSON.parse(fs.readFileSync(path.join(featuresDir, `${set}.json`), 'utf8'));
-const expectedSkips = JSON.parse(fs.readFileSync(path.join(here, '../specs/registry/expected-skips.json'), 'utf8'));
 const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
 
 /** Every test of the report with its file, its title path and its outcome. */
@@ -68,15 +67,9 @@ const failed = tests.filter((t) => t.status === 'unexpected' || t.status === 'fl
 for (const t of failed) errors.push(`failed: ${t.file} › ${t.title} (${t.status})`);
 
 const pending = [];
-const allowed = [];
 for (const t of tests.filter((entry) => entry.status === 'skipped')) {
   if (t.annotations.some((a) => a.type === 'fixme')) {
     pending.push(t);
-    continue;
-  }
-  const entry = expectedSkips.find((skip) => skip.file === path.basename(t.file) && skip.title === t.title);
-  if (entry) {
-    allowed.push({ ...t, reason: entry.reason });
     continue;
   }
   const reason = t.annotations.find((a) => a.type === 'skip')?.description ?? 'no reason given';
@@ -122,12 +115,8 @@ for (const name of [...positions.keys()].sort()) {
     lines.push(`| \`${name}\` | ${position} | ${[...byPosition[position]].sort().join('<br>')} |`);
   }
 }
-lines.push(
-  '',
-  `Cases: ${tests.length}, failed: ${failed.length}, pending (test.fixme): ${pending.length}, expected skips: ${allowed.length}.`,
-);
+lines.push('', `Cases: ${tests.length}, failed: ${failed.length}, pending (test.fixme): ${pending.length}.`);
 for (const t of pending) lines.push(`- pending: ${path.basename(t.file)} › ${t.title}`);
-for (const t of allowed) lines.push(`- expected skip: ${path.basename(t.file)} › ${t.title}: ${t.reason}`);
 if (errors.length > 0) {
   lines.push('', '#### The switch report fails', '');
   for (const error of errors) lines.push(`- ${error}`);

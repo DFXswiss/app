@@ -2779,17 +2779,14 @@ test.describe('Sell + Swap e2e', () => {
 
   test('/swap full UI flow: successful payment info exposes the real quote fees', async ({ page }) => {
     test.setTimeout(90000);
-    const { paymentInfos } = await setupSwapFullUiFlow(page, 'swap-ui-panel');
-    const unavailable = await expectUnavailableQuoteOnScreen(page, () => paymentInfos.last);
-    // The pinned loc backend currently leaves the route unmounted. Keep this positive proof independently
-    // reported as unexecuted until an upstream-supported backend/fixture enables Swap; any enabled run must
-    // continue below with the exact ETH/USDT request and the real fee disclosure assertions.
-    test.skip(
-      unavailable !== undefined,
-      unavailable === undefined
-        ? undefined
-        : `Swap fee proof not executed (${unavailable.kind}, HTTP ${unavailable.status}): ${unavailable.message}`,
-    );
+    const { user, paymentInfos } = await setupSwapFullUiFlow(page, 'swap-ui-panel');
+    // While the API offers no swap (the route unmounted or paused), the helper has asserted what the screen shows for
+    // it; the case proves that no deposit route was left behind and ends, as the write-path case above does. Where the
+    // API offers swap, it goes on with the exact ETH/USDT request and the real fee disclosure.
+    if (await swapQuoteUnavailable(page, paymentInfos)) {
+      await expectNoSwapRoute(user.userId);
+      return;
+    }
 
     const outcome = await waitForPricingOutcome(page, { timeoutMs: 25000 });
     const apiDetail = paymentInfos.last

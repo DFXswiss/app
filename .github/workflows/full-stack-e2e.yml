@@ -554,8 +554,8 @@ jobs:
             npx playwright test --project=coverage-gate --no-deps --reporter=list
 
       # Per switch of the set, which cases ran in which position (into the job summary); fails when a switch of the set
-      # was followed by no case, when a case was skipped outside specs/registry/expected-skips.json and test.fixme, or
-      # when a case failed (scripts/switch-report.mjs).
+      # was followed by no case, when a case was skipped (only test.fixme stays, listed), or when a case failed
+      # (scripts/switch-report.mjs).
       - name: Check the switches and the skips over all shards
         working-directory: e2e-stack
         env:

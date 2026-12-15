@@ -3073,8 +3073,9 @@ while it is off it proves the feature unreachable (no entry on the screen, its r
 path it does not know, no request to its backend, and wallet-api's routes of the feature answer 403
 `WalletFeatureDisabled` where wallet-api has it off; `e2e-stack/specs/fixtures/switch-off.ts`). The last job lists per
 switch which cases ran in which position and fails when a switch of the set was followed by no case, when a case
-failed, and when a case was skipped: only a pending case (`test.fixme`) and a skip named with its reason in
-`e2e-stack/specs/registry/expected-skips.json` stay, and both are listed (`e2e-stack/scripts/switch-report.mjs`).
+failed, and when a case was skipped: only a pending case (`test.fixme`) stays, and it is listed
+(`e2e-stack/scripts/switch-report.mjs`). A case whose backend does not offer its feature at all (for example swap in
+the API's loc environment) proves that and ends, as a case of a switch that is off does.
 
 Both sets are required for a release: stage 3 of the release into `main` needs a successful run of the set `test` and
 one of the set `prd` at the head of the release pull request (see "Stage 3" in the release workflow above). The

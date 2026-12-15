@@ -379,8 +379,8 @@ unreachable while it is off (`specs/fixtures/switch-off.ts`: `expectUnknownPage`
 `recordRequests`; `specs/fixtures/passkey-wallet.ts`: `expectNoSettingsEntry`). It never skips and copies no value.
 `followWalletApiFeature` records the position of a wallet-api feature as its `GET /v1/wallet/config` answers it.
 `scripts/switch-report.mjs <report.json> <set>` reads Playwright's JSON report of a run and lists per switch the cases
-of each position; it fails on a failed case, a skipped one outside `test.fixme` and `specs/registry/expected-skips.json`,
-and a switch of the set that no case followed. The workflow runs it over the merged report of all shards.
+of each position; it fails on a failed case, a skipped one outside `test.fixme`, and a switch of the set that no case
+followed. The workflow runs it over the merged report of all shards.
 
 ## Relation to the existing suite under `e2e/`
 

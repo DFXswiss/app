@@ -134,6 +134,7 @@ import {
   storedInviteKey,
 } from './fixtures/invitation';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { historyForm, txPageUrl } from './fixtures/history-form';
 import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -305,6 +306,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await openWallet(page);
     const appLive = followSwitch('walletLiveUpdates');
     const apiLive = followWalletApiFeature(await walletApiFeatures(), 'liveUpdates');
+    // The history the desk shows (merged or Bitcoin) follows its switches (fixtures/history-form.ts).
+    const form = await historyForm();
     if (!appLive || !apiLive) {
       // The app switch off: the wallet asks for no stream. wallet-api's feature off: there is no stream to follow. Either
       // way the open wallet loads nothing by itself, and the payment shows only after a reload.
@@ -315,8 +318,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       const payment = page
         .getByRole('region', { name: 'History' })
         .getByRole('button')
-        .filter({ hasText: 'Received Bitcoin' })
-        .filter({ hasText: '+0.0005 BTC' });
+        .filter({ hasText: form.received })
+        .filter({ hasText: '+0.0005' });
       await payTo(offAddress, 50_000);
       // Longer than a step of the live case may take: the open wallet loads nothing by itself.
       await page.waitForTimeout(20_000);
@@ -340,17 +343,17 @@ test.describe('Passkey wallet with wallet-api', () => {
     const received = page
       .getByRole('region', { name: 'History' })
       .getByRole('button')
-      .filter({ hasText: 'Received Bitcoin' })
-      .filter({ hasText: '+0.0005 BTC' });
+      .filter({ hasText: form.received })
+      .filter({ hasText: '+0.0005' });
 
     const sent = Date.now();
     await payTo(address, 50_000);
-    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
+    await expect(received.filter({ hasText: form.pending })).toBeVisible({ timeout: 20_000 });
     const unconfirmedMs = Date.now() - sent;
 
     const mined = Date.now();
     await mineBlocks(1);
-    await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
+    await expect(received.filter({ hasNotText: form.pending })).toBeVisible({ timeout: 20_000 });
     const confirmedMs = Date.now() - mined;
 
     expect(loads).toBe(0);
@@ -391,11 +394,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     const assetListOn = followWalletApiFeature(walletFeatures, 'assetList');
     const portfolioHistoryOn = followWalletApiFeature(walletFeatures, 'portfolioHistory');
     const portfolioShown = portfolioOn && assetListOn && portfolioHistoryOn;
+    // The history (merged or Bitcoin) and the form of its links follow their switches (fixtures/history-form.ts).
+    const form = await historyForm();
     const history = page.getByRole('region', { name: 'History' });
-    const received = history
-      .getByRole('button')
-      .filter({ hasText: 'Received Bitcoin' })
-      .filter({ hasText: '+0.001 BTC' });
+    const received = history.getByRole('button').filter({ hasText: form.received }).filter({ hasText: '+0.001' });
     const assets = page.getByRole('region', { name: 'Your assets' });
     const assetRows = assets.getByTestId('passkey-asset-row');
     const btcRow = assetRows.filter({ hasText: '0.001 BTC' });
@@ -413,11 +415,11 @@ test.describe('Passkey wallet with wallet-api', () => {
     // Unconfirmed: the history row says so, and the portfolio counts the unconfirmed coins in the total, the chart
     // and the asset row.
     const txid = await payTo(address, 100_000);
-    await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
+    await reloadUntilShown(page, received.filter({ hasText: form.pending }));
     if (portfolioShown) {
       // Until the next run of the job the portfolio of the new account says "Syncing…"; the visitor reloads the data.
       await reloadUntilShown(page, totalChf);
-      await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible();
+      await expect(received.filter({ hasText: form.pending })).toBeVisible();
       await expect(chart('1W', /CHF 72\.51/)).toBeVisible({ timeout: 30_000 });
       await expect(chart('1W', /CHF 72\.51/)).toHaveAttribute('data-state', 'synced');
       await expect(assetRows).toHaveCount(1);
@@ -435,14 +437,23 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
     }
 
-    // Its transaction page while it is unconfirmed: not yet in a block.
+    // Its transaction page while it is unconfirmed, under the link form of the run: the Bitcoin page says it is not yet
+    // in a block; the merged entry names the txid under «Chain transactions».
     await received.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}$`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(txPageUrl(form, txid));
+    await expect(page.getByRole('heading', { level: 1, name: form.received, exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
     const facts = page.locator('dl');
-    await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
-    await expect(facts.getByText('Not yet in a block', { exact: true })).toBeVisible();
-    await expect(facts.getByText(txid, { exact: true })).toBeVisible();
+    if (form.merged) {
+      await expect(
+        page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
+      await expect(facts.getByText('Not yet in a block', { exact: true })).toBeVisible();
+      await expect(facts.getByText(txid, { exact: true })).toBeVisible();
+    }
     const txPage = page.url();
     await page.getByRole('button', { name: 'Back' }).click();
     await expectDesk(page);
@@ -452,17 +463,25 @@ test.describe('Passkey wallet with wallet-api', () => {
     await mineBlocks(1);
     const height = await blockCount();
     await waitForChainTip(height);
-    await reloadUntilShown(page, received.filter({ hasNotText: 'Unconfirmed' }));
+    await reloadUntilShown(page, received.filter({ hasNotText: form.pending }));
 
     // The transaction page of the payment, opened from the history again: the same page, now confirmed in its block.
     await received.click();
     await expect(page).toHaveURL(txPage);
-    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
-    await expect(facts.getByText(/^Confirmed \(1 confirmation\)$/)).toBeVisible();
-    await expect(facts.getByText('Not yet in a block', { exact: true })).toHaveCount(0);
-    await expect(facts.getByText('+0.001 BTC', { exact: true })).toBeVisible();
-    await expect(facts.getByText(String(height), { exact: true })).toBeVisible();
-    await expect(facts.getByText(txid, { exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: form.received, exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    if (form.merged) {
+      await expect(
+        page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(facts.getByText(/^Confirmed \(1 confirmation\)$/)).toBeVisible();
+      await expect(facts.getByText('Not yet in a block', { exact: true })).toHaveCount(0);
+      await expect(facts.getByText('+0.001 BTC', { exact: true })).toBeVisible();
+      await expect(facts.getByText(String(height), { exact: true })).toBeVisible();
+      await expect(facts.getByText(txid, { exact: true })).toBeVisible();
+    }
     await page.getByRole('button', { name: 'Back' }).click();
     await expectDesk(page);
 
@@ -645,7 +664,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(pending).toHaveCount(1);
     await expect(pending).toContainText('0.00015');
     // Once the sync service has seen the broadcast payment in the mempool, it is also in the chain history, unconfirmed:
-    // the row stays one row, and the transaction page, which reads the history first, opens that entry.
+    // the row stays one row, and the transaction page, which reads the history first, opens that entry. A tap on the
+    // row of a payment wallet-api still sends opens the payment's Bitcoin page in either history, under the link form
+    // of the run (fixtures/history-form.ts).
+    const form = await historyForm();
     await expect(async () => {
       await pending.click();
       try {
@@ -656,7 +678,7 @@ test.describe('Passkey wallet with wallet-api', () => {
         throw error;
       }
     }).toPass({ timeout: 120_000 });
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
+    await expect(page).toHaveURL(txPageUrl(form, sent.txid));
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -669,18 +691,27 @@ test.describe('Passkey wallet with wallet-api', () => {
     );
     expect(await receivedSats(destination, 1)).toBe(15_000);
 
-    // Confirmed, the payment's row names no sending state any more, and its page says it is confirmed.
+    // Confirmed, the payment's row names no sending state any more, and its page says it is confirmed: the Bitcoin page
+    // «Sent Bitcoin», or the merged entry «Sent» with the txid under «Chain transactions».
     const confirmed = history
       .getByRole('button')
-      .filter({ hasText: 'Sent Bitcoin' })
-      .filter({ hasNotText: 'Unconfirmed' })
+      .filter({ hasText: form.sent })
+      .filter({ hasNotText: form.pending })
       .filter({ hasNotText: 'Sent, waiting for confirmation' });
     await reloadUntilShown(page, confirmed);
     await expect(pending).toHaveCount(0);
     await confirmed.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
+    await expect(page).toHaveURL(txPageUrl(form, sent.txid));
+    await expect(page.getByRole('heading', { level: 1, name: form.sent, exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    if (form.merged) {
+      await expect(
+        page.getByRole('region', { name: 'Chain transactions' }).getByText(sent.txid, { exact: true }),
+      ).toBeVisible();
+    } else {
+      await expect(page.getByText(/^Confirmed/).first()).toBeVisible();
+    }
   });
 
   test('wallet-api decides which amount can be paid: more than the balance and 0 are refused in its words', async ({
@@ -840,7 +871,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Refused by the Bitcoin network' });
     await reloadUntilShown(page, refusedRow);
     await refusedRow.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${rejected.txid}`));
+    // The row of a payment wallet-api could not send is the same in either history; its page opens under the link form
+    // of the run (fixtures/history-form.ts).
+    await expect(page).toHaveURL(txPageUrl(await historyForm(), rejected.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
       timeout: 30_000,
     });
