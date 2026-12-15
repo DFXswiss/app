@@ -84,13 +84,22 @@ export function isUltraFeeRate(rate: SendFeeRate): rate is UltraFeeRate {
 
 // The Ultra rate wallet-api answered, or undefined when it sent none (its feature nextBlockFee off, an older
 // wallet-api, no mempool histogram yet) or a value that is no rate @dfx.swiss/wallet takes (not a positive finite
-// number up to CUSTOM_FEE_RATE_MAX). Without it Ultra is not offered and Fast stays preselected. No integer is
-// assumed: a fraction of a sat/vB passes as it is.
+// number up to CUSTOM_FEE_RATE_MAX). Without it Ultra is not offered and Fast stays preselected. The rate shown and
+// prepared is sendableFeeRate of it.
 export function ultraFeeRate(fees: SendFees | undefined): number | undefined {
   const rate = fees?.nextBlock;
   return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 && rate <= CUSTOM_FEE_RATE_MAX
-    ? rate
+    ? sendableFeeRate(rate)
     : undefined;
+}
+
+// The explicit rate the fee path of this app takes for a target rate, never below it: the rate itself when
+// isAllowedCustomFeeRate takes it, else rounded UP to a whole sat/vB. Today that check (and the @dfx.swiss/wallet in
+// use) takes whole sat/vB only, so a fractional next-block rate such as 3.2 is shown and prepared as 4 instead of
+// failing on the device. Once DFXswiss/app#2015 (with DFXswiss/packages#345) makes isAllowedCustomFeeRate take steps
+// of 0.1 sat/vB, 3.2 passes as it is without a change here, and this helper can go.
+export function sendableFeeRate(rate: number): number {
+  return isAllowedCustomFeeRate(rate) ? rate : Math.ceil(rate);
 }
 
 // The text of the Custom field: exactly as typed or pasted, only a whole number loses its leading zeros ("012" is the

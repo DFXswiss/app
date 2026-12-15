@@ -23,6 +23,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { FeatureFlags } from '../config/feature-flags';
 import {
   defaultFeeChoice,
+  sendableFeeRate,
   HIGH_FEE_CONFIRM,
   HIGH_FEE_RATE_TEXT,
   HIGH_FEE_SHARE_TEXT,
@@ -124,8 +125,11 @@ describe('the fee helpers of the switch walletUltraFee', () => {
 
   it("takes wallet-api's next-block rate only when it is a rate the wallet package takes", () => {
     expect(ultraFeeRate(FEES)).toBe(12);
-    // Fractions of a sat/vB (DFXswiss/app#2015) are rates as well; no integer is assumed.
-    expect(ultraFeeRate({ ...FEES, nextBlock: 0.3 })).toBe(0.3);
+    // A fractional rate is rounded up to what the fee path of the app takes (whole sat/vB until DFXswiss/app#2015),
+    // never down below the next-block target.
+    expect(ultraFeeRate({ ...FEES, nextBlock: 3.2 })).toBe(4);
+    expect(ultraFeeRate({ ...FEES, nextBlock: 0.3 })).toBe(1);
+    expect(ultraFeeRate({ ...FEES, nextBlock: 999.1 })).toBe(1000);
     expect(ultraFeeRate({ ...FEES, nextBlock: 1000 })).toBe(1000);
     for (const nextBlock of [
       undefined,
@@ -140,6 +144,28 @@ describe('the fee helpers of the switch walletUltraFee', () => {
     }
     expect(ultraFeeRate(OLD_FEES)).toBeUndefined();
     expect(ultraFeeRate(undefined)).toBeUndefined();
+  });
+
+  it('keeps a rate the fee path takes and rounds any other up to a whole sat/vB', () => {
+    expect(sendableFeeRate(4)).toBe(4);
+    expect(sendableFeeRate(3.2)).toBe(4);
+    expect(sendableFeeRate(3.9999)).toBe(4);
+    expect(sendableFeeRate(0.1)).toBe(1);
+  });
+
+  it('prepares and shows a fractional next-block rate rounded up, so it is never below the target', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    await renderSend(send, { ...FEES, nextBlock: 3.2 });
+    await toReview();
+    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra4 sat/vB');
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 4 } },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(screen.getByText(`${VSIZE * 4} sats`)).toBeInTheDocument());
   });
 
   it('tells the Ultra rate from a choice and a custom rate', () => {
