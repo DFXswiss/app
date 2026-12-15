@@ -375,8 +375,17 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     expect(signIns).toHaveLength(1);
     expect(await storedInvite(page)).toBeUndefined();
     expect(await storedInviteKey(page)).toBeNull();
-    // Without the pending invite no request went to its routes; with it, only the registration of the link.
-    expect(inviteRequests.map(({ method }) => method)).toEqual(mode === 'pending' ? ['POST'] : []);
+    // Without the pending invite no request went to its routes. With it: the registration of the link, and one check of
+    // the kept key when the launch loaded the app (a new page load reads the key the launch left and asks the DFX API
+    // for its status); the page load of the wallet afterwards finds no key and asks nothing.
+    if (mode !== 'pending') {
+      expect(inviteRequests).toEqual([]);
+    } else {
+      expect(inviteRequests.map(({ method, key, status }) => [method, key, status])).toEqual([
+        ['POST', null, 201],
+        ['GET', key, 200],
+      ]);
+    }
   });
 });
 
