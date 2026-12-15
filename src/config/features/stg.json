@@ -18,7 +18,7 @@
   "walletCustomFee": true,
   "walletUltraFee": true,
   "walletBtcAmount": true,
-  "walletFiatAmount": false,
+  "walletFiatAmount": true,
   "languageFromAccount": false,
   "walletBitcoinCancel": true,
   "walletDataCentral": false,
@@ -30,8 +30,8 @@
   "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
-  "complianceCustomerBankData": false,
+  "complianceCustomerBankData": true,
   "walletEntryPoints": false,
-  "walletLiveUpdates": false,
+  "walletLiveUpdates": true,
   "kycTaxResidence": false
 }
