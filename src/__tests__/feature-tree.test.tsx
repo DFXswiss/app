@@ -57,8 +57,14 @@ jest.mock('@dfx.swiss/react', () => ({
 const mockSetParams = jest.fn();
 const mockSetRedirectPath = jest.fn();
 
-const mockState: { language: { symbol: string } | undefined; enabled: Set<string>; testNetwork: boolean } = {
+const mockState: {
+  language: { symbol: string } | undefined;
+  languagesUnavailable: boolean;
+  enabled: Set<string>;
+  testNetwork: boolean;
+} = {
   language: { symbol: 'DE' },
+  languagesUnavailable: false,
   enabled: new Set<string>(),
   testNetwork: false,
 };
@@ -97,7 +103,7 @@ jest.mock('../components/url-login-gate', () => ({
 }));
 
 jest.mock('../contexts/settings.context', () => ({
-  useSettingsContext: () => ({ language: mockState.language }),
+  useSettingsContext: () => ({ language: mockState.language, languagesUnavailable: mockState.languagesUnavailable }),
 }));
 
 jest.mock('../hooks/feature-flag.hook', () => ({
@@ -447,11 +453,12 @@ describe('useFeatureTree', () => {
     mockSetParams.mockClear();
     mockSetRedirectPath.mockClear();
     mockState.language = { symbol: 'DE' };
+    mockState.languagesUnavailable = false;
     mockState.enabled = new Set<string>();
     mockState.testNetwork = false;
   });
 
-  it('shows the DFX Wallet on PRD only with the passkey flag', () => {
+  it('shows the DFX Wallet on PRD only with the passkey gate (walletEntryPoints or the flag)', () => {
     const { result } = renderHook(() => useFeatureTree());
 
     const withoutFlag = definedPage(result.current.getPage('wallets')).tiles.map((tile) => tile.id);
@@ -491,6 +498,17 @@ describe('useFeatureTree', () => {
     mockState.language = undefined;
     const { result } = renderHook(() => useFeatureTree());
     expect(result.current.getPage('login')).toBeUndefined();
+  });
+
+  it('gives the page without a language while the languages could not be loaded (offline start), with EN images', () => {
+    mockState.language = undefined;
+    mockState.languagesUnavailable = true;
+    const { result } = renderHook(() => useFeatureTree());
+    const page = definedPage(result.current.getPage('login'));
+    expect(page.id).toBe('login');
+    const remote = page.tiles.filter((tile) => tile.img.startsWith('https://'));
+    expect(remote.length).toBeGreaterThan(0);
+    for (const tile of remote) expect(tile.img.endsWith('_en.jpg')).toBe(true);
   });
 
   it('builds login image URLs with known language symbols and falls back to EN', () => {
