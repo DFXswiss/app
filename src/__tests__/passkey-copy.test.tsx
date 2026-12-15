@@ -170,7 +170,8 @@ describe('useCopyFeedback', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('sets nothing after the screen is gone', async () => {
+  it('sets nothing after the screen is gone, and leaves no timer behind', async () => {
+    jest.useFakeTimers();
     let finish: () => void = () => undefined;
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
     const { result, unmount } = renderHook(() => useCopyFeedback());
@@ -184,6 +185,17 @@ describe('useCopyFeedback', () => {
       await copying;
     });
     expect(result.current.feedback).toBeUndefined();
+    // A copy that finishes after the screen is gone starts no feedback timer (React drops its state update anyway).
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('stops a running feedback timer when the screen is gone', async () => {
+    jest.useFakeTimers();
+    const { result, unmount } = renderHook(() => useCopyFeedback());
+    await act(async () => result.current.copy('x', TXID_COPIED));
+    expect(jest.getTimerCount()).toBe(1);
+    unmount();
+    expect(jest.getTimerCount()).toBe(0);
   });
 });
 
