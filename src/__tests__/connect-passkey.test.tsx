@@ -135,8 +135,14 @@ let mockRemovals = 0;
 let mockUnreachable = false;
 const mockRestoreDisplay = jest.fn();
 const mockForget = jest.fn();
+// The end of a reload's restore that left the page holding nothing (switch walletPasskeyOnOpen), with `ran`.
+const mockEndReload = jest.fn();
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   RESTORE_CHECK_MS: 8000,
+  endReloadOfDocument: (ran: boolean) => {
+    mockEndReload(ran);
+    return Promise.resolve();
+  },
   restoreOpenPasskey: () => mockRestore(),
   reloadRemovals: () => mockRemovals,
   restoreWasUnreachable: () => mockUnreachable,
@@ -3334,6 +3340,176 @@ describe('ConnectPasskey: back/forward cache during a restore with walletPasskey
     const opened = session();
     await act(async () => kept.resolve(opened));
     expect(getOpenPasskey()).toBe(opened);
+  });
+
+  // Switch off, as before this change: a restore the screen left (unmount) that then finds wallet-api unreachable
+  // still shows the display copy of the kept entry.
+  it('while the switch is off, a restore left by unmount still shows the offline copy', async () => {
+    FeatureFlags.walletPasskeyOnOpen = false;
+    const kept = deferred<OpenPasskey | undefined>();
+    mockRestore.mockReturnValue(kept.promise);
+    const view = await renderReady();
+    view.unmount();
+    mockUnreachable = true;
+    await act(async () => kept.resolve(undefined));
+    expect(mockRestoreDisplay).toHaveBeenCalledTimes(1);
+    expect(
+      jest
+        .requireActual<typeof import('../components/home/wallet/passkey-offline')>(
+          '../components/home/wallet/passkey-offline',
+        )
+        .getWalletDisplay()?.entry,
+    ).toBe('entry-token');
+    expect(mockEndReload).not.toHaveBeenCalled();
+  });
+});
+
+// Switch walletPasskeyOnOpen: the restore of a reload that leaves the page holding nothing of the entry ends the reload
+// of this document (passkey-reload.ts, endReloadOfDocument), so a later restore in the same document is an opening.
+describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOpen', () => {
+  const DISPLAY = { v: 2, accountId: 'account-1', syncedAt: 1_765_000_000_000, currency: 'CHF', network: 'regtest' };
+  const configured = {
+    onOpen: FeatureFlags.walletPasskeyOnOpen,
+    offlineView: FeatureFlags.walletOfflineView,
+    password: FeatureFlags.passwordWallet,
+  };
+  const locked = (token = 'wallet-token'): OpenPasskey => ({ token, accountId: 'account-1', bitcoinNetwork: 'regtest' });
+
+  function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+    let resolve: (value: T) => void = () => undefined;
+    const promise = new Promise<T>((next) => (resolve = next));
+    return { promise, resolve };
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = {};
+    mockPathname = '/wallet';
+    mockRemovals = 0;
+    mockUnreachable = false;
+    setOpenPasskey(undefined);
+    mockClaim.mockResolvedValue('acquired');
+    mockRestoreDisplay.mockResolvedValue(undefined);
+    FeatureFlags.walletReload = true;
+    FeatureFlags.walletOfflineView = true;
+    FeatureFlags.passwordWallet = true;
+    FeatureFlags.walletPasskeyOnOpen = true;
+  });
+
+  afterEach(() => {
+    jest
+      .requireActual<typeof import('../components/home/wallet/passkey-offline')>(
+        '../components/home/wallet/passkey-offline',
+      )
+      .dropWalletDisplay();
+    setOpenPasskey(undefined);
+    mockUnreachable = false;
+    mockPathname = '/login';
+    FeatureFlags.walletPasskeyOnOpen = configured.onOpen;
+    FeatureFlags.walletOfflineView = configured.offlineView;
+    FeatureFlags.passwordWallet = configured.password;
+  });
+
+  it.each([
+    ['nothing usable was kept', () => mockRestore.mockResolvedValue(undefined)],
+    [
+      'wallet-api could not be reached and no copy was kept (or walletOfflineView is off)',
+      () => {
+        mockUnreachable = true;
+        mockRestore.mockResolvedValue(undefined);
+      },
+    ],
+    ['the password part failed', () => {
+      mockRestore.mockResolvedValue(locked());
+      mockSeedState.mockRejectedValue({ statusCode: 503 });
+    }],
+  ])('ends the reload when %s', async (_case, arrange) => {
+    arrange();
+    await renderReady();
+    await waitFor(() => expect(mockEndReload).toHaveBeenCalledWith(true));
+    expect(mockEndReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the reload when the screen is closed or left while the restore runs', async () => {
+    const kept = deferred<OpenPasskey | undefined>();
+    mockRestore.mockReturnValue(kept.promise);
+    const view = await renderReady();
+    view.unmount();
+    expect(mockEndReload).not.toHaveBeenCalled();
+    const ring = keys();
+    await act(async () => kept.resolve(session(ring)));
+    expect(ring.wipe).toHaveBeenCalledTimes(1);
+    expect(mockEndReload).toHaveBeenCalledWith(true);
+  });
+
+  it('spends the reload without removing the entry while another tab holds the wallet', async () => {
+    mockClaim.mockResolvedValue('busy');
+    const realSetTimeout = global.setTimeout;
+    const spy = jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((handler: () => void, ms?: number) =>
+        realSetTimeout(handler, ms === RESTORE_CLAIM_WAIT_MS ? 1 : ms)) as typeof setTimeout);
+    try {
+      await renderReady();
+      await waitFor(() => expect(mockEndReload).toHaveBeenCalledWith(false));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(mockRestore).not.toHaveBeenCalled();
+  });
+
+  it('keeps the reload while the wallet opened, the offline view shows, or the password step shows', async () => {
+    mockRestore.mockResolvedValue(session());
+    const first = await renderReady();
+    expect(screen.getByTestId('desk')).toBeInTheDocument();
+    first.unmount();
+    setOpenPasskey(undefined);
+
+    mockUnreachable = true;
+    mockRestore.mockResolvedValue(undefined);
+    mockRestoreDisplay.mockResolvedValue({ display: DISPLAY, entry: 'entry-token', end: 1_765_000_000_000 });
+    const second = await renderReady();
+    expect(screen.getByTestId('offline-desk')).toBeInTheDocument();
+    second.unmount();
+    jest
+      .requireActual<typeof import('../components/home/wallet/passkey-offline')>(
+        '../components/home/wallet/passkey-offline',
+      )
+      .dropWalletDisplay();
+
+    mockUnreachable = false;
+    mockRestore.mockResolvedValue(locked());
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    await renderReady();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(mockEndReload).not.toHaveBeenCalled();
+  });
+
+  it('spends the reload when the password step of a restored session is left', async () => {
+    mockRestore.mockResolvedValue(locked('restored-password'));
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    await renderReady();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    await click('Cancel');
+    expect(mockEndReload).toHaveBeenCalledWith(false);
+    expect(mockEndReload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the reload alone while the switch is off', async () => {
+    FeatureFlags.walletPasskeyOnOpen = false;
+    mockRestore.mockResolvedValue(undefined);
+    const first = await renderReady();
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+    first.unmount();
+
+    mockRestore.mockResolvedValue(locked('restored-switch-off'));
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    await renderReady();
+    await click('Cancel');
+    expect(mockEndReload).not.toHaveBeenCalled();
   });
 });
 

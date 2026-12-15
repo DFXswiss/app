@@ -66,6 +66,7 @@ import {
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
 import { passkeyOnOpen } from './passkey-opening';
 import {
+  endReloadOfDocument,
   RESTORE_CHECK_MS,
   reloadRemovals,
   restoreOpenPasskey,
@@ -159,9 +160,12 @@ function endUnlessKept(session: OpenPasskey): void {
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
+// Switch walletPasskeyOnOpen: the password step of a session a reload reopened ends the reload of this document, so a
+// later restore in it is an opening (passkey-reload.ts, endReloadOfDocument); the entry stays for a reload of this tab.
 function leavePasswordStep(step: PasswordStep): void {
   const locked = step.locked.current;
   step.locked.current = undefined;
+  if (locked && keptSessions.has(locked.token) && passkeyOnOpen()) void endReloadOfDocument(false);
   if (locked && !step.pending.current) endUnlessKept(locked);
   if (step.claim.current) {
     step.claim.current = false;
@@ -309,6 +313,9 @@ export default function ConnectPasskey(
   // The tab claim of the restore that runs (startRestore), until it ends (switch walletPasskeyOnOpen: see the pagehide
   // effect below).
   const restoreClaimRef = useRef<{ held: boolean } | undefined>(undefined);
+  // The running restore was given up because the page went into the back/forward cache (set only by that pagehide
+  // handler, which exists only while the switch walletPasskeyOnOpen is on): it shows no offline view.
+  const leftForCacheRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -674,6 +681,7 @@ export default function ConnectPasskey(
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
     abandonedRef.current = false;
+    leftForCacheRef.current = false;
     const initialSession = getOpenPasskey();
     const step = passwordStepRef.current;
     busyRef.current = true;
@@ -732,9 +740,12 @@ export default function ConnectPasskey(
   // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
   function startRestore(): void {
     setRestoring(true);
+    // Whether the restore asked for the entry: not when another tab held the wallet or the screen closed before.
+    let ran = false;
     void run(
       'login',
       async (initialSession, step) => {
+        ran = true;
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
         // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
@@ -742,7 +753,7 @@ export default function ConnectPasskey(
         // meanwhile, nor once a wallet opened.
         const showKept = async (): Promise<boolean> => {
           const found = await restoreWalletDisplay();
-          if (!found || abandonedRef.current || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          if (!found || leftForCacheRef.current || reloadRemovals() !== removals || getOpenPasskey()) return false;
           showWalletDisplay(found);
           return true;
         };
@@ -797,6 +808,10 @@ export default function ConnectPasskey(
       true,
     ).finally(() => {
       if (!unmountedRef.current) setRestoring(false);
+      // Switch walletPasskeyOnOpen: a restore that leaves the page holding nothing of the entry (no open wallet, no
+      // password step, no offline view) ends the reload of this document; a later restore in it is an opening.
+      const held = getOpenPasskey() || lockedSessionRef.current || getWalletDisplay()?.entry !== undefined;
+      if (!held && passkeyOnOpen()) void endReloadOfDocument(ran);
     });
   }
 
@@ -820,6 +835,7 @@ export default function ConnectPasskey(
       const claim = restoreClaimRef.current;
       if (!claim) return;
       abandonedRef.current = true;
+      leftForCacheRef.current = true;
       if (claim.held) {
         claim.held = false;
         releaseWalletTab();
