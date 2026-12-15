@@ -23,7 +23,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { FURTHER_WALLETS_BROWSER_ARGS, FURTHER_WALLETS_ENV as ENV } from './fixtures/further-wallets';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
@@ -94,6 +94,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
 
     // Sign out and in again: this device kept no key, so the unlock step asks for the password of the same wallet.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();

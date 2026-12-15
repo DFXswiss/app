@@ -1,7 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
-import { expectDesk, installPrfAuthenticator, type VirtualPasskeyDevice } from './passkey-wallet';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  openSettingsGroup,
+  type SettingsGroup,
+  type VirtualPasskeyDevice,
+} from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
 
 /**
@@ -176,6 +182,63 @@ export async function openPasswordDevice(
   return { device, origin };
 }
 
+/**
+ * Every row of the wallet's IndexedDB store (database `dfx-wallet`): its key as text (`<namespace>/<name>`) and its
+ * value's fields, with what a structured clone cannot carry out of the page (a `CryptoKey`, bytes) named by its type.
+ */
+export async function walletStore(page: Page): Promise<{ key: string; fields: Record<string, unknown> }[]> {
+  return page.evaluate(
+    () =>
+      new Promise<{ key: string; fields: Record<string, unknown> }[]>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          const rows: { key: string; fields: Record<string, unknown> }[] = [];
+          if (names.length === 0) return resolve(rows);
+          let pending = names.length;
+          for (const name of names) {
+            const store = db.transaction(name, 'readonly').objectStore(name);
+            const request = store.openCursor();
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) {
+                pending -= 1;
+                if (pending === 0) resolve(rows);
+                return;
+              }
+              const raw = cursor.value as unknown;
+              const value = ((raw as { value?: unknown })?.value ?? raw) as unknown;
+              const fields: Record<string, unknown> = {};
+              if (value !== null && typeof value === 'object') {
+                for (const [field, item] of Object.entries(value as Record<string, unknown>)) {
+                  fields[field] =
+                    item instanceof CryptoKey
+                      ? 'CryptoKey'
+                      : item instanceof ArrayBuffer || ArrayBuffer.isView(item)
+                        ? 'bytes'
+                        : item !== null && typeof item === 'object'
+                          ? 'object'
+                          : item;
+                }
+              }
+              const key = Array.isArray(cursor.key) ? cursor.key.join('/') : String(cursor.key);
+              rows.push({ key, fields });
+              cursor.continue();
+            };
+          }
+        };
+      }),
+  );
+}
+
+/** The keys of the device unlock rows ("Keep the wallet unlocked") in the wallet's IndexedDB store. */
+export async function deviceUnlockRows(page: Page): Promise<string[]> {
+  return (await walletStore(page)).filter((row) => row.key.startsWith('password-device-unlock')).map((row) => row.key);
+}
+
 /** The full-screen password step of the login flow (set or unlock). */
 export function passwordStep(page: Page, mode: 'set' | 'unlock'): Locator {
   return page.getByTestId(`passkey-password-${mode}`);
@@ -345,38 +408,47 @@ export function recordSeedAnswers(page: Page): { status: number; method: string;
 }
 
 /**
- * Opens a group of the open settings that starts closed (Advanced, Danger zone): a tap on its heading, as a visitor
- * does. The sheet closes both again each time it opens.
+ * Opens a group of the open Settings sheet before one of its entries is used, as a visitor does: Security, Export and
+ * Help as fixtures/passkey-wallet.ts opens them (they open in place while the switch walletSettingsGroups is on, Export
+ * always), and the Danger zone, which starts closed each time the sheet opens.
  */
-export async function openSettingsGroup(page: Page, name: 'Advanced' | 'Danger zone'): Promise<void> {
+export async function openSettingsSection(page: Page, name: SettingsGroup | 'Danger zone'): Promise<void> {
+  if (name !== 'Danger zone') return openSettingsGroup(page, name);
   const toggle = page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name, exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
+/** Opens Settings and the entry `name` of its group `section`. */
+export async function openSettingsEntry(
+  page: Page,
+  section: SettingsGroup | 'Danger zone',
+  name: string | RegExp,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsSection(page, section);
+  await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name }).click();
+}
+
 /** Settings › Danger zone › Block passkey: opens the block dialog of the passkey. */
 export async function openBlockPasskey(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await openSettingsGroup(page, 'Danger zone');
-  await page.getByRole('button', { name: 'Block passkey' }).click();
+  await openSettingsEntry(page, 'Danger zone', 'Block passkey');
 }
 
 /**
  * The open settings of a password account show what the switches of the build allow, as for a PRF account: the
- * password change (the factor), the words and the exit data (under Advanced, which exists only while walletExit is on);
- * Manage wallets, Imported wallets, Hardware wallets and DFX Ultra exactly while their switch is on. Closes the settings
- * again.
+ * password change (the factor, under Security), the words and the exit data (under Export, the exit data only while
+ * walletExit is on); Manage wallets, Imported wallets, Hardware wallets and DFX Ultra exactly while their switch is on.
+ * Closes the settings again.
  */
 export async function expectPasswordSettings(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Settings' });
+  await openSettingsSection(page, 'Security');
   await expect(settings.getByRole('button', { name: 'Change password' })).toBeVisible();
+  await openSettingsSection(page, 'Export');
   await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-  await expect(settings.getByRole('button', { name: 'Advanced', exact: true })).toHaveCount(
-    switchOn('walletExit') ? 1 : 0,
-  );
-  if (switchOn('walletExit')) await openSettingsGroup(page, 'Advanced');
   await expect(settings.getByRole('button', { name: /^Open your wallet outside DFX/ })).toHaveCount(
     switchOn('walletExit') ? 1 : 0,
   );

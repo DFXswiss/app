@@ -1362,21 +1362,20 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
   real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
   `passkey-reload.ts` with real WebCrypto. A reload while wallet-api cannot be reached (the link cut: the entry stays,
-  the offline view or Log in shows) and the reload of a password wallet, kept unlocked or not, run in
+  the offline view or Log in shows) and the reload of a password wallet that opens, kept unlocked or not, run in
   `passkey-reload-pages.spec.ts`; a reload while wallet-api answers too slowly (Log in after `RESTORE_CHECK_MS`) is
-  covered only by the unit tests of `passkey-reload.ts` and `connect-passkey.tsx` (DFXswiss/app#2108).
+  covered only by the unit tests of `passkey-reload.ts` and `connect-passkey.tsx` (DFXswiss/app#2108). The idle limit
+  of a reload (SEC-260) runs in `passkey-reload.spec.ts` in four DEV cases: the app alone jumps the page clock 15
+  minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
+  waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
+  `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
+  minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
+  15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
+  tests of `passkey-reload.ts` cover those).
   The DEV case also opens a new tab while the first one holds the wallet and checks the other-tab view (one tab,
   M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
   real browser takes for that is not proven; Jest covers the retries with shortened waits.
-- **`e2e-stack/specs/passkey-reload-pages.spec.ts` plants 15 idle minutes of a wallet-api session.** The cases of a
-  new tab more than 15 minutes after the last one closed (PW-RL-010, and PW-RL-002 for a PRF wallet) write
-  `UPDATE wallet_session SET last_used_at = now() - interval '20 minutes'` for the account's live session instead of
-  waiting, and install the clock of the new tab 20 minutes ahead. The restore, the token check, the refusal of the
-  reload secret past wallet-api's idle limit (401 for a live session) and the removal of the entry run for real. A
-  green run does not prove that 15 minutes really elapsed on either side, that wallet-api's own clock and the
-  browser's agree, or how wallet-api records a use (it trusts the planted `last_used_at`; the activity signal of
-  DFXswiss/app#2058 is not part of these cases).
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
@@ -1525,6 +1524,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   tpub. It does not prove that any of the named wallets imports the descriptors, the zpub/vpub or the 12 words or
   reads the QR code, it does not check the master fingerprint against the seed (Bitcoin Core ignores the key origin),
   it does not show the MetaMask row (EVM stays off in the harness), and it does not open the guide on docs.dfx.swiss.
+- **`e2e-stack/specs/passkey-reload-pages.spec.ts` jumps the clock of a new tab past the idle limit.** The cases of a
+  new tab more than 15 minutes after the last one closed (PW-RL-010, a PRF wallet and a password wallet kept unlocked)
+  install the clock of the new tab 20 minutes ahead instead of waiting; the app alone then finds the last activity it
+  wrote older than its idle limit (SEC-260) and removes the entry before it asks wallet-api, and the login shows. A
+  green run does not prove 15 minutes of a real clock, or that wallet-api's own idle limit would refuse the session at
+  that time (wallet-api's side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
   The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
@@ -2784,8 +2789,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/passkey-wallet.spec.ts` ("a delivered invitation signs in no more on its own…") removes
   `dfx.authenticationToken` from `localStorage` by script before it opens the link again, so the wallet starts without
   a DFX session but keeps the stored parameters and the delivery marker. A green run proves what the wallet does in
-  that state, not that a real logout keeps the invitation and its marker (`app-handling-context.test.tsx` covers the
-  invitation through a logout at unit level).
+  that state, not what a real logout does: a logout ends the invitation (SEC-275; `auth.spec.ts` covers it for a
+  pending invite, `app-handling-context.test.tsx` and `app-handling-invite-ends.test.tsx` at unit level).
 - **The in-app browser case sets its user agent and clipboard by script.** The same file's case "the link an in-app
   browser hands to the system browser…" adds `Telegram` to `navigator.userAgent` and replaces
   `navigator.clipboard.writeText` with a function that keeps the copied text, in a second browser context that stands

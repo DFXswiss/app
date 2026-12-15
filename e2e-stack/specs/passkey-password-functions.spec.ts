@@ -17,7 +17,7 @@
  * list and the chart from the portfolio, another currency), PW-PW-009 with BTC and sats, the values in CHF and a custom
  * fee rate (prepared by wallet-api, signed on the device, broadcast by the sync service, confirmed), PW-CA-009 (Cancel
  * payment on the payment's page, opened from its history row: replaced in the mempool, then cancelled for good),
- * PW-EX-004 (the data of "Open your wallet outside DFX", under Settings › Advanced, open the same wallet watch-only in
+ * PW-EX-004 (the data of "Open your wallet outside DFX", under Settings › Export, open the same wallet watch-only in
  * Bitcoin Core), PW-LP-006 (the last-passkey warning under Settings › Danger zone, its way to the recovery words with the
  * password, and the confirmed block), PW-OF-007 (the offline view of a password wallet, with
  * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
@@ -46,7 +46,8 @@ import {
   expectPasswordSettings,
   expectWalletApiRefuses,
   openBlockPasskey,
-  openSettingsGroup,
+  openSettingsEntry,
+  openSettingsSection,
   PASSWORD,
   PASSWORD_ENV,
   passwordWalletOn,
@@ -458,11 +459,14 @@ test.describe('Every wallet function with a password account', () => {
       (rows) => rows[0]?.status === 'confirmed',
     );
     expect(await receivedSats(destination, 1)).toBe(15_000);
-    await reloadUntilShown(
-      page,
-      history(page).getByRole('button').filter({ hasText: /^Sent/ }).filter({ hasNotText: NOT_CONFIRMED }),
-      180_000,
-    );
+    // Confirmed, the payment's row names no sending state any more (as the PRF case in passkey-wallet.spec.ts).
+    const confirmed = history(page)
+      .getByRole('button')
+      .filter({ hasText: /^Sent/ })
+      .filter({ hasNotText: NOT_CONFIRMED })
+      .filter({ hasNotText: 'Sent, waiting for confirmation' });
+    await reloadUntilShown(page, confirmed, 180_000);
+    await expect(paymentRow(page, 'Sent, waiting for confirmation')).toHaveCount(0);
     expectNoRequestOfExcludedFeatures(requests);
   });
 
@@ -552,11 +556,12 @@ test.describe('Every wallet function with a password account', () => {
     const exitOn = switchOn('walletExit');
     const { accountId } = await registerPasswordWallet(page, 'E2E password exit');
     if (!exitOn) {
-      // walletExit off: Settings has no Advanced group and no way out of DFX; nothing opens the sheet.
+      // walletExit off: the Export group of Settings holds the recovery phrase and no way out of DFX; nothing opens the
+      // sheet.
       await page.getByRole('button', { name: 'Settings' }).click();
       const settings = page.getByRole('dialog', { name: 'Settings' });
+      await openSettingsSection(page, 'Export');
       await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-      await expect(settings.getByRole('button', { name: 'Advanced', exact: true })).toHaveCount(0);
       await expect(settings.getByRole('button', { name: /Open your wallet outside DFX/ })).toHaveCount(0);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog', { name: 'Open your wallet outside DFX' })).toHaveCount(0);
@@ -565,9 +570,7 @@ test.describe('Every wallet function with a password account', () => {
     const receiveAddress = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Advanced');
-    await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
+    await openSettingsEntry(page, 'Export', /Open your wallet outside DFX/);
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     const shown = async (testId: string) => ((await sheet.getByTestId(testId).innerText()) ?? '').replace(/\s+/g, '');
     const firstAddress = await shown('passkey-exit-address');

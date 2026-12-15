@@ -17,9 +17,9 @@
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
  * transaction page keep the open wallet on the same page, without a passkey prompt; PRF and password), PW-RL-004
  * (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page), PW-RL-010 (a new
- * tab after the last one closed opens the kept wallet; more than 15 minutes later a PRF wallet asks for its passkey,
- * because wallet-api refuses the reload secret of the live session past its idle limit, PW-RL-002, while a password
- * wallet kept unlocked still opens), PW-RL-011 on the loc pair as its positions allow (a DFX logout on another page
+ * tab after the last one closed opens the kept wallet; more than 15 minutes later it opens nothing without the passkey
+ * and the entry goes, for a PRF and a kept password wallet; wallet-api's refusal of an idle session, PW-RL-002, runs in
+ * passkey-reload.spec.ts), PW-RL-011 on the loc pair as its positions allow (a DFX logout on another page
  * removes the entry and ends its session), the second tab (other-tab view), PW-RL-003
  * and PW-RL-006 for a password account (a session wallet-api ended: the login, the entry gone), PW-RL-009 (the idle lock
  * removes the entry: a reload shows the login), a reload with wallet-api unreachable (password kept: the copy read-only,
@@ -36,8 +36,8 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: in wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its 12
- * hours), as passkey-reload.spec.ts does, and the last use of a session 20 minutes back (`wallet_session.last_used_at`,
- * as after 15 idle minutes); a payment from the funding wallet and the blocks the tests mine.
+ * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine. The cases past
+ * the idle limit move the clock of a new tab 20 minutes ahead instead of waiting.
  *
  * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), the one pair whose DFX sign-in
  * works in the harness; every other case runs on the password pair.
@@ -85,6 +85,7 @@ import {
   switchOn,
   UNLOCK_HEADING,
   walletApiFeatureOn,
+  walletStore,
 } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -224,58 +225,6 @@ async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Pro
   await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
   // Still on that page once it shows: the open wallet did not move to another page.
   expect(new URL(page.url()).pathname).toBe(path);
-}
-
-/**
- * Every row of the wallet's IndexedDB store (database `dfx-wallet`): its key as text (`<namespace>/<name>`) and its
- * value's fields, with what a structured clone cannot carry out of the page (a `CryptoKey`, bytes) named by its type.
- */
-async function walletStore(page: Page): Promise<{ key: string; fields: Record<string, unknown> }[]> {
-  return page.evaluate(
-    () =>
-      new Promise<{ key: string; fields: Record<string, unknown> }[]>((resolve, reject) => {
-        const open = indexedDB.open('dfx-wallet');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          const names = Array.from(db.objectStoreNames);
-          const rows: { key: string; fields: Record<string, unknown> }[] = [];
-          if (names.length === 0) return resolve(rows);
-          let pending = names.length;
-          for (const name of names) {
-            const store = db.transaction(name, 'readonly').objectStore(name);
-            const request = store.openCursor();
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-              const cursor = request.result;
-              if (!cursor) {
-                pending -= 1;
-                if (pending === 0) resolve(rows);
-                return;
-              }
-              const raw = cursor.value as unknown;
-              const value = ((raw as { value?: unknown })?.value ?? raw) as unknown;
-              const fields: Record<string, unknown> = {};
-              if (value !== null && typeof value === 'object') {
-                for (const [field, item] of Object.entries(value as Record<string, unknown>)) {
-                  fields[field] =
-                    item instanceof CryptoKey
-                      ? 'CryptoKey'
-                      : item instanceof ArrayBuffer || ArrayBuffer.isView(item)
-                        ? 'bytes'
-                        : item !== null && typeof item === 'object'
-                          ? 'object'
-                          : item;
-                }
-              }
-              const key = Array.isArray(cursor.key) ? cursor.key.join('/') : String(cursor.key);
-              rows.push({ key, fields });
-              cursor.continue();
-            };
-          }
-        };
-      }),
-  );
 }
 
 /** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
@@ -495,54 +444,32 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     });
   }
 
-  // PW-RL-010 past the 15 minutes, and PW-RL-002: the tab closed, and a new tab more than 15 minutes later. wallet-api
-  // hands out the reload secret only within its idle limit (SEC-260; wallet-api README, "Reload secret"), counted from
-  // the sign-in for a session whose client sends no activity signal, as this app does not yet (DFXswiss/app#2058). After
-  // the 15 minutes the token check of the restore still passes (the session lives 12 hours) and the reload secret is
-  // refused with 401: a PRF wallet no longer opens without its passkey (E-07 holds), the entry goes and the login shows.
-  // A password wallet kept unlocked still opens: wallet-api limits the seed read only for a session that signals
-  // activity, so the deviation from E-07 that CONTRIBUTING.md ("Reload of the passkey wallet") names remains for it
-  // until then. The 15 minutes pass on both sides: the session's last use in wallet-api (`wallet_session.last_used_at`,
-  // the starting state the case plants) and the clock of the new tab.
+  // PW-RL-010 past the 15 minutes: the tab closed, and a new tab more than 15 minutes later. The idle limit of a reload
+  // (SEC-260, CONTRIBUTING.md "Reload of the passkey wallet") holds for both factors: the app finds the last activity it
+  // wrote older than 15 minutes and removes the kept entry before it asks wallet-api, so the login shows and nothing
+  // opens without the passkey. The clock of the new tab is 20 minutes ahead instead of a real wait. wallet-api's own
+  // refusal of an idle session (PW-RL-002 for a PRF wallet: no reload secret for the live session; for a password wallet
+  // kept unlocked: no seed) runs in passkey-reload.spec.ts.
   for (const kind of ['prf', 'password kept'] as const) {
-    test(`${kind}: a new tab more than 15 minutes after the last one closed ${
-      kind === 'prf'
-        ? 'gets no reload secret for the live session; the entry goes and the login shows (PW-RL-002)'
-        : 'still opens the kept wallet without the password'
-    }`, async ({ page, context }) => {
+    test(`${kind}: a new tab more than 15 minutes after the last one closed opens nothing without the passkey; the kept entry goes`, async ({
+      page,
+      context,
+    }) => {
       test.setTimeout(300_000);
       const opened = await openWalletOf(page, kind, `E2E reload idle tab ${kind}`);
       if (!opened) return;
-      const { origin, accountId } = opened;
+      const { origin } = opened;
       expect(await keptEntry(page)).toBeDefined();
       await page.close();
-      await walletDb(
-        `UPDATE wallet_session SET last_used_at = now() - interval '20 minutes'
-         WHERE wallet_account_id = $1 AND revoked_at IS NULL`,
-        [accountId],
-        ENV,
-      );
       await context.clock.install({ time: new Date(Date.now() + 20 * 60 * 1000) });
       const next = await context.newPage();
       await allowHostedNames(next);
       const signIns = countPasskeySignIns(next);
-      const tokenChecks: number[] = [];
-      const secretAnswers: number[] = [];
-      next.on('response', (response) => {
-        const path = new URL(response.url()).pathname;
-        if (path.endsWith('/v1/wallet/credentials')) tokenChecks.push(response.status());
-        if (path.endsWith('/v1/wallet/session/reload-secret')) secretAnswers.push(response.status());
-      });
       await next.goto(`${origin}/wallet?lang=en`);
-      if (kind === 'prf') {
-        await expect(next.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-        await expect(next.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-        expect(tokenChecks, 'the token check of the live session').toContain(200);
-        expect(secretAnswers, 'the reload secret after the idle limit').toContain(401);
-        await expect.poll(() => keptEntry(next), { timeout: 30_000 }).toBeUndefined();
-      } else {
-        await expectOpenOn(next, '/wallet', PAGES[0].shows);
-      }
+      await expect(next.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await expect(next.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      await expect(next.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
+      await expect.poll(() => keptEntry(next), { timeout: 30_000 }).toBeUndefined();
       expect(signIns()).toBe(0);
     });
   }

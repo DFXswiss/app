@@ -57,6 +57,7 @@ import {
 } from './fixtures/passkey-wallet';
 import {
   accountOfDevice,
+  deviceUnlockRows,
   EMPTY,
   expectNoPasswordWallet,
   expectNoRequestOfExcludedFeatures,
@@ -68,7 +69,8 @@ import {
   MISMATCH,
   NEW_PASSWORD,
   openPasswordDevice,
-  openSettingsGroup,
+  openSettingsEntry,
+  openSettingsSection,
   PASSWORD,
   PASSWORD_ENV,
   passwordStep,
@@ -97,10 +99,9 @@ import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, wal
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The words of the open wallet through Settings › Export recovery phrase, with the password the sheet asks for. */
+/** The words of the open wallet through Settings › Export › Export recovery phrase, with the password it asks for. */
 async function wordsWithPassword(page: Page, password: string): Promise<string | undefined> {
-  await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Export recovery phrase' }).click();
+  await openSettingsEntry(page, 'Export', 'Export recovery phrase');
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   await expect(warnings).toHaveCount(6);
   for (const box of await warnings.all()) await box.check();
@@ -223,9 +224,10 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     // The settings of the password account: the factor, and the further features exactly as the build switches them.
     await expectPasswordSettings(page);
     expectNoRequestOfExcludedFeatures(requests);
-    // Nothing of the device unlock was kept: "Keep the wallet unlocked" was cleared.
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Change password' }).click();
+    // Nothing of the device unlock was kept: "Keep the wallet unlocked" was cleared. The store holds no device unlock
+    // row, and the password sheet, once it shows, says nothing of an unlock on this device.
+    expect(await deviceUnlockRows(page), 'device unlock rows in the IndexedDB store dfx-wallet').toEqual([]);
+    await openSettingsEntry(page, 'Security', 'Change password');
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     await expect(sheet.getByTestId('passkey-password-change')).toBeVisible();
     await expect(sheet.getByTestId('passkey-password-device')).toHaveCount(0);
@@ -326,8 +328,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await backToDesk(page, 'Receive');
 
     // The password sheet says until when, 7 days after the password was entered.
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Change password' }).click();
+    await openSettingsEntry(page, 'Security', 'Change password');
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     const until = sheet.getByTestId('passkey-password-device');
     await expect(until).toContainText('Unlocked on this device until');
@@ -365,8 +366,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await backToDesk(page, 'Receive');
     const before = await storedSeed(accountId);
 
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Change password' }).click();
+    await openSettingsEntry(page, 'Security', 'Change password');
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     await expect(sheet.getByText('Your browser then asks for your passkey to confirm the change.')).toBeVisible();
 
@@ -523,10 +523,9 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       [passkey.credentialId, second],
       PASSWORD_ENV,
     );
-    await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Check passkey status' }).click();
+    await openSettingsEntry(page, 'Help', 'Check passkey status');
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
-    await openSettingsGroup(page, 'Danger zone');
+    await openSettingsSection(page, 'Danger zone');
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
       timeout: 30_000,
