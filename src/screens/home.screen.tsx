@@ -369,7 +369,8 @@ function HomeScreenContent(): JSX.Element {
   useLayoutOptions({
     noHeader: openWallet,
     title: isEmbedded ? title : undefined,
-    backButton: hasBackButton,
+    // Every route of this screen but the start page has its way back (CONTRIBUTING.md, "Navigation: the way back").
+    backButton: hasBackButton || pathname !== '/',
     onBack: connectTo || (specialMode === SpecialMode.CONNECT && isLoggedIn) || currentPageId ? handleBack : undefined,
   });
 

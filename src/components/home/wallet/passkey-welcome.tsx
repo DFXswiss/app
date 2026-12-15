@@ -70,12 +70,8 @@ export default function PasskeyWelcome({
   return (
     <PasskeyFlowFrame
       variant="signup"
-      actions={
-        <>
-          <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
-          <PasskeyFlowButton tone="secondary" label={t('Back')} onClick={onBack} />
-        </>
-      }
+      back={{ label: t('Back'), onClick: onBack }}
+      actions={<PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />}
     >
       <PasskeyMiniCard testId="passkey-welcome-card" idPrefix="dfxwelcome" walletLabel={t('Wallet')} name={preview} />
 

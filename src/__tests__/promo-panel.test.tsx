@@ -46,6 +46,8 @@ jest.mock('src/hooks/realunit-referral.hook', () => ({
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { RealunitPromoPanel } from 'src/components/realunit/promo-panel';
+import { MutableRefObject, ReactElement } from 'react';
+import { LayoutContextProvider } from 'src/contexts/layout.context';
 
 const translate = (_ns: string, key: string) => key;
 
@@ -57,6 +59,20 @@ const ACTIVE = {
   validFrom: '2026-09-09T00:00:00.000Z',
   validUntil: '2026-12-31T23:59:59.000Z',
 };
+
+// The QR dialog is a Modal, which portals into the layout root, as in the app.
+function renderInLayout(ui: ReactElement): void {
+  const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
+  const empty: MutableRefObject<HTMLDivElement | null> = { current: null };
+  render(
+    <>
+      <div ref={rootRef} />
+      <LayoutContextProvider modalRootRef={empty} scrollRef={empty} rootRef={rootRef}>
+        {ui}
+      </LayoutContextProvider>
+    </>,
+  );
+}
 
 describe('RealunitPromoPanel', () => {
   beforeEach(() => {
@@ -486,7 +502,7 @@ describe('RealunitPromoPanel', () => {
 
   it('opens the QR dialog with PNG SVG and JPG downloads for that landing URL', async () => {
     mockGetPromoCodes.mockResolvedValue([ACTIVE]);
-    render(<RealunitPromoPanel translate={translate} />);
+    renderInLayout(<RealunitPromoPanel translate={translate} />);
     await waitFor(() => expect(screen.getByText('START2026')).toBeInTheDocument());
 
     const startRow = screen.getByText('START2026').closest('tr') as HTMLElement;
@@ -501,13 +517,17 @@ describe('RealunitPromoPanel', () => {
     expect(mockDownloadQrRaster).toHaveBeenCalledTimes(2);
     expect(mockDownloadQrRaster.mock.calls[0][2]).toBe('image/png');
     expect(mockDownloadQrRaster.mock.calls[1][2]).toBe('image/jpeg');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    // its one Close is the X at the top left, before the title (CONTRIBUTING.md, "Navigation: the way back")
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    expect(close).toBe(within(dialog).getByTestId('modal-close'));
+    expect(within(dialog).getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    fireEvent.click(close);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('does not download when the QR svg is missing', async () => {
     mockGetPromoCodes.mockResolvedValue([ACTIVE]);
-    render(<RealunitPromoPanel translate={translate} />);
+    renderInLayout(<RealunitPromoPanel translate={translate} />);
     await waitFor(() => expect(screen.getByText('START2026')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'View QR code' }));
     screen.getByTestId('promo-qr').replaceChildren();
@@ -522,7 +542,7 @@ describe('RealunitPromoPanel', () => {
 
   it('closes the QR dialog on Escape', async () => {
     mockGetPromoCodes.mockResolvedValue([ACTIVE]);
-    render(<RealunitPromoPanel translate={translate} />);
+    renderInLayout(<RealunitPromoPanel translate={translate} />);
     await waitFor(() => expect(screen.getByText('START2026')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'View QR code' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -534,11 +554,13 @@ describe('RealunitPromoPanel', () => {
 
   it('closes the QR dialog when the backdrop is clicked', async () => {
     mockGetPromoCodes.mockResolvedValue([ACTIVE]);
-    render(<RealunitPromoPanel translate={translate} />);
+    renderInLayout(<RealunitPromoPanel translate={translate} />);
     await waitFor(() => expect(screen.getByText('START2026')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'View QR code' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('dialog').parentElement as HTMLElement);
+    // the QR dialog is a Modal: a click that begins and ends on the backdrop closes it
+    fireEvent.mouseDown(screen.getByTestId('modal-backdrop'));
+    fireEvent.click(screen.getByTestId('modal-backdrop'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 

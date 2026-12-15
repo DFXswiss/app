@@ -202,12 +202,6 @@ export function ChargebackModal({
         ) : !refundData ? (
           <StyledVerticalStack gap={4} full>
             {error && <ErrorHint message={error} />}
-            <StyledButton
-              label={translate('general/actions', 'Close')}
-              onClick={handleClose}
-              width={StyledButtonWidth.FULL}
-              color={StyledButtonColor.STURDY_WHITE}
-            />
           </StyledVerticalStack>
         ) : (
           <StyledVerticalStack gap={4} full>
