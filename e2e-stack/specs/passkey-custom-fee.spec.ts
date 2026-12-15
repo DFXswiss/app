@@ -133,9 +133,11 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
       'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
     ).toBeVisible({ timeout: 10_000 });
     const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
-    // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB.
+    // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB; with its
+    // feature nextBlockFee on (the Ultra option shows its rate) 1000 whatever Fast is.
     expect(min).toBe(1);
-    expect(max).toBe(Math.min(1000, Math.max(10, 5 * rates[0])));
+    const ultraShown = (await options.getByRole('button', { name: /^Ultra/ }).count()) > 0;
+    expect(max).toBe(ultraShown ? 1000 : Math.min(1000, Math.max(10, 5 * rates[0])));
 
     // Above the bounds: wallet-api refuses the rate (422 FeeRateOutOfRange), in its words, and the fee choice stays.
     await field.fill(String(max + 1));

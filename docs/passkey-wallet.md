@@ -464,7 +464,8 @@ deinem Text und deiner Einheit. Der Betrag ist die grosse Zahl, ohne Fiat (mit d
 unten): in Sats, mit dem Schalter
 `walletBtcAmount` in der Einheit, die du beim Betrag gewählt hast (in BTC genau aus den Sats von wallet-api, etwa
 **0.00015 BTC**; nennt wallet-api keine ganze Zahl von Sats, steht ihr Wert in Sats). **Network fee** ist die Wahl **Fast**, **Normal** und **Slow**
-mit dem sat/vB von wallet-api. Darunter stehen **To** (die gruppierte volle Adresse; bei einer
+mit dem sat/vB von wallet-api, mit dem Schalter `walletUltraFee` **Ultra**, **Fast**, **Normal** und **Custom** (siehe
+unten). Darunter stehen **To** (die gruppierte volle Adresse; bei einer
 Viewport-Höhe von 700 px oder weniger ersetzt die Kurzform sie; der zugängliche Name bleibt die volle
 Adresse) und **Network fee** in Sats, so wie wallet-api sie zurückgibt; eine Summe rechnet die App nicht selbst aus.
 Die Schaltflächen sind **Back** und **Confirm and send**.
@@ -483,30 +484,33 @@ Mit dem Schalter `walletUltraFee` (sein Wert je Umgebung steht in `src/config/fe
 **Fast**, **Normal** und **Custom**, **Fast** ist vorgewählt, und **Slow** gibt es nicht. **Ultra** zeigt die
 Next-Block-Rate von wallet-api (`nextBlock` von `GET fees`, Feature `nextBlockFee` von wallet-api, DFXswiss/wallet-api#167)
 und bereitet die Zahlung mit genau dieser Rate vor (`feeRateSatPerVb`); die Methode ist die von wallet-api, die App
-rechnet nichts dazu. Nennt wallet-api keine solche Rate (Feature aus, ältere wallet-api, noch kein Mempool-Histogramm,
-oder die Gebühren konnten nicht geladen werden), fehlt **Ultra**, und **Fast** bleibt vorgewählt. Ohne den Schalter
-bleibt die Wahl Fast, Normal und Slow mit Normal vorgewählt wie bisher.
+rechnet nichts dazu. Vor jeder Vorbereitung liest die App die Gebühren neu, damit **Ultra** die Rate von jetzt ist und
+nicht die vom Öffnen der Seite. Nennt wallet-api keine solche Rate (Feature aus, ältere wallet-api, noch kein
+Mempool-Histogramm, oder die Gebühren konnten nicht geladen werden), fehlt **Ultra**, und **Fast** bleibt vorgewählt.
+Ohne den Schalter bleibt die Wahl Fast, Normal und Slow mit Normal vorgewählt wie bisher. Die Bilder zeigen die
+visuellen Tests mit Ultra 4 sat/vB, Fast 3 und Normal 2 sat/vB.
 
-![Zahlungsprüfung am Desktop mit Fast, 0.00015 BTC und 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-darwin.png)
+![Zahlungsprüfung am Desktop: Ultra, Fast (gewählt), Normal und Custom, 0.00015 BTC und 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon: Fast gewählt, 213 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-chromium-linux.png)
 
-![Zahlungsprüfung bei 390×667 mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h667-chromium-darwin.png)
+![Zahlungsprüfung bei 390×667: Fast gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h667-chromium-linux.png)
 
-![Zahlungsprüfung bei 390×560 mit Fast](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h560-chromium-darwin.png)
+![Zahlungsprüfung bei 390×560: Fast gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-h560-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Ultra und 284 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-ultra-chromium-darwin.png)
+![Zahlungsprüfung am Desktop: Ultra 4 sat/vB gewählt, 284 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-ultra-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit Ultra](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-ultra-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon: Ultra 4 sat/vB gewählt, 284 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-ultra-chromium-linux.png)
 
-![Zahlungsprüfung am Desktop mit Normal und 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-normal-chromium-darwin.png)
+![Zahlungsprüfung am Desktop: Normal 2 sat/vB gewählt, 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-normal-chromium-linux.png)
 
-![Zahlungsprüfung auf dem Telefon mit Normal](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-normal-chromium-darwin.png)
+![Zahlungsprüfung auf dem Telefon: Normal 2 sat/vB gewählt, 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-normal-chromium-linux.png)
 
 Mit dem Schalter `walletCustomFee` (sein Wert je Umgebung steht in `src/config/features/`) hat **Network fee** eine
-vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine ganze Zahl (nur Ziffern; die App prüft
-keine Grenze) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem
-Feld, zum Beispiel **1 to 15 sat/vB** (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt).
+vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine Rate in Schritten von 0.1 sat/vB (die App
+prüft nur 0.1 bis 1000) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über
+dem Feld, zum Beispiel **1 to 500 sat/vB** in den visuellen Tests (die Grenzen aus `custom` von `GET fees`, nur wenn
+wallet-api sie nennt; mit ihrem Feature `nextBlockFee` reichen sie bis 1000 sat/vB).
 **Apply** bereitet die Zahlung mit dieser Rate neu vor,
 wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und **Network fee** in Sats, so wie wallet-api und
 das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl im Feld noch nicht hat (noch kein

@@ -88,17 +88,18 @@ export function isUltraFeeRate(rate: SendFeeRate): rate is UltraFeeRate {
 // prepared is sendableFeeRate of it.
 export function ultraFeeRate(fees: SendFees | undefined): number | undefined {
   const rate = fees?.nextBlock;
-  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 && rate <= CUSTOM_FEE_RATE_MAX
+  return typeof rate === 'number' && Number.isFinite(rate) && rate >= CUSTOM_FEE_RATE_MIN && rate <= CUSTOM_FEE_RATE_MAX
     ? sendableFeeRate(rate)
     : undefined;
 }
 
 // The explicit rate the fee path of this app takes for a target rate, never below it: the rate itself when
 // isAllowedCustomFeeRate takes it (a multiple of 0.1 sat/vB, DFXswiss/app#2015 with DFXswiss/packages#345), else rounded
-// UP to the next 0.1 sat/vB. wallet-api's next-block rate is such a multiple, so it passes as it is (3.2 stays 3.2); a
-// finer rate would otherwise fail on the device.
+// UP to the next 0.1 sat/vB, at least CUSTOM_FEE_RATE_MIN. wallet-api's next-block rate is such a multiple, so it
+// passes as it is (3.2 stays 3.2); a finer rate (3.25) becomes 3.3 instead of failing on the device.
 export function sendableFeeRate(rate: number): number {
-  return isAllowedCustomFeeRate(rate) ? rate : Math.ceil(rate * 10 - 1e-9) / 10;
+  if (isAllowedCustomFeeRate(rate)) return rate;
+  return Math.max(CUSTOM_FEE_RATE_MIN, Math.ceil(rate * FEE_RATE_STEPS_PER_SAT - 1e-9) / FEE_RATE_STEPS_PER_SAT);
 }
 
 // The text of the Custom field: exactly as typed or pasted, only a number of digits (with a decimal separator) loses
@@ -1681,6 +1682,22 @@ export function PasskeySendPanel({
     if (isCustomFeeRate(rate)) setCustomEntry(feeRateText(rate.custom, separator));
   }
 
+  // Switch walletUltraFee: wallet-api's fees again before every prepare, so the options, the warning for a high custom
+  // fee (highFeeReasons) and above all the Ultra rate are those of now, not of the moment the panel opened; the
+  // next-block rate follows the mempool from block to block. The Ultra choice takes the fresh rate; when wallet-api no
+  // longer sends one, the payment is prepared at Fast. A failed reload keeps the fees and the rate already shown.
+  async function freshFeeRate(choice: SendFeeRate): Promise<SendFeeRate> {
+    const fresh = await loadFeesRef.current().catch(() => undefined);
+    if (fresh === undefined) return choice;
+    setFees(fresh);
+    setFeesFailed(false);
+    if (!isUltraFeeRate(choice)) return choice;
+    const rate = ultraFeeRate(fresh);
+    const next: SendFeeRate = rate === undefined ? 'fast' : { ultra: rate };
+    setFeeRate(next);
+    return next;
+  }
+
   async function prepareSend(choice: SendFeeRate, requested: string, keepReview = false): Promise<void> {
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
@@ -1699,7 +1716,9 @@ export function PasskeySendPanel({
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
-      const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: choice, ...unitInput };
+      const rate = ultraFeeOn ? await freshFeeRate(choice) : choice;
+      if (generation !== sendGenerationRef.current) return;
+      const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: rate, ...unitInput };
       const sent = await send(input, (prepared) => {
         if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);

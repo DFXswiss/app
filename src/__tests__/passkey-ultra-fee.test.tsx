@@ -1,5 +1,7 @@
+let mockLocale = 'en-US';
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
+    locale: mockLocale,
     translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
@@ -99,6 +101,8 @@ async function applyCustom(rate: string): Promise<void> {
   await waitFor(() =>
     expect(screen.getByRole('button', { name: /^Custom/ })).toHaveTextContent(`Custom${rate} sat/vB`),
   );
+  // The fee choice is disabled until the new payment is prepared (the fees are read again first).
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Network fee' })).toBeEnabled());
 }
 
 const switches = {
@@ -131,9 +135,12 @@ describe('the fee helpers of the switch walletUltraFee', () => {
     expect(ultraFeeRate({ ...FEES, nextBlock: 0.3 })).toBe(0.3);
     expect(ultraFeeRate({ ...FEES, nextBlock: 999.95 })).toBe(1000);
     expect(ultraFeeRate({ ...FEES, nextBlock: 1000 })).toBe(1000);
+    expect(ultraFeeRate({ ...FEES, nextBlock: 0.1 })).toBe(0.1);
+    // Below the relay minimum of 0.1 sat/vB there is no rate to send.
     for (const nextBlock of [
       undefined,
       0,
+      0.05,
       -1,
       1000.5,
       Number.NaN,
@@ -153,6 +160,21 @@ describe('the fee helpers of the switch walletUltraFee', () => {
     expect(sendableFeeRate(3.25)).toBe(3.3);
     expect(sendableFeeRate(3.2001)).toBe(3.3);
     expect(sendableFeeRate(0.05)).toBe(0.1);
+    // Never below the relay minimum.
+    expect(sendableFeeRate(0)).toBe(0.1);
+  });
+
+  it('writes the Ultra rate with the decimal separator of the app language', async () => {
+    FeatureFlags.walletUltraFee = true;
+    mockLocale = 'de-DE';
+    try {
+      const { send } = reviewingSend();
+      await renderSend(send, { ...FEES, nextBlock: 3.2 });
+      await toReview();
+      expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra3,2 sat/vB');
+    } finally {
+      mockLocale = 'en-US';
+    }
   });
 
   it('prepares and shows a fractional next-block rate as it is', async () => {
@@ -392,6 +414,130 @@ describe('the fee choice on "Check the payment"', () => {
   });
 });
 
+describe('fresh fees before every prepare (switch walletUltraFee)', () => {
+  // wallet-api's fees, one answer per call; the last one repeats.
+  function feesInTurn(...answers: (SendFees | Error)[]) {
+    return jest.fn(async () => {
+      const next = answers.length > 1 ? (answers.shift() as SendFees | Error) : answers[0];
+      if (next instanceof Error) throw next;
+      return next;
+    });
+  }
+
+  async function renderWith(send: SendPayment, loadFees: () => Promise<SendFees>) {
+    render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />);
+    await act(async () => undefined);
+  }
+
+  it('prepares Ultra at the next-block rate of now, not the one of the moment the panel opened', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    const loadFees = feesInTurn(FEES, FEES, { ...FEES, nextBlock: 20 });
+    await renderWith(send, loadFees);
+    await toReview();
+    // Opening the review read the fees again (the panel once, Continue once).
+    expect(loadFees).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra12 sat/vB');
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 20 } },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra20 sat/vB'));
+    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(`${VSIZE * 20} sats`)).toBeInTheDocument();
+  });
+
+  it('reads the rate again when the review of an Ultra payment opens after Back', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    const loadFees = feesInTurn(FEES, FEES, FEES, { ...FEES, nextBlock: 16 });
+    await renderWith(send, loadFees);
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 16 } },
+      expect.any(Function),
+    );
+  });
+
+  it('prepares at Fast when wallet-api no longer sends a next-block rate, and hides Ultra', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    await renderWith(send, feesInTurn(FEES, FEES, OLD_FEES));
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: String(AMOUNT), feeRate: 'fast' },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Ultra/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /^Fast/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the shown rate when the fees cannot be read again, and shows the fees after a failed first load', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    await renderWith(send, feesInTurn(new Error('down'), FEES, new Error('down')));
+    await toReview();
+    // The first load failed; the one before the prepare brought the fees and the options with their rates.
+    expect(screen.queryByText('Fee estimates are not available.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra12 sat/vB');
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 12 } },
+      expect.any(Function),
+    );
+  });
+
+  it('judges a custom fee against the fresh rates', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    // When the review opened Ultra was 12 (limit 24); at the prepare of 30 sat/vB it is 20 (limit 40).
+    await renderWith(send, feesInTurn(FEES, FEES, { ...FEES, nextBlock: 20 }));
+    await toReview('1000000');
+    await applyCustom('30');
+    expect(screen.queryByTestId('passkey-send-high-fee')).not.toBeInTheDocument();
+    expect(confirmButton()).toBeEnabled();
+  });
+
+  it('reads no fees again with the switch off', async () => {
+    FeatureFlags.walletUltraFee = false;
+    const { send } = reviewingSend();
+    const loadFees = feesInTurn(FEES);
+    await renderWith(send, loadFees);
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: /^Fast/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(loadFees).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops a prepare whose fees arrive after the panel closed', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    let release: (fees: SendFees) => void = () => undefined;
+    const loadFees = jest
+      .fn<Promise<SendFees>, []>()
+      .mockResolvedValueOnce(FEES)
+      .mockResolvedValueOnce(FEES)
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const view = render(<PasskeySendPanel loadFees={loadFees} send={send} onDone={jest.fn()} network="regtest" />);
+    await act(async () => undefined);
+    await toReview();
+    fireEvent.click(screen.getByRole('button', { name: /^Normal/ }));
+    view.unmount();
+    await act(async () => release(FEES));
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('the warning for a high custom fee', () => {
   it('asks for an explicit confirmation of a rate far above Ultra before the payment can be sent', async () => {
     FeatureFlags.walletUltraFee = true;
@@ -427,6 +573,7 @@ describe('the warning for a high custom fee', () => {
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '30' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /^Custom/ })).toHaveTextContent('Custom30 sat/vB'));
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Network fee' })).toBeEnabled());
     expect(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM })).not.toBeChecked();
     expect(confirmButton()).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));

@@ -772,7 +772,7 @@ test.describe('Passkey wallet', () => {
       await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const field = review.getByLabel('Fee rate (sat/vB)');
       await expect(field).toBeVisible();
-      await expect(review.getByText('1 to 1000 sat/vB', { exact: true })).toBeVisible();
+      await expect(review.getByText('1 to 500 sat/vB', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: 'Apply' })).toBeDisabled();
       // The shown payment is still the one at Fast: no confirm before Apply, and the line under the field says why.
       const confirm = review.getByRole('button', { name: 'Confirm and send' });
@@ -797,21 +797,31 @@ test.describe('Passkey wallet', () => {
       await review.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
       await expect(confirm).toBeEnabled();
 
-      // Above the bounds the device refuses the rate in wallet-api's words, without a prepare.
-      await field.fill('1001');
+      // Above wallet-api's bounds (500 in the mock) wallet-api refuses the rate (FeeRateOutOfRange) in its words.
+      const refusal = 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
+      await field.fill('600');
       await review.getByRole('button', { name: 'Apply' }).click();
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
-      await expect(notice).toContainText(
-        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
-      );
+      await expect(notice).toContainText(refusal);
       await expect(notice).not.toContainText('FeeRateOutOfRange');
       await expect(notice).not.toContainText('Nothing was sent. Try again.');
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      await expect(field).toHaveValue('1001');
+      await expect(field).toHaveValue('600');
       await expect(review.getByRole('button', { name: /Custom/ })).toHaveText('Custom');
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
+
+      // Above 1000 sat/vB the device refuses the rate itself, in the same words and without asking wallet-api.
+      const sendCount = () => page.evaluate(() => (window as unknown as HistoryWindow).__dfxHandbookPasskeySendCount ?? 0);
+      const before = await sendCount();
+      await field.fill('1001');
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(notice).toContainText(refusal);
+      expect(await sendCount()).toBe(before);
+      await expect(notice).not.toContainText('Nothing was sent. Try again.');
+      await expect(field).toHaveValue('1001');
+      await expect(review.getByRole('button', { name: /Custom/ })).toHaveText('Custom');
     });
 
     test(`shows a prepare failure on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
