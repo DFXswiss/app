@@ -1,3 +1,4 @@
+import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { UserDataDetail } from 'src/hooks/compliance.hook';
 
 export type ReviewCheckTab =
@@ -13,6 +14,7 @@ export type ReviewCheckTab =
   | 'ident'
   | 'residencePermit'
   | 'nationalityData'
+  | 'taxResidence'
   | 'recommendation'
   | 'soleProprietorshipConfirmation'
   | 'statutes'
@@ -52,6 +54,16 @@ export interface ReviewTabConfig {
   rejectionReasons: string[];
   isCustomPanel?: boolean;
   accountTypes?: string[];
+  // the feature switch of the tab; switched off, the tab and its overview row are not shown
+  feature?: Feature;
+}
+
+function isOrganizationAccount(userData: UserDataDetail): boolean {
+  return userData.accountType === 'Organization';
+}
+
+export function isReviewTabEnabled(tab: { feature?: Feature }): boolean {
+  return !tab.feature || FeatureFlags[tab.feature];
 }
 
 export const reviewTabs: ReviewTabConfig[] = [
@@ -361,6 +373,62 @@ export const reviewTabs: ReviewTabConfig[] = [
     decisionLabel: 'Entscheid:',
     rejectionReasons: [],
     checkItems: [],
+  },
+  {
+    // the tax self-certification (CARF); the submitted data show above the checks (TaxResidenceResult)
+    key: 'taxResidence',
+    label: 'Steuerdomizil',
+    group: 'kyc',
+    feature: 'kycTaxResidence',
+    stepName: 'TaxResidence',
+    fileTypes: [],
+    showResult: false,
+    decisionLabel: 'Die Selbstauskunft wird:',
+    rejectionReasons: [
+      'Angaben unvollständig',
+      'Steuerdomizil stimmt nicht mit der Wohnsitzadresse überein',
+      'TIN nicht plausibel',
+      'Klassifikation der Organisation nicht plausibel',
+      'Beherrschende Personen unvollständig',
+    ],
+    checkItems: [
+      { id: 'infoUserDataId', label: 'UserDataId', value: '{id}', type: 'info' },
+      { id: 'infoName', label: 'Name', value: '{firstname} {surname}', type: 'info' },
+      {
+        id: 'infoAddress',
+        label: 'Adresse',
+        value: '{street} {houseNumber}, {zip} {location}, {country}',
+        type: 'info',
+      },
+      { id: 'infoAccountType', label: 'Kontotyp', value: '{accountType}', type: 'info' },
+      { id: 'infoVerifiedCountry', label: 'Verifiziertes Land', value: '{verifiedCountry}', type: 'info' },
+      { id: 'infoBirthday', label: 'Geburtsdatum', value: '{birthday}', type: 'info' },
+      {
+        id: 'residenceCountryDeclared',
+        label: 'Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als Steuerdomizil angegeben',
+      },
+      {
+        id: 'verifiedCountryDeclared',
+        label: 'Das bei der Identifikation verifizierte Land ist als Steuerdomizil angegeben',
+        visibleCondition: (userData) => !isOrganizationAccount(userData),
+      },
+      {
+        id: 'birthdayMatches',
+        label: 'Das angegebene Geburtsdatum stimmt mit dem verifizierten überein',
+        visibleCondition: (userData) => !isOrganizationAccount(userData),
+      },
+      { id: 'tinPlausible', label: 'Die angegebenen TINs sind plausibel' },
+      {
+        id: 'classificationPlausible',
+        label: 'Die Klassifikation (und das Kriterium) der Organisation ist plausibel',
+        visibleCondition: isOrganizationAccount,
+      },
+      {
+        id: 'controllingPersonsComplete',
+        label: 'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und Steuerdomizilen',
+        visibleCondition: isOrganizationAccount,
+      },
+    ],
   },
   {
     key: 'financialData',

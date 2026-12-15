@@ -5,7 +5,8 @@ import { useCompliance } from 'src/hooks/compliance.hook';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { formatSwissDate } from 'src/util/utils';
 import { CollapsibleSection } from './collapsible-section';
-import { reviewTabs } from './compliance-review-configs';
+import { Feature } from 'src/config/feature-flags';
+import { isReviewTabEnabled, reviewTabs } from './compliance-review-configs';
 
 // Steps without an own review tab — inserted between the last KYC-flow step
 // and DfxApproval in the overview order. AdditionalDocuments is not listed: that step is retired
@@ -19,13 +20,15 @@ interface ReviewRow {
   type: PendingReviewType;
   name: string;
   tabKey: string;
+  // the feature switch of the row's tab; switched off, the row is not shown
+  feature?: Feature;
 }
 
 const ORDERED_REVIEW_ROWS: ReviewRow[] = [
   { type: PendingReviewType.BANK_DATA, name: 'BankData', tabKey: 'bankDataReview' },
   ...reviewTabs
     .filter((t) => t.group === 'kyc' && t.stepName !== 'DfxApproval')
-    .map((t) => ({ type: PendingReviewType.KYC_STEP, name: t.stepName, tabKey: t.key })),
+    .map((t) => ({ type: PendingReviewType.KYC_STEP, name: t.stepName, tabKey: t.key, feature: t.feature })),
   ...EXTRA_STEPS_BEFORE_APPROVAL.map((name) => ({ type: PendingReviewType.KYC_STEP, name, tabKey: 'stammdaten' })),
   { type: PendingReviewType.KYC_STEP, name: 'DfxApproval', tabKey: 'freigabe' },
 ];
@@ -44,7 +47,7 @@ export function PendingReviewsSection({ entries }: Props): JSX.Element | null {
   const [expanded, setExpanded] = useState<Record<string, ExpandState>>({});
 
   const entriesByKey = new Map(entries.map((e) => [`${e.type}:${e.name}`, e]));
-  const rows: (ReviewRow & PendingReviewSummaryEntry)[] = ORDERED_REVIEW_ROWS.map((row) => ({
+  const rows: (ReviewRow & PendingReviewSummaryEntry)[] = ORDERED_REVIEW_ROWS.filter(isReviewTabEnabled).map((row) => ({
     ...row,
     ...(entriesByKey.get(`${row.type}:${row.name}`) ?? { manualReview: 0, internalReview: 0 }),
   }));

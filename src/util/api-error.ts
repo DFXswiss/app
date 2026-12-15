@@ -22,6 +22,7 @@ export function getKycErrorFromMessage(message?: string): TransactionError | und
     VideoIdentRequired: TransactionError.VIDEO_IDENT_REQUIRED,
     NationalityNotAllowed: TransactionError.NATIONALITY_NOT_ALLOWED,
     PaymentMethodNotAllowed: TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
+    TaxResidenceRequired: TransactionError.TAX_RESIDENCE_REQUIRED,
   };
 
   for (const [key, error] of Object.entries(errorMap)) {
