@@ -21,7 +21,6 @@ import {
 } from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
-import { FeatureFlags } from '../config/feature-flags';
 import { REALUNIT_DASHBOARD_ROLES } from '../config/realunit-dashboard-roles';
 import { Urls } from '../config/urls';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
@@ -360,8 +359,9 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {/* Switch staffHardwareKey: without it there are no entries, as there are no routes. */}
-              {FeatureFlags.staffHardwareKey && session?.role === UserRole.ADMIN && (
+              {/* The hardware-key routes of the API work whatever its switch hardwareKeyLogin says; it only decides
+                  whether the proof is required, and only then does the API mint a pending session. */}
+              {session?.role === UserRole.ADMIN && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Hardware keys')}
@@ -370,7 +370,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   onClose={() => setIsNavigationOpen(false)}
                 />
               )}
-              {FeatureFlags.staffHardwareKey && readHardwareKeySession(session && getAuthToken())?.pending && (
+              {readHardwareKeySession(session && getAuthToken())?.pending && (
                 <NavigationLink
                   icon={IconVariant.ACCOUNT}
                   label={translate('screens/hardware-key', 'Staff sign-in')}
@@ -380,7 +380,7 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 />
               )}
               {/* a further YubiKey, also for a staff session that lost its key and still waits for the proof */}
-              {FeatureFlags.staffHardwareKey && isStaffSession(session && getAuthToken()) && (
+              {isStaffSession(session && getAuthToken()) && (
                 <NavigationLink
                   icon={IconVariant.SETTINGS}
                   label={translate('screens/hardware-key', 'Add a further YubiKey')}

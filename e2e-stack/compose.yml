@@ -121,9 +121,9 @@ services:
       start_period: 60s
     restart: "no"
 
-  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off: the position
-  # DEV, STG and PRD run (backend src/config/environments/dev.ts), while the api service runs the loc file, where it is
-  # on. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
+  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off (the position
+  # an environment file of the API may set), while the api service runs the loc file with the switch as that file sets
+  # it. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
   # turns the switch on with it, and refuses any other value at its start (backend src/config/service-switches.ts).
   # specs/hardware-key.spec.ts sends the page's API requests of its switch-off cases here (fixtures/hardware-key-switch-off.ts):
   # a staff screen without the gate, and the proof the staff sign-in and the admin page ask for with a role token.
@@ -457,8 +457,9 @@ services:
   # specs/passkey-custom-fee.spec.ts, specs/passkey-custom-fee-entry.spec.ts,
   # specs/passkey-fiat-values.spec.ts, specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts,
   # specs/passkey-tx-links.spec.ts, specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-  # specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts and
-  # specs/passkey-business-history-cases.spec.ts). Per environment: wallet-api in that environment with its own
+  # specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
+  # specs/passkey-business-history-cases.spec.ts and specs/offline-start.spec.ts). Per environment: wallet-api in
+  # that environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the

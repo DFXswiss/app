@@ -29,7 +29,7 @@ interface StepContent {
   secondary?: { label: string; onClick: () => void };
 }
 
-// The page for a further YubiKey (/hardware-key/add, switch staffHardwareKey): a replacement after a lost one, or a
+// The page for a further YubiKey (/hardware-key/add): a replacement after a lost one, or a
 // second key. It works with the pending session of the first factor as well as with a proven one; the sign-in itself
 // (/hardware-key) offers only the confirmation with the registered YubiKey and names this page.
 export default function HardwareKeyAddScreen(): JSX.Element {
