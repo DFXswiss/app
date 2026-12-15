@@ -48,9 +48,9 @@
  * Which position of the API's hardwareKeyLogin switch runs where: the api service runs the backend's loc file, where
  * the switch is on, so every case above and the menu and admin cases run with it on; the login there gives a pending
  * account token. The switch-off cases (describe 'API switch hardwareKeyLogin off') run against api-switch-off, a third
- * process of the same API on the same database with LOC_HARDWARE_KEY_LOGIN=off (compose.yml), the position DEV, STG
- * and PRD run: the staff login there gives the role token itself (fixtures/hardware-key-switch-off.ts logs in there and
- * sends the page's API requests there). With the switch off, a staff screen without proofFor opens without the gate;
+ * process of the same API on the same database with LOC_HARDWARE_KEY_LOGIN=off (compose.yml): the staff login there
+ * gives the role token itself (fixtures/hardware-key-switch-off.ts logs in there and sends the page's API requests
+ * there). With the switch off, a staff screen without proofFor opens without the gate;
  * the staff sign-in (proofFor: every role of the hardware-key login) registers a first key through the helper and
  * proves the role token, and the admin page (proofFor: Admin) proves it, because the API's key administration refuses
  * a session without the proof. Two of them reach those gates by a client-side navigation from the open sitemap (its
@@ -1383,7 +1383,7 @@ test.describe('Staff hardware-key login', () => {
     });
   });
 
-  // the position DEV, STG and PRD run: the page talks to api-switch-off, whose login gives the role token itself
+  // the switch-off position: the page talks to api-switch-off, whose login gives the role token itself
   test.describe('API switch hardwareKeyLogin off', () => {
     test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
       const { jwt, account } = await loginStaffSwitchOff(88);
