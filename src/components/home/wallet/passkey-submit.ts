@@ -1,4 +1,4 @@
-import type { ApiException, WalletApiRefusal } from '@dfx.swiss/core';
+import type { ApiException, WalletApiRefusal, WalletTransactionConfirmation } from '@dfx.swiss/core';
 import { passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
@@ -75,6 +75,52 @@ const CONFIRMATION_REFUSALS = new Set(['TransactionConfirmationRequired', 'Trans
 function refusalCode(error: unknown): string | undefined {
   const code = (error as { refusal?: { code?: unknown } | null }).refusal?.code;
   return typeof code === 'string' ? code : undefined;
+}
+
+// What a retry needs of the BitcoinSend that kept the payment.
+export interface KeptPaymentSender<P, S> {
+  submit(
+    prepared: P,
+    signed: S,
+    options: { outcomeUnknown?: boolean; confirmation?: WalletTransactionConfirmation },
+  ): Promise<{ txid: string; alreadySubmitted?: boolean }>;
+  outcome(prepareId: string): Promise<{ txid: string }>;
+}
+
+// The kept parts of a failed submit (BitcoinSubmitError).
+export interface KeptSubmitFailure<P, S> {
+  code: SubmitFailureCode;
+  prepared: P;
+  signed: S;
+  refusal?: unknown;
+  confirmation?: WalletTransactionConfirmation;
+}
+
+// Try again of a kept signed payment, as the package asks (BitcoinSend.submit, DFXswiss/packages#358): after a lost
+// answer whose retry found the passkey confirmation refused, the lost attempt may have been queued, so wallet-api is
+// asked for the payment's outcome (`outcome(prepareId)`) instead of a second submit. Queued, broadcast or confirmed: the
+// payment was sent, and it is answered like an accepted repeat. 409 PaymentNotSubmitted: nothing was sent and wallet-api
+// ended the prepared payment; its refusal is thrown (wallet-api's sentence, no Try again: the person starts over). An
+// outcome that cannot be read keeps the failure as it was (the payment may have been sent; Try again asks again). Every
+// other failure submits the same signed payment again with its confirmation.
+export async function retryKeptPayment<P extends { prepare: { prepareId: string } }, S>(
+  sender: KeptPaymentSender<P, S>,
+  failure: KeptSubmitFailure<P, S>,
+): Promise<{ txid: string; alreadySubmitted?: boolean }> {
+  if (failure.code === 'submit-unknown' && CONFIRMATION_REFUSALS.has(refusalCode(failure) ?? '')) {
+    let answer: { txid: string };
+    try {
+      answer = await sender.outcome(failure.prepared.prepare.prepareId);
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code === 'PaymentNotSubmitted') throw error;
+      throw failure;
+    }
+    return { txid: answer.txid, alreadySubmitted: true };
+  }
+  return sender.submit(failure.prepared, failure.signed, {
+    outcomeUnknown: failure.code === 'submit-unknown',
+    ...(failure.confirmation ? { confirmation: failure.confirmation } : {}),
+  });
 }
 
 export function paymentFailure(error: unknown): PaymentFailure {

@@ -9,7 +9,7 @@ import {
 import { holdWalletLock } from './passkey-guard';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
-import { submitFailureCode } from './passkey-submit';
+import { retryKeptPayment, submitFailureCode } from './passkey-submit';
 import type { SendFees, SendInput } from './passkey-transfer';
 import {
   createWalletClient,
@@ -37,12 +37,12 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
   const release = holdWalletLock();
   try {
-    return await createWalletClient()
-      .bitcoinSend(session, session.keys)
-      .submit(kept.prepared, kept.signed, {
-        outcomeUnknown: code === 'submit-unknown',
-        ...(kept.confirmation ? { confirmation: kept.confirmation } : {}),
-      });
+    // After a refused confirmation that followed a lost answer, wallet-api is asked for the outcome first
+    // (retryKeptPayment): the lost attempt may have been queued.
+    return await retryKeptPayment(
+      createWalletClient().bitcoinSend(session, session.keys),
+      failure as BitcoinSubmitFailure,
+    );
   } finally {
     release();
   }

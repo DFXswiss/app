@@ -34,6 +34,7 @@ import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  retryKeptPayment,
   submitFailureCode,
 } from './passkey-submit';
 import {
@@ -930,15 +931,14 @@ function ImportDetail(props: {
       const release = holdWalletLock();
       const settle = sending(kept.review);
       try {
-        const { prepared, signed, code, confirmation } = kept.failure;
         // The passkey confirmation the payment was signed after goes with it: no second ceremony for the same payment.
-        const result = await kept.sender.submit(prepared, signed, {
-          outcomeUnknown: code === 'submit-unknown',
-          ...(confirmation ? { confirmation } : {}),
-        });
+        // A refused confirmation after a lost answer asks wallet-api for the outcome first (retryKeptPayment).
+        const result = await retryKeptPayment(kept.sender, kept.failure);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
-        if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);
+        // wallet-api's 409 PaymentNotSubmitted of the outcome: nothing was sent, the payment is over.
+        const notSent = (caught as { code?: unknown } | null)?.code === 'PaymentNotSubmitted';
+        if (submitFailureCode(caught) || notSent) return finish({ error: caught }, kept.sender, kept.review);
         // Any other failure leaves the signed payment kept as it was.
         record({ kind: 'kept', payment: kept });
         throw caught;

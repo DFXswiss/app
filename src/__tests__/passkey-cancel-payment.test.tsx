@@ -4,6 +4,7 @@ const mockPrepare = jest.fn();
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
 const mockRelease = jest.fn();
+const mockOutcome = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: () => ({ getConfig: mockGetConfig }),
@@ -25,6 +26,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
         return mockSend(prepared);
       },
       submit: mockSubmit,
+      outcome: mockOutcome,
       cancel: mockRelease,
     }),
   }),
@@ -366,6 +368,27 @@ describe('Cancel payment on the transaction page', () => {
     await settle();
     expect(mockSubmit).toHaveBeenLastCalledWith(PREPARED, SIGNED, { outcomeUnknown: true, confirmation });
     expect(mockPrepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks wallet-api for the outcome instead of a second submit after a refused confirmation that followed a lost answer', async () => {
+    const refused = {
+      code: 'TransactionConfirmationInvalid',
+      userMessage: 'Not valid. Nothing was sent.',
+      retryable: false,
+    };
+    mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
+    mockOutcome.mockResolvedValueOnce({ txid: 'replacement', prepareId: 'p', status: 'queued' });
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_MAY_BE_SENT);
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+    await settle();
+    // The lost attempt was queued: the cancellation was sent, and nothing was submitted a second time.
+    expect(mockOutcome).toHaveBeenCalledWith(PREPARED.prepare.prepareId);
+    expect(mockSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
 
   it.each([PASSKEY_ERROR_CONFIRMATION_CANCELLED, PASSKEY_ERROR_CONFIRMATION_FAILED])(

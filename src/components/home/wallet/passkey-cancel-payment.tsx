@@ -3,6 +3,7 @@ import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { retryKeptPayment } from './passkey-submit';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
@@ -173,10 +174,8 @@ export default function PasskeyCancelPayment({
   async function retry(failure: SubmitFailure): Promise<void> {
     setStep({ status: 'sending', prepared: failure.prepared });
     try {
-      await sendRef.current.submit(failure.prepared, failure.signed, {
-        outcomeUnknown: failure.code === 'submit-unknown',
-        ...(failure.confirmation ? { confirmation: failure.confirmation } : {}),
-      });
+      // A refused confirmation after a lost answer asks wallet-api for the outcome first (retryKeptPayment).
+      await retryKeptPayment(sendRef.current, failure);
       onSentRef.current();
     } catch (error) {
       failed(error);

@@ -7,6 +7,7 @@ import {
   paymentFailure,
   paymentRefusal,
   refusalDetail,
+  retryKeptPayment,
   submitFailureCode,
   walletAnswerText,
 } from '../components/home/wallet/passkey-submit';
@@ -76,6 +77,65 @@ describe('passkey submit failure', () => {
     expect(paymentFailure(submitError('submit-unknown', { userMessage: 'Wait.', retryable: false }))).toEqual({
       text: 'Wait.',
       retry: true,
+    });
+  });
+
+  describe('retryKeptPayment', () => {
+    const prepared = { prepare: { prepareId: 'p-1' } };
+    const signed = { hex: '00' };
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } } as never;
+    const kept = (code: 'submit-unknown' | 'submit-refused', refusal?: unknown, withConfirmation = false) =>
+      Object.assign(new Error(code), {
+        code,
+        prepared,
+        signed,
+        ...(refusal === undefined ? {} : { refusal }),
+        ...(withConfirmation ? { confirmation } : {}),
+      });
+    const sender = () => ({
+      submit: jest.fn(async () => ({ txid: 'resubmitted' })),
+      outcome: jest.fn(async () => ({ txid: 'queued' })),
+    });
+
+    it.each(['TransactionConfirmationRequired', 'TransactionConfirmationInvalid'])(
+      'asks for the outcome instead of submitting again after a lost answer and %s',
+      async (code) => {
+        const send = sender();
+        await expect(retryKeptPayment(send, kept('submit-unknown', { code }))).resolves.toEqual({
+          txid: 'queued',
+          alreadySubmitted: true,
+        });
+        expect(send.outcome).toHaveBeenCalledWith('p-1');
+        expect(send.submit).not.toHaveBeenCalled();
+      },
+    );
+
+    it('throws wallet-api refusal when nothing was sent, and keeps the failure when the outcome cannot be read', async () => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
+      const notSent = Object.assign(new Error('x'), { statusCode: 409, code: 'PaymentNotSubmitted' });
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(notSent);
+      await expect(retryKeptPayment(send, failure)).rejects.toBe(notSent);
+      for (const lost of [new Error('offline'), null]) {
+        send.outcome.mockRejectedValueOnce(lost);
+        await expect(retryKeptPayment(send, failure)).rejects.toBe(failure);
+      }
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
+    it('submits the same signed payment again otherwise, with its confirmation', async () => {
+      const cases: [ReturnType<typeof kept>, Record<string, unknown>][] = [
+        [kept('submit-unknown'), { outcomeUnknown: true }],
+        [kept('submit-unknown', { code: 'SpendLockBusy' }, true), { outcomeUnknown: true, confirmation }],
+        [kept('submit-refused', { code: 'TransactionConfirmationInvalid' }), { outcomeUnknown: false }],
+        [kept('submit-refused', { code: 'PaymentUnresolved' }, true), { outcomeUnknown: false, confirmation }],
+      ];
+      for (const [failure, options] of cases) {
+        const send = sender();
+        await expect(retryKeptPayment(send, failure)).resolves.toEqual({ txid: 'resubmitted' });
+        expect(send.submit).toHaveBeenCalledWith(prepared, signed, options);
+        expect(send.outcome).not.toHaveBeenCalled();
+      }
     });
   });
 

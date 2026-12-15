@@ -3,6 +3,7 @@ import type { ImportedWalletEntry } from '@dfx.swiss/wallet';
 
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
+const mockOutcome = jest.fn();
 const mockOpenImportsWithPassword = jest.fn();
 // The lock hold of a payment (passkey-guard.ts): plain counters, which the Jest setup does not reset.
 const mockHold = { held: 0, taken: 0 };
@@ -26,7 +27,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({
-    importSend: () => ({ send: mockSend, submit: mockSubmit }),
+    importSend: () => ({ send: mockSend, submit: mockSubmit, outcome: mockOutcome }),
     openImportsWithPassword: (...args: unknown[]) => mockOpenImportsWithPassword(...args),
   }),
 }));
@@ -674,6 +675,38 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText(`Sent. Transaction: ${'d'.repeat(64)}`)).toBeTruthy();
     expect(mockHold.held).toBe(0);
     expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for the outcome, not a second submit, after a refused confirmation that followed a lost answer', async () => {
+    const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+    // The refusal of a confirmation carries its code as well (submitFailure types only the two fields it shows).
+    for (const answer of ['sent', 'not sent'] as const) {
+      mockSend.mockReset();
+      mockSubmit.mockReset();
+      mockOutcome.mockReset();
+      mockSend.mockImplementation(async (_params, confirm) => {
+        await confirm(PREPARED);
+        throw submitFailure('submit-unknown', refused);
+      });
+      const notSubmitted = Object.assign(new Error('x'), { statusCode: 409, code: 'PaymentNotSubmitted' });
+      if (answer === 'sent') mockOutcome.mockResolvedValueOnce({ txid: 'e'.repeat(64) });
+      else mockOutcome.mockRejectedValueOnce(notSubmitted);
+      const view = await openSavings(fakeImports());
+      await reviewPayment();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Confirm and send'));
+      });
+      expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+      await act(async () => {
+        fireEvent.click(screen.getByText('Try again'));
+      });
+      expect(mockOutcome).toHaveBeenCalledTimes(1);
+      expect(mockSubmit).not.toHaveBeenCalled();
+      if (answer === 'sent') expect(screen.getByText(`Sent. Transaction: ${'e'.repeat(64)}`)).toBeTruthy();
+      // Nothing was sent: the payment is over, no Try again of it.
+      else expect(screen.queryByText('Try again')).toBeNull();
+      view.unmount();
+    }
   });
 
   it('shows a final refusal with wallet-api words and offers only to drop it', async () => {
