@@ -33,5 +33,6 @@
   "complianceOrganizationEdit": true,
   "complianceCustomerBankData": true,
   "walletEntryPoints": true,
-  "walletLiveUpdates": true
+  "walletLiveUpdates": true,
+  "walletAssetIcons": true
 }
