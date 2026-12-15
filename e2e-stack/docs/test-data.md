@@ -33,7 +33,7 @@ The api service in `compose.yml` sets
 are request-path gates, not jobs. `Lightning` opens the Lightning request
 gates and the Lightning client; its jobs also need `PayInRegistration`, which stays off. `PaymentAddressPool` runs
 one job: every minute it fills the pool of per-quote EVM payment addresses. `FiatBalance` is the request gate of the
-fiat balance routes under `/v1/fiatBalance` (the API's `loc` feature `fiatBalance` is on) and also runs their minute
+fiat balance routes under `/v1/fiatBalance` (it needs the DFX API's feature `fiatBalance`) and also runs their minute
 jobs, which find nothing to credit or pay out, because no spec funds a balance. No other job of the processing chain
 runs. Swap stays off through the API's `loc` feature flag `swap: false`, which leaves the swap routes unmounted.
 
