@@ -109,6 +109,12 @@ seconds.**
 Unter **History** stehen die jüngsten Transaktionen. **Show more** erweitert die Liste. Ein ausstehender Vorgang
 zeigt seinen Status unter dem Datum.
 
+Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
+Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
+Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
+neben ihrem Titel und die Zeile **Network** auf der Transaktionsseite. So lässt sich On-Chain später von anderen
+Ebenen wie Lightning (Spark) unterscheiden.
+
 ![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-darwin.png)
 
 ![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-darwin.png)

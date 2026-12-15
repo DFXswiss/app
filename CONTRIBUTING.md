@@ -450,6 +450,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
+  other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
+  "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
