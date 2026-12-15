@@ -474,9 +474,24 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
+
+    // No password field: a password manager must not save the address and the signature as a login of this origin
+    // (it later offered to update that login with the password of a passkey wallet). The signature is masked by style.
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+    await expect(signatureInput).toHaveAttribute('type', 'text');
+    const masking = await signatureInput.evaluate((field) =>
+      getComputedStyle(field).getPropertyValue('-webkit-text-security'),
+    );
+    expect(masking).toBe('disc');
+    for (const field of [address, signatureInput]) {
+      await expect(field).toHaveAttribute('autocomplete', 'off');
+      await expect(field).toHaveAttribute('data-1p-ignore', 'true');
+      await expect(field).toHaveAttribute('data-lpignore', 'true');
+      await expect(field).toHaveAttribute('data-form-type', 'other');
+    }
 
     const login = page.getByRole('button', { name: 'Login' });
     await expect(login).toBeEnabled();
@@ -518,7 +533,7 @@ test.describe('Auth area e2e', () => {
       const info = exchange.infos[attempt - 1];
       await expect(messageNode).toHaveText(info.message);
 
-      const signatureInput = page.locator('input[type="password"]');
+      const signatureInput = page.locator('input[name="signature"]');
       await signatureInput.fill(signature);
       await signatureInput.blur();
       const login = page.getByRole('button', { name: 'Login' });
@@ -557,7 +572,7 @@ test.describe('Auth area e2e', () => {
     const messageNode = page.locator('p.text-dfxBlue-800.min-w-0.break-words');
     await expect(messageNode).toBeVisible({ timeout: 20000 });
     const firstText = required(await messageNode.textContent(), 'command-line sign message');
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     const login = page.getByRole('button', { name: 'Login' });
 
     // signed by another key: the API rejects it
@@ -610,7 +625,7 @@ test.describe('Auth area e2e', () => {
     await expect(messageNode).toBeVisible({ timeout: 20000 });
     await expect.poll(() => exchange.infos.length, { timeout: 10000 }).toBe(1);
     const firstText = required(await messageNode.textContent(), 'command-line sign message');
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(await new ethers.Wallet(wallet.privateKey).signMessage(firstText));
 
     const firstInfo = exchange.infos[0];
@@ -660,7 +675,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -694,7 +709,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -737,7 +752,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(`  ${signature}\n `);
     await signatureInput.blur();
 
@@ -786,7 +801,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     const login = page.getByRole('button', { name: 'Login' });
     for (const malformed of [
       ['-----BEGIN ETHEREUM SIGNED MESSAGE-----', message, '-----BEGIN SIGNATURE-----', signature].join('\n'),
@@ -842,7 +857,7 @@ test.describe('Auth area e2e', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 

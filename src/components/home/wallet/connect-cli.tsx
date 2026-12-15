@@ -322,6 +322,8 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
 
             <StyledInput
               name="signature"
+              // StyledInput puts this into the input's name only: the stable selector of the signature field.
+              autocomplete="signature"
               label={translate('screens/home', 'Signature')}
               disabled={isConnecting}
               full
