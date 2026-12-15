@@ -764,9 +764,7 @@ describe('an optional TIN', () => {
     // untick: the field is open again, and the row needs a TIN or the tick
     await tickNoTin();
     expect(screen.getByTestId('taxResidences.0.tin')).toBeEnabled();
-    await waitFor(() =>
-      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN),
-    );
+    await waitFor(() => expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN));
     expect(next()).toBeDisabled();
 
     await type('taxResidences.0.tin', '987654321');
@@ -794,9 +792,7 @@ describe('an optional TIN', () => {
     await type('taxResidences.0.tin', '');
     expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent('error:required');
     await pick('taxResidences.0.country:OP');
-    await waitFor(() =>
-      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN),
-    );
+    await waitFor(() => expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN));
 
     // the tick is kept by another optional country and cleared by a required one
     await tickNoTin();

@@ -288,13 +288,16 @@ test.describe('KYC step TaxResidence', () => {
 
     test.beforeAll(async () => {
       test.setTimeout(8 * 60 * 1000);
-      const row = await queryOne<{ level: string }>(`SELECT "taxTinIndividual" AS level FROM country WHERE symbol = 'DE'`);
+      const row = await queryOne<{ level: string }>(
+        `SELECT "taxTinIndividual" AS level FROM country WHERE symbol = 'DE'`,
+      );
       previousLevel = row?.level ?? null;
       await setGermanyIndividualLevel('Optional');
     });
 
     test.afterAll(async () => {
-      if (previousLevel) await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [previousLevel]);
+      if (previousLevel)
+        await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [previousLevel]);
     });
 
     test('an individual declares "no TIN received" for a country whose TIN is optional, and staff see it', async ({

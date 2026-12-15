@@ -188,7 +188,10 @@ describe('TIN rules', () => {
     expect(tinRequirement(OP, true)).toBe(OPTIONAL);
     expect(tinRequirement(CH, false)).toBe(NOT_ISSUED);
     // entities use tinEntity, individuals (and controlling persons) tinIndividual
-    expect([tinRequirement(ENTITY_OPTIONAL, true), tinRequirement(ENTITY_OPTIONAL, false)]).toEqual([OPTIONAL, REQUIRED]);
+    expect([tinRequirement(ENTITY_OPTIONAL, true), tinRequirement(ENTITY_OPTIONAL, false)]).toEqual([
+      OPTIONAL,
+      REQUIRED,
+    ]);
     expect([tinRequirement(INDIVIDUAL_OPTIONAL, true), tinRequirement(INDIVIDUAL_OPTIONAL, false)]).toEqual([
       REQUIRED,
       OPTIONAL,
