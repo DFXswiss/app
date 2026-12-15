@@ -1416,8 +1416,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   refusal of a passkey without PRF without `passwordWallet`). It follows the wallet-api features it depends on the same
   way (`walletApiFeatureOn`, recorded as `wallet-api:<name>` from wallet-api's GET /v1/wallet/config): while one is off
   it proves from outside that the feature is unreachable (`fiatValues`: the value route refuses with 403
-  `WalletFeatureDisabled` and no value shows; `customFeeRate`: the Custom field names no bounds and wallet-api refuses a
-  custom rate, nothing is prepared at it; `bitcoinCancel`: the cancel route refuses with 403 `WalletFeatureDisabled` and
+  `WalletFeatureDisabled` and no value shows; `customFeeRate`: wallet-api answers as before the feature, so the Custom field
+  names no bounds, the prepare answer carries no `feeRateLimits`, and a custom rate is prepared at that rate;
+  `bitcoinCancel`: the cancel route refuses with 403 `WalletFeatureDisabled` and
   the page offers no Cancel payment; `passwordWallet`: the seed route refuses with 403 `WalletFeatureDisabled` and there
   is no password step). The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
   run time; a run proves only the branch of the position it met.
@@ -1457,8 +1458,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   3 sat/vB or more, which is wallet-api's regtest fallback), 409 `PaymentHasDescendants` (the transaction page offers
   Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
   `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
-  whose values wallet-api always marks `testValue`), the loc app (wallet-api's `loc` environment keeps these features
-  off), the bounds of a custom rate from real fee estimates (the regtest node never gives those of a busy chain), or the
+  whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these
+  features), the bounds of a custom rate from real fee estimates (the regtest node never gives those of a busy chain), or the
   sell's fee choice (its payment needs a DFX sell route with KYC that the harness's sell cases do not reach with a funded
   passkey wallet at a chosen fee); each of these needs a harness change, DFXswiss/app#2107.
   `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the DEV build, for the same

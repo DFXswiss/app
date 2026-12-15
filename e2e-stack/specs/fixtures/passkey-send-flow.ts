@@ -183,7 +183,7 @@ export async function reviewRates(review: Locator): Promise<FeeRates> {
  */
 export async function customBounds(review: Locator): Promise<{ min: number; max: number; text: string }> {
   const hint = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
-  await expect(hint, 'wallet-api in DEV names the bounds of a custom fee rate').toBeVisible({ timeout: 10_000 });
+  await expect(hint, 'wallet-api names the bounds of a custom fee rate').toBeVisible({ timeout: 10_000 });
   const text = ((await hint.textContent()) ?? '').trim();
   const [min, max] = (text.match(/\d+(?:\.\d)?/g) ?? []).map(Number);
   expect(Number.isFinite(min) && Number.isFinite(max) && max > min, `bounds ${text}`).toBe(true);
@@ -247,8 +247,8 @@ export async function createWallet(
   if (kind === 'prf') {
     await registerWallet(page, name);
   } else {
-    // A password account exists only while passwordWallet is on in the app and in wallet-api; every case of one asks
-    // passwordWalletOn first and ends there while either is off.
+    // A password account needs the app's switch passwordWallet and wallet-api's feature of that name; every case of
+    // one asks passwordWalletOn first and ends there while either is off.
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
@@ -392,9 +392,10 @@ export async function expectNoCustomFee(review: Locator): Promise<void> {
 /**
  * The switch walletCustomFee and wallet-api's feature customFeeRate for a case on the prepared «Check the payment» of
  * `accountId`. Both on: the case goes on (true). The switch off: no Custom option and no field (expectNoCustomFee).
- * Only wallet-api's feature off: the open Custom field names no bounds (wallet-api sends none), and a rate wallet-api
- * would otherwise take (7 sat/vB, inside the app's own bounds) is refused by wallet-api, so nothing is prepared at it and
- * Confirm and send stays disabled. The case ends there (false).
+ * Only wallet-api's feature off: wallet-api answers as before the feature, without bounds of a custom rate. The open
+ * Custom field names no bounds, and a rate (7 sat/vB, inside the app's own bounds) is prepared at that rate as before
+ * the feature, with no `feeRateLimits` in the prepare answer. The case, whose function needs wallet-api's bounds, ends
+ * there (false).
  */
 export async function customFeeOn(review: Locator, accountId: string): Promise<boolean> {
   if (!followAppSwitch('walletCustomFee')) {
@@ -402,17 +403,31 @@ export async function customFeeOn(review: Locator, accountId: string): Promise<b
     return false;
   }
   if (await walletApiFeatureOn('customFeeRate')) return true;
+  const page = review.page();
   await review.getByRole('button', { name: 'Custom', exact: true }).click();
   const field = review.getByLabel('Fee rate (sat/vB)');
   await expect(field).toBeVisible();
   await expect(review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/)).toHaveCount(0);
   await expect(field).not.toHaveAttribute('aria-describedby', /.+/);
   await field.fill('7');
+  const prepared = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      /\/v1\/wallet\/bitcoin\/[^/]+\/prepare$/.test(new URL(response.url()).pathname),
+    { timeout: 60_000 },
+  );
   await review.getByRole('button', { name: 'Apply' }).click();
-  await expect(review.page().getByTestId('passkey-send-review-error')).toBeVisible({ timeout: 30_000 });
-  await expect(review.getByRole('button', { name: /^Custom/ })).not.toContainText('7 sat/vB');
-  await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
-  expect((await preparedPayments(accountId)).map((row) => Number(row.fee_rate))).not.toContain(7);
+  const answer = await prepared;
+  expect(answer.status(), 'wallet-api prepares an explicit rate as before the feature').toBe(200);
+  const body = (await answer.json()) as Record<string, unknown>;
+  expect(body, 'the prepare answer carries no bounds of a custom rate').not.toHaveProperty('feeRateLimits');
+  await expect(review.getByRole('button', { name: /^Custom/ })).toContainText('7 sat/vB', { timeout: 30_000 });
+  await expect(page.getByTestId('passkey-send-review-error')).toHaveCount(0);
+  await waitFor(
+    'the payment to be prepared at 7 sat/vB',
+    () => preparedPayments(accountId),
+    (rows) => Number(rows.at(-1)?.fee_rate) === 7 && rows.at(-1)?.live === true,
+  );
   return false;
 }
 

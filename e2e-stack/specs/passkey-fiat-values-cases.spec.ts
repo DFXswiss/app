@@ -26,8 +26,8 @@
  * does not show yet (DFXswiss/app#2106): that case stays red until the app marks a stale value.
  *
  * Not covered here (docs/test-architecture.md; the harness cannot reach them yet, DFXswiss/app#2107): the values on
- * mainnet (the harness runs regtest, whose values wallet-api always marks `testValue`), and the loc app (wallet-api's
- * `loc` environment keeps `fiatValues` off).
+ * mainnet (the harness runs regtest, whose values wallet-api always marks `testValue`), and the loc app (the harness
+ * runs no loc app against these features).
  */
 
 import type { Page, Response } from '@playwright/test';
@@ -139,7 +139,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       await field.fill('2100000000000001');
       expect((await refused).ok(), 'wallet-api refuses a value above 21 million BTC').toBe(false);
       await expect(amountFiat).toHaveCount(0);
-      // A large amount with thousands: 123 456 789 sats are CHF 89 523.80.
+      // A large amount with thousands: 123 456 789 sats are CHF 89 523.84.
       await field.fill('123456789');
       await expect(amountFiat).toContainText(`CHF ${englishMoney(chfOf(123_456_789))}`, { timeout: 30_000 });
 
