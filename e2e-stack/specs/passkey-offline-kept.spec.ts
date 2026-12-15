@@ -10,9 +10,11 @@
  * (its value is in wallet-api's configuration).
  *
  * Covered:
- * - PW-OF-004: the offline view of a kept wallet locks after 15 minutes without activity like an open wallet (the page
- *   clock runs the idle check forward): the login form says so, the reload marker, the reload entry and its copy are
- *   gone, and the next load once wallet-api answers asks for the passkey;
+ * - PW-OF-004: the offline view of a kept wallet ends when its entry becomes idle (SEC-260, CONTRIBUTING.md, "Reload of
+ *   the passkey wallet"): 15 minutes after the user's last activity with the open wallet before the reload (the page
+ *   clock runs forward); the view holds no open wallet, so a key in it is no activity and does not extend that. The
+ *   login form shows, the reload marker, the reload entry and its copy are gone, and the next load once wallet-api
+ *   answers asks for the passkey;
  * - PW-OF-005: another tab of the same browser signs out of DFX: its logout locks the passkey wallet and removes the
  *   reload entry and marker, and the offline view in this tab ends at once (the storage event of the marker), without
  *   a reload of this tab;
@@ -122,36 +124,37 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await cleanupCreatedData();
   });
 
-  // Decision E-07: 15 minutes without activity, for the offline view as for an open wallet.
-  test('the offline view of a kept wallet locks after 15 minutes without activity and removes the entry and its copy', async ({
+  // SEC-260 (CONTRIBUTING.md, "Reload of the passkey wallet"): the kept entry ends 15 minutes after the user's last
+  // activity with the open wallet. The offline view holds no open wallet, so nothing done in it counts as activity: the
+  // view ends when its entry becomes idle, counted from the last activity before the reload.
+  test('the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after the last activity before the reload; a key in the view does not extend it', async ({
     page,
   }) => {
     test.setTimeout(300_000);
     await page.clock.install();
     const { kept } = await keptWallet(page, 'E2E offline idle wallet');
     if (!kept) return expectNoKeptOfflineView(page);
+    // The last activity with the open wallet is just before this reload (keptWallet opened Receive and went back).
     await reloadIntoOfflineView(page);
 
-    // 14 minutes, then a key: the view stays.
-    await page.clock.runFor('14:00');
-    await page.keyboard.press('Shift');
+    // 14 minutes later the entry is not idle yet: the view stays. A key in the view is no activity of the entry.
     await page.clock.runFor('14:00');
     await expect(page.getByTestId('passkey-offline')).toBeVisible();
     expect(await keptReloadEntry(page)).toBeDefined();
+    await page.keyboard.press('Shift');
 
-    await page.clock.runFor('16:00');
-    await expect(
-      page.getByText('Your wallet was locked after 15 minutes without activity.', { exact: true }),
-    ).toBeVisible({ timeout: 30_000 });
+    // Two minutes after the key, but more than 15 minutes after the last activity before the reload, the entry is idle:
+    // the view ends and the login form shows; the marker, the entry and its copy are gone.
+    await page.clock.runFor('02:00');
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-    // The marker goes at once, the entry and its copy with it.
-    expect(await reloadMarker(page)).toBeNull();
+    await expect.poll(() => reloadMarker(page), { timeout: 30_000 }).toBeNull();
     await expect.poll(async () => (await keptReloadEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
     expect(await keptDisplayCopy(page)).toBeUndefined();
 
-    // wallet-api answers again: the next load opens nothing of the locked view, the passkey is asked for.
+    // wallet-api answers again: the next load opens nothing of the ended view, the passkey is asked for.
     await setWalletApiReachable(true, ENV);
     await page.reload();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });

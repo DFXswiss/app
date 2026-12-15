@@ -35,8 +35,8 @@
  * Not covered here (docs/test-architecture.md): a copy of a real browser profile on disk (the test reads the entry
  * through the page), the end of the token's own `exp` (only the unit tests cover it), a reload while wallet-api hangs
  * without answering (the entry stays after RESTORE_CHECK_MS; the unit tests of passkey-reload.ts and connect-passkey.tsx
- * cover it), and the end of the entry by the start timer of a second tab (the unit tests cover it). The idle lock of the
- * offline view runs in passkey-offline-kept.spec.ts, and a password wallet's reload that opens the wallet and its
+ * cover it), and the end of the entry by the start timer of a second tab (the unit tests cover it). The end of the
+ * offline view when its entry becomes idle runs in passkey-offline-kept.spec.ts, and a password wallet's reload that opens the wallet and its
  * offline view (its reload needs no secret, and it gets the offline view only while "Keep the wallet unlocked" is kept
  * on this device) in passkey-offline-password.spec.ts; only its refused reload after the idle limit runs here.
  */

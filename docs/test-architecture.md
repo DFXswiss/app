@@ -1809,11 +1809,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   where wallet-api cannot be reached because the harness switches front-api's link to it off. A green run of either
   does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering).
 - **`e2e-stack/specs/passkey-offline-read-only.spec.ts`, `passkey-offline-kept.spec.ts` and
-  `passkey-offline-password.spec.ts`: what the offline view sends, its lock, its end and a password wallet (switch
+  `passkey-offline-password.spec.ts`: what the offline view sends, its ends and a password wallet (switch
   `walletOfflineView`).**
   The read-only case counts every request the page sends to the API origin while the browser is offline (none) and,
   while wallet-api cannot be reached, every request other than a GET (none). The kept cases run on the DEV build like
-  `passkey-reload.spec.ts`. The idle lock of the offline view runs on Playwright's clock, as in
+  `passkey-reload.spec.ts`. The end of the offline view when its entry becomes idle (SEC-260: 15 minutes after the last
+  activity with the open wallet before the reload; a key in the view is no activity) runs on Playwright's clock, as in
   `passkey-wallet-lock.spec.ts`; the other tab that ends the view is a second page of the same browser context that
   signs out of DFX, whose removal of the reload marker reaches the first page as the browser's storage event; the
   installed app is the page started again under the app-shell worker it registered, as in `pwa-shell.spec.ts`. That
