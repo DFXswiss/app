@@ -214,10 +214,13 @@ const onRevoked = jest.fn();
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
 // (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
 // (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on. The asset
-// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions.
+// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions. The settings groups are
+// open (walletSettingsGroups off); the block "PasskeyDesk settings in groups that open in place" switches it on, and
+// passkey-settings-sheet.test.tsx covers the sheet in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
+  FeatureFlags.walletSettingsGroups = false;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
@@ -609,7 +612,8 @@ describe('PasskeyDesk', () => {
     }
 
     function overscroll(): string {
-      return scrollBox.style.overscrollBehaviorY;
+      // jsdom has no overscroll-behavior: an element never set reads undefined, as a browser's reads ''.
+      return scrollBox.style.overscrollBehaviorY || '';
     }
 
     function reloadButton(): HTMLElement {
@@ -657,7 +661,7 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
       // The scroll box keeps its overscroll to itself, not the document.
       expect(overscroll()).toBe('contain');
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+      expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
 
       let answer: (value: unknown) => void = () => undefined;
       mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
@@ -1045,6 +1049,9 @@ describe('PasskeyDesk', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).getByRole('heading', { name: 'Export' })).toBeInTheDocument();
+      // Export starts closed (owner order of 2026-12-15).
+      expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+      fireEvent.click(within(settings).getByRole('button', { name: 'Export' }));
       expect(within(settings).getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
       await act(async () =>
         fireEvent.click(within(settings).getByRole('button', { name: 'Export without the DFX account (CSV)' })),
@@ -1065,7 +1072,9 @@ describe('PasskeyDesk', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       const settings = screen.getByRole('dialog', { name: 'Settings' });
-      expect(within(settings).queryByRole('heading', { name: 'Export' })).not.toBeInTheDocument();
+      // Export holds the recovery phrase in every case, but no CoinTracking export without the merged history.
+      fireEvent.click(within(settings).getByRole('button', { name: 'Export' }));
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
     });
   });
@@ -2184,6 +2193,7 @@ describe('PasskeyDesk', () => {
 
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).queryByRole('button', { name: 'DFX Ultra' })).not.toBeInTheDocument();
+      await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
     });
   });
@@ -3946,6 +3956,7 @@ describe('PasskeyDesk', () => {
       expect.objectContaining({ stage: 'Capability', prf: true, os: 'iOS 18', recorded: true }),
     );
 
+    await click('Export', dialog);
     await click(/Export recovery phrase/, dialog);
     expect(mockClient.exportMnemonic).not.toHaveBeenCalled();
     await confirmWarningsAndReveal();
@@ -4026,6 +4037,7 @@ describe('PasskeyDesk', () => {
       .mockResolvedValueOnce(['alpha', 'beta']);
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     const dialog = wordsDialog();
     within(dialog)
@@ -4061,6 +4073,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     const dialog = wordsDialog();
     const boxes = within(dialog).getAllByRole('checkbox');
@@ -4085,6 +4098,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     within(wordsDialog())
       .getAllByRole('checkbox')
@@ -4093,6 +4107,7 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     within(wordsDialog())
       .getAllByRole('checkbox')
@@ -4104,6 +4119,7 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     within(wordsDialog())
@@ -4119,6 +4135,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     const dialog = wordsDialog();
@@ -4137,6 +4154,7 @@ describe('PasskeyDesk', () => {
     open(undefined, { keys: undefined });
     const first = await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
@@ -4145,6 +4163,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await act(async () => {
       setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: undefined });
@@ -4281,6 +4300,34 @@ describe('PasskeyDesk', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
+  });
+
+  describe('PasskeyDesk settings in groups that open in place (switch walletSettingsGroups on)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletSettingsGroups = true;
+    });
+
+    it('signs out from its own tile at the bottom, without opening a group', async () => {
+      const keys = ring();
+      open(keys);
+      await renderDesk();
+      await click('Settings');
+      expect(screen.getByRole('button', { name: 'Help' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+      await click('Sign out');
+      expect(keys.wipe).toHaveBeenCalledTimes(1);
+      expect(getWalletLockReason()).toBe('signed-out');
+      setWalletLockReason(undefined);
+    });
+
+    it('links the DFX FAQ on docs.dfx.swiss from the Support row, never a page of the main app', async () => {
+      open();
+      await renderDesk();
+      await click('Settings');
+      const support = screen.getByRole('link', { name: /Support for your questions/ });
+      expect(support.getAttribute('href')).toMatch(/^https:\/\/docs\.dfx\.swiss\/(de|en|fr|it)\/faq\.html$/);
+      expect(support).toHaveAttribute('target', '_blank');
+    });
   });
 
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
@@ -4435,6 +4482,7 @@ describe('PasskeyDesk', () => {
       await click('Settings');
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).queryByRole('button', { name: /^Imported wallets/ })).not.toBeInTheDocument();
+      await click('Export', settings);
       expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
 
       // The block sheet is the one of before: no check, no note about imported wallets.
@@ -4762,6 +4810,7 @@ describe('PasskeyDesk', () => {
     expect(mockClient.credentials).toHaveBeenCalledWith(session);
     expect(within(dialog).getByText('Passkeys on this account: 1.')).toBeInTheDocument();
 
+    await click('Export', dialog);
     await click(/Export recovery phrase/, dialog);
     await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledWith(session);
@@ -4812,7 +4861,7 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
       await click('Settings');
-      await click('Advanced');
+      await click('Export');
       await click(/Open your wallet outside DFX/);
       const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
       expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
@@ -4854,7 +4903,7 @@ describe('PasskeyDesk', () => {
     open(keys);
     await renderDesk();
     await click('Settings');
-    await click('Advanced');
+    await click('Export');
     await click(/Open your wallet outside DFX/);
     const settings = screen.getByRole('dialog', { name: 'Settings' });
     // An error of this device shows the general sentence (M-14), never its raw message.
@@ -4869,7 +4918,7 @@ describe('PasskeyDesk', () => {
     open();
     const first = await renderDesk();
     await click('Settings');
-    await click('Advanced');
+    await click('Export');
     await click(/Open your wallet outside DFX/);
     const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
@@ -4882,7 +4931,7 @@ describe('PasskeyDesk', () => {
     open(undefined, { keys: undefined });
     await renderDesk();
     await click('Settings');
-    await click('Advanced');
+    await click('Export');
     await click(/Open your wallet outside DFX/);
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
@@ -4896,9 +4945,9 @@ describe('PasskeyDesk', () => {
       await renderDesk();
       await click('Settings');
       const settings = screen.getByRole('dialog', { name: 'Settings' });
+      await click('Export', settings);
       expect(within(settings).getByRole('button', { name: /Export recovery phrase/ })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-      // Advanced holds only that entry, so it is not shown either.
       expect(within(settings).queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
       expect(screen.queryByRole('dialog', { name: 'Open your wallet outside DFX' })).not.toBeInTheDocument();
     } finally {
@@ -4906,14 +4955,14 @@ describe('PasskeyDesk', () => {
     }
   });
 
-  it('closes Advanced and the danger zone again each time the settings open', async () => {
+  it('closes Export and the danger zone again each time the settings open', async () => {
     open();
     await renderDesk();
     await click('Settings');
     let settings = screen.getByRole('dialog', { name: 'Settings' });
     expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
-    await click('Advanced', settings);
+    await click('Export', settings);
     await click('Danger zone', settings);
     expect(within(settings).getByRole('button', { name: /Open your wallet outside DFX/ })).toBeInTheDocument();
     expect(within(settings).getByRole('button', { name: 'Block passkey' })).toBeInTheDocument();
@@ -4922,7 +4971,7 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('dialog', { name: 'Settings' })).not.toBeInTheDocument();
     await click('Settings');
     settings = screen.getByRole('dialog', { name: 'Settings' });
-    expect(within(settings).getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(settings).getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(settings).getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
     expect(within(settings).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     expect(within(settings).queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
@@ -4976,6 +5025,7 @@ describe('PasskeyDesk', () => {
     const session = open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);
@@ -5037,6 +5087,7 @@ describe('PasskeyDesk', () => {
     open();
     await renderDesk();
     await click('Settings');
+    await click('Export');
     await click(/Export recovery phrase/);
     await confirmWarningsAndReveal();
     expect(screen.getByTestId('passkey-recovery-words')).toHaveTextContent('alpha');
@@ -5058,6 +5109,7 @@ describe('PasskeyDesk', () => {
       setOpenPasskey({ ...(getOpenPasskey() as OpenPasskey), keys: ring() as never });
     });
     expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    await click('Export');
     await click(/Export recovery phrase/);
     expect(screen.queryByTestId('passkey-recovery-words')).not.toBeInTheDocument();
     expect(mockClient.exportMnemonic).toHaveBeenCalledTimes(1);

@@ -1,6 +1,7 @@
 // The error reporter pulls in the SDK, which Jest does not transform; storage itself stays real.
 jest.mock('../util/client-error', () => ({ reportClientError: jest.fn() }));
 
+import { FeatureFlags } from '../config/feature-flags';
 import {
   checkLinkSession,
   getPendingUrlLogin,
@@ -444,6 +445,81 @@ describe('the check of a same-account link session by the API', () => {
     uninstall();
 
     expect(window.fetch).toBe(mockFetch);
+  });
+});
+
+// SEC-275: an invitation belongs to the browser before the sign-in that carries it. A launch over a stored token, also
+// an expired one, or a switch to another account ends what an earlier identity left; without any token the stored
+// invitation stays for the launch's sign-in, and an invitation in the launch's own URL stays in every case.
+describe('the invitation at a launch (SEC-275)', () => {
+  const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
+  const KEY = 'Z'.repeat(43);
+  const EXPIRED = jwt({ account: 1, address: '0xa', exp: NOW / 1000 - 1 });
+  const invitationSwitch = FeatureFlags.walletInvitation;
+  const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
+
+  function storeInvitation(): void {
+    localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier', wallet: 'own' }));
+    localStorage.setItem(INVITE_KEY_KEY, KEY);
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletInvitation = true;
+    FeatureFlags.walletPendingInvite = false;
+  });
+
+  afterEach(() => {
+    FeatureFlags.walletInvitation = invitationSwitch;
+    FeatureFlags.walletPendingInvite = pendingInviteSwitch;
+  });
+
+  it.each([false, true])(
+    'ends the invite and key an earlier visit left over an expired session (walletPendingInvite %p)',
+    (pendingInvite) => {
+      FeatureFlags.walletPendingInvite = pendingInvite;
+      localStorage.setItem(SESSION_KEY, EXPIRED);
+      storeInvitation();
+      openUrl('?address=0x1&signature=sig');
+
+      expect(prepareUrlLogin(NOW)).toBe('login');
+      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+    },
+  );
+
+  it('ends the invite and key at a switch to another account through the gate', () => {
+    signIn();
+    storeInvitation();
+    openUrl(`?session=${FOREIGN}`);
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+
+    switchToUrlLogin();
+
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+  });
+
+  it('keeps the invite and key of this visit for the launch when no session token is stored at all', () => {
+    storeInvitation();
+    openUrl('?address=0x1&signature=sig');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(JSON.parse(localStorage.getItem(QUERY_PARAMS_KEY) ?? 'null')).toEqual({ invite: 'Earlier' });
+    expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+  });
+
+  it('keeps the invite the launch link brings itself, over an expired session and through the gate', () => {
+    localStorage.setItem(SESSION_KEY, EXPIRED);
+    openUrl('?address=0x1&signature=sig&invite=Partner');
+
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(window.location.search).toBe('?address=0x1&signature=sig&invite=Partner');
+
+    signIn();
+    openUrl(`?session=${FOREIGN}&invite=Partner`);
+    expect(prepareUrlLogin(NOW)).toBe('confirm');
+    switchToUrlLogin();
+    expect(mockReplace).toHaveBeenCalledWith(`https://app.example/buy?session=${FOREIGN}&invite=Partner`);
   });
 });
 
