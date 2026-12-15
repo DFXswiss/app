@@ -395,7 +395,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
     await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // walletFiatAmount (test.json): where wallet-api answers a price of one bitcoin, the chip offers the currencies
+    // before BTC again; the way back gives the same sats.
+    const chip = amount.locator('.passkey-amount-unit');
+    for (let step = 0; step < 4 && !(await chip.getAttribute('aria-label'))?.startsWith('BTC,'); step += 1) {
+      await chip.click();
+    }
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -481,8 +486,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // The app does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds), and
-    // «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // The send panel does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds),
+    // and «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // (The wallet's sell page checks the amount against the balance without the fee, a declared deviation of app#2017;
+    // see "a sell above the wallet balance" below.)
     // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
     const amount = await openSendAmount(page, await receiverAddress());
     await amount.getByLabel('Amount (BTC)').fill('0.009');
@@ -1754,6 +1761,66 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expectDesk(page);
+  });
+
+  test('a sell above the wallet balance is blocked on the page, one without room for the fee is refused by wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell balance wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    // Exactly the page's default amount of 0.001 BTC: it fits the balance, but not together with the network fee.
+    await payTo(address, 100_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address);
+
+    const sell = walletPage(page, 'Sell');
+    const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
+    const amountField = sell.getByRole('spinbutton').first();
+    await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+    // No MAX on the wallet's page: the whole balance can never be paid with the fee on top.
+    await expect(sell.getByRole('button', { name: 'MAX' })).toHaveCount(0);
+
+    // More than the balance: the page names the balance and confirm stays blocked.
+    await amountField.fill('0.002');
+    await expect(sell.getByText('Entered amount is higher than available balance of 0.001 BTC')).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(confirm).toBeDisabled();
+
+    // The whole balance: the page lets it through, and wallet-api refuses to prepare it because the fee does not fit.
+    // Its sentence shows, the quote keeps its rate (no "Exchange rate —"), and nothing leaves the wallet.
+    await amountField.fill('0.001');
+    await expect(sell.getByText(/Entered amount is higher than available balance/)).toHaveCount(0, { timeout: 60_000 });
+    await expect(confirm).toBeEnabled({ timeout: 60_000 });
+    await confirm.click();
+    const refused = sell.getByTestId('wallet-sell-error');
+    await expect(refused).toHaveText(
+      /^Your balance is not enough for this (amount and the network fee|\(including the network fee\))\.$/,
+      { timeout: 90_000 },
+    );
+    await expect(refused).not.toContainText('InsufficientFunds');
+    await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
+    const rate = sell.locator('.dfx-wallet-rate-metric strong');
+    await expect(rate).toHaveText(/\d.*\/BTC$/);
+    await expect(sell.locator('.dfx-wallet-rate-summary-unavailable')).toHaveCount(0);
+    await expect(confirm).toBeVisible();
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+    expect(await shownAddresses(page)).toEqual([]);
   });
 
   test('a sell whose submission got no answer is kept, survives leaving the page and is submitted again once', async ({
