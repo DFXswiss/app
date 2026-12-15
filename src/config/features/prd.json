@@ -30,7 +30,7 @@
   "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
-  "complianceCustomerBankData": false,
+  "complianceCustomerBankData": true,
   "walletEntryPoints": false,
   "walletLiveUpdates": true
 }
