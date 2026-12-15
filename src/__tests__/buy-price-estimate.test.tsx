@@ -378,6 +378,21 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     expect(targetAmountField().value).toBe('');
   });
 
+  it('keeps the exact price and the payment details of a provisionally approved quote, without an estimate', async () => {
+    mockReceiveFor.mockResolvedValue(
+      accountQuote({ error: 'KycRequired', provisionalApproval: true, iban: 'CH0000000000000000000' }),
+    );
+
+    render(<BuyScreen />);
+
+    await waitFor(() => expect(screen.getByTestId('payment-info')).toBeInTheDocument());
+    await waitFor(() => expect(mockReceiveFor).toHaveBeenCalledTimes(2));
+    expect(mockReceiveFor).toHaveBeenLastCalledWith(expect.objectContaining({ exactPrice: true }));
+    expect(screen.queryByTestId('quote-error-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('exchange-rate')).toHaveTextContent('300 CHF -> 0.003 BTC at 96000 (97000), fee 4');
+    expect(mockApiCall).not.toHaveBeenCalled();
+  });
+
   it('shows the estimate for the personal-IBAN KYC refusal as well', async () => {
     mockPersonalIban.mockReturnValue('Frick');
     mockRequestedPersonalIban.mockReturnValue('Frick');
