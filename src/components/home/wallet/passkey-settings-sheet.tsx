@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
+import type { BusinessHistoryClient } from './passkey-business';
+import { PasskeyCoinTrackingExport } from './passkey-business-history';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -27,6 +29,9 @@ interface PasskeySettingsSheetProps {
   onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
+  // The CoinTracking exports, only while the home page shows the merged history (switch walletBusinessHistory);
+  // without it the Export group is not shown.
+  exportClient?: BusinessHistoryClient;
   onRevoke: () => void;
   onCancel: () => void;
   onClose: () => void;
@@ -250,6 +255,12 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </button>
         )}
       </div>
+      {props.exportClient && (
+        <>
+          <h3 className={group}>{t('Export')}</h3>
+          <PasskeyCoinTrackingExport client={props.exportClient} />
+        </>
+      )}
       <h3 className={group}>{t('Help')}</h3>
       <div className={card}>
         <button className={row} aria-label={t('Reload data')} disabled={props.busy} onClick={props.onRefresh}>
