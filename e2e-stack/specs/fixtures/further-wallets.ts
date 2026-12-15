@@ -17,11 +17,12 @@ import { expectWalletApiSideOff } from './switch-off';
 import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
 /**
- * The further wallets of the passkey wallet (switch walletManagement) as passkey-wallets.spec.ts and
- * passkey-wallets-recognition.spec.ts reach them: a new passkey wallet, Settings › Manage wallets, the list and what
- * wallet-api stored. Nothing here plants a wallet; the tables are read only.
+ * The further wallets of the passkey wallet (switch walletManagement) as the specs that import this file reach them
+ * (passkey-wallets.spec.ts, passkey-wallets-scan.spec.ts, passkey-wallets-recognition.spec.ts,
+ * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
+ * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Both specs run on the DEV build of the app (scripts/build.sh dev; with the switch set prd the STG pair, featurePair)
+ * Every spec that imports this file runs on the DEV build of the app (scripts/build.sh dev; with the switch set prd the STG pair, featurePair)
  * on http://localhost:3003 against wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's
  * `loc` environment keeps `walletManagement` off and has no way to switch it on. The DEV build calls dev.api.dfx.swiss,
  * which only a browser started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.

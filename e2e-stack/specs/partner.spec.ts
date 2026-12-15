@@ -1,7 +1,7 @@
 /**
  * /partner/onboarding-fee — Partner key-account managers assign an onboarding fee of any whole CHF
- * amount to a customer wallet and remove it again. The amount is typed or filled from a suggested
- * amount; the first case clicks a suggestion, the free-amount case types one.
+ * amount to a customer wallet and remove it again. The amount is typed into the free amount input;
+ * the screen offers no suggested amounts.
  *
  * The screen is guarded with usePartnerOnboardingFeeGuard, which follows the canManagePartnerOnboardingFee
  * capability the API returns with the user. The API attributes the named address to the logged-in
@@ -189,12 +189,11 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByText(PARTNER_INTRO, { exact: true })).toBeVisible();
 
     const assign = assignSection(page);
-    // The amount comes from the quick pick, not from typing: the click must fill the input, and the
-    // request body below proves the picked value is what the screen sends.
+    // The amount is typed into the free input (the screen offers no quick picks); the request body
+    // below proves the typed value is what the screen sends.
+    await expect(assign.getByRole('group')).toHaveCount(0);
     await styledInput(assign, 'Customer address').fill(customer.address);
-    const pick = assign.getByRole('button', { name: 'CHF 400', exact: true });
-    await expect(pick).toBeVisible({ timeout: 20000 });
-    await pick.click();
+    await styledInput(assign, 'Onboarding fee (CHF)').fill('400');
     await expect(styledInput(assign, 'Onboarding fee (CHF)')).toHaveValue('400');
 
     const putResponse = page.waitForResponse(
@@ -276,7 +275,7 @@ test.describe('Partner onboarding fee', () => {
       .toBe(false);
   });
 
-  test('assigns a typed onboarding fee that is not among the suggested amounts', async ({ page }) => {
+  test('assigns a typed onboarding fee of any whole CHF amount', async ({ page }) => {
     const { jwt, userId } = await loginAs('Partner');
     const ref = await seedRef(userId);
 
@@ -294,9 +293,8 @@ test.describe('Partner onboarding fee', () => {
     await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
 
     const assign = assignSection(page);
-    // The agreed amount is typed; it is not one of the suggestions the screen offers as quick picks.
-    await expect(assign.getByRole('group', { name: 'Suggested amounts' })).toBeVisible({ timeout: 20000 });
-    await expect(assign.getByRole('button', { name: /^CHF 14.000$/ })).toHaveCount(0);
+    // The agreed amount is typed into the free input; the screen offers no quick-pick amounts.
+    await expect(assign.getByRole('button', { name: /^CHF / })).toHaveCount(0);
     await fillAssignForm(assign, customer.address, '14000');
 
     const putResponse = page.waitForResponse(

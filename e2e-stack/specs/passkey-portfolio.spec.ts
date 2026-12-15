@@ -253,6 +253,16 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(panelIcon).toHaveCount(0);
       await expect(panel.locator('b').first()).toHaveText(/Bitcoin/);
     }
+    // Switch walletOnchainIcon: while it is on the Bitcoin address carries the small chain icon named "On-chain"; while
+    // it is off there is none.
+    const onchainIcon = panel.getByTestId('passkey-onchain-icon');
+    if (followSwitch('walletOnchainIcon')) {
+      await expect(onchainIcon).toHaveCount(1);
+      await expect(panel.getByRole('img', { name: 'On-chain' })).toBeVisible();
+    } else {
+      await expect(onchainIcon).toHaveCount(0);
+      await expect(page.getByRole('img', { name: 'On-chain' })).toHaveCount(0);
+    }
     // Copy puts the shown address on the clipboard.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await row.getByRole('button', { name: /^Copy address / }).click();
@@ -432,5 +442,43 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(assetRow(page, '0.0005 BTC').filter({ hasText: /CHF\s?36\.26/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-portfolio-error')).toHaveCount(0);
     await expect(assetList(page).getByTestId('passkey-assets-error')).toHaveCount(0);
+  });
+
+  // Switch walletPullToRefresh: the home of the installed app (no browser bar, so no reload of its own) has a reload
+  // button beside Settings, which reloads the wallet's data from wallet-api. The installed app is emulated as
+  // e2e/passkey-pull-refresh.spec.ts does: `(display-mode: standalone)` matches and `navigator.standalone` is true. The
+  // pull gesture itself is covered there and in src/__tests__/passkey-pull-refresh.test.tsx.
+  test('the home of the installed app has a reload button that reloads the wallet from wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.addInitScript(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => {
+        if (query !== '(display-mode: standalone)') return original(query);
+        return { ...original(query), matches: true, media: query } as MediaQueryList;
+      };
+      Object.defineProperty(window.navigator, 'standalone', { configurable: true, get: () => true });
+    });
+    await allowHostedNames(page);
+    await installPrfAuthenticator(page);
+    await openWalletAt(page, await ensureLocalBuildPage(ENV));
+    await registerWallet(page, 'E2E installed app wallet');
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+    expect(await page.evaluate(() => window.matchMedia('(display-mode: standalone)').matches)).toBe(true);
+
+    const reload = page.getByRole('button', { name: 'Reload wallet' });
+    if (!followSwitch('walletPullToRefresh')) {
+      // Off: the installed app's home has no reload button, as before.
+      await page.waitForTimeout(2_000);
+      await expect(reload).toHaveCount(0);
+      return;
+    }
+    await expect(reload).toBeVisible();
+    const walletRequests = recordRequests(page, ['/v1/wallet/']);
+    await reload.click();
+    await expect.poll(() => walletRequests.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+    await expect(reload).toBeEnabled({ timeout: 30_000 });
   });
 });

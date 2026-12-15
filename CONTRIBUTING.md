@@ -461,6 +461,16 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
+  other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
+  "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions,
+  and the full-stack case "a paid wallet shows its total balance chart and its assets" of
+  `e2e-stack/specs/passkey-portfolio.spec.ts` follows it on the expanded asset row in the switch set of the run.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
@@ -487,7 +497,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  page keeps showing the result
+  of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
+  unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
+  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
@@ -589,6 +604,24 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
+  of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
+  `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
+  button "Reload wallet" beside Settings, and a pull down at the top of the home reloads as well, with an indicator
+  while it pulls and while it reloads (`passkey-pull-refresh.ts`, `passkey-pull-indicator.tsx`). A browser tab shows
+  neither in either position. Both run the reload of "Reload data" in the settings (`run` and `reloadWallet` of
+  `passkey-desk.tsx`): config, account with its outgoing payments and history, portfolio and registry, and the merged
+  history. A pull only starts while the layout's scroll box (`.dfx-wallet-scroll`) and every box under the finger are
+  at their top, ends when its first move goes more sideways or up than down, stops the scroll only while it pulls, and
+  is ignored while a run or a payment of the desk holds it, a sheet is open, the browser is offline or the desk shows
+  its offline view (`walletOfflineView` with a kept copy; without a copy an unreachable wallet-api leaves the normal
+  home, where a pull reloads like the button); while pulling is possible, that scroll box keeps its overscroll to itself
+  (`overscroll-behavior-y: contain`), and its earlier value comes back after. When it is off, the header has no such
+  button, no touch is followed and the overscroll stays as it was. It has no route and no request of its own;
+  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions,
+  `src/__tests__/passkey-offline.test.tsx` the offline view, and `e2e/passkey-pull-refresh.spec.ts` tests the button
+  and a pull in the installed app and their absence in a tab. The full-stack case "the home of the installed app has a
+  reload button" of `e2e-stack/specs/passkey-portfolio.spec.ts` follows it in the switch set of the run.
 - `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
   the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
   icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
@@ -2616,8 +2649,10 @@ every catalog, with a real translation in each, and keeps the `{{placeholders}}`
 of the text in every language (#1720, #1722, #1740).
 
 The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
-it fails when a catalog lacks a text another one has, when a translation is
-empty or not a string, or when the placeholders of one text differ between the
+it fails when a namespace of a catalog holds the same key twice (two pull
+requests that add the same text merge without a conflict, and JSON keeps only
+the last translation), when a catalog lacks a text another one has, when a
+translation is empty or not a string, or when the placeholders of one text differ between the
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
@@ -2631,7 +2666,8 @@ reviewer checks each of them for every overlay a pull request adds or changes:
 1. **Opaque surface.** Nothing of the page behind shows through the overlay's
    content or runs into it; a dimmed backdrop around a dialog is fine, a
    transparent surface is not.
-2. **A visible close or back control** on the overlay itself. The app's header
+2. **A visible close or back control** on the overlay itself, at its top left
+   (see [Navigation: the way back](#navigation-the-way-back)). The app's header
    is not enough: the passkey wallet and an embedded widget show none.
 3. **Escape closes it**, and so does a click on its backdrop where it has one.
    Closing returns to the page with its state intact.
@@ -2659,6 +2695,95 @@ The rule comes from the add-bank-account dialog of the wallet's sell page
 to each caller, and that caller had neither, so the sell form showed through the
 form and there was no way back. `e2e/wallet-sell-bank-account-dialog.spec.ts`
 pins it open on both widths.
+
+## Navigation: the way back
+
+Owner order of 2026-12-15: "über oben links soll man zurück kommen zu dem was man
+vorher gemacht hat, unten einen 'schliessen' Button braucht es nicht" (the top
+left takes you back to what you did before; a "Close" button at the bottom is not
+needed), "nicht dass wir die nutzer in irgend einer seite bringen wo sie nicht mehr
+raus kommen" (never leave a user on a page they cannot get out of). Binding for
+every page, sheet, dialog and overlay of the app, the passkey wallet, KYC, the
+compliance and staff pages and the widget build:
+
+1. **One way back, at the top left.** Every page, sheet, dialog and overlay has
+   exactly one way back in its header at the top left: a back arrow for a page
+   or a step of a flow, an X for a sheet, dialog or overlay. It returns the user
+   to what they did before.
+2. **No Close at the bottom.** No separate "Close" / "Schliessen" button at the
+   bottom whose only effect is the same as that control. Buttons that do
+   something else stay: confirm, save, continue, a "Done" that completes an
+   action, the Cancel of a running operation with an effect of its own, and the
+   second choice of a decision (Cancel next to Confirm refund, Back next to
+   Confirm and send).
+3. **No screen without a way out.** The control at the top left is always
+   present, visible without scrolling, reachable by keyboard (Escape closes a
+   dialog) and by screen reader (it has an accessible name), and it works also
+   when the page was opened directly by its URL or after a reload with no
+   history before it: it then leads to the nearest parent page, never nowhere.
+
+The shared controls keep the rule by construction, so a screen brings only its
+content:
+
+- **App header** (`src/components/navigation.tsx`): the back arrow at the left.
+  Without a screen's own `onBack` it calls `useBackNavigation`
+  (`src/hooks/back-navigation.hook.ts`): with a page of the app before it, it
+  goes back one step; without one (opened by a link, typed in, reloaded as the
+  first page of the tab, or reached by a redirect that replaced the first page,
+  such as the removal of URL parameters) it replaces the page with the nearest parent path
+  that the route table of `src/App.tsx` answers with a page of its own (never a
+  path that only a "not found" catch-all such as `compliance/*` answers), and
+  `/` at the latest. Which pages lie before is followed from the router's own
+  navigations (`useTrackAppHistory` in the layout: a push is one page deeper, a
+  replace keeps the depth, a pop returns to it, a page from before a reload
+  takes the position the browser kept), never from the browser history alone,
+  so a widget or the library (memory router) and a page whose URL parameters
+  the app removed are judged right. A screen never uses `navigate(-1)` as its
+  way back: in a tab opened on that page it leaves the app or does nothing.
+- **`Modal`** (`src/components/modal.tsx`, see [Overlays](#overlays)): the X at
+  the start of its header row, before the title.
+- **`PasskeySheet`** (`src/components/home/wallet/passkey-sheet.tsx`): the X at
+  the top left of every sheet of the passkey wallet, next to the title, sticky
+  while the sheet scrolls; Escape and a click beside the sheet close it too.
+- **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
+  subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
+- **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
+  sign-in take their way back as `back` and show it at the top left.
+
+Allowed exceptions, each with its reason; the tests below refuse any other:
+
+| Where                                                                                     | What                       | Why                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
+| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
+| `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
+| `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
+| `/buy/info`, `/sell/info`                                                                 | Close at the bottom        | Shown only in a frame, a widget or with a partner redirect: it hands the customer back to the partner app (`closeServices` CANCEL), which the way back of the app cannot.         |
+| buy, sell, swap and Safe completion                                                       | Close at the bottom        | Completes the flow: sends the result to the partner app, or opens the account page.                                                                                               |
+| side panel of the recommendation graph (`/compliance/recommendations/:id`)                | X at the panel's top right | A panel inside the page, not an overlay: the X folds it, the arrow of the header is the page's way back.                                                                          |
+| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure      | Folds the panel inside the transaction page; the arrow at the top left leaves the page.                                                                                           |
+| sign-in while the passkey prompt runs (`connect-passkey.tsx`), wallet creation            | Cancel at the bottom       | Gives the running passkey ceremony up (an operation with an effect of its own).                                                                                                   |
+| views inside a sheet (wallets, imported wallets: password, details, add)                  | Back at the bottom         | Returns to the sheet's view before; the X at the top left closes the whole sheet.                                                                                                 |
+| Back with its own target (personal IBAN, link, staff KYC required, error hints, warnings) | Back at the bottom         | Leads to the stored start of the flow (`goBack`), the account page or the step before, not to the page before in the history.                                                     |
+
+Enforced by tests:
+
+- `src/__tests__/app-routes.test.tsx`, "the way back of every route": every
+  route of `src/App.tsx` (also a new one, the table is read, not copied) is
+  opened directly by its URL with no history and must lead back to a parent page
+  of its own, never to itself, an unknown path or a catch-all; with a page
+  before it, it must lead back to that page. Explicit cases pin the parent of
+  deep routes.
+- `src/__tests__/navigation-rule.test.ts`: fails on a visible "Close" button (a
+  button whose label or text is the translation key `Close`) outside the listed
+  files with their reasons, on a screen that switches the way back of the header
+  off (`backButton` other than `true`, or `noHeader`) outside the listed
+  screens, and when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
+  longer puts its way back first.
+- `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
+  back arrow goes back with history and to the parent page without, and the X
+  of `Modal` comes before its title.
 
 ## Colours come from the Tailwind theme
 
@@ -2949,9 +3074,11 @@ the app built with the API and public URL of STG and DEV and the switch set of t
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
-`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
+`passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
+`passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
+`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs

@@ -40,7 +40,6 @@ function renderSheet(overrides: Partial<Parameters<typeof PasskeySettingsSheet>[
     onAnotherPasskey: jest.fn(),
     onSignOut: jest.fn(),
     onRevoke: jest.fn(),
-    onCancel: jest.fn(),
     onClose: jest.fn(),
     ...overrides,
   };
@@ -200,7 +199,6 @@ describe('PasskeySettingsSheet', () => {
           onAnotherPasskey={jest.fn()}
           onSignOut={jest.fn()}
           onRevoke={jest.fn()}
-          onCancel={jest.fn()}
           onClose={jest.fn()}
         />,
       );

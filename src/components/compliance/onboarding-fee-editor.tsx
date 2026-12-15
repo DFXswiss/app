@@ -26,7 +26,6 @@ const buttonClass =
 // The bounds use the same Swiss grouping as the amounts in the notice, so the clerk reads one format.
 const MAX_AMOUNT_LABEL = formatSwissNumber(ONBOARDING_FEE_MAX_AMOUNT);
 const AMOUNT_HINT = `Enter a whole CHF amount between ${ONBOARDING_FEE_MIN_AMOUNT} and ${MAX_AMOUNT_LABEL}.`;
-const AMOUNT_SUGGESTIONS_ID = 'onboarding-fee-amount-suggestions';
 
 function userOptionLabel(user: UserInfo): string {
   return `${user.address} (${user.status}, ${user.usedRef ?? '-'})`;
@@ -36,14 +35,12 @@ function userOptionLabel(user: UserInfo): string {
 // forms behind them. The clerk is shown because the API stores that name with the change; without a
 // verified name the API refuses, so the form does not offer to save.
 export function OnboardingFeeEditor({ userDataId, users, onChanged }: Readonly<Props>): JSX.Element {
-  const { setOnboardingFee, removeOnboardingFee, getOnboardingFeeAmounts } = useOnboardingFee();
+  const { setOnboardingFee, removeOnboardingFee } = useOnboardingFee();
   const { name: clerk, isLoading: isLoadingClerk, error: clerkError } = useStaffVerifiedName();
 
   const [mode, setMode] = useState<'closed' | 'set' | 'remove'>('closed');
   const [amount, setAmount] = useState('');
   const [address, setAddress] = useState('');
-  const [amounts, setAmounts] = useState<number[]>();
-  const [amountsError, setAmountsError] = useState<string>();
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -79,33 +76,18 @@ export function OnboardingFeeEditor({ userDataId, users, onChanged }: Readonly<P
     setNotice(undefined);
   }, [userDataId]);
 
-  // Any whole CHF amount the API accepts can be saved, including an agreed amount that is not among
-  // the suggestions; the range check here only keeps an amount the API would refuse from being sent.
+  // Any whole CHF amount the API accepts can be saved; the range check here only keeps an amount the
+  // API would refuse from being sent.
   const amountNumber = parseOnboardingFeeAmount(amount);
   const canSaveAmount = amountNumber !== undefined;
   const isAmountInvalid = amount !== '' && !canSaveAmount;
   const canSubmit = !!clerk && !isLoadingClerk && !isSaving && canSaveAmount && !!address;
-
-  // Loaded once per box: the suggestions are global and do not change while the clerk stays on the
-  // page. They only fill the input, so a pending or failed load does not block saving; a failed load
-  // is retried the next time the form is opened.
-  async function loadAmounts(): Promise<void> {
-    setAmountsError(undefined);
-    try {
-      const loaded = await getOnboardingFeeAmounts();
-      if (mountedRef.current) setAmounts(loaded);
-    } catch (e: unknown) {
-      if (mountedRef.current)
-        setAmountsError(onboardingFeeFailureMessage(e, 'Failed to load the onboarding fee amounts'));
-    }
-  }
 
   function openSet(): void {
     setAmount('');
     setAddress('');
     setError(undefined);
     setNotice(undefined);
-    if (amounts === undefined) void loadAmounts();
     setMode('set');
   }
 
@@ -215,18 +197,11 @@ export function OnboardingFeeEditor({ userDataId, users, onChanged }: Readonly<P
               id="onboarding-fee-amount"
               type="text"
               inputMode="numeric"
-              list={AMOUNT_SUGGESTIONS_ID}
               className="px-2 py-1.5 text-xs border border-dfxGray-400 rounded bg-white text-dfxBlue-800 w-full"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               disabled={isSaving}
             />
-            {/* The suggestions only fill the input; the clerk may type any other agreed amount. */}
-            <datalist id={AMOUNT_SUGGESTIONS_ID}>
-              {(amounts ?? []).map((value) => (
-                <option key={value} value={value} />
-              ))}
-            </datalist>
           </div>
           <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
             <label htmlFor="onboarding-fee-address" className="text-xs text-dfxGray-700">
@@ -253,7 +228,6 @@ export function OnboardingFeeEditor({ userDataId, users, onChanged }: Readonly<P
           </div>
         </div>
         {isAmountInvalid && <p className="text-xs text-dfxRed-100">{AMOUNT_HINT}</p>}
-        {amountsError && <p className="text-xs text-dfxRed-100">{amountsError}</p>}
         {!isLoadingClerk && !clerk && (
           <ErrorHint message={clerkError ? staffNameLoadError(clerkError) : STAFF_NAME_MISSING} />
         )}
