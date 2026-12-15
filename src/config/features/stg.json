@@ -31,7 +31,7 @@
   "optionalMails": false,
   "complianceOrganizationEdit": false,
   "complianceCustomerBankData": true,
-  "complianceBankTxStaffAssign": false,
+  "complianceBankTxStaffAssign": true,
   "walletEntryPoints": false,
   "walletLiveUpdates": true,
   "walletAssetIcons": false
