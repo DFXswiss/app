@@ -1801,9 +1801,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
     page,
   }) => {
-    test.setTimeout(360_000);
+    test.setTimeout(420_000);
     await setWalletApiReachable(true);
-    await installPrfAuthenticator(page);
+    const device = await installPrfAuthenticator(page);
     const signIns: string[] = [];
     page.on('request', (request) => {
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
@@ -1862,6 +1862,14 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await quoted.getByRole('button', { name: 'Finish' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expectDesk(page);
+
+    // The sell of 0.001 BTC must lie within the balance: above it the sell page shows no payment text (#2051, "a sell
+    // above the wallet balance" below). The wallet is paid only now, after the buy's sign-in checks.
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
 
     // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
     await addSellMail(userDataId);
