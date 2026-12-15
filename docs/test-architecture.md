@@ -1540,7 +1540,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
   referrer by SQL, as in `auth.spec.ts`. Every case follows `walletInvitation` and `walletPendingInvite` of the switch
   set the harness builds with, so a run with the switch set of Production checks the invite the device keeps itself. A
-  green run does not prove a pending invite that ran out by itself.
+  green run does not prove a pending invite that ran out by itself. The invitation of a password wallet (PW-IN-007) has
+  no full-stack case: wallet-api's `loc` environment keeps `passwordWallet` off, and the DEV build signs its DFX login
+  with the login text of `dev`, which the one DFX API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses
+  it and no sign-in goes out. Only the unit tests of the invitation and of the password wallet cover it.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
