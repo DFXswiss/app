@@ -214,10 +214,13 @@ const onRevoked = jest.fn();
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
 // (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
 // (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on. The asset
-// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions.
+// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions. The settings groups are
+// open (walletSettingsGroups off); the block "PasskeyDesk settings in groups that open in place" switches it on, and
+// passkey-settings-sheet.test.tsx covers the sheet in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletAssetIcons = true;
+  FeatureFlags.walletSettingsGroups = false;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
@@ -4282,6 +4285,35 @@ describe('PasskeyDesk', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
+  });
+
+  describe('PasskeyDesk settings in groups that open in place (switch walletSettingsGroups on)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletSettingsGroups = true;
+    });
+
+    it('signs out through the Help group, which starts closed', async () => {
+      const keys = ring();
+      open(keys);
+      await renderDesk();
+      await click('Settings');
+      expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Help' })).toHaveAttribute('aria-expanded', 'false');
+      await click('Help');
+      await click('Sign out');
+      expect(keys.wipe).toHaveBeenCalledTimes(1);
+      expect(getWalletLockReason()).toBe('signed-out');
+      setWalletLockReason(undefined);
+    });
+
+    it('links the DFX FAQ on docs.dfx.swiss from the Support row, never a page of the main app', async () => {
+      open();
+      await renderDesk();
+      await click('Settings');
+      const support = screen.getByRole('link', { name: /Support for your questions/ });
+      expect(support.getAttribute('href')).toMatch(/^https:\/\/docs\.dfx\.swiss\/(de|en|fr|it)\/faq\.html$/);
+      expect(support).toHaveAttribute('target', '_blank');
+    });
   });
 
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
