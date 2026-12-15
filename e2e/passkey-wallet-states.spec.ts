@@ -1363,6 +1363,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // Back home, the row opens the same page again.

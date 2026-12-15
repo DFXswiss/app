@@ -2623,8 +2623,10 @@ every catalog, with a real translation in each, and keeps the `{{placeholders}}`
 of the text in every language (#1720, #1722, #1740).
 
 The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
-it fails when a catalog lacks a text another one has, when a translation is
-empty or not a string, or when the placeholders of one text differ between the
+it fails when a namespace of a catalog holds the same key twice (two pull
+requests that add the same text merge without a conflict, and JSON keeps only
+the last translation), when a catalog lacks a text another one has, when a
+translation is empty or not a string, or when the placeholders of one text differ between the
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
@@ -2921,9 +2923,11 @@ the app built with the API and public URL of STG and DEV and the test switch set
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
-`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
+`passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
+`passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
+`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
