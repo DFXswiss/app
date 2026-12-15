@@ -121,7 +121,15 @@ describe('usePasskeyDfxAccount', () => {
 
     await result.current.connect(keys);
 
-    expect(mockLogin).toHaveBeenCalledWith('Passkey', LOGIN_ADDRESS, 'Bitcoin', expect.any(Function));
+    expect(mockLogin).toHaveBeenCalledWith(
+      'Passkey',
+      LOGIN_ADDRESS,
+      'Bitcoin',
+      expect.any(Function),
+      undefined,
+      undefined,
+      false,
+    );
     expect(mockWalletEnvForHost).toHaveBeenCalledWith(window.location.hostname);
     expect(mockSignerCreated).toHaveBeenCalledWith(keys, 'stg');
     expect(mockSign).toHaveBeenCalledWith('bitcoin', LOGIN_ADDRESS, LOGIN_TEXT);
@@ -171,21 +179,27 @@ describe('usePasskeyDfxAccount', () => {
     expect(mockSignerCreated).not.toHaveBeenCalled();
   });
 
+  // SEC-275: over the live session of another account the sign-in replaces it, so the wallet context sends only what
+  // this page load's own link brought; without a live session it replaces nothing
   it.each([
-    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS],
-    ['another address', true, 'Passkey', 'bcrt1qother'],
-    ['no session', false, 'Passkey', LOGIN_ADDRESS],
-    ['no session data', true, 'Passkey', undefined],
-  ])('signs in again with %s', async (_name, loggedIn, wallet, address: string | undefined) => {
-    mockLoggedIn = loggedIn;
-    mockActiveWallet = wallet;
-    mockSessionAddress = address;
-    const { result } = renderHook(() => usePasskeyDfxAccount());
+    ['another wallet', true, 'MetaMask', LOGIN_ADDRESS, true],
+    ['another address', true, 'Passkey', 'bcrt1qother', true],
+    ['no session', false, 'Passkey', LOGIN_ADDRESS, false],
+    ['no session data', true, 'Passkey', undefined, true],
+  ])(
+    'signs in again with %s',
+    async (_name, loggedIn, wallet, address: string | undefined, replacesSession: boolean) => {
+      mockLoggedIn = loggedIn;
+      mockActiveWallet = wallet;
+      mockSessionAddress = address;
+      const { result } = renderHook(() => usePasskeyDfxAccount());
 
-    await result.current.connect(keys);
+      await result.current.connect(keys);
 
-    expect(mockLogin).toHaveBeenCalledTimes(1);
-  });
+      expect(mockLogin).toHaveBeenCalledTimes(1);
+      expect(mockLogin.mock.calls[0][6]).toBe(replacesSession);
+    },
+  );
 
   describe('sessionHistoryGrant', () => {
     // The grant bound right after the login, as passkey-desk's openDfx does.
@@ -363,6 +377,8 @@ describe('usePasskeyDfxAccount', () => {
     // the session was opened before the link: it did not carry the invitation
     await result.current.connect(keys);
     expect(mockLogin).toHaveBeenCalledTimes(1);
+    // its own session: the sign-in replaces no other account's (SEC-275)
+    expect(mockLogin.mock.calls[0][6]).toBe(false);
 
     rerender();
     expect(result.current.invitationPending).toBe(false);

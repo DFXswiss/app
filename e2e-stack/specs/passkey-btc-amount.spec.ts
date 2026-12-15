@@ -218,10 +218,17 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     test.setTimeout(480_000);
     const { accountId } = await fundedWallet(page, 'E2E amount German');
     if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, await receiverAddress());
-    // Settings › Language: Deutsch.
+    // Settings › Display › Language: Deutsch. Display is no group that opens in place (walletSettingsGroups groups
+    // Security, Export, Help and the danger zone only), so the choice is on the open sheet; the sheet's own texts turn
+    // German once the language applies.
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Deutsch' }).click();
-    await expect(page.getByRole('button', { name: 'Daten neu laden' })).toBeVisible({ timeout: 30_000 });
+    const sheet = page.getByRole('dialog', { name: 'Einstellungen' });
+    await expect(sheet).toBeVisible({ timeout: 30_000 });
+    await expect(sheet.getByRole('group', { name: 'Sprache' }).getByRole('button', { name: 'Deutsch' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeVisible();
 

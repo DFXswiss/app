@@ -184,7 +184,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         await choice.click();
         await expect(choice).toHaveAttribute('aria-pressed', 'true');
         await page.keyboard.press('Escape');
-        await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+        await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
         // The desk's balance follows: the sats left (400 000 at first, less the EUR payment and its fee for USD), valued
         // in the chosen currency.
         const [whole, cents] = fiatOf(balance, key).split('.');

@@ -57,7 +57,11 @@ export function removeInviteKey(): void {
  */
 export function removeStoredInvite(): void {
   storageRemove('localStorage', DELIVERED_INVITE_STORAGE);
+  removeStoredInviteParam();
+}
 
+/** Removes a stored `invite` from the link parameters; the other stored parameters stay (SEC-275). */
+export function removeStoredInviteParam(): void {
   const stored = storageGetJson<unknown>('localStorage', QUERY_PARAMS_STORAGE);
   if (typeof stored !== 'object' || stored === null || !('invite' in stored)) return;
 

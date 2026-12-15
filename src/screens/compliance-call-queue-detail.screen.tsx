@@ -116,7 +116,6 @@ export default function ComplianceCallQueueDetailScreen(): JSX.Element {
     noMaxWidth: true,
     backButton: true,
     textStart: true,
-    onBack: () => navigate(-1),
   });
 
   const transaction = useMemo(() => {
