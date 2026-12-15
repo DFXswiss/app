@@ -139,20 +139,27 @@ test.describe('KYC step TaxResidence', () => {
     await chooseCountry(page, 0, 'Switzerland');
     await expect(fieldLabel(page, 'Tax identification number (TIN)')).toHaveCount(0);
 
-    // Austria takes one in its format; the form refuses another format before it sends anything
+    // Austria takes one in its format; the form shows the format as a hint and checks only that a TIN is there
     await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
     await chooseCountry(page, 1, 'Austria');
     const tin = inputAfter(page, 'Tax identification number (TIN)');
     await tin.fill('12345');
     await tin.blur();
-    await expect(page.getByText(/The TIN does not match the format of Austria/)).toBeVisible();
-    await tin.fill(AUSTRIAN_TIN);
-    await tin.blur();
 
     // the account has no stored date of birth, so the form asks for it
     await inputAfter(page, 'Birthday').fill('1980-01-31');
 
+    // the API refuses the TIN out of Austria's format with its finding, which the form names with the row
     await confirmAndSubmit(page);
+    await expect(page.getByText('Please correct the following:')).toBeVisible();
+    await expect(page.getByText(/^Tax residence 2: tin\b/)).toBeVisible();
+    expect(await queryOne<StepRow>('SELECT status, result FROM kyc_step WHERE id = $1', [kycStepId])).toEqual(
+      expect.objectContaining({ status: 'InProgress' }),
+    );
+
+    await tin.fill(AUSTRIAN_TIN);
+    await tin.blur();
+    await page.getByRole('button', { name: 'Next' }).click();
 
     const result = await submittedResult(kycStepId);
     expect(result.confirmed).toBe(true);

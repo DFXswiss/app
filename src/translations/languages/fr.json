@@ -421,8 +421,6 @@
     "Classification of the organisation": "Classification de l'organisation",
     "Criterion the organisation meets": "Critère rempli par l'organisation",
     "Please correct the following:": "Veuillez corriger les points suivants :",
-    "The TIN can have at most {{max}} characters.": "Le TIN peut comporter au maximum {{max}} caractères.",
-    "The TIN does not match the format of {{country}}: {{format}}": "Le TIN ne correspond pas au format de {{country}} : {{format}}",
     "This step is currently not available. Please try again later.": "Cette étape n'est pas disponible pour le moment. Veuillez réessayer plus tard.",
     "Declare tax residence": "Déclarer la résidence fiscale",
     "To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).": "Pour effectuer des transactions, veuillez déclarer les pays dans lesquels vous êtes résident fiscal (auto-certification fiscale).",

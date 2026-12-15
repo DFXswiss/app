@@ -725,7 +725,8 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   `e2e-stack/specs/kyc-tax-residence.spec.ts` inserts a `kyc_step` named `TaxResidence` in status `InProgress` by
   SQL on a synthetic account for its declaration cases, so that the customer fills in the real form and the real API
   stores the self-certification; it also writes the account type, the date of birth and an organization row by SQL.
-  Its quote-gate case writes the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote with
+  The form checks no TIN format: its first case sends a TIN out of Austria's format, which the real API refuses with
+  its finding for that row, before it sends the right one. Its quote-gate case writes the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote with
   `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence". The API reads that
   setting through its settings cache of 5 minutes on every signed-in quote and in the AML check, so after the write
   the case asks `PUT /v1/buy/paymentInfos` of a probe account without the self-certification every 5 seconds, for at

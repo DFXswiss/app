@@ -7,7 +7,6 @@ import {
   KycTaxResidenceInfo,
   MaxControllingPersons,
   MaxTaxResidences,
-  MaxTinLength,
   TaxEntityCriterion,
   TaxEntityType,
   Utils,
@@ -406,28 +405,16 @@ function TaxResidenceFormView({
     return SharedErrorKeys.includes(message) ? translateError(message) : message;
   }
 
-  // a TIN finding only arises for a country that takes a TIN, and a format finding only for one with a format
-  function tinMessage(error: TinError, country: Country): string {
-    switch (error) {
-      case TinError.REQUIRED:
-        return 'required';
-
-      case TinError.TIN_OR_NO_TIN:
-        return translate('screens/kyc', 'Enter the TIN or confirm that you have not received one.');
-
-      case TinError.TOO_LONG:
-        return translate('screens/kyc', 'The TIN can have at most {{max}} characters.', { max: MaxTinLength });
-
-      case TinError.FORMAT:
-        return translate('screens/kyc', 'The TIN does not match the format of {{country}}: {{format}}', {
-          country: country.name,
-          format: country.tinFormatDescription || (country.tinFormat as string),
-        });
-    }
+  // the form checks only that the TIN is there where its level asks one; its length and format are checked by the API,
+  // which refuses a wrong TIN with a finding for the row
+  function tinMessage(error: TinError): string {
+    return error === TinError.REQUIRED
+      ? 'required'
+      : translate('screens/kyc', 'Enter the TIN or confirm that you have not received one.');
   }
 
-  // the rules of a list of tax residences: its country and the person type decide whether a row takes a TIN, whether
-  // "no TIN received" may replace it, and in which format
+  // the rules of a list of tax residences: its country and the person type decide whether a row takes a TIN and
+  // whether "no TIN received" may replace it
   function residenceRules(prefix: string, rows: TaxResidenceRow[], isEntity: boolean): [string, unknown][] {
     return rows.flatMap((_, i) => [
       [`${prefix}.${i}.country`, Validations.Required],
@@ -437,7 +424,7 @@ function TaxResidenceFormView({
           const country = getValues(`${prefix}.${i}.country` as `taxResidences.${number}.country`);
           const noTin = getValues(`${prefix}.${i}.noTin` as `taxResidences.${number}.noTin`);
           const error = checkTin(country, tin, isEntity, noTin);
-          return error ? tinMessage(error, country as Country) : true;
+          return error ? tinMessage(error) : true;
         }),
       ],
     ]);

@@ -28,7 +28,6 @@ jest.mock('@dfx.swiss/react', () => {
     AccountType: { PERSONAL: 'Personal', ORGANIZATION: 'Organization', SOLE_PROPRIETORSHIP: 'SoleProprietorship' },
     MaxTaxResidences: 10,
     MaxControllingPersons: 20,
-    MaxTinLength: 64,
     TaxEntityType,
     TaxEntityCriterion,
     TaxEntityCriteria: {
@@ -236,15 +235,12 @@ const country = (id: number, symbol: string, name: string, tin: Record<string, u
 });
 const required = { tinIndividual: 'Required', tinEntity: 'Required' };
 
-// the TIN level per person type and the format are data of each country: Switzerland issues none, Germany 11 digits,
-// France any, Austria 9 digits without a description, and one country has a rule that cannot be used
+// the TIN level per person type and the format hint are data of each country: Switzerland issues none, Germany 11
+// digits, France any, Austria 9 digits without a description; the form shows the hint and checks no format
 const CH = country(1, 'CH', 'Switzerland');
 const DE = country(2, 'DE', 'Germany', { ...required, tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
 const FR = country(3, 'FR', 'France', required);
 const AT = country(4, 'AT', 'Austria', { ...required, tinFormat: '\\d{9}' });
-const XX = country(5, 'XX', 'Broken rule', { ...required, tinFormat: '[' });
-// a rule that would backtrack catastrophically if it were compiled
-const YY = country(6, 'YY', 'Unsafe rule', { ...required, tinFormat: '(a|a)*b' });
 // a country of an API before the tax self-certification: no TIN level, tinFormat or tinFormatDescription at all
 const OLD = { id: 7, symbol: 'OL', name: 'Old API' };
 // a TIN optional for both person types, with a format of 9 digits; and two countries where it is optional for one
@@ -263,7 +259,7 @@ const mockSettings = {
   translate: (_namespace: string, text: string, interpolation?: Record<string, string | number>) =>
     text.replace(/{{(\w+)}}/g, (_, key) => String(interpolation?.[key])),
   translateError: (key: string) => `error:${key}`,
-  countries: [CH, DE, FR, AT, XX, YY, OLD, OP, EO, IO, ...EXTRA],
+  countries: [CH, DE, FR, AT, OLD, OP, EO, IO, ...EXTRA],
 };
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 
@@ -464,17 +460,12 @@ describe('an individual', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalled());
   });
 
-  it('declares one foreign country with its TIN, checked against the country format', async () => {
+  it('declares one foreign country with its TIN, the format of the country shown as a hint', async () => {
     await openForm();
     await pick('taxResidences.0.country:DE');
 
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '11 digits');
     expect(screen.getByText('Format: 11 digits')).toBeInTheDocument();
-
-    await type('taxResidences.0.tin', '123');
-    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-      'The TIN does not match the format of Germany: 11 digits',
-    );
     await pick('confirm');
     expect(next()).toBeDisabled();
 
@@ -536,25 +527,17 @@ describe('an individual', () => {
     expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 1 } }]);
   });
 
-  it('checks an entered TIN again at once when the country of its row changes', async () => {
+  it('keeps an entered TIN when the row changes to another country that takes one', async () => {
     await openForm();
     await pick('taxResidences.0.country:DE');
     await type('taxResidences.0.tin', '12345678901');
     await pick('confirm');
     await waitFor(() => expect(next()).toBeEnabled());
 
-    // a valid German TIN is no valid Austrian one: the message comes with the change, not only on the next blur
+    // the TIN stays filled for Austria: the form shows no format message, the API checks the format on submit
     await pick('taxResidences.0.country:AT');
-    await waitFor(() =>
-      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-        'The TIN does not match the format of Austria: \\d{9}',
-      ),
-    );
-    expect(next()).toBeDisabled();
-
-    // and back: the TIN fits again and the message goes
-    await pick('taxResidences.0.country:DE');
-    await waitFor(() => expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument());
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('12345678901');
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
     await waitFor(() => expect(next()).toBeEnabled());
   });
 
@@ -562,7 +545,7 @@ describe('an individual', () => {
     await openForm();
     await pick('taxResidences.0.country:DE');
     await type('taxResidences.0.tin', '123');
-    expect(screen.getByTestId('taxResidences.0.tin-error')).toBeInTheDocument();
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('123');
 
     await pick('taxResidences.0.country:CH');
     await pick('taxResidences.0.country:FR');
@@ -581,44 +564,19 @@ describe('an individual', () => {
     expect(next()).toBeDisabled();
   });
 
-  it('names the format itself where the country has no description, and the maximum length', async () => {
+  it('shows no format hint where the country has no description, and compiles no format of the API', async () => {
     await openForm();
     await pick('taxResidences.0.country:AT');
 
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '');
     expect(screen.queryByText(/^Format:/)).not.toBeInTheDocument();
-    await type('taxResidences.0.tin', '12');
-    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-      'The TIN does not match the format of Austria: \\d{9}',
-    );
-
+    // neither its format nor its length is checked here: the API refuses a wrong TIN with a finding
     await type('taxResidences.0.tin', '1'.repeat(65));
-    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-      'The TIN can have at most 64 characters.',
-    );
-  });
-
-  it('does not refuse a TIN where the country rule cannot be used', async () => {
-    await openForm();
-    await pick('taxResidences.0.country:XX');
-    await type('taxResidences.0.tin', 'anything');
-
     expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
-    await confirmAndSubmit();
-    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 5 }, tin: 'anything' }]);
-  });
 
-  it('neither crashes nor hangs on a rule of the API that could backtrack catastrophically: it checks no format', async () => {
-    await openForm();
-    await pick('taxResidences.0.country:YY');
-    const started = Date.now();
-    await type('taxResidences.0.tin', 'a'.repeat(40) + 'c');
-
-    expect(Date.now() - started).toBeLessThan(2000);
-    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
     await confirmAndSubmit();
     expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([
-      { country: { id: 6 }, tin: 'a'.repeat(40) + 'c' },
+      { country: { id: 4 }, tin: '1'.repeat(65) },
     ]);
   });
 
@@ -640,7 +598,7 @@ describe('an individual', () => {
     await pick('taxResidences.0.country:CH');
     await click('Add another country of tax residence');
     await pick('taxResidences.1.country:DE');
-    await type('taxResidences.1.tin', '1');
+    await type('taxResidences.1.tin', '');
     expect(screen.getByTestId('taxResidences.1.tin-error')).toBeInTheDocument();
 
     // removing the first row moves Germany up; its finding follows it
@@ -713,16 +671,14 @@ describe('an optional TIN', () => {
     expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 8 }, tin: '123456789' }]);
   });
 
-  it('blocks an optional TIN out of format with the format message', async () => {
+  it('takes an optional TIN in any format and leaves its format to the API', async () => {
     await openForm();
     await pick('taxResidences.0.country:OP');
     await type('taxResidences.0.tin', '12345');
-    await pick('confirm');
 
-    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-      'The TIN does not match the format of Optional: 9 digits',
-    );
-    expect(next()).toBeDisabled();
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 8 }, tin: '12345' }]);
   });
 
   it('blocks neither a TIN nor the tick with its own message', async () => {
@@ -739,7 +695,7 @@ describe('an optional TIN', () => {
     await openForm();
     await pick('taxResidences.0.country:OP');
     await type('taxResidences.0.tin', '12345');
-    expect(screen.getByTestId('taxResidences.0.tin-error')).toBeInTheDocument();
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('12345');
 
     await tickNoTin();
     expect(noTinBox()).toHaveAttribute('data-checked', 'true');
@@ -803,17 +759,13 @@ describe('an optional TIN', () => {
     await pick('taxResidences.0.country:OP');
     expect(noTinBox()).toHaveAttribute('data-checked', 'false');
 
-    // an optional TIN is kept and checked by the format of a required country, and back
+    // an optional TIN is kept by a required country, which takes it as filled, and back
     await type('taxResidences.0.tin', '123456789');
     await pick('taxResidences.0.country:DE');
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('123456789');
-    await waitFor(() =>
-      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-        'The TIN does not match the format of Germany: 11 digits',
-      ),
-    );
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
     await pick('taxResidences.0.country:OP');
-    await waitFor(() => expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument());
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
 
     // a country that issues no TIN clears the TIN and the tick
     await tickNoTin();
@@ -1092,6 +1044,31 @@ describe('submission', () => {
     expect(mockReportedErrors.size).toBe(0);
     expect(onDone).not.toHaveBeenCalled();
     await waitFor(() => expect(next()).toHaveAttribute('data-loading', 'false'));
+  });
+
+  it('sends a TIN out of format and shows the format finding of the API with its row', async () => {
+    mockSetTaxResidenceData.mockRejectedValue({
+      statusCode: 400,
+      message: ['taxResidences.1.tin does not match the format of Germany (DE): 11 digits'],
+    });
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await click('Add another country of tax residence');
+    await pick('taxResidences.1.country:DE');
+    await type('taxResidences.1.tin', '123');
+    // the form checks no format: the TIN is filled, so the row is complete and the API decides
+    expect(screen.queryByTestId('taxResidences.1.tin-error')).not.toBeInTheDocument();
+    await confirmAndSubmit();
+
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([
+      { country: { id: 1 } },
+      { country: { id: 2 }, tin: '123' },
+    ]);
+    expect(await screen.findByRole('listitem')).toHaveTextContent(
+      'Tax residence 2: tin does not match the format of Germany (DE): 11 digits',
+    );
+    expect(mockReportedErrors.size).toBe(0);
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('shows the single finding of a refused submission as a finding, not as an error', async () => {

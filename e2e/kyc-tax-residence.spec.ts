@@ -4,7 +4,7 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
 /**
  * Visual variants of the KYC step TaxResidence (tax self-certification, crypto AEOI / CARF), switch kycTaxResidence
  * (on in the test switch set): the form of an individual with the date of birth asked, a foreign country with its TIN
- * and a format finding, the classification and a controlling person of a passive entity, the findings of a refused
+ * and the API's format finding for that row, the classification and a controlling person of a passive entity, the findings of a refused
  * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
  * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, the staff review tab
  * Steuerdomizil of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
@@ -198,7 +198,7 @@ test.describe('KYC step TaxResidence', () => {
   });
 
   test('foreign country with its TIN and a format finding', async ({ page }) => {
-    await openStep(page);
+    await openStep(page, { findings: [FINDINGS[0]] });
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
@@ -206,10 +206,12 @@ test.describe('KYC step TaxResidence', () => {
     await chooseCountry(page, 1, 'Germany');
     await inputAfter(page, 'Tax identification number (TIN)').fill('12345');
     await inputAfter(page, 'Tax identification number (TIN)').blur();
+    await page.getByText(/^I confirm that the information in this self-certification/).click();
+    await page.getByRole('button', { name: 'Next' }).click();
 
-    await expect(
-      page.getByText('The TIN does not match the format of Germany: 11 digits (Steuer-IdNr.)'),
-    ).toBeVisible();
+    // the form checks no format: the API refuses the TIN with its finding, named with the row
+    await expect(page.getByText('Please correct the following:')).toBeVisible();
+    await expect(page.getByText(/Tax residence 2: tin does not match the TIN format of Germany/)).toBeVisible();
     await expect(page.getByText('Format: 11 digits (Steuer-IdNr.)')).toBeVisible();
     await expect(page).toHaveScreenshot('kyc-tax-residence-02-tin-format.png', { fullPage: true });
   });

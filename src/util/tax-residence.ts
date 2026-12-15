@@ -6,145 +6,29 @@ import {
   KycTaxResidenceEntry,
   MaxControllingPersons,
   MaxTaxResidences,
-  MaxTinLength,
   TaxEntityCriteria,
   TaxEntityCriterion,
   TaxEntityType,
 } from '@dfx.swiss/react';
 
-// The tax self-certification (KYC step TaxResidence, crypto AEOI / CARF): the rules the form checks before it sends,
-// kept in the shape the DFX API checks them (DFXswiss/backend, KycTaxResidenceService and tin-format.ts), so a form
-// that passes here is not refused for the same reason there. Which country takes a TIN, for which person type, and its
-// format, is data of the country list (Country.tinIndividual, tinEntity, tinFormat, tinFormatDescription); no country
-// is special-cased here.
+// The tax self-certification (KYC step TaxResidence, crypto AEOI / CARF): which fields the form shows, whether the
+// mandatory ones are filled, the request it sends and the findings the API answers. The DFX API validates the content
+// (DFXswiss/backend, KycTaxResidenceService) and refuses a wrong entry with a finding the form shows. Which country
+// takes a TIN, for which person type, is data of the country list (Country.tinIndividual, tinEntity); its format is
+// shown as the hint tinFormatDescription. No country is special-cased here.
 
-// --- TIN FORMAT RULES --- //
-
-// The format rule of a country is data of the API, so the form compiles it as defensively as the API does
-// (DFXswiss/backend, src/subdomains/generic/kyc/utils/tin-format.ts and docs/country-enablement.md): only rules of
-// the small grammar below with at most MaxTinFormatPaths ways to match are used, matched as a whole and
-// case-insensitively; any other rule checks no format, so it can neither crash nor hang the form.
-//
-// The grammar of a rule of at most MaxTinFormatLength characters:
-// - a literal: any character except \ ^ $ . | ? * + ( ) [ ] { }
-// - an escape: \d \D \w \W \s \S, or one of \ ^ $ . | ? * + ( ) [ ] { } / - after a backslash
-// - . (any character)
-// - a bracket class [...] or [^...] of at least one item: a character except \ [ ], or an escape as above
-// - a quantifier after a literal, escape, . or class: ? * + {n} {n,} {n,m} (n, m up to 4 digits, n <= m), each
-//   optionally lazy (?)
-// - a group ( ... ) or (?: ... ), optionally followed by ? only
-// - alternation |
-// Everything else is refused: other (? forms (lookarounds, named groups), backreferences, every other escape,
-// anchors, a { that is no complete quantifier, a quantifier without an item, an unbalanced group, an open class.
-
-// The longest TIN format rule the API compiles; a longer one is not used.
-export const MaxTinFormatLength = 256;
-
-// The most ways to match a usable rule may have; without a repeated group this bounds the work of one check.
-export const MaxTinFormatPaths = 10_000;
-
-const ClassEscape = String.raw`\\[dDwWsS]`;
-const EscapedMeta = String.raw`\\[\\^$.|?*+()[\]{}/-]`;
-
-// One token of the grammar at the current position (sticky); every alternative consumes at least one character.
-const TinFormatToken = new RegExp(
-  String.raw`(\((?:\?:)?)|(\))|(\|)|${ClassEscape}|${EscapedMeta}|\[\^?(?:[^\\[\]]|${ClassEscape}|${EscapedMeta})+\]|\.|[^\\^$.|?*+()[\]{}]`,
-  'y',
-);
-const TinFormatQuantifier = /(?:[?*+]|\{(\d{1,4})(?:(,)(\d{1,4})?)?\})\??/y;
-
-function quantifierCounts([token, min, comma, max]: RegExpExecArray): number | undefined {
-  const unbounded = MaxTinLength + 1; // the counts a quantifier can take on a TIN of at most MaxTinLength characters
-  if (token.startsWith('?')) return 2;
-  if (token.startsWith('*') || token.startsWith('+') || (comma && !max)) return unbounded;
-  if (!comma) return 1;
-  if (+max < +min) return undefined;
-
-  return Math.min(+max - +min + 1, unbounded);
-}
-
-// The number of ways a rule of the grammar can match, or undefined for a rule outside it: a sequence multiplies the
-// ways of its items, alternatives add up, a quantifier multiplies its item by the counts it can take.
-export function tinFormatPaths(format: string): number | undefined {
-  if (format.length > MaxTinFormatLength) return undefined;
-
-  const frames = [{ sum: 0, product: 1 }];
-  let i = 0;
-
-  while (i < format.length) {
-    TinFormatToken.lastIndex = i;
-    const token = TinFormatToken.exec(format);
-    if (!token) return undefined;
-    i += token[0].length;
-
-    const [, open, close, bar] = token;
-    const frame = frames[frames.length - 1];
-
-    if (open) {
-      frames.push({ sum: 0, product: 1 });
-      continue;
-    }
-
-    if (bar) {
-      frame.sum += frame.product;
-      frame.product = 1;
-      continue;
-    }
-
-    let paths = 1;
-
-    if (close) {
-      if (frames.length === 1) return undefined;
-      const group = frames.pop() as { sum: number; product: number };
-      paths = group.sum + group.product;
-    }
-
-    TinFormatQuantifier.lastIndex = i;
-    const quantifier = TinFormatQuantifier.exec(format);
-    if (quantifier) {
-      const counts = quantifierCounts(quantifier);
-      // a group repeats at most once (?), so no group can backtrack catastrophically
-      if (counts === undefined || (close && !quantifier[0].startsWith('?'))) return undefined;
-
-      paths *= counts;
-      i += quantifier[0].length;
-    }
-
-    frames[frames.length - 1].product *= paths;
-  }
-
-  return frames.length === 1 ? frames[0].sum + frames[0].product : undefined;
-}
+// --- TIN OF A ROW --- //
 
 export enum TinError {
   REQUIRED = 'Required',
   // an optional TIN: neither a TIN nor "no TIN received"
   TIN_OR_NO_TIN = 'TinOrNoTin',
-  TOO_LONG = 'TooLong',
-  FORMAT = 'Format',
 }
 
-// A TIN as the API checks it: without whitespace. Case is kept; the format check ignores it.
+// A TIN as the API takes it: without whitespace.
 export function normalizeTin(tin: string | undefined): string {
   return (tin ?? '').replace(/\s+/g, '');
 }
-
-// The format rule of a country as a whole-string, case-insensitive regular expression, or undefined when the country
-// has none or the rule cannot be used safely (then the TIN is not format-checked, as in the API).
-export function compileTinFormat(format: string | null | undefined): RegExp | undefined {
-  if (typeof format !== 'string' || !format) return undefined;
-
-  const paths = tinFormatPaths(format);
-  if (paths === undefined || paths > MaxTinFormatPaths) return undefined;
-
-  try {
-    return new RegExp(`^(?:${format})$`, 'i');
-  } catch {
-    return undefined; // e.g. a class range out of order like [z-a]
-  }
-}
-
-// --- TIN LEVEL OF A ROW --- //
 
 // TODO: remove this block and import TaxTinRequirement, Country.tinIndividual / tinEntity and
 // KycTaxResidenceEntry.noTin from @dfx.swiss/react once DFXswiss/packages#359 is published and the pins of
@@ -170,8 +54,9 @@ export function tinRequirement(country: Country | undefined, isEntity: boolean):
   return value && TinLevels.includes(value) ? value : TaxTinRequirement.NOT_ISSUED;
 }
 
-// The finding for the TIN of a tax residence, or undefined when it is fine or not asked. An optional TIN is fine when
-// "no TIN received" is declared instead; an entered TIN is checked against the country's format at every level.
+// Whether the TIN field of a tax residence is filled as its level asks, or undefined when it is or no TIN is asked:
+// Required needs a TIN, Optional a TIN or "no TIN received", NotIssued nothing. Only the presence is checked here; the
+// API validates the TIN itself (length and the country's format) and refuses a wrong one with a finding for the row.
 export function checkTin(
   country: Country | undefined,
   tin: string | undefined,
@@ -180,13 +65,9 @@ export function checkTin(
 ): TinError | undefined {
   const level = tinRequirement(country, isEntity);
   if (level === TaxTinRequirement.NOT_ISSUED || (level === TaxTinRequirement.OPTIONAL && noTin)) return undefined;
+  if (normalizeTin(tin)) return undefined;
 
-  const value = normalizeTin(tin);
-  if (!value) return level === TaxTinRequirement.REQUIRED ? TinError.REQUIRED : TinError.TIN_OR_NO_TIN;
-  if (value.length > MaxTinLength) return TinError.TOO_LONG;
-
-  const rule = compileTinFormat(country?.tinFormat);
-  return rule && !rule.test(value) ? TinError.FORMAT : undefined;
+  return level === TaxTinRequirement.REQUIRED ? TinError.REQUIRED : TinError.TIN_OR_NO_TIN;
 }
 
 // A date of birth as the form takes it: YYYY-MM-DD, a real calendar date, from 1900 on and not in the future.

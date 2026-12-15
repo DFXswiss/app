@@ -1,4 +1,5 @@
-// The rules of the tax self-certification (KYC step TaxResidence) that the form applies before it sends.
+// The form logic of the tax self-certification (KYC step TaxResidence): which TIN a row asks, whether the mandatory
+// fields are filled, the request it sends and the findings of the API.
 
 jest.mock('@dfx.swiss/react', () => {
   const TaxEntityType = {
@@ -9,7 +10,6 @@ jest.mock('@dfx.swiss/react', () => {
   return {
     MaxTaxResidences: 10,
     MaxControllingPersons: 20,
-    MaxTinLength: 64,
     TaxEntityType,
     TaxEntityCriterion: { START_UP: 'StartUp', CENTRAL_BANK: 'CentralBank' },
     TaxEntityCriteria: {
@@ -29,7 +29,6 @@ import {
   TinError,
   checkTin,
   chosenCountryIds,
-  compileTinFormat,
   criteriaOf,
   emptyControllingPerson,
   emptyResidence,
@@ -40,7 +39,6 @@ import {
   locateFinding,
   needsCriterion,
   normalizeTin,
-  tinFormatPaths,
   tinRequirement,
   toTaxResidenceData,
 } from '../util/tax-residence';
@@ -71,12 +69,11 @@ type Tin = Record<string, unknown>;
 const both = (level: TaxTinRequirement): Tin => ({ tinIndividual: level, tinEntity: level });
 const { REQUIRED, OPTIONAL, NOT_ISSUED } = TaxTinRequirement;
 
-// Switzerland takes no TIN; Germany one of 11 digits; France one without a format; a country with a rule that cannot
-// be used; a country where a TIN is optional for both person types; two where it is optional for one person type only
+// Switzerland takes no TIN; Germany one of 11 digits; France one without a format; a country where a TIN is optional
+// for both person types; two where it is optional for one person type only
 const CH = country(1, 'CH', both(NOT_ISSUED));
 const DE = country(2, 'DE', { ...both(REQUIRED), tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
 const FR = country(3, 'FR', both(REQUIRED));
-const XX = country(4, 'XX', { ...both(REQUIRED), tinFormat: '(a+)+' });
 const OP = country(5, 'OP', { ...both(OPTIONAL), tinFormat: '\\d{9}', tinFormatDescription: '9 digits' });
 const ENTITY_OPTIONAL = country(6, 'EO', { tinIndividual: REQUIRED, tinEntity: OPTIONAL });
 const INDIVIDUAL_OPTIONAL = country(7, 'IO', { tinIndividual: OPTIONAL, tinEntity: REQUIRED });
@@ -109,78 +106,9 @@ const NEEDS_BIRTHDAY = { isOrganization: false, birthdayRequired: true };
 const ORGANIZATION = { isOrganization: true, birthdayRequired: false };
 
 describe('TIN rules', () => {
-  it('normalises a TIN as the API checks it, without whitespace and keeping the case', () => {
+  it('normalises a TIN as the API takes it, without whitespace and keeping the case', () => {
     expect(normalizeTin(' 12 34\t5ab ')).toBe('12345ab');
     expect(normalizeTin(undefined)).toBe('');
-  });
-
-  it('compiles a country rule as a whole, case-insensitive pattern', () => {
-    const rule = compileTinFormat('[A-Z]{2}\\d{2}') as RegExp;
-    expect(rule.test('ab12')).toBe(true);
-    expect(rule.test('xab12')).toBe(false);
-    expect(compileTinFormat('a|b')?.test('ab')).toBe(false);
-  });
-
-  it.each([
-    ['digits', '\\d{11}', '12345678901', '1234567890'],
-    ['a class with an escape and a range', '[A-Z\\d]{2}\\-\\d', 'a1-2', 'a1_2'],
-    ['a negated class', '[^0]\\d', '10', '01'],
-    ['an optional group and alternation', '(?:CHE)?\\d{3}|[a-c]+', 'che123', 'chf123'],
-    ['a capturing optional group', '(DE)?\\d{2}', '12', 'D12'],
-    ['an open count, a lazy quantifier and any character', '\\d{2,}?.\\w*?\\s?\\S\\D\\W', '12x ab-', '1x'],
-    ['an escaped slash and dot', '\\d\\/\\d\\.', '1/2.', '1/2x'],
-  ])('uses a rule of the grammar of the API: %s', (_case, format, match, mismatch) => {
-    const rule = compileTinFormat(format) as RegExp;
-    expect(rule).toBeInstanceOf(RegExp);
-    expect(rule.test(match)).toBe(true);
-    expect(rule.test(mismatch)).toBe(false);
-  });
-
-  it('counts the ways a rule can match', () => {
-    expect(tinFormatPaths('\\d{11}')).toBe(1);
-    expect(tinFormatPaths('a?b|c')).toBe(3);
-    expect(tinFormatPaths('(a|b)?c{1,3}')).toBe(12);
-    expect(tinFormatPaths('a*')).toBe(65);
-    expect(tinFormatPaths('a{2,}')).toBe(65);
-    expect(tinFormatPaths('a{1,9999}')).toBe(65);
-  });
-
-  it.each([
-    ['no rule', null],
-    ['an empty rule', ''],
-    ['a rule that is no text', 42],
-    ['a rule longer than the API takes', 'a'.repeat(257)],
-    ['a backreference', '(a)\\1'],
-    ['a lookahead', '(?=a)a'],
-    ['a lookbehind', '(?<=a)a'],
-    ['a named group', '(?<x>a)'],
-    ['a repeated group', '(a+)+'],
-    ['a repeated group of alternatives', '(a|a)*'],
-    ['a repeated group nested deeper', '((a)b)+'],
-    ['a counted group', '(ab){2}'],
-    ['an anchor', '^\\d+$'],
-    ['a word boundary', '\\bA'],
-    ['a unicode escape', '\\u0041'],
-    ['a quantifier without an item', '*a'],
-    ['a quantifier after a quantifier', 'a**'],
-    ['an incomplete count', 'a{2'],
-    ['a count out of order', 'a{3,2}'],
-    ['a count with more than 4 digits', 'a{12345}'],
-    ['an unbalanced rule', 'a)|(b'],
-    ['an open group', '(a'],
-    ['an open class', '['],
-    ['an empty class', '[]'],
-    ['a range out of order', '[z-a]'],
-    ['too many ways to match', '\\d*\\d*\\d*'],
-  ])('does not use %s', (_case, format) => {
-    expect(compileTinFormat(format as string)).toBeUndefined();
-  });
-
-  it('checks a long TIN against a usable rule at once', () => {
-    const started = Date.now();
-    const rule = compileTinFormat('a*a*b?') as RegExp;
-    expect(rule.test('a'.repeat(64) + 'c')).toBe(false);
-    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('takes the level of a row from the setting of its person type', () => {
@@ -206,27 +134,26 @@ describe('TIN rules', () => {
     expect(checkTin(OLD, undefined, false)).toBeUndefined();
   });
 
-  it('checks a required TIN by its presence and format', () => {
+  it('checks a required TIN by its presence only', () => {
     expect(checkTin(CH, 'anything', false)).toBeUndefined();
     expect(checkTin(undefined, undefined, false)).toBeUndefined();
     expect(checkTin(DE, undefined, false)).toBe(TinError.REQUIRED);
     expect(checkTin(DE, '   ', true)).toBe(TinError.REQUIRED);
     // "no TIN received" does not replace a required TIN
     expect(checkTin(DE, '', false, true)).toBe(TinError.REQUIRED);
-    expect(checkTin(DE, '1'.repeat(65), false)).toBe(TinError.TOO_LONG);
-    expect(checkTin(DE, '1234567890', false)).toBe(TinError.FORMAT);
     expect(checkTin(DE, ' 123 456 789 01 ', false)).toBeUndefined();
     expect(checkTin(FR, 'any value', false)).toBeUndefined();
-    // a rule that cannot be used does not refuse the TIN, as in the API
-    expect(checkTin(XX, 'whatever', false)).toBeUndefined();
+    // the length and the format of a TIN are the API's: the form takes any filled TIN and the API answers a finding
+    expect(checkTin(DE, '1234567890', false)).toBeUndefined();
+    expect(checkTin(DE, '1'.repeat(65), false)).toBeUndefined();
   });
 
-  it('takes an optional TIN or "no TIN received", and checks an entered TIN by the format', () => {
+  it('takes an optional TIN or "no TIN received", whatever its format', () => {
     expect(checkTin(OP, ' 123 456 789 ', false)).toBeUndefined();
     expect(checkTin(OP, undefined, false, true)).toBeUndefined();
     expect(checkTin(OP, '', true)).toBe(TinError.TIN_OR_NO_TIN);
-    expect(checkTin(OP, '12345678', false)).toBe(TinError.FORMAT);
-    expect(checkTin(OP, '1'.repeat(65), false)).toBe(TinError.TOO_LONG);
+    expect(checkTin(OP, '12345678', false)).toBeUndefined();
+    expect(checkTin(OP, '1'.repeat(65), false)).toBeUndefined();
   });
 });
 
@@ -307,12 +234,13 @@ describe('completeness', () => {
     expect(isTaxResidenceFormComplete(individual({ taxResidences: eleven }), INDIVIDUAL)).toBe(false);
   });
 
-  it('completes an optional TIN with a valid TIN or with "no TIN received", not with neither', () => {
+  it('completes an optional TIN with a filled TIN or with "no TIN received", not with neither', () => {
     const rows = (row: Record<string, unknown>) => individual({ taxResidences: [{ country: OP, ...row }] });
     expect(isTaxResidenceFormComplete(rows({ tin: '123456789' }), INDIVIDUAL)).toBe(true);
     expect(isTaxResidenceFormComplete(rows({ noTin: true }), INDIVIDUAL)).toBe(true);
     expect(isTaxResidenceFormComplete(rows({ tin: '' }), INDIVIDUAL)).toBe(false);
-    expect(isTaxResidenceFormComplete(rows({ tin: '12345' }), INDIVIDUAL)).toBe(false);
+    // a TIN out of the country's format completes the form: the API refuses it with a finding
+    expect(isTaxResidenceFormComplete(rows({ tin: '12345' }), INDIVIDUAL)).toBe(true);
     // a country that issues no TIN completes with neither, whatever was left in the row
     expect(isTaxResidenceFormComplete(rows({ country: CH, tin: 'x', noTin: true }), INDIVIDUAL)).toBe(true);
   });
