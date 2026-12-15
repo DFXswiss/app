@@ -39,6 +39,7 @@ import { readFile } from 'fs/promises';
 import type { Download, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { historyForm, historyRowUrl } from './fixtures/history-form';
 import {
   expectWalletApiSideOff,
   expectWalletFeatureDisabled,
@@ -124,7 +125,7 @@ async function businessHistoryOn(page: Page): Promise<boolean> {
   await expect(page.getByText(LINK_HINT)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)', exact: true })).toHaveCount(0);
   await received.click();
-  await expect(page).toHaveURL(/\/wallet\/tx\//);
+  await expect(page).toHaveURL(historyRowUrl(await historyForm(), txid)); // fixtures/history-form.ts
   await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText(txid, { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
@@ -149,7 +150,7 @@ async function businessReceiptsOn(): Promise<boolean> {
 /** Opens the history entry of the payment and waits for its page. */
 async function openEntry(page: Page, received: Locator, txid: string): Promise<void> {
   await received.click();
-  await expect(page).toHaveURL(/\/wallet\/tx\/[ch]-/); // wallet-api's id: h-… with opaqueHistoryIds, else c-…
+  await expect(page).toHaveURL(historyRowUrl(await historyForm(), txid)); // fixtures/history-form.ts
   await expect(page.getByRole('heading', { level: 1, name: 'Received' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true })).toBeVisible();
 }

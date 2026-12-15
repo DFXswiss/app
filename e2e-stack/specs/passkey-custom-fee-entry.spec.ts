@@ -204,7 +204,10 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     }
     // Only the payment at the preselected rate that opened the review was prepared, nothing at a rate made of the
     // digits.
-    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(preselectedText)?.[1]]);
+    // Rates are steps of 0.1 (wallet-api#168): the preselected one is read with its decimal, compared as a number.
+    const preselected = Number(/(\d+(?:\.\d)?) sat\/vB/.exec(preselectedText)?.[1]);
+    expect(preselected > 0, `preselected: ${preselectedText}`).toBe(true);
+    expect((await preparedRates()).map(Number)).toEqual([preselected]);
 
     // The regression of this case: 1.5 is the rate 1.5 in steps of 0.1, never 15 (its digits). It is prepared as typed.
     await field.fill('1.5');
@@ -214,9 +217,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await expect(inline).toHaveCount(0);
     await expect(confirm).toBeEnabled();
     const afterFraction = await waitFor('the payment to be prepared at 1.5 sat/vB', preparedRates, (rates) =>
-      /^1\.50*$/.test(rates.at(-1) ?? ''),
+      Number(rates.at(-1)) === 1.5,
     );
-    expect(afterFraction, 'no payment prepared at the rate 15').not.toContain('15');
+    expect(afterFraction.map(Number), 'no payment prepared at the rate 15').not.toContain(15);
 
     // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');
@@ -225,6 +228,6 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await expect(notice).toHaveCount(0);
     await expect(inline).toHaveCount(0);
     await expect(confirm).toBeEnabled();
-    await waitFor('the payment to be prepared at 7 sat/vB', preparedRates, (rates) => rates.at(-1) === '7');
+    await waitFor('the payment to be prepared at 7 sat/vB', preparedRates, (rates) => Number(rates.at(-1)) === 7);
   });
 });

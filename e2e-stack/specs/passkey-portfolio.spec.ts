@@ -134,6 +134,12 @@ async function paidWallet(
 ): Promise<{ accountId: string; address: string; on: boolean }> {
   await allowHostedNames(page);
   const portfolioRequests = recordRequests(page, ['/v1/wallet/portfolio', '/v1/wallet/assets']);
+  // wallet-api's answers to the portfolio and the asset registry, for the settled state of a feature it has off.
+  const portfolioAnswers: { path: string; status: number }[] = [];
+  page.on('response', (response) => {
+    const path = new URL(response.url()).pathname;
+    if (/\/v1\/wallet\/(portfolio|assets)/.test(path)) portfolioAnswers.push({ path, status: response.status() });
+  });
   const device = await installPrfAuthenticator(page);
   await openWalletAt(page, await ensureLocalBuildPage(ENV));
   await registerWallet(page, name);
@@ -161,9 +167,23 @@ async function paidWallet(
   } else if (!assets || !history) {
     // The app shows the portfolio, the pair's wallet-api has a feature of it off: the desk still shows its balance;
     // without assetList there is no asset list (wallet-api refuses the registry), without portfolioHistory no chart.
+    // The absence counts only once wallet-api refused the part (403), so the desk had its answer and settled.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
-    if (!assets) await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
-    if (!history) await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
+    const refused = (route: RegExp) =>
+      expect
+        .poll(() => portfolioAnswers.some((answer) => route.test(answer.path) && answer.status === 403), {
+          timeout: 60_000,
+          message: `wallet-api refuses ${route.source}`,
+        })
+        .toBe(true);
+    if (!assets) {
+      await refused(/\/v1\/wallet\/assets/);
+      await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
+    }
+    if (!history) {
+      await refused(/\/v1\/wallet\/portfolio/);
+      await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
+    }
   }
   return { accountId: account!.wallet_account_id, address, on: app && assets && history };
 }

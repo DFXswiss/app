@@ -52,7 +52,7 @@ import {
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
-import { followSwitch } from './fixtures/feature-switches';
+import { appSwitch, followSwitch, switchSet } from './fixtures/feature-switches';
 import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -449,11 +449,18 @@ test.describe('Auth area e2e', () => {
   test('/login shows login description and crypto/mail tiles, the passkey tile only with the switch', async ({
     page,
   }) => {
-    // The switch walletEntryPoints (followed in the switch set of the run) shows the passkey tile without ?feature=Passkey; this case
-    // switches it off itself (src/hooks/feature-flag.hook.ts), wallet-entry-points.spec.ts covers it on.
-    await page.addInitScript(() => {
-      (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
-    });
+    // The switch walletEntryPoints shows the passkey tile without ?feature=Passkey. In a build of the test switch set,
+    // where it is on, this case switches it off itself with the runtime override, which only a development build and a
+    // build of the test set read (src/hooks/feature-flag.hook.ts); wallet-entry-points.spec.ts covers it on. With any
+    // other set the build has the set's position, which the case follows (fixtures/feature-switches.ts).
+    let tile = false;
+    if (switchSet() === 'test' && appSwitch('walletEntryPoints')) {
+      await page.addInitScript(() => {
+        (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;
+      });
+    } else {
+      tile = followSwitch('walletEntryPoints');
+    }
     await page.goto('/login');
     await page.waitForLoadState('networkidle');
 
@@ -461,7 +468,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
-    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+    await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(tile ? 1 : 0);
   });
 
   test('/login?feature=Passkey shows the passkey tile beside crypto and mail', async ({ page }) => {

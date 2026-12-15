@@ -228,11 +228,21 @@ async function newWallet(
  */
 async function offlineViewOn(page: Page): Promise<boolean> {
   if (followSwitch('walletOfflineView')) return true;
-  expect(await keptEntry(page)).toBeDefined();
-  expect(await keptDisplay(page)).toBeUndefined();
+  // A settled state first: the kept entry is written and the desk's data loaded (the total shows), after which the switch
+  // on would write the display copy; the copy stays absent over a few seconds.
+  await waitForKeptEntry(page);
+  await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 60_000 });
+  for (let check = 0; check < 5; check += 1) {
+    expect(await keptDisplay(page), 'no display copy beside the reload entry').toBeUndefined();
+    await page.waitForTimeout(1_000);
+  }
   await setWalletApiReachable(false, ENV);
   try {
     await page.reload();
+    // Settled: the restore could not reach wallet-api and, without an offline view, the login form shows (after
+    // RESTORE_CHECK_MS at most) and the loading circle is gone; only then the absence of the offline view counts.
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('Loading ...')).toHaveCount(0);
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByText(/^Last synchronized on/)).toHaveCount(0);
     expect(await keptDisplay(page)).toBeUndefined();
