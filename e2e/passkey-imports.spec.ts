@@ -6,6 +6,7 @@ import {
   SEND_DESTINATION,
   fulfillJson,
   openDesk,
+  openSettingsGroup,
   registerThroughGuidance,
 } from './helpers/passkey-wallet';
 
@@ -303,6 +304,7 @@ async function openWallet(page: Page, options: ImportRouteOptions = {}): Promise
 async function openImports(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
   const state = await openWallet(page, options);
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: 'Imported wallets' }).click();
   await expect(page.getByRole('heading', { name: 'Imported wallets' })).toBeVisible();
   return state;
@@ -372,6 +374,7 @@ test.describe('imported wallets (M-03 part B)', () => {
       hooks.__dfxSetOpenPasskey?.({ ...open, imports: undefined, slotCredentialId: undefined });
     });
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Imported wallets' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Sign in with your passkey again' })).toHaveText(
       'Sign in with your passkey again to open your imported wallets.',
@@ -559,6 +562,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     const state = await openWallet(page);
     state.list = 'fail';
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Imported wallets' }).click();
     await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.');
     await shot(page, 'passkey-imports-list-failed.png');

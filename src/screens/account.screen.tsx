@@ -94,7 +94,7 @@ export default function AccountScreen(): JSX.Element {
   const { user, isUserLoading, userAddresses } = useUserContext();
   const { getRef, getProfile } = useUser();
   const { width } = useWindowContext();
-  const { canClose, isEmbedded } = useAppHandlingContext();
+  const { isEmbedded } = useAppHandlingContext();
   const { isInitialized, setWallet } = useWalletContext();
   const { changeAddress } = useUserContext();
   // a pending staff session switches to no address before its hardware-key proof (no POST /v1/user/change)
@@ -330,7 +330,6 @@ export default function AccountScreen(): JSX.Element {
         : isEmbedded
           ? translate('screens/home', 'DFX')
           : translate('screens/home', 'Account');
-  const hasBackButton = (canClose && !isEmbedded) || showPdfModal || showRecommendationModal || !!confirmEditStep;
   const onBack = confirmEditStep
     ? () => setConfirmEditStep(undefined)
     : showPdfModal
@@ -340,7 +339,7 @@ export default function AccountScreen(): JSX.Element {
         : undefined;
   const image = 'https://dfx.swiss/images/app/berge.jpg';
 
-  useLayoutOptions({ title, backButton: hasBackButton, onBack });
+  useLayoutOptions({ title, backButton: true, onBack });
 
   const confirmEditStepMessages: Record<string, string> = {
     [KycStepName.PHONE_CHANGE]: translate('screens/home', 'Do you really want to change your phone number?'),

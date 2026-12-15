@@ -530,7 +530,7 @@ function ChatBubbleFileEmbed({ messageId, fileName, file }: ChatBubbleFileEmbedP
         >
           <PreviewEscape onClose={() => setShowPreview(false)} />
           <button
-            className="absolute top-3 right-3 text-white pointer-events-auto"
+            className="absolute top-3 left-3 text-white pointer-events-auto"
             aria-label={translate('general/actions', 'Close')}
             onClick={(e) => {
               e.stopPropagation();

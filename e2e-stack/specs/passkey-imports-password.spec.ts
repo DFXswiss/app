@@ -29,7 +29,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
 import {
   setPriceMockMode,
   setWalletApiReachable,
@@ -50,6 +50,7 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */
 async function openImportsSheet(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: /^Imported wallets/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Imported wallets' });
   await expect(sheet).toBeVisible();
@@ -65,6 +66,7 @@ async function closeSheet(sheet: Locator): Promise<void> {
 /** Settings › Sign out, then Log in with the passkey of the device: the wallet opens from this device. */
 async function signInAgain(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Log in' }).click();
@@ -234,6 +236,7 @@ test.describe('Imported wallets of a password account', () => {
 
     // A password change (with the passkey step-up) re-wraps the import; the open session opens it with the new key.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Change password' }).click();
     const change = page.getByRole('dialog', { name: 'Change password' });
     await change.getByLabel('Current password').fill(PASSWORD);

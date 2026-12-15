@@ -5,6 +5,7 @@
     "passkey-wallet.spec.ts",
     "passkey-wallet-states.spec.ts",
     "passkey-offline.spec.ts",
+    "passkey-pull-refresh.spec.ts",
     "wallet-entry.spec.ts",
     "passkey-imports.spec.ts"
   ],
@@ -459,6 +460,30 @@
       "description": "Total balance says syncing instead of a zero"
     },
     {
+      "id": "card-reload-running",
+      "source": "src/components/home/wallet/passkey-wallet-card.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-reload-button-reloading",
+      "description": "Installed app, switch walletPullToRefresh: the reload button beside Settings spins while the reload runs"
+    },
+    {
+      "id": "pull-pulling",
+      "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-pulling",
+      "description": "Installed app: a pull down at the top of the home, before the threshold"
+    },
+    {
+      "id": "pull-armed",
+      "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-armed",
+      "description": "Installed app: a pull past the threshold, Release to reload"
+    },
+    {
+      "id": "pull-reloading",
+      "source": "src/components/home/wallet/passkey-pull-indicator.tsx",
+      "baseline": "passkey-pull-refresh.spec.ts-passkey-pull-reloading",
+      "description": "Installed app: the reload of a pull runs"
+    },
+    {
       "id": "assets-syncing",
       "source": "src/components/home/wallet/passkey-asset-list.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-syncing",
@@ -613,6 +638,12 @@
       "source": "src/components/home/wallet/passkey-dfx-logo.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-start",
       "description": "DFX logo on the wallet card"
+    },
+    {
+      "id": "onchain-icon",
+      "source": "src/components/home/wallet/passkey-onchain-icon.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-expanded",
+      "description": "Small chain icon (switch walletOnchainIcon) beside the network of the receive address and the title of the wallet's own blockchain transactions"
     },
     {
       "id": "history-loading",
