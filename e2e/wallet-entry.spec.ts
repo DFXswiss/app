@@ -281,6 +281,31 @@ test.describe('/wallet passkey entry', () => {
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
   });
 
+  // The wallet page shows no app header: a sign-in card after the login card has its way back at the top left and
+  // returns to the login card in place (CONTRIBUTING.md, "Navigation: the way back"). Here the sign-in fails (the
+  // mocked wallet-api answers no login options), which shows the error card.
+  test('shows the way back at the top left of a sign-in card on /wallet and returns to the login card', async ({
+    page,
+  }) => {
+    await stubPasskeyPlatform(page);
+    await installRoutes(page);
+    await page.goto('/wallet?lang=en');
+
+    await page.getByRole('button', { name: 'Log in' }).click();
+    const card = page.getByRole('alert');
+    const back = page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back' });
+    await expect(card).toHaveText('Something went wrong. Your bitcoin is safe. Please try again.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(back).toBeVisible();
+    await expectWalletAddress(page);
+    await shoot(page, 'wallet-entry-sign-in-card-back.png', [back, card]);
+
+    await back.click();
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByTestId('passkey-flow-back')).toHaveCount(0);
+    await expectWalletAddress(page);
+  });
+
   test('opens the passkey form on /wallet also when a DFX session is already signed in', async ({ page }) => {
     await stubPasskeyPlatform(page);
     await plantAccountToken(page);

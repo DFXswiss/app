@@ -26,8 +26,7 @@ let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams,
-  // opened directly (the first page of the tab): the way back leads to the parent page
-  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState, key: 'default' }),
+  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState }),
 }));
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
