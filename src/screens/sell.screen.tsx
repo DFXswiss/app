@@ -301,11 +301,43 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   if (!selectedTargetAmount && previousTargetAmountRef.current) targetClearedByUserRef.current = true;
 
   const availableBalance = selectedAsset && findBalance(selectedAsset);
-  // On the wallet's page the wallet pays the amount itself, so an amount above its balance is not sent. The check leaves
-  // out the network fee, which only wallet-api knows when it prepares the payment: an amount that fits the balance but
-  // not with the fee is refused by wallet-api (InsufficientFunds, shown as walletError). Declared deviation from
-  // "Where the logic lives" (owner's order for app#2017), until wallet-api answers the amount a payment can send.
-  const walletAmountBlocked = wallet !== undefined && customAmountError !== undefined;
+  // An amount above the known balance, from the typed amount (else the quote's), so it never waits for a quote. Quote
+  // errors (minimum, maximum, KYC) go first, as before. The balance shows in the page's own amount format.
+  const spendAmount = enteredAmount ? Number(enteredAmount) : paymentInfo?.amount;
+  const knownBalance = selectedAsset && balanceOf(selectedAsset);
+  const balanceError: CustomAmountError | undefined =
+    selectedAsset &&
+    knownBalance !== undefined &&
+    spendAmount !== undefined &&
+    spendAmount > knownBalance &&
+    !customAmountError &&
+    !kycError
+      ? {
+          key: 'screens/payment',
+          defaultValue: 'Entered amount is higher than available balance of {{amount}} {{asset}}',
+          interpolation: { amount: Utils.formatAmountCrypto(knownBalance), asset: selectedAsset.name },
+          hideInfos: false,
+        }
+      : undefined;
+  const amountError = customAmountError ?? balanceError;
+  // Where a wallet pays the amount itself (the wallet's page, or /sell with a wallet that sends), an amount above its
+  // balance is not sent: the page blocks it with the balance message alone - no payment text, no quote error, no
+  // confirmation. On the deposit-address flow of /sell the customer may pay from any wallet, so there the message stays
+  // a hint next to the deposit address. The check leaves out the network fee, which only wallet-api knows when it
+  // prepares the payment: an amount that fits the balance but not with the fee is refused by wallet-api
+  // (InsufficientFunds, shown as walletError). Declared deviation from "Where the logic lives" (owner's order for
+  // app#2017), until wallet-api answers the amount a payment can send.
+  const walletPays = wallet !== undefined || canSendTransaction();
+  const overBalanceBlocked = walletPays && balanceError !== undefined;
+  const walletAmountBlocked = overBalanceBlocked || (wallet !== undefined && customAmountError !== undefined);
+  // A quote error is not shown while the balance message names the cause.
+  const quoteErrorMessage = overBalanceBlocked ? undefined : errorMessage;
+  // Read by the quote's answers, which arrive after the render that asked: is a quote above the paying wallet's balance?
+  const exceedsWalletBalance = useRef<(sell: Sell) => boolean>(() => false);
+  exceedsWalletBalance.current = (sell) => {
+    const balance = balanceOf(sell.asset);
+    return walletPays && balance !== undefined && sell.amount > balance;
+  };
 
   useEffect(() => {
     availableAssets && getBalances(availableAssets, selectedAddress?.address, selectedAddress?.chain).then(setBalances);
@@ -529,6 +561,32 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
 
     const generation = quoteGeneration.current;
     const data: SellPaymentInfo = { ...validatedData, externalTransactionId };
+    // The first (plain) quote: its amounts and rate stay when the exact price fails or is not asked for.
+    let plainQuote: Sell | undefined;
+
+    // Writes a quote's other side into the form, unless the customer emptied a field meanwhile.
+    function showQuote(info: Sell): boolean {
+      if (spendClearedByUserRef.current || targetClearedByUserRef.current) return false;
+      if (validatedData?.sideToUpdate === Side.SPEND) {
+        const nextAmount = info.amount.toString();
+        if (enteredAmountLiveRef.current !== nextAmount) {
+          isExactPriceWriteRef.current = true;
+          setVal('amount', nextAmount);
+        } else {
+          isExactPriceWriteRef.current = false;
+        }
+      } else {
+        const nextTarget = info.estimatedAmount.toString();
+        if (selectedTargetAmountLiveRef.current !== nextTarget) {
+          isExactPriceWriteRef.current = true;
+          setVal('targetAmount', nextTarget);
+        } else {
+          isExactPriceWriteRef.current = false;
+        }
+      }
+      setPaymentInfo(info);
+      return true;
+    }
 
     setIsLoading(validatedData.sideToUpdate);
     receiveFor(data)
@@ -536,38 +594,27 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (!isRunning || !sell || generation !== quoteGeneration.current) return;
         validateSell(sell);
         setPaymentInfo(sell);
+        plainQuote = sell;
+        // Above the paying wallet's balance the page is blocked anyway: no exact price is asked for, the plain quote
+        // shows as information.
+        if (exceedsWalletBalance.current(sell)) {
+          showQuote(sell);
+          return;
+        }
         return receiveFor({ ...data, exactPrice: true });
       })
       .then((info) => {
         if (!isRunning || !info) return;
-        if (spendClearedByUserRef.current || targetClearedByUserRef.current) return;
         if (generation !== quoteGeneration.current) return;
-        if (validatedData.sideToUpdate === Side.SPEND) {
-          const nextAmount = info.amount.toString();
-          if (enteredAmountLiveRef.current !== nextAmount) {
-            isExactPriceWriteRef.current = true;
-            setVal('amount', nextAmount);
-          } else {
-            isExactPriceWriteRef.current = false;
-          }
-        } else {
-          const nextTarget = info.estimatedAmount.toString();
-          if (selectedTargetAmountLiveRef.current !== nextTarget) {
-            isExactPriceWriteRef.current = true;
-            setVal('targetAmount', nextTarget);
-          } else {
-            isExactPriceWriteRef.current = false;
-          }
-        }
-        setPaymentInfo(info);
-        setIsQuoteFinal(true);
+        if (showQuote(info)) setIsQuoteFinal(true);
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
         if (error.statusCode === 400 && error.message === 'Ident data incomplete') {
           navigate('/profile');
         } else {
-          setPaymentInfo(undefined);
+          if (plainQuote) showQuote(plainQuote);
+          else setPaymentInfo(undefined);
           setIsQuoteFinal(false);
           const kycErrorFromMessage = getKycErrorFromMessage(error.message);
           if (error.statusCode === 401) {
@@ -588,12 +635,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       isRunning = false;
     };
   }, [useDebounce(validatedData, 500), retryToken]);
-
-  // The balances can arrive after the quote (the passkey wallet asks wallet-api for its own): check the shown quote
-  // against them again, so an amount above the balance is caught whichever answer came first.
-  useEffect(() => {
-    if (paymentInfo) validateSell(paymentInfo);
-  }, [balances]);
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
@@ -641,21 +682,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         setKycError(sell.error);
         return;
     }
-
-    // balance check
-    const balance = findBalance(sell.asset) ?? 0;
-    if (balances && sell.amount > Number(balance)) {
-      setCustomAmountError({
-        key: 'screens/payment',
-        defaultValue: 'Entered amount is higher than available balance of {{amount}} {{asset}}',
-        interpolation: {
-          amount: balance,
-          asset: sell.asset.name,
-        },
-        hideInfos: false,
-      });
-      return;
-    }
+    // The balance is checked on every render (balanceError), whichever of quote and balance came first.
   }
 
   function validateData({
@@ -678,6 +705,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
 
   function findBalance(asset: Asset): number | undefined {
     return balances?.find((b) => b.asset.id === asset.id)?.amount;
+  }
+
+  // The balance an amount is checked against once the balances are known: an asset they leave out has none.
+  function balanceOf(asset: Asset): number | undefined {
+    return balances ? (findBalance(asset) ?? 0) : undefined;
   }
 
   function findBalanceString(asset: Asset): string {
@@ -890,7 +922,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const hasVisibleQuoteDisclosure =
     paymentInfo != null &&
     !kycError &&
-    !errorMessage &&
+    !quoteErrorMessage &&
     !customAmountError?.hideInfos &&
     !(selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private'));
 
@@ -1001,15 +1033,10 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                               TransactionError.BANK_TRANSACTION_MISSING,
                               TransactionError.BANK_TRANSACTION_OR_VIDEO_MISSING,
                             ].includes(kycError)) ||
-                          customAmountError != null
+                          amountError != null
                         }
                         forceErrorMessage={
-                          customAmountError &&
-                          translate(
-                            customAmountError.key,
-                            customAmountError.defaultValue,
-                            customAmountError.interpolation,
-                          )
+                          amountError && translate(amountError.key, amountError.defaultValue, amountError.interpolation)
                         }
                         loading={isLoading === Side.SPEND}
                         disabled={isLoading === Side.SPEND}
@@ -1119,8 +1146,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                     />
                   )}
 
-                  {errorMessage && (
-                    <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
+                  {quoteErrorMessage && (
+                    <QuoteRequestError
+                      message={quoteErrorMessage}
+                      onRetry={() => setRetryToken((token) => token + 1)}
+                    />
                   )}
 
                   {walletError && (
@@ -1131,7 +1161,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
 
                   {paymentInfo &&
                     !kycError &&
-                    !errorMessage &&
+                    !quoteErrorMessage &&
                     !customAmountError?.hideInfos &&
                     (selectedAsset?.category === AssetCategory.PRIVATE && !flags?.includes('private') ? (
                       <PrivateAssetHint asset={selectedAsset} />
@@ -1139,7 +1169,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                       <>
                         {!walletDesign && quoteDisclosure}
 
-                        {wallet ? (
+                        {overBalanceBlocked ? null : wallet ? (
                           <p className="w-full text-left text-dfxBlue-800" data-testid="wallet-sell-info">
                             {getWalletPaymentInfoString(paymentInfo, selectedBankAccount)}
                           </p>
