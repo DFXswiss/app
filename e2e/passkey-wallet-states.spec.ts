@@ -761,6 +761,9 @@ const LINK_STATES: Record<BusinessState['history'], string> = {
   empty: 'active',
 };
 
+// The removed hints about the link of the DFX account above the history (none in any link state).
+const LINK_HINT = /DFX account is (not )?linked|link to your DFX account/i;
+
 const REFUSAL_STATUS: Record<string, number> = {
   TransactionDropped: 409,
   PricesNotSynced: 503,
@@ -1052,7 +1055,7 @@ async function openBusinessEntry(page: Page, name: RegExp, heading: string): Pro
 }
 
 test.describe('Passkey business history', () => {
-  // The business history shots are about the history, its link notice, the exports and the entry pages, not the
+  // The business history shots are about the history, the exports and the entry pages, not the
   // portfolio above them: they keep the balance-chart desk of the switch walletPortfolio off (switched
   // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
   // off), so the history stays inside the 844 px of the phone shot.
@@ -1073,46 +1076,25 @@ test.describe('Passkey business history', () => {
     await shot(page, 'passkey-business-history.png');
   });
 
-  test('shows the chain transactions only while the DFX account was never linked, with when it is linked', async ({
+  test('shows the chain transactions only while the DFX account was never linked, without a hint about the link', async ({
     page,
   }) => {
     await openWithBusinessHistory(page, 'chain-only');
-    await expect(
-      page.getByText('Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.', {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(page.getByText(/^Your DFX account is linked the next time you sign in to DFX/)).toBeVisible();
+    await expect(page.getByText('Received', { exact: true })).toBeVisible();
+    await expect(page.getByText(LINK_HINT)).toHaveCount(0);
     // The grant belongs to the DFX login: no button and no consent screen on the history. (The second export button
     // names the DFX account too, so the check looks for a link or grant button.)
     await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(page.getByText('Received', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-history-chain-only.png');
   });
 
-  test('shows a removed link of the DFX account without offering a new one', async ({ page }) => {
-    await openWithBusinessHistory(page, 'revoked');
-    await expect(
-      page.getByText('The link to your DFX account was removed. Only the transactions of this wallet are shown.', {
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
-    await expect(page.getByText('Received', { exact: true })).toBeVisible();
-    await shot(page, 'passkey-business-link-revoked.png');
-  });
-
-  for (const [history, notice] of [
-    ['revoking', 'The link to your DFX account is being removed. Only the transactions of this wallet are shown.'],
-    ['refused', 'DFX did not accept the link to your DFX account. Only the transactions of this wallet are shown.'],
-  ] as const) {
-    test(`shows the ${history} link of the DFX account without offering a new one`, async ({ page }) => {
+  for (const history of ['linked', 'revoking', 'revoked', 'refused'] as const) {
+    test(`shows no hint about the link of the DFX account while the link is ${history}`, async ({ page }) => {
       await openWithBusinessHistory(page, history);
-      await expect(page.getByText(notice, { exact: true })).toBeVisible();
-      await expect(page.getByText(/^Your DFX account is linked the next time/)).toHaveCount(0);
-      await expect(page.getByText('Received', { exact: true })).toBeVisible();
-      await shot(page, `passkey-business-link-${history}.png`);
+      // A linked history shows the DFX account's swap first; the others only the wallet's own chain transactions.
+      await expect(page.getByText(history === 'linked' ? 'Swapped' : 'Received', { exact: true })).toBeVisible();
+      await expect(page.getByText(LINK_HINT)).toHaveCount(0);
     });
   }
 
