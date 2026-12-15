@@ -21,10 +21,13 @@
  * (`bitcoin_prepared_payment`), its outbox (`btc_outgoing_transaction`) and the chain. The row «Network fee paid so far»
  * of the review is asserted nowhere here (its future is open in another pull request).
  *
- * Not covered here (docs/test-architecture.md): a payment too small to cancel (422 CancelNotAffordable; wallet-api's
- * replacement pays at least Fast for its size and more than the payment's fee, a payment pays no more fee than its
- * amount, and «Check the payment» first prepares at Fast, so no payment the review can prepare leaves less than the dust
- * limit after its cancellation while Fast is 3 sat/vB or more, which wallet-api's regtest fallback is), a payment that
+ * Not covered here (docs/test-architecture.md): a payment too small to cancel (422 CancelNotAffordable). wallet-api's
+ * replacement pays at least Fast for its size and more than the payment's fee, so a payment sent below Fast (Normal,
+ * preselected while walletUltraFee is off, or chosen by hand while it is on) can leave a refund under the dust limit:
+ * for example Send everything of 560 sats at 2 sat/vB, then Cancel payment at 3 sat/vB. Reaching it needs a balance
+ * inside a window of (Fast − Normal) × the replacement's size above the dust limit; both rates are wallet-api's at run
+ * time (its fallback rates or the regtest node's estimates) and may leave no window, and the harness has no control of
+ * fee estimates that would fix them (DFXswiss/app#2107). A payment that
  * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
  * the payment cancellable, which such a payment is not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
  * broadcaster back, DFXswiss/app#2107), a Cancel payment on a page that still offers it while another device's cancellation is being sent

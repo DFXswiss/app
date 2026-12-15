@@ -131,8 +131,10 @@ export async function expectNoBtcAmount(page: Page, destination: string): Promis
 /**
  * For a case of a password account (a passkey without PRF), the switch `passwordWallet` of the app and the feature
  * `passwordWallet` of wallet-api: while both are on the case goes on (true). While either is off a passkey without PRF
- * holds no wallet: the registration ends with the app's refusal and no password step, and where wallet-api's feature is
- * off its seed route refuses (403 WalletFeatureDisabled). Returns false then (the case ends).
+ * holds no wallet. The app's switch off: the registration ends with the app's refusal and no password step. Only
+ * wallet-api's feature off: wallet-api refuses the registration with seedProtection 'password' (POST
+ * /v1/wallet/register/finish, 403 WalletFeatureDisabled) and no wallet is created. Where wallet-api's feature is off its
+ * seed route refuses as well (GET /v1/wallet/seed, 403 WalletFeatureDisabled). Returns false then (the case ends).
  */
 export async function passwordWalletOn(page: Page, name: string): Promise<boolean> {
   const appOn = followAppSwitch('passwordWallet');
@@ -146,13 +148,44 @@ export async function passwordWalletOn(page: Page, name: string): Promise<boolea
   await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(name);
-  await page.getByRole('button', { name: 'Create wallet' }).click();
-  // The app's own refusal while its switch is off; while only wallet-api's feature is off, the refusal of the seed
-  // route in the app's words, whatever they are.
   const refusal = page.getByRole('alert');
-  if (appOn) await expect(refusal).toBeVisible({ timeout: 30_000 });
-  else await expect(refusal).toHaveText('This passkey cannot hold a wallet on this device.', { timeout: 30_000 });
-  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+  const passwordStep = page.getByRole('heading', { name: 'Set your wallet password' });
+  if (!appOn) {
+    // The app's own refusal: a passkey without PRF holds no wallet, and there is no password step.
+    await page.getByRole('button', { name: 'Create wallet' }).click();
+    await expect(refusal).toHaveText('This passkey cannot hold a wallet on this device.', { timeout: 30_000 });
+    await expect(passwordStep).toHaveCount(0);
+    return false;
+  }
+  // Only wallet-api's feature off: the app registers the passkey with seedProtection 'password' (POST
+  // /v1/wallet/register/finish), which wallet-api refuses with 403 WalletFeatureDisabled; the app never asks the seed
+  // route here. Whether the password is asked before that refusal is the app's order; the case answers it if asked.
+  const finish = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/wallet/register/finish'),
+    { timeout: 90_000 },
+  );
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(passwordStep.or(refusal)).toBeVisible({ timeout: 30_000 });
+  if (await passwordStep.isVisible()) {
+    await page.getByLabel('Password', { exact: true }).fill(WALLET_PASSWORD);
+    await page.getByLabel('Confirm password').fill(WALLET_PASSWORD);
+    await page.getByRole('button', { name: 'Set password' }).click();
+  }
+  const answer = await finish;
+  let code: unknown;
+  try {
+    code = ((await answer.json()) as { code?: unknown }).code;
+  } catch {
+    code = undefined;
+  }
+  expect({ status: answer.status(), code }, 'POST /v1/wallet/register/finish').toEqual({
+    status: 403,
+    code: 'WalletFeatureDisabled',
+  });
+  // No wallet: the app shows the refusal and never reaches the desk.
+  await expect(refusal).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   return false;
 }
 

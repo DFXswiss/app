@@ -1419,8 +1419,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `WalletFeatureDisabled` and no value shows; `customFeeRate`: wallet-api answers as before the feature, so the Custom field
   names no bounds, the prepare answer carries no `feeRateLimits`, and a custom rate is prepared at that rate;
   `bitcoinCancel`: the cancel route refuses with 403 `WalletFeatureDisabled` and
-  the page offers no Cancel payment; `passwordWallet`: the seed route refuses with 403 `WalletFeatureDisabled` and there
-  is no password step). The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
+  the page offers no Cancel payment; `passwordWallet`: wallet-api refuses the registration with seedProtection
+  `password` (POST /v1/wallet/register/finish, 403 `WalletFeatureDisabled`), no wallet is created, and its seed route
+  refuses as well). The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
   run time; a run proves only the branch of the position it met.
   `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
   the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
@@ -1453,9 +1454,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
   itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
   `src/__tests__/passkey-cancel-payment.test.tsx`), 422 `CancelNotAffordable` (wallet-api's replacement pays at least Fast for its size
-  and more than the payment's fee, a payment pays no more fee than its amount, and «Check the payment» first prepares
-  at Fast, so no payment the review can prepare leaves less than the dust limit after its cancellation while Fast is
-  3 sat/vB or more, which is wallet-api's regtest fallback), 409 `PaymentHasDescendants` (the transaction page offers
+  and more than the payment's fee, so a payment sent below Fast, at Normal, which is preselected while `walletUltraFee`
+  is off and can be chosen by hand while it is on, can leave a refund under the dust limit, for example Send everything
+  of 560 sats at 2 sat/vB and its cancellation at 3 sat/vB; reaching it needs a balance inside a window of
+  (Fast − Normal) × the replacement's size above the dust limit, both rates are wallet-api's at run time and may leave
+  no window, and the harness has no control of fee estimates that would fix them, DFXswiss/app#2107), 409 `PaymentHasDescendants` (the transaction page offers
   Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
   `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
   whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these
