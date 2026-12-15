@@ -1848,6 +1848,13 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   too, names the account), and the settings of such an account show "Change password" through
   `POST /v1/wallet/email/password` and Sign out, without the passkey status, "Use another passkey" and Block passkey.
   The device keeps neither the address nor the password.
+- Where the wallet asks for the passkey to confirm something (a payment, a sell, a cancellation, any signing, or the
+  opening of the app), an e-mail account has none: `WalletApiAuth.transactionConfirmation` and `deviceConfirmation`
+  of `@dfx.swiss/wallet` answer `credential-required` for it. Such a step asks an e-mail account for its password
+  instead and checks it on the device with `PasswordWallet.slotKeyFromPassword(password)`; a wrong password signs
+  nothing, releases the prepared payment and says so. Neither the confirmation of every payment (DFXswiss/app#2035)
+  nor the passkey on every opening (DFXswiss/app#2033) is on `develop` yet; whichever of them and this change merges
+  later carries the e-mail case.
 - Before the config is in, when it fails or does not name the feature, and while the feature or the app's
   `passwordWallet` is off: nothing of it shows, the wallet client builds no e-mail account and no request goes to the
   e-mail routes.
