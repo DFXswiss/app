@@ -8,10 +8,16 @@ import {
 import { useEffect, useRef, type JSX } from 'react';
 import { HardwareKeyIllustration } from 'src/components/hardware-key/hardware-key-illustration';
 import { useSettingsContext } from 'src/contexts/settings.context';
-import { HardwareKeyAdd, useHardwareKeyAdd } from 'src/hooks/hardware-key-add.hook';
+import { HardwareKeyAdd, HardwareKeyAddStep, useHardwareKeyAdd } from 'src/hooks/hardware-key-add.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
 
 const NS = 'screens/hardware-key';
+
+// The screens on which the hint of an outdated helper ("... so this step uses your browser") is true: the button of the
+// WebAuthn registration, a cancelled touch and an error of that touch. Not 'unsupported' (its own text names the setup),
+// not 'session-expired', not the busy screens ('touch', 'working') and not 'added'; a new probe ("Try again", "Check
+// again") clears the flag.
+const HELPER_OUTDATED_STEPS: HardwareKeyAddStep[] = ['start', 'cancelled', 'error'];
 
 interface StepContent {
   title: string;
@@ -64,6 +70,14 @@ export default function HardwareKeyAddScreen(): JSX.Element {
       </h2>
       <p className="text-base text-dfxBlue-800">{content.text}</p>
       {content.details && <p className="text-sm text-dfxGray-800">{content.details}</p>}
+      {add.helperOutdated && HELPER_OUTDATED_STEPS.includes(add.step) && (
+        <p className="text-sm text-dfxGray-800" data-testid="hardware-key-helper-outdated">
+          {translate(
+            NS,
+            'Your DFX YubiKey app is outdated and cannot register your YubiKey, so this step uses your browser. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person.',
+          )}
+        </p>
+      )}
       {content.busy && <StyledLoadingSpinner size={SpinnerSize.MD} />}
       {content.primary && (
         <StyledButton label={content.primary.label} onClick={content.primary.onClick} width={StyledButtonWidth.FULL} />
@@ -156,9 +170,15 @@ function useStepContent(add: HardwareKeyAdd): StepContent | undefined {
     case 'unsupported':
       return {
         title: t('This browser cannot use your YubiKey'),
-        text: t(
-          'Neither the DFX YubiKey app nor this browser can add your YubiKey. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
-        ),
+        // an outdated helper: the text names both ways out (this screen shows no hint below it), and the page does not
+        // check again by itself
+        text: add.helperOutdated
+          ? t(
+              'Neither this browser nor the DFX YubiKey app on this computer can register your YubiKey. Set up the DFX YubiKey app again on this computer with setup-yubikey-ssh.sh --person, or use a current version of Chrome, Edge, Firefox or Safari. Then press "Check again".',
+            )
+          : t(
+              'Neither the DFX YubiKey app nor this browser can add your YubiKey. Start the DFX YubiKey app, or use a current version of Chrome, Edge, Firefox or Safari. This page checks again by itself.',
+            ),
         primary: { label: t('Check again'), onClick: add.retry },
       };
 

@@ -468,13 +468,19 @@ describe('Passkey wallet dialogs', () => {
 
     it('asks the password of a password wallet before the words and does not keep it', () => {
       const props = sheetProps();
-      const view = render(<PasskeyWordsSheet {...props} askPassword words={['one']} />);
+      const view = render(<PasskeyWordsSheet {...props} askPassword accountId="acc-3" words={['one']} />);
       expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
         'Next, enter the password of this wallet. The words then appear on this screen.',
       );
       const field = screen.getByLabelText('Password');
       expect(field).toHaveAttribute('type', 'password');
       expect(field).toHaveAttribute('autocomplete', 'current-password');
+      // The password manager saves the password under this wallet, never under another login of this origin.
+      const username = screen.getByTestId('passkey-password-username') as HTMLInputElement;
+      expect(username).toHaveAttribute('autocomplete', 'username');
+      expect(username).toHaveValue('DFX Wallet acc-3');
+      expect(username.readOnly).toBe(true);
+      expect(username.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
       // Every warning confirmed, but no password yet.
       expect(revealButton()).toBeDisabled();
