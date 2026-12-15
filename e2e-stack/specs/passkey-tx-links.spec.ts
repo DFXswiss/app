@@ -49,6 +49,7 @@ import {
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
+import { expectWalletApiSideOff } from './fixtures/switch-off';
 import {
   waitFor,
   waitForChainTip,
@@ -98,8 +99,12 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
   test('a received payment opens by its opaque history id, and its old txid link opens the wallet home', async ({
     page,
   }) => {
-    // The page the history opens: the merged entry while walletBusinessHistory is on, the Bitcoin page while it is off.
-    const merged = followSwitch('walletBusinessHistory');
+    // The page the history opens: the merged entry while the app switch walletBusinessHistory and the pair's wallet-api
+    // feature dfxHistory (read here) are on, the Bitcoin page while either is off.
+    const appMerged = followSwitch('walletBusinessHistory');
+    const merged = followWalletApiFeature(await walletApiFeatures(ENV), 'dfxHistory') && appMerged;
+    // Without the merged history, wallet-api refuses its routes where its feature is off (403 WalletFeatureDisabled).
+    if (!merged) await expectWalletApiSideOff('walletBusinessHistory', ENV);
     const title = merged ? 'Received' : 'Received Bitcoin';
     // Opaque links while the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds are on; otherwise the payment
     // opens under its txid, which the case then proves (the off position of walletOpaqueTxIds).

@@ -38,7 +38,7 @@
 import { readFile } from 'fs/promises';
 import type { Download, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { followSwitch } from './fixtures/feature-switches';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import {
   backToDesk,
@@ -50,7 +50,13 @@ import {
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
-import { setPriceMockMode, setWalletApiReachable, waitForChainTip, waitForSyncJobSuccess } from './fixtures/wallet-api';
+import {
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitForChainTip,
+  waitForSyncJobSuccess,
+  walletApiFeatures,
+} from './fixtures/wallet-api';
 
 // The removed hints about the link of the DFX account above the history (none in any link state).
 const LINK_HINT = /DFX account is (not )?linked|link to your DFX account/i;
@@ -95,7 +101,9 @@ async function walletWithPayment(page: Page, name: string): Promise<{ txid: stri
  * function (which waits for its pending parts, test.fixme).
  */
 async function businessHistoryOn(page: Page): Promise<boolean> {
-  if (followSwitch('walletBusinessHistory')) return true;
+  // The merged history needs the app switch and the loc app's wallet-api feature dfxHistory, read at runtime.
+  const app = followSwitch('walletBusinessHistory');
+  if (app && followWalletApiFeature(await walletApiFeatures(), 'dfxHistory')) return true;
   const requests = recordRequests(page, ['/v1/wallet/history', '/v1/wallet/dfx-link']);
   await installPrfAuthenticator(page);
   await openWallet(page);
@@ -116,7 +124,8 @@ async function businessHistoryOn(page: Page): Promise<boolean> {
   await expect(page.getByText(txid, { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download receipt (PDF)', exact: true })).toHaveCount(0);
-  expect(requests, 'requests for the merged history').toEqual([]);
+  // With the app switch on the page asks for the merged history and wallet-api refuses it; with it off it asks nothing.
+  if (!app) expect(requests, 'requests for the merged history').toEqual([]);
   await expectWalletApiSideOff('walletBusinessHistory', 'loc');
   return false;
 }

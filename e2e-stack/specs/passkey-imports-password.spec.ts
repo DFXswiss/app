@@ -29,6 +29,7 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { randomMnemonic, regtestReceiveAddress } from './fixtures/bip84';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { expectPasswordAccountRefused, recordPasswordAnswers } from './fixtures/further-wallets';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -177,6 +178,7 @@ test.describe('Imported wallets of a password account', () => {
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
     const seedRequests = recordRequests(page, ['/v1/wallet/seed']);
+    const passwordAnswers = recordPasswordAnswers(page);
     const origin = await ensureLocalBuildPage(ENV);
     await openWalletAt(page, origin);
 
@@ -196,6 +198,12 @@ test.describe('Imported wallets of a password account', () => {
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
       expect(seedRequests, 'requests to the seed route').toEqual([]);
       await expectWalletApiSideOff('passwordWallet', ENV);
+      return;
+    }
+    // The app offers the password wallet; the pair's wallet-api feature passwordWallet, read here, decides whether a
+    // password account can be made: off, wallet-api refuses it.
+    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet')) {
+      await expectPasswordAccountRefused(page, passwordAnswers, ENV, PASSWORD);
       return;
     }
     await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });

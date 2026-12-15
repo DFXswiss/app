@@ -33,6 +33,7 @@
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { expectPasswordAccountRefused, recordPasswordAnswers } from './fixtures/further-wallets';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -99,6 +100,7 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
       await allowHostedNames(page);
       const valueRequests = recordRequests(page, ['/v1/wallet/prices/btc/value']);
       const seedRequests = recordRequests(page, ['/v1/wallet/seed']);
+      const passwordAnswers = recordPasswordAnswers(page);
       const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
       await openWalletAt(page, await ensureLocalBuildPage(ENV));
       if (kind === 'prf') {
@@ -118,6 +120,16 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
         await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
         expect(seedRequests, 'requests to the seed route').toEqual([]);
         await expectWalletApiSideOff('passwordWallet', ENV);
+        return;
+      } else if (!followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet')) {
+        // The app offers the password wallet, the pair's wallet-api has its feature passwordWallet off: no password
+        // account.
+        await page.getByRole('button', { name: 'Log in' }).click();
+        await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+        await page.getByRole('button', { name: 'Create a new wallet' }).click();
+        await page.getByLabel('Wallet name').fill('E2E bound fiat values password');
+        await page.getByRole('button', { name: 'Create wallet' }).click();
+        await expectPasswordAccountRefused(page, passwordAnswers, ENV, PASSWORD);
         return;
       } else {
         await registerPasswordWallet(page, 'E2E bound fiat values password', PASSWORD);

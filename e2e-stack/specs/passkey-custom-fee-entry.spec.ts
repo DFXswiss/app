@@ -132,6 +132,14 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate');
       return;
     }
+    // The case reads wallet-api's bounds of a custom rate from the review, which wallet-api names only with its feature
+    // customFeeRate (read here in the pair). Off: the field exists, the review names no bounds, and the case ends.
+    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate')) {
+      await review.getByRole('button', { name: 'Custom', exact: true }).click();
+      await expect(review.getByLabel('Fee rate (sat/vB)')).toBeVisible();
+      await expect(review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/)).toHaveCount(0);
+      return;
+    }
     // The payment that opened the review is prepared at the preselected rate: Fast with walletUltraFee, else Normal.
     const preselectedText =
       (await review

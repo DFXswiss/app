@@ -84,8 +84,14 @@ test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
  * Whether the harness builds keep wallet names and the display currency on wallet-api: the switch walletDataCentral in
  * the set of the run (fixtures/feature-switches.ts), recorded on the running case.
  */
-function dataCentral(): boolean {
-  return followSwitch('walletDataCentral');
+async function dataCentral(): Promise<{ on: boolean; app: boolean }> {
+  // The data lies on wallet-api only while the pair's wallet-api has its features walletNames and walletSettings on
+  // (read here); without them the app keeps the name and the currency on the device as before.
+  const app = followSwitch('walletDataCentral');
+  const features = await walletApiFeatures(ENV);
+  const names = followWalletApiFeature(features, 'walletNames');
+  const settings = followWalletApiFeature(features, 'walletSettings');
+  return { on: app && names && settings, app };
 }
 
 /** The name wallet-api stores for one wallet (`account_wallet.name`, feature walletNames). */
@@ -198,7 +204,7 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(stored).toMatchObject({ kind: 'address', blockchain: 'BitcoinRegtest', descriptor: null });
     expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
-    if (dataCentral()) {
+    if ((await dataCentral()).on) {
       expect(await storedName(stored.id)).toBe('Savings watch');
       expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
     } else {
@@ -411,12 +417,15 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       () => accountWallets(walletAccountId),
       (r) => r.length === 1,
     );
-    // Switch walletDataCentral off: the name stays on the device, keyed by the wallet id, wallet-api stores none and no
-    // request goes to the name route.
-    if (!dataCentral()) {
+    // Switch walletDataCentral or wallet-api's features off: the name stays on the device, keyed by the wallet id, and
+    // wallet-api stores none; with the app switch off no request goes to the name route.
+    const central = await dataCentral();
+    if (!central.on) {
       expect(await storedName(stored.id)).toBeNull();
       expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Till' });
-      expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
+      if (!central.app) {
+        expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
+      }
       return;
     }
     await waitFor(
@@ -461,16 +470,19 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // The currency is a setting of the desk: the case needs no further wallet (newWallet records walletManagement).
     const { walletAccountId, sent } = await newWallet(page, 'E2E wallets currency');
     expect(await storedCurrency(walletAccountId)).toBeUndefined();
-    // Switch walletDataCentral off: the choice stays on the device, no request goes to the settings route, and
-    // wallet-api stores no currency.
-    if (!dataCentral()) {
+    // Switch walletDataCentral or wallet-api's features off: the choice stays on the device and wallet-api stores no
+    // currency; with the app switch off no request goes to the settings route.
+    const central = await dataCentral();
+    if (!central.on) {
       await page.getByRole('button', { name: 'Settings' }).click();
       const choice = page.getByRole('group', { name: 'Currency' });
       await choice.getByRole('button', { name: 'EUR', exact: true }).click();
       await expect(choice.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await page.keyboard.press('Escape');
       expect((await deviceWalletData(page)).currency).not.toBeNull();
-      expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/settings/.test(request))).toEqual([]);
+      if (!central.app) {
+        expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/settings/.test(request))).toEqual([]);
+      }
       expect(await storedCurrency(walletAccountId)).toBeUndefined();
       return;
     }

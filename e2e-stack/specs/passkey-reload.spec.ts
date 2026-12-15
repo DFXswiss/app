@@ -56,6 +56,7 @@ import {
   setWalletApiReachable,
   waitFor,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
@@ -154,10 +155,12 @@ function recordReloadSecrets(page: Page): { status: number; secret?: string }[] 
 
 /**
  * Registers a new PRF wallet on the build of ENV and returns its origin, its account and its receive address. `on` is
- * the position of the switch walletReload in the set of the run (fixtures/feature-switches.ts); while it is off this
- * proves before it returns that a reload keeps nothing: the app asks wallet-api for no reload secret, the browser keeps
- * no entry and no display copy, a reload shows the login form, and wallet-api refuses the secret where its own switch
- * is off. A case goes on with the function only while `on` is true.
+ * true while the switch walletReload in the set of the run (fixtures/feature-switches.ts) and the pair's wallet-api
+ * feature sessionReloadSecret (read at runtime) are on. While the switch is off this proves before it returns that a
+ * reload keeps nothing: the app asks wallet-api for no reload secret, the browser keeps no entry and no display copy, a
+ * reload shows the login form, and wallet-api refuses the secret where its own feature is off. While only wallet-api's
+ * feature is off, it proves that wallet-api refuses the secret the app asks for and that a reload shows the login form.
+ * A case goes on with the function only while `on` is true.
  */
 async function newWallet(
   page: Page,
@@ -177,8 +180,9 @@ async function newWallet(
   );
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
-  const on = followSwitch('walletReload');
-  if (!on) {
+  const app = followSwitch('walletReload');
+  const secret = followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret');
+  if (!app) {
     expect(secrets, 'reload secrets the page asked for').toEqual([]);
     expect(await keptEntry(page)).toBeUndefined();
     expect(await keptDisplay(page)).toBeUndefined();
@@ -188,8 +192,18 @@ async function newWallet(
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(secrets).toEqual([]);
     await expectWalletApiSideOff('walletReload', ENV);
+  } else if (!secret) {
+    // The app keeps the wallet for a reload, the pair's wallet-api has its feature sessionReloadSecret off: it refuses
+    // the secret (403), so the words of the PRF wallet are kept nowhere and a reload shows the login form.
+    await expect.poll(() => secrets.map((answer) => answer.status), { timeout: 30_000 }).toContain(403);
+    expect(secrets.filter((answer) => answer.status === 200)).toEqual([]);
+    expect(await keptDisplay(page)).toBeUndefined();
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await expectWalletApiSideOff('walletReload', ENV);
   }
-  return { origin, accountId: account!.wallet_account_id, address, on };
+  return { origin, accountId: account!.wallet_account_id, address, on: app && secret };
 }
 
 /**
