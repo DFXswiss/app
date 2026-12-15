@@ -1824,8 +1824,10 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
    `walletPasskeyPerTransaction`, `passkey-transaction-gate.ts`) is the same passkey ceremony for a password account as
    for a PRF account: a password account does not enter its password for it while the wallet is open. This differs from
    item 2 ("Where a PRF account confirms with its passkey, a password account enters its password") for this
-   confirmation only; the ceremony opens no secret, asks no PRF output, and a password account's texts name its passkey
-   because the passkey is the factor here.
+   confirmation only; the ceremony opens no secret and uses no PRF output (any PRF output an authenticator returns is
+   wiped at once and never sent), and a password account's texts name its passkey because the passkey is the factor
+   here.
+
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see

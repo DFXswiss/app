@@ -8,10 +8,12 @@
  * asked for its password while it is open.
  *
  * The cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"): its `dev` environment has
- * `transactionPasskeyConfirmation`, `bitcoinCancel` and `passwordWallet` on. The switch matrix case runs the STG build
- * against wallet-api in STG, whose `stg` environment has `transactionPasskeyConfirmation` off: the app then confirms
- * with a ceremony of the device alone. The first case checks the positions of the two wallet-apis before any screen.
+ * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"); they need its `transactionPasskeyConfirmation`
+ * (and `bitcoinCancel`, `passwordWallet` where they use them) on. The pair app on / wallet-api off runs the STG build
+ * against wallet-api in STG and needs that switch off there: the app then confirms with a ceremony of the device alone.
+ * Every case reads the switches of its wallet-api (GET /v1/wallet/config) and follows the state it finds: it is skipped,
+ * with the reason, where its wallet-api has a switch in the other position, so a one-line switch change in wallet-api
+ * never needs a change here.
  *
  * A ceremony is cancelled with the virtual authenticator's user verification off (the browser refuses it, as a person who
  * closes the passkey prompt), and it fails on wallet-api's side with the authenticator's answer that clears the
@@ -28,8 +30,13 @@
  * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
  * its challenges (`passkey_challenge`) and the chain.
  *
- * Not covered here: the app with its switch off (no build of the harness has it off; the unit tests cover both
- * positions: src/__tests__/wallet-client.test.ts), and a speed-up, which does not exist yet.
+ * The switch matrix: app on / wallet-api on is every DEV case; app on / wallet-api off is the STG case. With the app's
+ * switch off the app sends what it sent before this feature: a signed submit without `confirmation` and no begin. Against
+ * wallet-api on, that submit is refused and nothing is queued (the case "refuses a submit without a confirmation" sends
+ * exactly that body); against wallet-api off, it is the submit every payment spec of the harness made before this
+ * feature. No build of the harness has the app's switch off (every build uses test.json, and this app has no runtime
+ * switch-off), so the app's side of those two rows is covered by the unit tests (src/__tests__/wallet-client.test.ts:
+ * no gate and no request while the switch is off). Not covered here: a speed-up, which does not exist yet.
  */
 
 import type { Browser, Page, Request, Route } from '@playwright/test';
@@ -226,12 +233,9 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
     await cleanupCreatedData();
   });
 
-  test('the switches: wallet-api in DEV checks the confirmation, wallet-api in STG does not, the app confirms', async () => {
+  test('the switches: the app builds of the harness confirm every transaction', async () => {
+    // The test switch set has every switch on (src/__tests__/feature-flags.test.ts); this spec needs this one.
     expect(testSwitch('walletPasskeyPerTransaction')).toBe(true);
-    const dev = await walletApiGet('/v1/wallet/config', ENV);
-    expect((dev.body as { features?: Record<string, boolean> }).features?.transactionPasskeyConfirmation).toBe(true);
-    expect((dev.body as { features?: Record<string, boolean> }).features?.bitcoinCancel).toBe(true);
-    expect((dev.body as { features?: Record<string, boolean> }).features?.passwordWallet).toBe(true);
   });
 
   for (const kind of KINDS) {
@@ -239,6 +243,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(360_000);
+      await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm send ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
@@ -265,6 +270,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(420_000);
+      await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm refused ${kind}`);
       const destination = await receiverAddress();
 
@@ -303,6 +309,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(480_000);
+      await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm forged ${kind}`);
       const destination = await receiverAddress();
 
@@ -353,6 +360,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
     test(`${kind}: a submit with the confirmation of another account is refused`, async ({ page, browser }) => {
       test.setTimeout(600_000);
+      await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm account ${kind}`);
       const destination = await receiverAddress();
       const otherConfirmation = await confirmationOfAnotherAccount(browser, destination);
@@ -368,6 +376,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(420_000);
+      await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm retry ${kind}`);
       const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
@@ -424,6 +433,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(480_000);
+      await needDevFeatures(kind, 'bitcoinCancel');
       const wallet = await fundedWallet(page, kind, `E2E confirm cancel ${kind}`);
       await reviewPayment(wallet, await receiverAddress());
       await confirmButton(page).click();
@@ -503,6 +513,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       page,
     }) => {
       test.setTimeout(600_000);
+      await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm sell ${kind}`);
       const confirmations = countPaymentConfirmations(page);
 
@@ -561,13 +572,18 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
     });
   }
 
-  test('with wallet-api’s switch off (STG), the app confirms on the device alone and sends no confirmation', async ({
+  for (const kind of KINDS) {
+  test(`${kind}: with wallet-api’s switch off (STG), the app confirms on the device alone and sends no confirmation`, async ({
     page,
   }) => {
     test.setTimeout(420_000);
     const stg = await walletApiGetStg();
-    expect(stg.features?.transactionPasskeyConfirmation).toBe(false);
-    const wallet = await fundedWallet(page, 'prf', 'E2E confirm STG', 'stg');
+    test.skip(
+      stg.features?.transactionPasskeyConfirmation !== false,
+      'wallet-api in STG has transactionPasskeyConfirmation on: the pair app on / wallet-api off has no wallet-api here',
+    );
+    test.skip(kind === 'password' && stg.features?.passwordWallet !== true, 'wallet-api in STG has passwordWallet off');
+    const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'stg');
     const begins: number[] = [];
     page.on('response', (response) => {
       if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(response.url()).pathname)) begins.push(response.status());
@@ -590,8 +606,27 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
     await expectSent(page);
     expect(begins).toEqual([403, 403]);
     expect(submitted.sent()).not.toHaveProperty('confirmation');
+    await expectNoPasswordPrompt(page);
   });
+  }
 });
+
+/** The feature switches of wallet-api in DEV (GET /v1/wallet/config), read once per worker. */
+let devFeaturesRead: Promise<Record<string, boolean>> | undefined;
+
+/**
+ * Skips the running case, with the reason, unless wallet-api in DEV has `transactionPasskeyConfirmation`, the switches
+ * the case names and, for a password wallet, `passwordWallet` on: the case follows the state it finds.
+ */
+async function needDevFeatures(kind: Kind, ...more: string[]): Promise<void> {
+  devFeaturesRead ??= walletApiGet('/v1/wallet/config', ENV).then(
+    (answer) => (answer.body as { features?: Record<string, boolean> }).features ?? {},
+  );
+  const features = await devFeaturesRead;
+  const needed = ['transactionPasskeyConfirmation', ...more, ...(kind === 'password' ? ['passwordWallet'] : [])];
+  const off = needed.filter((name) => features[name] !== true);
+  test.skip(off.length > 0, `wallet-api in DEV has ${off.join(', ')} off`);
+}
 
 /** GET /v1/wallet/config of wallet-api in STG, through the STG app host's API, as the STG build reads it. */
 async function walletApiGetStg(): Promise<{ features?: Record<string, boolean> }> {

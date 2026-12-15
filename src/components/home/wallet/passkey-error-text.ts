@@ -321,6 +321,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
   'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,
   'confirm-required': null,
+  // BitcoinSend with the passkey gate (switch walletPasskeyPerTransaction) refuses to sign a payment its gate did not
+  // confirm (DFXswiss/packages#351): nothing was signed or sent.
+  'confirmation-required': PASSKEY_ERROR_CONFIRMATION_FAILED,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'csprng-unavailable': null,

@@ -77,6 +77,22 @@ export const DESK_CHALLENGE = {
   timeout: 600000,
 };
 
+// The answer of `POST prepare/:prepareId/confirm/begin` (wallet-api feature transactionPasskeyConfirmation): request
+// options for the session's passkey with a challenge of 64 bytes (32 random bytes and the digest of the payment), the
+// prepared payment it is bound to.
+export function deskConfirmationChallenge(prepareId: string, txid: string, session: { credentialId: string }) {
+  return {
+    challengeId: '22222222-2222-4222-8222-222222222222',
+    challenge: deskBase64Url(Array.from({ length: 64 }, (_, index) => 64 - index)),
+    rpId: 'localhost',
+    timeout: 600000,
+    userVerification: 'required',
+    allowCredentials: [{ id: session.credentialId, type: 'public-key' }],
+    prepareId,
+    txid,
+  };
+}
+
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
 }
@@ -388,7 +404,11 @@ export interface DeskRouteOptions {
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
   // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
-  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired';
+  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired' | 'confirmation-invalid';
+  // How `POST prepare/:prepareId/confirm/begin` answers (the passkey confirmation of every transaction, switch
+  // walletPasskeyPerTransaction, on in test.json): by default the challenge of the prepared payment, which the desk
+  // authenticator confirms; otherwise this refusal of wallet-api (status in `statusCode`).
+  confirmBegin?: Record<string, unknown>;
   config?: WalletConfigFixture;
   account?: DeskAccountOptions;
   // Fee estimates fail.
@@ -509,6 +529,15 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     ) {
       cancelled = cancelPrepared;
     }
+    // The passkey confirmation of a prepared payment or cancellation (wallet-api feature transactionPasskeyConfirmation):
+    // the challenge wallet-api binds to it, for the session's passkey, which the desk authenticator answers.
+    const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
+    if (method === 'POST' && confirmBegin) {
+      if (options.confirmBegin) {
+        return fulfillJson(route, options.confirmBegin, Number(options.confirmBegin.statusCode));
+      }
+      return fulfillJson(route, deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, session));
+    }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {
         return fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'No fee estimate' }, 502);
@@ -539,6 +568,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
           { ...body, userMessage: 'Another payment is still being sent.', retryable: true },
           409,
         );
+      }
+      if (options.submit === 'confirmation-invalid') {
+        const body = { statusCode: 400, code: 'TransactionConfirmationInvalid', message: 'TransactionConfirmationInvalid' };
+        const userMessage = 'The passkey confirmation of this payment is not valid. Nothing was sent.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 400);
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
