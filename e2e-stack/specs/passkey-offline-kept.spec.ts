@@ -1,0 +1,220 @@
+/**
+ * The offline view of a kept passkey wallet (switches `walletOfflineView`, `walletReload` and `pwaAppShell`, their values
+ * in `src/config/features/`; catalogue rows PW-OF-004, PW-OF-005 and PW-XI-003 of docs/passkey-wallet-scenarios.md): a
+ * reload or a new start while wallet-api cannot be reached shows the display copy kept beside the reload entry,
+ * read-only, without an open session.
+ *
+ * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
+ * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
+ * passkey-reload.spec.ts does: wallet-api's `loc` environment keeps `sessionReloadSecret` off, so the loc app keeps no
+ * reload entry for a PRF wallet and so no display copy on the device.
+ *
+ * Covered:
+ * - PW-OF-004: the offline view of a kept wallet locks after 15 minutes without activity like an open wallet (the page
+ *   clock runs the idle check forward): the login form says so, the reload marker, the reload entry and its copy are
+ *   gone, and the next load once wallet-api answers asks for the passkey;
+ * - PW-OF-005: another tab of the same browser signs out of DFX: its logout locks the passkey wallet and removes the
+ *   reload entry and marker, and the offline view in this tab ends at once (the storage event of the marker), without
+ *   a reload of this tab;
+ * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document,
+ *   the app starts, the restore cannot reach wallet-api and the offline view shows the kept state; back online Try
+ *   again opens the wallet with the same address.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: the outage of front-api-dev's link to wallet-api in DEV (fixtures/wallet-api.ts), and for
+ * PW-OF-005 a DFX session of a new EVM account in the second tab (a signature login, fixtures/auth.ts). Outcomes are
+ * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
+ *
+ * Not covered here (docs/test-architecture.md): a real quarter of an hour or a background tab whose timers the browser
+ * throttles, an app installed to a real home screen (the case starts the page under the worker the app registered, as
+ * pwa-shell.spec.ts does), and the radio of a real device.
+ */
+
+import { ethers } from 'ethers';
+import type { Page } from '@playwright/test';
+import { expect, isolateFromExternalHosts, test, trackRow, waitForRow } from './fixtures';
+import { gotoWithSession, signatureLogin } from './fixtures/auth';
+import { cleanupCreatedData } from './fixtures/factories';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import {
+  backToDesk,
+  expectDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  registerWallet,
+} from './fixtures/passkey-wallet';
+import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
+import { setWalletApiReachable } from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The wallet-api of the DEV build: the one environment of the harness with `sessionReloadSecret` on. */
+const ENV = 'dev';
+const OFFLINE_LINE = /^Last synchronized on .+/;
+
+/** Registers a new PRF wallet on the DEV build, waits until its display copy is kept, and returns origin and address. */
+async function keptWallet(page: Page, name: string): Promise<{ origin: string; address: string }> {
+  await allowHostedNames(page);
+  await installPrfAuthenticator(page);
+  const origin = await ensureLocalBuildPage(ENV);
+  await openWalletAt(page, origin);
+  await registerWallet(page, name);
+  const address = await openReceiveAddress(page);
+  await backToDesk(page, 'Receive');
+  await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
+  expect(await keptReloadEntry(page)).toBeDefined();
+  expect(await reloadMarker(page)).not.toBeNull();
+  return { origin, address };
+}
+
+/** Reloads while wallet-api in DEV cannot be reached and waits for the offline view of the kept wallet. */
+async function reloadIntoOfflineView(page: Page): Promise<void> {
+  await setWalletApiReachable(false, ENV);
+  await page.reload();
+  const notice = page.getByTestId('passkey-offline');
+  await expect(notice).toBeVisible({ timeout: 60_000 });
+  await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
+}
+
+test.describe('Offline view of a kept passkey wallet', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test.afterEach(async ({ context }) => {
+    await context.setOffline(false);
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  // Decision E-07: 15 minutes without activity, for the offline view as for an open wallet.
+  test('the offline view of a kept wallet locks after 15 minutes without activity and removes the entry and its copy', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await page.clock.install();
+    await keptWallet(page, 'E2E offline idle wallet');
+    await reloadIntoOfflineView(page);
+
+    // 14 minutes, then a key: the view stays.
+    await page.clock.runFor('14:00');
+    await page.keyboard.press('Shift');
+    await page.clock.runFor('14:00');
+    await expect(page.getByTestId('passkey-offline')).toBeVisible();
+    expect(await keptReloadEntry(page)).toBeDefined();
+
+    await page.clock.runFor('16:00');
+    await expect(
+      page.getByText('Your wallet was locked after 15 minutes without activity.', { exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+    await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    // The marker goes at once, the entry and its copy with it.
+    expect(await reloadMarker(page)).toBeNull();
+    await expect.poll(async () => (await keptReloadEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
+    expect(await keptDisplayCopy(page)).toBeUndefined();
+
+    // wallet-api answers again: the next load opens nothing of the locked view, the passkey is asked for.
+    await setWalletApiReachable(true, ENV);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  test('a DFX logout in another tab of the browser ends the offline view of the kept wallet in this tab', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const { origin } = await keptWallet(page, 'E2E offline other-tab wallet');
+    await reloadIntoOfflineView(page);
+
+    // A second tab of the same browser on the main app, signed in to DFX with another account.
+    const account = ethers.Wallet.createRandom();
+    const jwt = await signatureLogin({ address: account.address, privateKey: account.privateKey, mnemonic: '' });
+    const user = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [account.address],
+      20_000,
+    );
+    trackRow('user_data', user.userDataId);
+    const other = await context.newPage();
+    await isolateFromExternalHosts(other);
+    await allowHostedNames(other);
+    await gotoWithSession(other, `${origin}/?lang=en`, jwt);
+    // The other tab does not touch the kept wallet while it signs in: the view here stays.
+    await expect(page.getByTestId('passkey-offline')).toBeVisible();
+    expect(await reloadMarker(page)).not.toBeNull();
+
+    // The visitor signs out of DFX in the other tab.
+    await other.locator('div.absolute.right-4').click();
+    await other.getByRole('button', { name: 'Logout' }).click();
+    await expect
+      .poll(() => other.evaluate(() => window.localStorage.getItem('dfx.authenticationToken')), { timeout: 15_000 })
+      .toBeFalsy();
+
+    // This tab follows without a reload: the view ends and the login form shows.
+    await expect(page.getByTestId('passkey-offline')).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await reloadMarker(page)).toBeNull();
+    await expect.poll(async () => (await keptReloadEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
+    expect(await keptDisplayCopy(page)).toBeUndefined();
+    await other.close();
+
+    // wallet-api answers again: a reload opens nothing, the passkey is asked for.
+    await setWalletApiReachable(true, ENV);
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  });
+
+  test('the app started offline under its app-shell worker shows the kept wallet read-only, and online opens it again', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    const { origin, address } = await keptWallet(page, 'E2E installed offline wallet');
+    const worker = `${origin}/service-worker.js`;
+    await expect
+      .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
+        timeout: 30_000,
+      })
+      .toBe(worker);
+    // One start under the worker while online, so the files of the wallet's screens are the worker's (pwa-shell.spec.ts):
+    // the kept session opens again without a passkey.
+    await page.reload();
+    await expectDesk(page);
+    expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBe(worker);
+
+    await context.setOffline(true);
+    const started = await page.goto(`${origin}/wallet?lang=en`);
+    expect(started?.status()).toBe(200);
+    expect(started?.fromServiceWorker()).toBe(true);
+    const notice = page.getByTestId('passkey-offline');
+    await expect(notice).toBeVisible({ timeout: 60_000 });
+    await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+    // Read-only: Receive opens nothing.
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    expect(new URL(page.url()).pathname).toBe('/wallet');
+    await expect(notice).toBeFocused();
+    // The entry and its copy stay for the next start.
+    expect(await keptReloadEntry(page)).toBeDefined();
+    expect(await keptDisplayCopy(page)).toBeDefined();
+
+    // Back online: Try again opens the kept wallet, the same one.
+    await context.setOffline(false);
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expectDesk(page);
+    await expect(notice).toHaveCount(0);
+    expect(await openReceiveAddress(page)).toBe(address);
+  });
+});

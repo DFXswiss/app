@@ -1,0 +1,152 @@
+/**
+ * The offline view of the passkey wallet sends nothing (switch `walletOfflineView`, its value in `src/config/features/`;
+ * catalogue row PW-OF-006 of docs/passkey-wallet-scenarios.md): the real frontend (switches of test.json), wallet-api
+ * with its own Postgres and sync service behind front-api, the Bitcoin regtest chain, and a Chromium virtual
+ * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
+ *
+ * Covered, for both ways the wallet loses wallet-api:
+ * - the browser goes offline (Playwright's `setOffline`): the offline view shows the last synced state with the payment
+ *   the wallet received, read-only; Receive, Send, Settings and the history row open nothing, and the page sends no
+ *   request at all to the API origin (the DFX API and wallet-api behind front-api);
+ * - the browser stays online and wallet-api cannot be reached (front-api's link to it switched off): Settings › Reload
+ *   data fails, the offline view shows, and Receive, Send and Settings open nothing and send no POST (no receive
+ *   address is asked for, no payment prepared); once wallet-api answers again, Try again opens the wallet.
+ *
+ * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: the payment from the funding wallet of the regtest chain to the address the wallet shows
+ * (fixtures/regtest.ts), and the outage of front-api's link to wallet-api (fixtures/wallet-api.ts).
+ */
+
+import type { Page, Request } from '@playwright/test';
+import { expect, test } from './fixtures';
+import {
+  backToDesk,
+  expectDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  openWallet,
+  registerWallet,
+  reloadUntilShown,
+} from './fixtures/passkey-wallet';
+import { mineBlocks, payTo } from './fixtures/regtest';
+import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
+
+const OFFLINE_LINE = /^Last synchronized on .+/;
+const OFFLINE_HINT = 'You are offline. Sending, receiving and changes need a connection.';
+
+/**
+ * The API origin the loc build calls (REACT_APP_API_URL of the frontend image, fixed, README "Quickstart"): front-api,
+ * which answers the DFX API and forwards /v1/wallet/* to wallet-api.
+ */
+const API_ORIGIN = 'http://localhost:3000';
+
+/** Records every request the page sends to the API origin from now on. */
+function recordApiRequests(page: Page): Request[] {
+  const requests: Request[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).origin === API_ORIGIN) requests.push(request);
+  });
+  return requests;
+}
+
+/** Receive, Send and Settings of the offline view only point to its notice: no page, no sheet, the notice has the focus. */
+async function expectActionsOpenNothing(page: Page): Promise<void> {
+  const notice = page.getByTestId('passkey-offline');
+  for (const name of ['Receive', 'Send', 'Settings']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    expect(new URL(page.url()).pathname).toBe('/wallet');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(notice).toBeFocused();
+  }
+}
+
+test.describe('Passkey wallet offline view sends nothing', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true);
+    await setPriceMockMode('ok');
+  });
+
+  test.afterEach(async ({ context }) => {
+    await context.setOffline(false);
+    await setWalletApiReachable(true);
+  });
+
+  test('offline the received payment shows read-only, and Receive, Send, Settings and its row send no request', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E offline read-only wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+
+    // The starting state: a confirmed payment the desk loaded from wallet-api.
+    await payTo(address, 50_000);
+    await mineBlocks(1);
+    const history = page.getByRole('region', { name: 'History' });
+    const received = history.getByText('Received Bitcoin').first();
+    await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
+
+    const requests = recordApiRequests(page);
+    await context.setOffline(true);
+    const notice = page.getByTestId('passkey-offline');
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+    await expect(notice).toContainText(OFFLINE_HINT);
+
+    // The last synced state: the received payment is in the history, as a row that opens no page.
+    await expect(received).toBeVisible();
+    await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toHaveCount(0);
+    await expect(history.getByRole('link')).toHaveCount(0);
+    await received.click();
+    expect(new URL(page.url()).pathname).toBe('/wallet');
+
+    await expectActionsOpenNothing(page);
+    expect(requests.map((request) => `${request.method()} ${request.url()}`)).toEqual([]);
+
+    // Back online the desk loads from wallet-api again, and the row opens its transaction page once more.
+    await context.setOffline(false);
+    await expect(notice).toHaveCount(0, { timeout: 30_000 });
+    await expectDesk(page);
+    await expect(history.getByRole('button').filter({ hasText: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('wallet-api cannot be reached: Reload data shows the offline view, which asks for no address and prepares no payment', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E unreachable read-only wallet');
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
+
+    await setWalletApiReachable(false);
+    // The visitor asks for the data while wallet-api cannot be reached: the load fails with front-api's 503.
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const failed = page.waitForResponse(
+      (response) => new URL(response.url()).pathname.startsWith('/v1/wallet/') && response.status() === 503,
+    );
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await failed;
+    const notice = page.getByTestId('passkey-offline');
+    await expect(notice).toBeVisible({ timeout: 30_000 });
+    await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+
+    // A background load may still ask wallet-api for the data (GET); nothing is changed or sent.
+    const requests = recordApiRequests(page);
+    await expectActionsOpenNothing(page);
+    expect(
+      requests.filter((request) => request.method() !== 'GET').map((request) => `${request.method()} ${request.url()}`),
+    ).toEqual([]);
+
+    // wallet-api answers again: Try again loads the wallet, and the offline view ends.
+    await setWalletApiReachable(true);
+    await notice.getByRole('button', { name: 'Try again' }).click();
+    await expect(notice).toHaveCount(0, { timeout: 30_000 });
+    await expectDesk(page);
+  });
+});

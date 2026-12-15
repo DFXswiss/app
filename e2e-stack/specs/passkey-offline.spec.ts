@@ -17,8 +17,9 @@
  * Covered elsewhere: the display copy on the device beside the reload entry, the offline view after a reload while
  * wallet-api cannot be reached, its return once wallet-api answers and Sign out of it run in passkey-reload.spec.ts on
  * the DEV build, because the loc app's wallet-api keeps `sessionReloadSecret` off and the loc app keeps no reload entry
- * for a PRF wallet. Not covered end to end (docs/test-architecture.md): the idle lock of that offline view (the unit
- * tests of passkey-guard.ts cover it).
+ * for a PRF wallet. The idle lock of that offline view, its end by another tab and the start of the installed app
+ * offline run in passkey-offline-kept.spec.ts, what the view sends in passkey-offline-read-only.spec.ts and a password
+ * wallet in passkey-offline-password.spec.ts.
  */
 
 import type { Page } from '@playwright/test';

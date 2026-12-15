@@ -1519,6 +1519,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without the confirmation is the app's own `revoke/finish` request with `confirmLast` removed by `page.route`. A
   green run does not prove a second passkey that was really registered and can sign, the block of that second
   passkey through its own ceremony, or a real client that sends no `confirmLast`.
+- **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
+  and the password wallet, with a page of the test for the guide.**
+  The words the warning's button shows are checked against the wallet by the first receive address the test derives
+  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api in DEV, the
+  environment of the harness with `passwordWallet` on. The guide link opens a new tab whose address is the guide on
+  docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
+  the test. A green run does not prove that the guide on docs.dfx.swiss exists or what it says.
+- **`e2e-stack/specs/passkey-invitation.spec.ts`: the pending invite with a planted unknown key, a planted end of
+  validity and a launched account with a referrer of its own.**
+  The status of a pending invite is the answer of the DFX API's public `GET /v1/auth/invite`, which the test asks
+  itself. The unknown key is 32 random bytes in the API's key format that the API never issued; the expired invite is a
+  real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
+  referrer by SQL, as in `auth.spec.ts`. A green run does not prove a pending invite that ran out by itself.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
@@ -1772,9 +1785,18 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the desk loaded, which sets `navigator.onLine` and fires the offline and online events. The display copy beside the
   reload entry and the offline view after a reload run in `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build,
   where wallet-api cannot be reached because the harness switches front-api's link to it off. A green run of either
-  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering),
-  the idle lock of the offline view after a reload (only the unit tests cover it), or what a real browser shows from
-  the app-shell cache.
+  does not prove a real loss of the network (a radio, a captive portal, a wallet-api that hangs without answering).
+- **`e2e-stack/specs/passkey-offline-read-only.spec.ts`, `passkey-offline-kept.spec.ts` and
+  `passkey-offline-password.spec.ts`: what the offline view sends, its lock, its end and a password wallet (switch
+  `walletOfflineView`).**
+  The read-only case counts every request the page sends to the API origin while the browser is offline (none) and,
+  while wallet-api cannot be reached, every request other than a GET (none). The kept cases run on the DEV build like
+  `passkey-reload.spec.ts`. The idle lock of the offline view runs on Playwright's clock, as in
+  `passkey-wallet-lock.spec.ts`; the other tab that ends the view is a second page of the same browser context that
+  signs out of DFX, whose removal of the reload marker reaches the first page as the browser's storage event; the
+  installed app is the page started again under the app-shell worker it registered, as in `pwa-shell.spec.ts`. A green
+  run does not prove a real quarter of an hour, a background tab whose timers the browser throttles, two windows of a
+  real browser profile, or an app installed to a real home screen.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on
