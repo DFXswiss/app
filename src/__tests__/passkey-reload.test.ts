@@ -1339,6 +1339,92 @@ describe('passkey-reload', () => {
         expect(calls()).toEqual(['no-device']);
       });
 
+      // The waits started, with RESTORE_CHECK_MS cut to nothing: a sign-out without an answer ends its wait at once.
+      function quickWaits(): unknown[] {
+        const realSetTimeout = global.setTimeout;
+        const waits: unknown[] = [];
+        jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+          waits.push(ms);
+          return realSetTimeout(handler, ms === RESTORE_CHECK_MS ? 0 : ms);
+        }) as typeof setTimeout);
+        return waits;
+      }
+
+      it('holds a sign-out that gets no answer within RESTORE_CHECK_MS and sends it again when the browser is online', async () => {
+        const waits = quickWaits();
+        plant('hanging');
+        mockLogout.mockImplementation(() => new Promise<void>(() => undefined));
+        start();
+        await settle(() => stored() === undefined && calls().includes('hanging'));
+        await settle();
+        expect(waits).toContain(RESTORE_CHECK_MS);
+        mockLogout.mockReset();
+        mockLogout.mockResolvedValue(undefined);
+
+        online();
+        await settle(() => calls().length > 0);
+        expect(calls()).toEqual(['hanging']);
+
+        // Taken: nothing is sent again.
+        mockLogout.mockClear();
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('a late answer of a sign-out that timed out holds nothing again and leaves a newer session alone', async () => {
+        quickWaits();
+        let answerLate: (error: unknown) => void = () => undefined;
+        plant('late');
+        mockLogout.mockImplementation(
+          () =>
+            new Promise<void>((_resolve, reject) => {
+              answerLate = reject;
+            }),
+        );
+        start();
+        await settle(() => stored() === undefined && calls().includes('late'));
+        await settle();
+        mockLogout.mockReset();
+        mockLogout.mockResolvedValue(undefined);
+
+        // A session opens on this page: the held sign-out goes again and is taken.
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => calls().includes('late') && stored()?.token === session.token);
+        await settle();
+        mockLogout.mockClear();
+
+        // The first attempt answers only now, as not taken: nothing is held again, the newer session stays.
+        answerLate(offline());
+        await settle();
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(stored()?.token).toBe(session.token);
+        setOpenPasskey(undefined);
+        await settle(() => calls().includes(session.token));
+      });
+
+      it('does not bound the sign-out while the switch is off, as before', async () => {
+        const waits = quickWaits();
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('off-hanging');
+        start();
+        mockLogout.mockImplementation(() => new Promise<void>(() => undefined));
+        await forgetOpenPasskey();
+        await settle(() => calls().includes('off-hanging'));
+        await settle();
+        expect(waits).not.toContain(RESTORE_CHECK_MS);
+        mockLogout.mockReset();
+        mockLogout.mockResolvedValue(undefined);
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        start();
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
       it('holds nothing while the switch is off, and a start with it off sends nothing again', async () => {
         // Off: a sign-out that fails is not held, also for a later start with the switch on.
         onOpen.passkeyOnOpen.mockReturnValue(false);

@@ -2742,7 +2742,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/passkey-open.spec.ts` takes wallet-api away in two ways only.** The opening while wallet-api cannot
   be reached runs with front-api answering 503 and with Playwright's `setOffline` after the app-shell worker kept the
   wallet's files (a reload of the open tab under the worker). A wallet-api that hangs and a page closed before it is
-  back online are covered only by the unit tests of `passkey-reload.ts`; in the latter case the session stays live on
+  back online are covered only by the unit tests of `passkey-reload.ts`: a sign-out without an answer within
+  `RESTORE_CHECK_MS` is held and sent again at the next `online` event, a late answer of that attempt holds nothing
+  again and leaves a newer session alone, and with the switch off the sign-out is not bounded; in the latter case the session stays live on
   wallet-api until it ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,

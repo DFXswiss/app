@@ -2605,10 +2605,13 @@ An opening while wallet-api cannot be reached (an offline start, the installed a
 worker, or wallet-api down) asks for the passkey in the same way: the entry, its display copy and its reload marker are
 removed on the device at once, so the sign-in shows and never the offline view ("Last synchronized on"), for a PRF
 wallet and a password wallet alike. Only the end of the session cannot happen then: the sign-out is sent without
-waiting and reaches no wallet-api. While the switch is on, a sign-out that wallet-api did not take (no answer, a network
-failure, a 5xx, 408 or 429; a refusal means the session is no longer live) is held in the page's memory, never on the
-device, and sent again when the browser fires its online event and when a session opens on the page (its sign-in shows
-that wallet-api answers again). This is a limit: a page that is closed before either leaves the session live on
+waiting and reaches no wallet-api. While the switch is on, a sign-out that wallet-api did not take (no answer within
+`RESTORE_CHECK_MS`, eight seconds, a network failure, a 5xx, 408 or 429; a refusal means the session is no longer live)
+is held in the page's memory, never on the device, and sent again when the browser fires its online event and when a
+session opens on the page (its sign-in shows that wallet-api answers again). The HTTP client has no timeout of its own,
+so `endSession` in `passkey-reload.ts` bounds each sign-out with `RESTORE_CHECK_MS` while the switch is on; a late
+answer of an attempt after that changes nothing. With the switch off the sign-out is not bounded and nothing is held,
+as before. This is a limit: a page that is closed before either leaves the session live on
 wallet-api until it ends (at most 12 hours after its sign-in, or earlier once wallet-api ends idle sessions, see
 above). Its token is then nowhere on the device any more, so the device opens nothing with it; a copy of the browser
 profile taken before the opening still holds it, as "What remains" above says. The app does not keep the token on the

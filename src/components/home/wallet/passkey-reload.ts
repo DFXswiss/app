@@ -382,17 +382,20 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
   });
 }
 
-// Switch walletPasskeyOnOpen: the sessions whose sign-out wallet-api did not take (no answer, a network failure, a 5xx,
-// 408 or 429; a refusal means the session is no longer live). An opening while wallet-api cannot be reached (an offline
-// start, the installed app opened offline) removes the entry at once, but its session stays live on wallet-api; the
-// token is held here, in this page's memory only and never on the device, and the sign-out is sent again when the
-// browser is back online and when a session opens on this page (its sign-in shows that wallet-api answers again). A page
-// that ends before either leaves the session until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in),
-// with its token nowhere on the device. While the switch is off nothing is held, as before.
+// Switch walletPasskeyOnOpen: the sessions whose sign-out wallet-api did not take (no answer within RESTORE_CHECK_MS, a
+// network failure, a 5xx, 408 or 429; a refusal means the session is no longer live). The HTTP client has no timeout,
+// so while the switch is on each sign-out counts as not taken once RESTORE_CHECK_MS passed without an answer; a late
+// answer of that attempt changes nothing. An opening while wallet-api cannot be reached (an offline start, the installed
+// app opened offline) removes the entry at once, but its session stays live on wallet-api; the token is held here, in
+// this page's memory only and never on the device, and the sign-out is sent again when the browser is back online and
+// when a session opens on this page (its sign-in shows that wallet-api answers again). A page that ends before either
+// leaves the session until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), with its token nowhere on
+// the device. While the switch is off nothing is held and the sign-out is not bounded, as before.
 const unended = new Set<string>();
 
 function endSession(device: ReloadDevice, token: string): void {
-  device.logout(token).then(
+  const sent = device.logout(token);
+  (passkeyOnOpen() ? answerWithin(sent, RESTORE_CHECK_MS) : sent).then(
     () => unended.delete(token),
     (error: unknown) => {
       if (passkeyOnOpen() && !refused(error)) unended.add(token);
