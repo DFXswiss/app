@@ -103,17 +103,20 @@ function recordSignIns(page: Page): SignIn[] {
 }
 
 /** Records every request of the page to the pending-invite routes (`/v1/auth/invite`), with its method and status. */
-function recordInviteRequests(page: Page): { method: string; key: string | null; status: number; body: unknown }[] {
-  const requests: { method: string; key: string | null; status: number; body: unknown }[] = [];
-  page.on('response', async (response) => {
+// Each answer is recorded at once, in the order the page got them; its body is read later (`body`, a promise), so an
+// entry never waits for the body while the app already acts on the answer.
+type InviteRequest = { method: string; key: string | null; status: number; body: Promise<unknown> };
+
+function recordInviteRequests(page: Page): InviteRequest[] {
+  const requests: InviteRequest[] = [];
+  page.on('response', (response) => {
     const url = new URL(response.url());
     if (url.pathname !== '/v1/auth/invite') return;
-    const body = await response.json().catch(() => undefined);
     requests.push({
       method: response.request().method(),
       key: url.searchParams.get('key'),
       status: response.status(),
-      body,
+      body: response.json().catch(() => undefined),
     });
   });
   return requests;
@@ -193,8 +196,8 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     if (mode === 'pending') {
       // The link hands the invite to the DFX API at once; the device keeps only the key, which the API reports pending.
       key = await expectInviteKey(page);
-      expect(inviteRequests.map(({ method, status }) => [method, status])).toEqual([['POST', 201]]);
-      expect((inviteRequests[0].body as { key?: unknown }).key).toBe(key);
+      await expect.poll(() => inviteRequests.map(({ method, status }) => [method, status])).toEqual([['POST', 201]]);
+      expect(((await inviteRequests[0].body) as { key?: unknown }).key).toBe(key);
       expect(await inviteStatus(key)).toBe('Pending');
     } else {
       // The device keeps the invite itself; nothing goes to the DFX API's pending invites.
@@ -258,7 +261,9 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
       expect(inviteRequests).toEqual([]);
     } else {
       // The start asks the DFX API, which does not know the key (404).
-      expect(inviteRequests.map(({ method, key, status }) => [method, key, status])).toEqual([['GET', unknown, 404]]);
+      await expect
+        .poll(() => inviteRequests.map(({ method, key, status }) => [method, key, status]))
+        .toEqual([['GET', unknown, 404]]);
 
       // The key of an invite whose validity ended on the DFX API (planted: the end of its lifetime).
       const registered = await fetch(`${apiBase()}/v1/auth/invite`, {
@@ -274,9 +279,12 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
       await page.evaluate((key) => window.localStorage.setItem('dfx.srv.inviteKey', key), expired);
       await openWallet(page);
       await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
-      expect(
-        inviteRequests.filter((request) => request.key === expired).map(({ method, status }) => [method, status]),
-      ).toEqual([['GET', 200]]);
+      await expect
+        .poll(() =>
+          inviteRequests.filter((request) => request.key === expired).map(({ method, status }) => [method, status]),
+        )
+        .toEqual([['GET', 200]]);
+      expect(await inviteRequests.find((request) => request.key === expired)?.body).toEqual({ status: 'Expired' });
     }
 
     // No invitation is left: the new wallet opens without signing in to DFX on its own.
@@ -284,6 +292,8 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     await settleDesk(page);
     expect(signIns).toEqual([]);
     expect(await storedInviteKey(page)).toBeNull();
+    // Without the pending invite no request went to its routes, also not later in the visit.
+    if (mode !== 'pending') expect(inviteRequests).toEqual([]);
   });
 
   test('a launch after the link: the launched account keeps its referrer, and the invitation reaches the later passkey wallet only without the pending invite', async ({
