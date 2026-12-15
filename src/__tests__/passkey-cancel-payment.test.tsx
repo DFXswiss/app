@@ -378,6 +378,72 @@ describe('Cancel payment on the transaction page', () => {
       }
     });
 
+    // wallet-api's switch off after a speed-up: the rows carry no `currentTxid`, and the cancel route answers the
+    // payment's own txid with PaymentSpedUp and the live version (`replacedBy`). The next click cancels that version.
+    const spedUpRefusal = (replacedBy?: string) =>
+      Object.assign(
+        new ApiException(409, 'PaymentSpedUp', 'PaymentSpedUp', undefined, false, undefined, 'x'),
+        replacedBy ? { replacedBy } : {},
+      );
+    const reopen = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await settle();
+      await openReview();
+    };
+
+    it('cancels the version a refusal names when the answer read again names none (switch off)', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE));
+      const reads = mockReceiveAccount.mock.calls.length;
+      await openReview();
+      expect(mockPrepare).toHaveBeenLastCalledWith(TXID);
+      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+      // Nothing is requested without the click.
+      expect(mockPrepare).toHaveBeenCalledTimes(1);
+      await reopen();
+      expect(mockPrepare).toHaveBeenCalledTimes(2);
+      expect(mockPrepare).toHaveBeenLastCalledWith(LIVE);
+    });
+
+    it('cancels the newer live version the answer read again names, not the one of the refusal', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE));
+      mockReceiveAccount.mockResolvedValue(spedUp(NEWER));
+      await openReview();
+      await reopen();
+      expect(mockPrepare).toHaveBeenLastCalledWith(NEWER);
+    });
+
+    it('follows one named version per refusal, and only on the click: no loop', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE)).mockRejectedValueOnce(spedUpRefusal(NEWER));
+      await openReview();
+      await reopen();
+      expect(mockPrepare).toHaveBeenLastCalledWith(LIVE);
+      await settle();
+      expect(mockPrepare).toHaveBeenCalledTimes(2);
+      await reopen();
+      expect(mockPrepare).toHaveBeenCalledTimes(3);
+      expect(mockPrepare).toHaveBeenLastCalledWith(NEWER);
+    });
+
+    it("keeps the payment's own txid after a refusal that names no live version", async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal());
+      await openReview();
+      await reopen();
+      expect(mockPrepare).toHaveBeenCalledTimes(2);
+      expect(mockPrepare).toHaveBeenLastCalledWith(TXID);
+    });
+
     it('cancels the live version a row names, whatever the last config read says', async () => {
       mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
       mockReceiveAccount.mockResolvedValue(spedUp(LIVE));

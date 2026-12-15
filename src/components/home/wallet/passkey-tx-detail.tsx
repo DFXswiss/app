@@ -221,6 +221,12 @@ export default function PasskeyTxDetail({
   // wallet-api without that payment (for example after a refusal) keeps the review and its Close. `cancelNote` says
   // that the cancellation was sent.
   const [reviewTxid, setReviewTxid] = useState<string>();
+  // The live version a refused cancellation named (`replacedBy` of PaymentSpedUp), with the payment it belongs to: the
+  // next click on Cancel payment requests it while wallet-api's answer names no newer live version of that payment
+  // (`currentTxid`, absent while its switch bitcoinSpeedUp is off). One hop per refusal; nothing without the click.
+  const [namedLive, setNamedLive] = useState<{ payment: string; txid: string }>();
+  // The payment whose cancellation the open review requests.
+  const cancelFor = useRef<string>();
   // wallet-api's bitcoinSpeedUp: the transaction whose review of Speed up is open. Only the click on Speed up sets it;
   // no route, query parameter, history state or stored value does, and nothing of it is kept beyond this page.
   const [speedUpTarget, setSpeedUpTarget] = useState<BitcoinSpeedUpTarget>();
@@ -632,8 +638,13 @@ export default function PasskeyTxDetail({
           className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
           onClick={() => {
             setCancelNote(undefined);
-            // A sped-up payment is cancelled by its live version (wallet-api's bitcoinSpeedUp, cancelTxid).
-            setReviewTxid(cancelTxid(cancellable));
+            // A sped-up payment is cancelled by its live version (wallet-api's bitcoinSpeedUp, cancelTxid), or by the one
+            // a refused cancellation named while the answer names none newer.
+            const own = cancelTxid(cancellable);
+            cancelFor.current = cancellable.txid;
+            setReviewTxid(
+              namedLive && namedLive.payment === cancellable.txid && own === cancellable.txid ? namedLive.txid : own,
+            );
           }}
         >
           {t(CANCEL_PAYMENT)}
@@ -647,7 +658,10 @@ export default function PasskeyTxDetail({
           t={t}
           // wallet-api refused it for the payment's state (for example confirmed meanwhile): the page reads wallet-api's
           // answer at once, so its status matches the refusal while the review still shows it.
-          onRefused={refreshView}
+          onRefused={(replacedBy) => {
+            if (replacedBy) setNamedLive({ payment: cancelFor.current as string, txid: replacedBy });
+            refreshView();
+          }}
           onClose={() => {
             // wallet-api's answer is read again, so Cancel payment is offered only as it says now (for example not
             // after a submit without an answer that did queue the cancellation). Cancel payment may be pressed again

@@ -46,16 +46,20 @@ const CANCEL_CODES = [
   'PaymentSpedUp',
 ];
 
-// A refusal that names the live version of the payment (`replacedBy`, wallet-api#172, also on the refusal or cause the
-// SDK attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel payment for the
-// live version (cancelTxid).
-function namesLiveVersion(error: unknown): boolean {
+// The live version of the payment a refusal names (`replacedBy` of PaymentSpedUp, wallet-api#172, also on the refusal
+// or cause the SDK attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel
+// payment for the live version (its row's `currentTxid`, else this txid). wallet-api names it also while its switch
+// bitcoinSpeedUp is off, when the rows carry no `currentTxid`.
+export function liveVersionOf(error: unknown): string | undefined {
   const parts = error as {
     replacedBy?: unknown;
     refusal?: { replacedBy?: unknown };
     cause?: { replacedBy?: unknown };
   } | null;
-  return [parts, parts?.refusal, parts?.cause].some((part) => typeof part?.replacedBy === 'string');
+  const named = [parts, parts?.refusal, parts?.cause].find(
+    (part) => typeof part?.replacedBy === 'string' && part.replacedBy !== '',
+  );
+  return named?.replacedBy as string | undefined;
 }
 
 function refusedText(error: unknown): string {
@@ -101,8 +105,9 @@ export default function PasskeyCancelPayment({
   onClose: () => void;
   onSent: () => void;
   // wallet-api refused the cancellation for the payment's state (one of CANCEL_CODES, for example PaymentConfirmed):
-  // the page reads wallet-api's answer again, so its status agrees with the refusal.
-  onRefused: () => void;
+  // the page reads wallet-api's answer again, so its status agrees with the refusal. `replacedBy`: the live version the
+  // refusal names, which the next Cancel payment requests unless the answer read again names a newer one.
+  onRefused: (replacedBy?: string) => void;
 }): JSX.Element {
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -117,7 +122,8 @@ export default function PasskeyCancelPayment({
 
   function failed(error: unknown): void {
     const code = passkeyErrorCode(error);
-    if ((code !== undefined && CANCEL_CODES.includes(code)) || namesLiveVersion(error)) onRefusedRef.current();
+    const live = liveVersionOf(error);
+    if ((code !== undefined && CANCEL_CODES.includes(code)) || live !== undefined) onRefusedRef.current(live);
     const failure = submitFailure(error);
     if (failure) {
       setStep({
