@@ -1100,8 +1100,9 @@ export default function PasskeyDesk({
   // A trade page's form holds the wallet (its payment from the click on, a kept sell payment): the page keeps showing it
   // (tradeRun). When the hold ends - the payment went through, failed, or the page was left - while wallet-api counted
   // as unreachable, the desk loads the wallet again, as after its own send: only a successful load ends the offline
-  // view, and nothing else asks wallet-api again once it answers (the switch walletLiveUpdates is off in production).
-  // The effect runs on a change of the hold, and on mount, where `unreachable` is still false.
+  // view, and nothing else asks wallet-api again once it answers while the switch walletLiveUpdates is off (its value
+  // per environment is in `src/config/features/`). The effect runs on a change of the hold, and on mount, where
+  // `unreachable` is still false.
   useEffect(() => {
     if (tradeBusy) setTradeRun(currentPage.current);
     else if (online && unreachable && FeatureFlags.walletOfflineView) reloadOpenWallet();
