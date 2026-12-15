@@ -21,9 +21,9 @@
  * wallet in plaintext.
  *
  * Add wallet is the recipient field of Send (camera, Paste, Enter) with Choose type. These tests add by kind (Choose
- * type); the recognition of what is pasted, typed or read is in passkey-wallets-recognition.spec.ts. The QR scan runs with
- * Chromium's own fake camera (fixtures/qr-camera.ts) in a describe of its own: its browser starts with a camera that
- * shows the QR code of an account key made here, and the page reads it from the real MediaStream.
+ * type) in a browser without a camera; the recognition of what is pasted or typed is in
+ * passkey-wallets-recognition.spec.ts, and the QR scan with Chromium's fake camera in passkey-wallets-scan.spec.ts (a
+ * file of its own: a browser with other launch options cannot start inside a describe).
  *
  * Wallet data on wallet-api (switch walletDataCentral; wallet-api's walletNames and walletSettings, on in its `dev`,
  * DFXswiss/wallet-api#145): the cases follow the switch as the switch set of the run holds it
@@ -64,7 +64,6 @@ import {
   walletRow,
 } from './fixtures/further-wallets';
 import { countPasskeySignIns, expectDesk, signOutWallet } from './fixtures/passkey-wallet';
-import { fakeCameraArgs, writeQrVideo } from './fixtures/qr-camera';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   setPriceMockMode,
@@ -80,11 +79,6 @@ import {
 // (fixtures/further-wallets.ts).
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
-// Another wallet's recovery words, made here; the camera of the scan describe's browser shows the QR code of its account
-// key. Chromium reads the video when it starts, so the file is written at module load, before that browser launches. The
-// other tests run in a browser without a camera: Add wallet opens the camera at once, and a camera that reads a code would
-// take the screen before they reach Choose type.
-
 /**
  * Whether the harness builds keep wallet names and the display currency on wallet-api: the switch walletDataCentral in
  * the set of the run (fixtures/feature-switches.ts), recorded on the running case.
@@ -92,8 +86,6 @@ test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 function dataCentral(): boolean {
   return followSwitch('walletDataCentral');
 }
-const SCANNED_MNEMONIC = ethers.Wallet.createRandom().mnemonic.phrase;
-const SCANNED_VPUB = regtestAccountVpub(SCANNED_MNEMONIC);
 
 /** The name wallet-api stores for one wallet (`account_wallet.name`, feature walletNames). */
 async function storedName(walletId: string): Promise<string | null> {
@@ -602,46 +594,5 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     expect(signIns()).toBe(1);
     await openWallets(page);
     await expect(walletRow(page, name)).toBeVisible();
-  });
-});
-
-// The camera of this describe's browser shows the QR code of an account key made here (Chromium's fake camera, a new
-// worker). Add wallet opens the camera at once: the first code it reads is recognised on the device and confirmed.
-test.describe('Passkey wallet: a further wallet read with the camera', () => {
-  test.use({
-    launchOptions: {
-      args: [...FURTHER_WALLETS_BROWSER_ARGS, ...fakeCameraArgs(writeQrVideo('passkey-wallets-vpub', SCANNED_VPUB))],
-    },
-  });
-
-  test.beforeEach(async () => {
-    await setWalletApiReachable(true, ENV);
-    await setPriceMockMode('ok');
-  });
-
-  test('an account key read with the camera is recognised, confirmed and added', async ({ page }) => {
-    test.setTimeout(300_000);
-    const { walletAccountId, on } = await newWallet(page, 'E2E wallets scan');
-    if (!on) return;
-    await openWallets(page);
-    await page.getByRole('button', { name: 'Add wallet' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Add wallet' });
-
-    // The vpub tells its script type (BIP-84): no question to wallet-api, the confirmation comes at once.
-    await expect(sheet.getByText('Recognised')).toBeVisible({ timeout: 30_000 });
-    await expect(sheet.getByText('Extended public key', { exact: true })).toBeVisible();
-    await expect(sheet.getByText('Watch-only', { exact: true })).toBeVisible();
-    await sheet.getByLabel('Name').fill('Scanned account');
-    await submitAdd(page);
-    await expect(walletRow(page, 'Scanned account')).toContainText('Watch-only');
-
-    // wallet-api stored the scanned key: its first receive address is the one BIP-84 computes here from the words.
-    const [scanned] = await waitFor(
-      'the scanned xpub wallet',
-      () => accountWallets(walletAccountId),
-      (r) => r.length === 1,
-    );
-    expect(scanned.kind).toBe('xpub');
-    expect(await walletAddresses(scanned.id)).toContain(regtestReceiveAddress(SCANNED_MNEMONIC, 0));
   });
 });

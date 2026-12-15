@@ -100,6 +100,41 @@ async function appShellOn(page: Page, context: BrowserContext): Promise<boolean>
   return false;
 }
 
+/**
+ * The display copies of the offline view the browser keeps in the wallet's IndexedDB (an entry with `syncedAt` and
+ * `accountId`, as passkey-offline.spec.ts and passkey-reload.spec.ts read it). The desk writes the copy after its data
+ * loaded, so a case waits for it before it takes the network away.
+ */
+async function keptDisplayCopies(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          if (names.length === 0) return resolve(0);
+          const transaction = db.transaction(names, 'readonly');
+          let count = 0;
+          let pending = names.length;
+          for (const name of names) {
+            const all = transaction.objectStore(name).getAll();
+            all.onerror = () => reject(all.error);
+            all.onsuccess = () => {
+              for (const row of all.result as unknown[]) {
+                const value = ((row as { value?: unknown })?.value ?? row) as Record<string, unknown> | undefined;
+                if (typeof value?.syncedAt === 'number' && typeof value?.accountId === 'string') count += 1;
+              }
+              pending -= 1;
+              if (pending === 0) resolve(count);
+            };
+          }
+        };
+      }),
+  );
+}
+
 /** The loading circle of the start (StyledLoadingSpinner) is gone and the given text shows. */
 async function expectStarted(page: Page, shown: ReturnType<Page['getByText']>): Promise<void> {
   await expect(shown).toBeVisible({ timeout: 30_000 });
@@ -225,8 +260,15 @@ test.describe('Offline start of the app', () => {
         return;
       }
 
-      // The reload under the worker keeps the open wallet (walletReload).
+      // The reload under the worker keeps the open wallet (walletReload), and the desk keeps its display copy beside the
+      // reload entry once its data loaded: the state the offline view shows.
       await expectDesk(page);
+      await expect
+        .poll(() => keptDisplayCopies(page), {
+          timeout: 60_000,
+          message: 'the display copy of the open wallet is kept',
+        })
+        .toBe(1);
 
       // Offline reload: the offline view of the kept state, read-only, not a loading circle.
       await context.setOffline(true);

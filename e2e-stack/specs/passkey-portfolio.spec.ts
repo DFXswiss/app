@@ -188,7 +188,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    const { accountId, address, on } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
+    const { accountId, on } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
     if (!on) {
       // Without the asset list there is no row to carry an icon (switch walletAssetIcons).
       followSwitch('walletAssetIcons');
@@ -227,7 +227,12 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     ).toBeVisible();
     await expect(page.getByTestId('passkey-portfolio-note')).toHaveCount(0);
 
-    // The address the visitor paid to is no section of its own: it is inside the coin's row, collapsed at first.
+    // The receive address is no section of its own: it is inside the coin's row, collapsed at first. It is the address
+    // Receive shows now, which after the payment may already be the next unused one of the wallet (as on the STG pair of
+    // the switch set prd), not necessarily the one the payment went to.
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await expect(row.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
     await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
     const toggle = row.getByRole('button', { name: /^Bitcoin/ });
@@ -248,7 +253,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(panelIcon).toHaveCount(0);
       await expect(panel.locator('b').first()).toHaveText(/Bitcoin/);
     }
-    // Copy puts that address on the clipboard.
+    // Copy puts the shown address on the clipboard.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await row.getByRole('button', { name: /^Copy address / }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
