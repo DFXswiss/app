@@ -57,6 +57,16 @@ jest.mock('../hooks/navigation.hook', () => ({
 }));
 
 describe('Passkey wallet dialogs', () => {
+  // The settings groups are open (switch walletSettingsGroups off); passkey-settings-sheet.test.tsx tests the groups
+  // that open in place.
+  const shippedGroups = FeatureFlags.walletSettingsGroups;
+  beforeEach(() => {
+    FeatureFlags.walletSettingsGroups = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletSettingsGroups = shippedGroups;
+  });
+
   describe('hardware wallets entry (switch hardwareWallets)', () => {
     const shipped = FeatureFlags.hardwareWallets;
     const props = {
