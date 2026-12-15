@@ -114,8 +114,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const apply = review.getByRole('button', { name: 'Apply' });
     const custom = review.getByRole('button', { name: /^Custom/ });
     const inline = review.getByTestId('passkey-custom-fee-error');
-    // wallet-api's bounds: 1 sat/vB to five times Fast, at least 10 (its fallback rates give 15, the node's estimates
-    // of a long run 100). The digits of most of the texts below lie inside them, so wallet-api would prepare them.
+    // wallet-api's bounds: 0.1 sat/vB (the relay minimum) to five times Fast, at least 10 (its fallback rates give 15,
+    // the node's estimates of a long run 100). The digits of most of the texts below lie inside them, so wallet-api would
+    // prepare them.
     const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
     const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
     expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
