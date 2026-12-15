@@ -727,7 +727,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       'bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0001',
     ]) {
       await field.fill(entered);
-      await expect(dialog.getByRole('alert')).toHaveText('This address belongs to another Bitcoin network.');
+      await expect(dialog.getByTestId('passkey-send-address-error')).toHaveText(
+        'This address belongs to another Bitcoin network.',
+      );
       await expect(field).toHaveAttribute('aria-invalid', 'true');
       await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     }
