@@ -69,14 +69,14 @@ export const TEXT = {
     `At ${rate} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.`,
   tooSmallAt: /^At \d+(?:\.\d)? sat\/vB the network fee would use up this incoming amount\. /,
   ancestry:
-    'This transaction depends on unconfirmed transactions of the sender that this wallet cannot pay for. It can be sped up once they are confirmed.',
+    'This transaction depends on unconfirmed transactions this wallet does not know, so it cannot be sped up now. It can be sped up once they are confirmed.',
   lowestRate: (rate: string) =>
     `This speed-up needs at least ${rate} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.`,
   applyHint: 'Apply the fee rate to update the payment.',
   testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
   senderReplaced:
-    'This transaction is no longer waiting in the Bitcoin network: the sender replaced it or it was dropped. It cannot be sped up.',
+    'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.',
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
   ratePaid: 'This transaction already pays this fee rate.',

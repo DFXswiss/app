@@ -108,9 +108,10 @@ export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS =
 // more inputs than one transaction may have.
 export const PASSKEY_ERROR_SPEED_UP_FUNDS =
   'The higher network fee cannot be paid from the confirmed coins of this wallet.';
-// ParentReplaced: the transaction left the mempool, replaced by its sender or dropped.
+// ParentReplaced: the transaction left the mempool, replaced or dropped. The sentence names no one: the replacement may
+// be the sender's, also this account's own (a transfer older than the 7 days of the account answer).
 export const PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED =
-  'This transaction is no longer waiting in the Bitcoin network: the sender replaced it or it was dropped. It cannot be sped up.';
+  'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.';
 // OutputAlreadySpent: every output of the transaction at this wallet is spent by another payment or reserved by a
 // prepared payment that is not sent yet.
 export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
@@ -126,13 +127,16 @@ export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
   'This transaction cannot be sped up here: it is not among the recent payments this wallet sent.';
 // AncestryUnknown of a child: the incoming transaction depends on unconfirmed transactions wallet-api does not store
 // (it stores only transactions of watched addresses), so it cannot compute what the package pays. Waiting for a sync
-// does not help; a confirmation of those transactions does. Follow-up for wallet-api: answer it on the history row.
+// does not help; a confirmation of those transactions does. The sentence names no owner of those transactions: they
+// need not be the sender's. Follow-up for wallet-api: answer it on the history row.
 export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
-  'This transaction depends on unconfirmed transactions of the sender that this wallet cannot pay for. It can be sped up once they are confirmed.';
-// ParentIsOutgoingPayment: the incoming transaction is a payment another wallet of the same account sent (wallet-api asks
-// account-wide); that wallet speeds it up as its own payment.
+  'This transaction depends on unconfirmed transactions this wallet does not know, so it cannot be sped up now. It can be sped up once they are confirmed.';
+// ParentIsOutgoingPayment: the transaction is a payment of the account (wallet-api asks account-wide, without a time
+// window: `isOutgoingOf`). That may be another wallet of the account, or this wallet itself when the account answer
+// lists no outgoing row for it (only the last 7 days and at most 50 rows: an older unconfirmed transfer to itself, child
+// or cancellation), so the sentence names neither.
 export const PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT =
-  'This transaction was sent from another wallet of your account. Speed it up there.';
+  'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.';
 // TooManyAddresses: the account asks for more addresses than wallet-api follows for one account (1,000); waiting does
 // not help.
 export const PASSKEY_ERROR_TOO_MANY_ADDRESSES =
@@ -357,9 +361,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
   // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350). PaymentSpentOnward also counts a
-  // payment that is only prepared, so it has its own text. ParentIsOutgoingPayment answers an incoming row of this wallet
-  // that another wallet of the same account sent (the account answer lists outbox rows per wallet, the route asks
-  // account-wide). Codes the send or cancel flow answers too and that mean something else for a speed-up are in
+  // payment that is only prepared, so it has its own text. ParentIsOutgoingPayment answers an incoming row that is a
+  // payment of the account (the route asks account-wide and without a time window; the account answer lists outbox rows
+  // per wallet, of the last 7 days and at most 50). Codes the send or cancel flow answers too and that mean something else for a speed-up are in
   // SPEED_UP_ERROR_TEXTS.
   SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PaymentAlreadyConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
