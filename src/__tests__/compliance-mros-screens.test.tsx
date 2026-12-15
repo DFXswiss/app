@@ -366,7 +366,15 @@ describe('ComplianceMrosCreateScreen', () => {
     mockCreateMros.mockResolvedValue(undefined);
   });
 
+  // Create stays disabled until the profile's answer has set the case manager: a click before that hits a disabled
+  // button and creates nothing. So wait for the enabled button, not only for the call of getProfile.
   async function renderCreate(): Promise<void> {
+    render(<ComplianceMrosCreateScreen />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create MROS' })).toBeEnabled());
+  }
+
+  // Without a case manager Create never becomes enabled; the button is disabled before and after the answer.
+  async function renderCreateWithoutCaseManager(): Promise<void> {
     render(<ComplianceMrosCreateScreen />);
     await waitFor(() => expect(mockGetProfile).toHaveBeenCalled());
     await act(async () => undefined);
@@ -407,7 +415,7 @@ describe('ComplianceMrosCreateScreen', () => {
 
   it('creates nothing without a case manager (no profile, or a failed load)', async () => {
     mockGetProfile.mockResolvedValue(undefined);
-    await renderCreate();
+    await renderCreateWithoutCaseManager();
     expect(screen.getByRole('button', { name: 'Create MROS' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Create MROS' }));
     expect(mockCreateMros).not.toHaveBeenCalled();
