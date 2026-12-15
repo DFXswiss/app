@@ -1983,6 +1983,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       timeout: 60_000,
     });
     await expect(confirm).toBeDisabled();
+    // One state: the quote's rate as information, but no payment text and no general error next to the message.
+    await expect(sell.locator('.dfx-wallet-rate-metric strong')).toHaveText(/\d.*\/BTC$/);
+    await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
+    await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
 
     // The whole balance: the page lets it through, and wallet-api refuses to prepare it because the fee does not fit.
     // Its sentence shows, the quote keeps its rate (no "Exchange rate —"), and nothing leaves the wallet.
