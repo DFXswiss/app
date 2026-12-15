@@ -16,6 +16,20 @@ import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { useOnline } from './passkey-offline';
 import { CANCEL_PAYMENT, offersCancel, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import {
+  CANCELLATION_TX,
+  cancelPair,
+  ORIGINAL_TX,
+  RECIPIENT,
+  REFUND,
+  TOTAL,
+  txAmounts,
+  txRecipients,
+  type CancelPair,
+  type CancelTx,
+  type TxAmounts,
+  type TxRecipient,
+} from './passkey-tx-breakdown';
 import { createWalletClient } from './wallet-client';
 
 export const TX_NOT_FOUND = 'Transaction not found';
@@ -41,6 +55,8 @@ type View =
       sending?: WalletBitcoinOutgoing['status'];
       // wallet-api's outbox row of this payment, when it has one: its cancellation and whether it can be cancelled.
       payment?: WalletBitcoinOutgoing;
+      // Every outbox row of the answer: the other transaction of a cancelled payment is found among them.
+      payments: WalletBitcoinOutgoing[];
     };
 
 // wallet-api's state of the newest cancellation of a payment (`cancellation.state`), in the words of the wallet.
@@ -73,9 +89,10 @@ export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHisto
     confirmed: payment.status === 'confirmed',
     height: payment.blockHeight,
     time: outgoingTime(payment),
-    netAmount: -(payment.amount + payment.fee),
+    // A cancelling replacement pays the wallet itself: only its fee leaves the wallet, as in wallet-api's history.
+    netAmount: payment.replacesTxid ? -payment.fee : -(payment.amount + payment.fee),
     fee: payment.fee,
-    direction: 'outgoing',
+    direction: payment.replacesTxid ? 'self' : 'outgoing',
     historyId: (payment as { historyId?: string }).historyId,
   };
 }
@@ -206,11 +223,11 @@ export default function PasskeyTxDetail({
       ];
       const payment = payments.find((candidate) => matches(candidate, id, opaque));
       if (row) {
-        setView({ status: 'found', row, payment });
+        setView({ status: 'found', row, payment, payments });
         return;
       }
       if (payment) {
-        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment });
+        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment, payments });
         return;
       }
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
@@ -259,6 +276,10 @@ export default function PasskeyTxDetail({
     view.status === 'found' && !view.row.confirmed && payment !== undefined && offersCancel(payment)
       ? payment
       : undefined;
+  // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
+  const amounts = view.status === 'found' ? txAmounts(view.row, view.payment) : undefined;
+  const recipients = view.status === 'found' ? txRecipients(view.row, view.payment) : [];
+  const pair = view.status === 'found' ? cancelPair(view.payment, view.payments) : undefined;
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
   const cancelSend = useMemo(
     () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
@@ -272,11 +293,11 @@ export default function PasskeyTxDetail({
     (cancelButton.current ?? heading.current)?.focus();
   }, [refocus, loaded, attempt]);
 
-  async function copyTxid(value: string): Promise<void> {
+  async function copyTxid(value: string, done = 'Transaction ID copied'): Promise<void> {
     try {
       if (!navigator.clipboard?.writeText) throw new Error();
       await navigator.clipboard.writeText(value);
-      setCopied('Transaction ID copied');
+      setCopied(done);
     } catch {
       setCopied('Clipboard is not available.');
     }
@@ -330,12 +351,28 @@ export default function PasskeyTxDetail({
           button={button}
           copied={copied}
           onCopy={(value) => void copyTxid(value)}
+          amounts={amounts}
+          recipients={recipients}
+          onCopyAddress={(value) => void copyTxid(value, 'Address copied')}
         />
       )}
       {payment?.cancellation && (
         <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-cancellation">
           {t(CANCELLATION_TEXTS[payment.cancellation.state], { amount: formatBtc(payment.cancellation.refund) })}
         </p>
+      )}
+      {pair && (
+        <CancelTxs
+          pair={pair}
+          // The note above already says how much came back once the payment is cancelled: the card does not repeat it.
+          // Whether anything comes back at all is cancelPair's (no refund for confirmedFirst or failed).
+          showRefund={payment?.cancellation?.state !== 'cancelled'}
+          network={network}
+          locale={locale}
+          t={t}
+          button={button}
+          onCopy={(value) => void copyTxid(value)}
+        />
       )}
       {cancelNote && (
         <p role="status" className="mt-4 text-dfxGray-800">
@@ -412,6 +449,9 @@ function TxFacts({
   button,
   copied,
   onCopy,
+  amounts,
+  recipients,
+  onCopyAddress,
 }: {
   row: PasskeyBitcoinHistoryRow;
   // The status line and whether the entry waits for a block, from entryStatus (null: txStatus of the row).
@@ -423,6 +463,10 @@ function TxFacts({
   button: string;
   copied?: string;
   onCopy: (txid: string) => void;
+  // Payment amount, network fee and total of a sent payment (txAmounts); without them the net amount and the fee.
+  amounts?: TxAmounts;
+  recipients: TxRecipient[];
+  onCopyAddress: (address: string) => void;
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
   const facts: Fact[] = [
@@ -438,11 +482,20 @@ function TxFacts({
           ? new Date(row.time * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })
           : t('Not yet in a block'),
     },
-    { label: t('Amount'), value: formatSignedBtc(row.netAmount) },
   ];
-  // wallet-api reports the fee of a payment this wallet paid; a received payment's fee is the sender's.
-  if (row.direction !== 'incoming' && typeof row.fee === 'number') {
-    facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
+  if (amounts) {
+    // A sent payment: what reached the recipient, the network fee and the total that left the wallet, each on its own.
+    facts.push(
+      { label: t('Amount'), value: formatBtc(amounts.amount) },
+      { label: t('Network fee'), value: formatBtc(amounts.fee) },
+      { label: t(TOTAL), value: formatBtc(amounts.total) },
+    );
+  } else {
+    facts.push({ label: t('Amount'), value: formatSignedBtc(row.netAmount) });
+    // wallet-api reports the fee of a payment this wallet paid; a received payment's fee is the sender's.
+    if (row.direction !== 'incoming' && typeof row.fee === 'number') {
+      facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
+    }
   }
   facts.push({ label: t('Network'), value: t(bitcoinLabel(network)) });
   if (typeof row.height === 'number') facts.push({ label: t('Block height'), value: String(row.height) });
@@ -464,6 +517,29 @@ function TxFacts({
           >
             <dt className="text-dfxGray-800">{fact.label}</dt>
             <dd className={`text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>{fact.value}</dd>
+          </div>
+        ))}
+        {recipients.map((recipient) => (
+          <div
+            key={recipient.address}
+            className="grid grid-cols-[1fr_auto] items-center gap-x-3 border-b border-white px-4 py-3"
+            data-testid="passkey-tx-recipient"
+          >
+            <dt className="text-dfxGray-800">{t(RECIPIENT)}</dt>
+            <dd className="text-right font-semibold">{formatBtc(recipient.amount)}</dd>
+            <dd className="col-span-2 mt-1 flex items-start justify-between gap-2">
+              <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">
+                {recipient.address}
+              </span>
+              <button
+                type="button"
+                className={button}
+                aria-label={t('Copy address')}
+                onClick={() => onCopyAddress(recipient.address)}
+              >
+                ⧉
+              </button>
+            </dd>
           </div>
         ))}
         <div className="px-4 py-3">
@@ -495,5 +571,82 @@ function TxFacts({
         </a>
       )}
     </>
+  );
+}
+
+// Both transactions of a cancelled payment, each labelled, with its full txid to copy, its explorer link, its fee, its
+// status and when it was sent; the replacement also with the refund it pays back to the wallet. Its labels are not the
+// fact labels of TxFacts (Status, Date), so the page keeps one status line.
+function CancelTxs({
+  pair,
+  showRefund,
+  network,
+  locale,
+  t,
+  button,
+  onCopy,
+}: {
+  pair: CancelPair;
+  showRefund: boolean;
+  network: Parameters<typeof bitcoinLabel>[0];
+  locale: string;
+  t: Translate;
+  button: string;
+  onCopy: (txid: string) => void;
+}): JSX.Element {
+  const card = (testId: string, title: string, tx: CancelTx, refund?: number) => {
+    const explorer = bitcoinExplorerTxUrl(network, tx.txid);
+    const lines: { label: string; value: string }[] = [];
+    if (typeof tx.fee === 'number') lines.push({ label: t('Network fee'), value: formatBtc(tx.fee) });
+    if (refund !== undefined) lines.push({ label: t(REFUND), value: formatBtc(refund) });
+    if (tx.sent !== null) {
+      lines.push({
+        label: t('Sent'),
+        value: new Date(tx.sent * 1000).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }),
+      });
+    }
+    return (
+      <li className="rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid={testId}>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-semibold">{t(title)}</h2>
+          <span className="text-right font-semibold" data-testid={`${testId}-status`}>
+            {t(tx.status)}
+          </span>
+        </div>
+        <div className="mt-2 flex items-start justify-between gap-2">
+          <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">{tx.txid}</span>
+          <button
+            type="button"
+            className={button}
+            aria-label={t('Copy transaction ID')}
+            onClick={() => onCopy(tx.txid)}
+          >
+            ⧉
+          </button>
+        </div>
+        {lines.map((line) => (
+          <p key={line.label} className="mt-1 flex justify-between gap-3">
+            <span className="text-dfxGray-800">{line.label}</span>
+            <span className="text-right font-semibold">{line.value}</span>
+          </p>
+        ))}
+        {explorer && (
+          <a
+            href={explorer}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+          >
+            {t('View in block explorer')}
+          </a>
+        )}
+      </li>
+    );
+  };
+  return (
+    <ul className="mt-4 flex flex-col gap-3" data-testid="passkey-cancel-txs">
+      {card('passkey-tx-original', ORIGINAL_TX, pair.original)}
+      {card('passkey-tx-replacement', CANCELLATION_TX, pair.replacement, showRefund ? pair.refund : undefined)}
+    </ul>
   );
 }

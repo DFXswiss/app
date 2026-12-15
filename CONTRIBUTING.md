@@ -305,7 +305,7 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
 - `walletBusinessHistory`: when it is off, the passkey wallet shows its Bitcoin history and transaction page and asks
   wallet-api for none of `GET /v1/wallet/dfx-link`, `PUT /v1/wallet/dfx-link`, `GET /v1/wallet/history`,
   `GET /v1/wallet/history/:id`, the receipt of an entry or the CoinTracking export, and asks the DFX API for no history
-  credential at the DFX login; no export button and no link notice show. The same holds while the installed
+  credential at the DFX login; no export button shows. The same holds while the installed
   `@dfx.swiss/react` offers no history calls. When wallet-api has its switch `dfxHistory` off, it answers
   `GET /v1/wallet/history` and `GET /v1/wallet/history/:id` with 403 `WalletFeatureDisabled`, and the wallet then shows
   its Bitcoin history and transaction page. When only its switch `businessReceipts` is off, the history, the entry page
@@ -322,9 +322,10 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key` and
-  `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so neither screen mounts
-  and no key is registered, the menu shows neither "Hardware keys" nor "Staff sign-in", the sitemap lists neither page,
+- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key`, `/hardware-key/add`
+  and `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so no screen of them
+  mounts and no key is registered, the menu shows none of "Hardware keys", "Staff sign-in" and "Add a further YubiKey",
+  the sitemap lists none of these pages,
   and `HardwareKeyGate` opens every staff screen at once, without a request to the hardware-key routes or to the local
   helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
   unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
@@ -342,11 +343,22 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
   session looped between `/buy` and `/connect` on DEV.
   Its value per environment is in `src/config/features/`; the full-stack and visual cases of the staff sign-in run
-  with the test switch set `test.json`, where it is on. While it is off and the API requires the proof, staff requests are
+  with the test switch set `test.json`, where it is on. While it is on, the sign-in of an account with a registered YubiKey
+  offers only the confirmation (owner decision 2026-12-12); a further YubiKey (a replacement after a lost one, a second
+  key) is added on `/hardware-key/add`, which the menu offers every staff session (the pending one of the first factor
+  as well) and which the cancelled and wrong-key screens of the sign-in name for a YubiKey that is no key of this
+  account (not for a revoked or rejected one, nor for one refused as registered already; the API answers a key of
+  another account like an unknown one, so the link shows for it too and `/hardware-key/add` then says it is registered
+  already). The sign-in adds no YubiKey by itself either: through the DFX YubiKey app, a
+  plugged-in YubiKey of an account that has a key (also when its keys work only in the browser) ends on the wrong-key
+  screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
+  the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
+  through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12). While it is off and the API requires the proof, staff requests are
   refused by the API itself; switch it on before the API enforces the proof in that environment.
-- `walletManagement` (the wallet list and the import of addresses, extended public keys and private keys): when it is
-  off, the session builds no `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet
-  cannot open and no request goes to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
+- `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
+  recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
+  `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
+  to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
 - `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
@@ -412,7 +424,8 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   and shows its sheet as before, and no request goes to wallet-api's imported-seed routes.
   `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-imports-sheet.test.tsx` and
   `src/__tests__/passkey-desk.test.tsx` test both positions. The full-stack specs `e2e-stack/specs/passkey-imports.spec.ts`
-  and `e2e-stack/specs/passkey-imports-password.spec.ts` run with the test switch set `test.json` (see
+  and `e2e-stack/specs/passkey-imports-password.spec.ts` (and `e2e-stack/specs/passkey-password-once.spec.ts`, which
+  also needs `walletManagement`) run with the test switch set `test.json` (see
   [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
@@ -477,6 +490,13 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
   tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
   run with it off.
+- `walletFiatAmount` (only together with `walletBtcAmount` and `walletFiatValues`): when it is on, the unit button of
+  the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
+  answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
+  and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
+  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
+  `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;
@@ -1319,7 +1339,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.19 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.22 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -2809,7 +2829,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
+`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-custom-fee.spec.ts`,
+`passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
