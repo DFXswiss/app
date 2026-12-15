@@ -153,8 +153,8 @@ certificate and key of that chain. Only the WebAuthn cases send their page's API
 
 ## api-switch-off
 
-The `api` service runs the API's `loc` file, where the API switch `hardwareKeyLogin` is on; DEV, STG and PRD run with
-it off. `api-switch-off` is a third process of the same image on the same database (`CRON_ROLE=api`,
+The `api` service runs the API's `loc` file with the API switch `hardwareKeyLogin` as that file sets it; its value per
+environment is in the API's `src/config/environments/`. `api-switch-off` is a third process of the same image on the same database (`CRON_ROLE=api`,
 `SQL_SYNCHRONIZE=false`) with `LOC_HARDWARE_KEY_LOGIN=off`, which turns that switch off for this process only (the API
 honours the variable in `loc` only and refuses any value other than `off`). It trusts the PIV test chain root like
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
@@ -206,8 +206,8 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-business-history.spec.ts` and `specs/passkey-business-history-cases.spec.ts`; the password wallet's
-helpers are in `specs/fixtures/password-wallet.ts`):
+`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts` and
+`specs/offline-start.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -376,8 +376,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links and `RealUnitCustomerExport` for the RealUnit customer export (the comment
-  there names each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
+  each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for

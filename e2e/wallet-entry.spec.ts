@@ -45,6 +45,15 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
         features: { portfolioHistory: true },
       });
     }
+    // wallet-api with its fiatBalances switch off: the config above does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
+    if (request.method() === 'GET' && path === '/v1/wallet/fiat') {
+      return route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' }),
+      });
+    }
     // The pre-computed portfolio of the desk (wallet-api feature portfolioHistory): an account without a wallet.
     const portfolio = portfolioRoute(new URL(request.url()), request.method(), 'none');
     if (portfolio) {

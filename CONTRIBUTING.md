@@ -325,28 +325,26 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/App.tsx`), so the staff page never mounts and sends no request to `POST /v1/support/debug`, and the sitemap
   does not list it; `src/__tests__/app-routes.test.tsx` and `src/__tests__/sitemap-personal-iban.test.tsx` test both
   positions.
-- `staffHardwareKey` (staff sign-in with a YubiKey): while it is off, the routes `/hardware-key`, `/hardware-key/add`
-  and `/admin/hardware-keys` answer 404 like an unknown path (`featureRoute` in `src/App.tsx`), so no screen of them
-  mounts and no key is registered, the menu shows none of "Hardware keys", "Staff sign-in" and "Add a further YubiKey",
-  the sitemap lists none of these pages,
-  and `HardwareKeyGate` opens every staff screen at once, without a request to the hardware-key routes or to the local
-  helper and without the gate's wait for the wallet and its session-expired step (also on `/admin/hardware-keys`'s forced proof for Admin, which is
-  unreachable then). `src/__tests__/app-routes.test.tsx`, `src/__tests__/navigation.test.tsx`,
-  `src/__tests__/sitemap-personal-iban.test.tsx` and `src/__tests__/hardware-key-gate.test.tsx` test both positions.
-  While it is on, every page sends a pending staff session (the API's pending account token, claim `hardwareKeyUser`)
-  to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself and every path below it (a page
-  there may work with the first factor alone), and the staff sign-in opens the page the session wanted after the
-  proof (from a sign-in page the page that sent the person to sign in, else the staff home of the role; never a page
-  under `/hardware-key`); while it
-  is off, nothing is sent there and the session stays on its page (`usePendingHardwareKeyRedirect`,
-  `src/__tests__/pending-hardware-key-redirect.hook.test.tsx` tests both positions). In either position no screen asks
+- The staff sign-in with a YubiKey has no switch of this app: a feature that spans the API and the app has its switch
+  only in the API, and the app adapts to it (owner rule of 2026-12-15). The API's switch `hardwareKeyLogin` decides
+  whether the proof is required; the API serves its hardware-key routes (status, registration, sign-in and the
+  administration of the keys) in both positions. So the routes `/hardware-key`, `/hardware-key/add` and
+  `/admin/hardware-keys`, their menu entries ("Hardware keys" for Admin, "Staff sign-in" for a pending session, "Add a
+  further YubiKey" for a staff session) and their sitemap entries are always there, and `HardwareKeyGate` opens a
+  staff screen after the proof only while `GET /v1/auth/hardwareKey/status` answers `required` (or the role is in its
+  `proofFor`, as Admin on `/admin/hardware-keys`, whose administration the API serves only to a proven session). The
+  API mints a pending staff session (the pending account token, claim `hardwareKeyUser`) only while its switch is on;
+  every page sends such a session to `/hardware-key`, right after the sign-in as well, except `/hardware-key` itself
+  and every path below it (a page there may work with the first factor alone), and the staff sign-in opens the page
+  the session wanted after the proof (from a sign-in page the page that sent the person to sign in, else the staff
+  home of the role; never a page under `/hardware-key`) (`usePendingHardwareKeyRedirect`,
+  `src/__tests__/pending-hardware-key-redirect.hook.test.tsx`). No screen asks
   the API for another token with a pending one (`usePendingHardwareKeySession`): neither `/connect`
   (`POST /v1/user/change`, a custody address) nor the Safe (custody address and switch), the address choice of
   `/account` or the swap quote (the SDK's `receiveFor` switches to the receiver address first), and the address guard
   sends a pending session to `/connect` no more. The API answers such a switch with a pending token again. Before, such a
   session looped between `/buy` and `/connect` on DEV.
-  Its value per environment is in `src/config/features/`; the full-stack and visual cases of the staff sign-in run
-  with the test switch set `test.json`, where it is on. While it is on, the sign-in of an account with a registered YubiKey
+  The sign-in of an account with a registered YubiKey
   offers only the confirmation (owner decision 2026-12-12); a further YubiKey (a replacement after a lost one, a second
   key) is added on `/hardware-key/add`, which the menu offers every staff session (the pending one of the first factor
   as well) and which the cancelled and wrong-key screens of the sign-in name for a YubiKey that is no key of this
@@ -356,8 +354,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   plugged-in YubiKey of an account that has a key (also when its keys work only in the browser) ends on the wrong-key
   screen. Through the DFX YubiKey app the sign-in still registers only the first YubiKey of an account without a key and
   the account's own Pending key; in the browser it registers the first YubiKey and, for an account whose key works only
-  through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12). While it is off and the API requires the proof, staff requests are
-  refused by the API itself; switch it on before the API enforces the proof in that environment.
+  through the app, its YubiKey for this browser ("Add your YubiKey", owner decision 2026-12-12).
 - `walletManagement` (the wallet list and Add wallet: addresses, extended public keys, descriptors, private keys and
   recovery words, recognised from what is pasted, typed or scanned): when it is off, the session builds no
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
@@ -1402,8 +1399,9 @@ tab: never in `localStorage`, `sessionStorage`, IndexedDB, a cookie, a URL, a lo
 pull request that sends any of them, or that decrypts or encrypts a seed in this app instead of the package, is
 incomplete.
 
-The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login and the
-existing buy and sell flows may use the DFX API (the exception below); swap, KYC, and banking are not part of it.
+The app's own buy, sell, swap, KYC, and banking screens stay on the DFX API. For the wallet, only the DFX login, the
+existing buy and sell flows and the orders of the EUR and CHF balances may use the DFX API (the exception below); swap,
+KYC, and other banking are not part of it.
 
 ### The device never stores wallet data
 
@@ -1553,8 +1551,13 @@ the user opens (for example a transaction on a block explorer) are not calls.
 
 There is one exception, decided by the owner on 2026-12-01 and drawn narrowly: the DFX API is DFX's own core service,
 not a wallet data source, so the wallet may sign in to it (`passkey-dfx-account.ts`) and the app's existing buy and
-sell flows run against it. Nothing else: not swap, not KYC, not banking, and wallet data (balances, history, prices,
-fees, the blocklist) never comes through the DFX API, only from wallet-api. With the same DFX login the wallet may ask
+sell flows run against it. The owner's order for the EUR and CHF balances (section 8 of the wallet requirements)
+extends it to their orders
+(deposit, buy from the balance, sell into the balance, payout; `/wallet/fiat-balance`, `src/screens/fiat-balance.screen.tsx`):
+the wallet signs in the same way and opens that page outside the wallet files, which places the order on the DFX API.
+The balances themselves come only from wallet-api (`GET /v1/wallet/fiat`). Nothing else: not swap, not KYC, no other
+banking, and wallet data (balances, history, prices, fees, the blocklist) never comes through the DFX API, only from
+wallet-api. With the same DFX login the wallet may ask
 the DFX API for the read-only history credential of the user's DFX account (`POST /v1/historyGrant`) and hand only
 that credential to wallet-api (`PUT /v1/wallet/dfx-link`; the owner's order of 2026-12-08, wallet-api's
 `docs/architecture-rule.md`); a grant wallet-api did not store is revoked at once (`DELETE /v1/historyGrant/:id`).
@@ -3093,8 +3096,8 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts` and
-`passkey-business-history-cases.spec.ts`;
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
+`passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
