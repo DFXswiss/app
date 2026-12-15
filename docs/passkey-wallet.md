@@ -117,6 +117,8 @@ nicht. Hat der Verlauf die Zahlung schon (ihre unbestätigte Zeile), nennt diese
 Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen oder einer neuen
 Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen Zeile im Verlauf.
 Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
+Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
+**Loading transactions…** bzw. **Could not load transactions.**
 
 ![Startseite mit zwei Zahlungen im Verlauf: eine wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
 

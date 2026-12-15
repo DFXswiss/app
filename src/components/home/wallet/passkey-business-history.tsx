@@ -180,21 +180,35 @@ export default function PasskeyBusinessHistory({
   if (!available || view.status === 'unavailable') return fallback;
 
   if (view.status !== 'loaded') {
+    const state =
+      view.status === 'loading' ? (
+        <p role="status" className="py-5 text-dfxGray-800">
+          {t('Loading transactions…')}
+        </p>
+      ) : (
+        <div className="py-5 text-dfxRedBlue-400">
+          <p role="alert">{t(HISTORY_LOAD_ERROR)}</p>
+          <button type="button" className="min-h-[44px] underline" onClick={() => setAttempt((n) => n + 1)}>
+            {t('Try again')}
+          </button>
+        </div>
+      );
+    // wallet-api's payments stay on the home page while the merged history loads or could not load: each is a row of
+    // its own above the state, and a tap opens its Bitcoin page (no entry of the merged history names it yet).
+    if (payments && payments.rows.length > 0) {
+      return (
+        <PasskeyWalletHistory
+          history={{ items: historyWithPayments([], [], payments.rows, payments.pageId, t), hasMore: false }}
+          onOpen={(id) => onOpen(id)}
+        >
+          {state}
+        </PasskeyWalletHistory>
+      );
+    }
     return (
       <section className="mt-[32px] grid text-left text-dfxBlue-800" aria-label={t('History')}>
         <h2 className="text-[20px] font-bold leading-[1.3]">{t('History')}</h2>
-        {view.status === 'loading' ? (
-          <p role="status" className="py-5 text-dfxGray-800">
-            {t('Loading transactions…')}
-          </p>
-        ) : (
-          <div className="py-5 text-dfxRedBlue-400">
-            <p role="alert">{t(HISTORY_LOAD_ERROR)}</p>
-            <button type="button" className="min-h-[44px] underline" onClick={() => setAttempt((n) => n + 1)}>
-              {t('Try again')}
-            </button>
-          </div>
-        )}
+        {state}
       </section>
     );
   }

@@ -198,6 +198,69 @@ describe('PasskeyBusinessHistory', () => {
     expect(onOpen).toHaveBeenLastCalledWith('c-bitcoin-b1', sending);
   });
 
+  describe("keeps wallet-api's payments while the merged list does not show", () => {
+    const queued = {
+      txid: 'q1',
+      prepareId: 'prep-q1',
+      status: 'queued',
+      amount: 5000,
+      fee: 141,
+      destination: `bc1q${'d'.repeat(38)}`,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: null,
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+    };
+
+    async function showWithPayments(rows: unknown[]) {
+      render(
+        <MemoryRouter>
+          <PasskeyBusinessHistory
+            onOpen={onOpen}
+            fallback={fallback}
+            payments={{ rows: rows as never, pageId: (row) => row.txid }}
+          />
+        </MemoryRouter>,
+      );
+      await act(async () => undefined);
+    }
+
+    it('shows the payment rows above the failed load, and a row opens its Bitcoin page', async () => {
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) }));
+
+      await showWithPayments([queued]);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      const row = screen.getByRole('button', { name: /Being sent/ });
+      fireEvent.click(row);
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      expect(onOpen.mock.calls[0]).toEqual(['q1']);
+    });
+
+    it('shows the payment rows above the loading state, and a row opens its Bitcoin page', async () => {
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockReturnValue(deferred().promise) }));
+
+      await showWithPayments([queued]);
+
+      expect(screen.getByRole('status')).toHaveTextContent('Loading transactions…');
+      expect(screen.getAllByRole('heading', { name: 'History' })).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: /Being sent/ }));
+      expect(onOpen.mock.calls[0]).toEqual(['q1']);
+    });
+
+    it('shows only the state when there is no payment', async () => {
+      mockUseWalletApi.mockReturnValue(client({ getHistory: jest.fn().mockRejectedValue(new Error('down')) }));
+
+      await showWithPayments([]);
+
+      expect(screen.getByRole('alert')).toHaveTextContent(HISTORY_LOAD_ERROR);
+      expect(screen.queryByText(/Being sent/)).not.toBeInTheDocument();
+    });
+  });
+
   it('loads the first page of the open session and shows a merged swap as one entry that opens its page', async () => {
     const api = client();
     mockUseWalletApi.mockReturnValue(api);
