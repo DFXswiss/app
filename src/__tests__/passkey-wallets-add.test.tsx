@@ -4,7 +4,7 @@ const mockPreview = jest.fn();
 const mockCaptureMounts = jest.fn();
 // The package's recognition and preview are the package's own (DFXswiss/packages, tested there); here they answer what
 // each case needs. The real recognition with the real package and wallet-api runs in
-// e2e-stack/specs/passkey-wallets.spec.ts.
+// e2e-stack/specs/passkey-wallets-recognition.spec.ts.
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: {},
   looksLikePlaintextSecret: (input: string) =>
