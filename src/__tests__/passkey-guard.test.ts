@@ -525,5 +525,25 @@ describe('passkey wallet guards', () => {
       hide(true);
       expect(on.session.getOpenPasskey()).toBe(kept);
     });
+
+    it('listens to pagehide only while the switch is on, so with it off nothing of this runs', () => {
+      const added = jest.spyOn(window, 'addEventListener');
+      const removed = jest.spyOn(window, 'removeEventListener');
+      const pagehide = (spy: jest.SpyInstance) => spy.mock.calls.filter(([type]) => type === 'pagehide');
+      try {
+        const off = loadWith(false);
+        off.guard.installWalletGuards()();
+        expect(pagehide(added)).toHaveLength(0);
+
+        const on = loadWith(true);
+        const uninstall = on.guard.installWalletGuards();
+        expect(pagehide(added)).toHaveLength(1);
+        uninstall();
+        expect(pagehide(removed).map(([, listener]) => listener)).toContain(pagehide(added)[0][1]);
+      } finally {
+        added.mockRestore();
+        removed.mockRestore();
+      }
+    });
   });
 });
