@@ -507,10 +507,11 @@ visuellen Tests mit Ultra 4 sat/vB, Fast 3 und Normal 2 sat/vB.
 ![Zahlungsprüfung auf dem Telefon: Normal 2 sat/vB gewählt, 141 sats Netzwerkgebühr](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-normal-chromium-linux.png)
 
 Mit dem Schalter `walletCustomFee` (sein Wert je Umgebung steht in `src/config/features/`) hat **Network fee** eine
-vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine Rate in Schritten von 0.1 sat/vB (die App
-prüft nur 0.1 bis 1000) mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über
-dem Feld, zum Beispiel **1 to 500 sat/vB** in den visuellen Tests (die Grenzen aus `custom` von `GET fees`, nur wenn
-wallet-api sie nennt; mit ihrem Feature `nextBlockFee` reichen sie bis 1000 sat/vB).
+vierte Wahl, **Custom**. Sie öffnet das Feld **Fee rate (sat/vB)** für eine Rate in Schritten von 0,1 (Ziffern mit
+höchstens einem Dezimaltrennzeichen; die App prüft die Grenzen von wallet-api, wenn sie sie kennt, sonst 0.1 bis 1000)
+mit **Apply**; der Bereich von wallet-api steht rechtsbündig in der Zeile der Beschriftung über dem Feld, zum Beispiel
+**1 to 500 sat/vB** in den visuellen Tests (die Grenzen aus `custom` von `GET fees`, nur wenn wallet-api sie nennt; mit
+ihrem Feature `nextBlockFee` reichen sie bis 1000 sat/vB).
 **Apply** bereitet die Zahlung mit dieser Rate neu vor,
 wie ein Wechsel der Gebühr; danach steht die Rate unter **Custom** und **Network fee** in Sats, so wie wallet-api und
 das SDK sie zurückgeben. Solange **Custom** offen ist und die Zahlung die Zahl im Feld noch nicht hat (noch kein
@@ -533,14 +534,18 @@ fee and want to pay it.** angekreuzt ist. Abgelehnt wird die Zahlung dafür nie;
 
 ![Zahlungsprüfung auf dem Telefon mit 12 sat/vB](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-applied-chromium-darwin.png)
 
-Lehnt wallet-api die Rate ab (ausserhalb der Grenzen, `FeeRateOutOfRange`), steht **The payment could not be
-prepared** mit dem Satz von wallet-api, ohne **Try again**, weil wallet-api die Ablehnung endgültig nennt. Die Wahl
-der Gebühr bleibt mit dem Feld und der abgelehnten Zahl stehen, damit eine andere Rate oder eine der Raten von
-wallet-api gleich gewählt werden kann.
+Ist der Text keine gültige Rate oder liegt sie ausserhalb der angezeigten Grenzen, steht unter dem Feld zum Beispiel
+**Enter a fee rate from 1 to 500 sat/vB.** (ohne Grenzen von wallet-api die Grenzen des Wallet-Pakets), ohne dass
+wallet-api gefragt wird.
+Lehnt wallet-api die Rate trotzdem ab (`FeeRateOutOfRange`), steht ihr Satz ebenso unter dem Feld. In beiden Fällen
+bleibt die Zahlung der letzten gültigen Rate mit Betrag, Empfänger und Netzwerkgebühr stehen, und **Confirm and send**
+ist deaktiviert, bis eine gültige Rate übernommen oder eine der Raten von wallet-api gewählt ist: so wird nie eine
+Zahlung mit einer anderen Gebühr gesendet als der, die im Feld steht. Hat wallet-api die Rate abgelehnt, bereitet auch
+die Wahl der vorigen Rate die Zahlung neu vor, weil ihre Prüfung schon verworfen ist.
 
-![Desktop: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-darwin.png)
+![Desktop: 600 sat/vB liegt ausserhalb der Grenzen, die Zahlung mit 12 sat/vB bleibt stehen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-review-custom-refused-chromium-darwin.png)
 
-![Telefon: wallet-api lehnt die eigene Gebührenrate ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused-chromium-darwin.png)
+![Telefon: 600 sat/vB liegt ausserhalb der Grenzen](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-send-review-custom-refused-chromium-darwin.png)
 
 Während die bestätigte Zahlung gesendet wird, ist die Schaltfläche **Sending…** und deaktiviert.
 

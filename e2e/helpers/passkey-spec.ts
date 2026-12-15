@@ -192,8 +192,8 @@ const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CRE
 
 // `custom`: the bounds of a custom rate wallet-api answers while its feature customFeeRate is on; `nextBlock`: its
 // next-block rate (feature nextBlockFee, the Ultra option of the app switch walletUltraFee). The real wide bound is 1000
-// sat/vB, which the device itself already enforces; the mock answers 500 so that a rate above it (600) reaches
-// wallet-api's own refusal, and one above 1000 the device's.
+// sat/vB; the mock answers 500, so that a rate above it (600) is refused at the field by the device, and one inside it
+// from 400 on (installHandbookSend) by wallet-api's FeeRateOutOfRange.
 export const DESK_CUSTOM_MAX = 500;
 const DESK_FEES = {
   blockchain: 'BitcoinRegtest',
@@ -626,12 +626,14 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
         throw new Error('The network fee rate of this payment is above the current fast rate.');
       }
       // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
-      // preset fees imply (about 71 vB); one above the bounds of DESK_FEES (max DESK_CUSTOM_MAX, 500; this script runs
-      // in the page and cannot read the constant) is refused with wallet-api's FeeRateOutOfRange, as @dfx.swiss/core
-      // hands it over. The Ultra rate (switch walletUltraFee) is priced like a preset: 71 sats × n.
+      // preset fees imply (about 71 vB). The app refuses a rate above the bounds of DESK_FEES (max DESK_CUSTOM_MAX, 500;
+      // this script runs in the page and cannot read the constant) at the field before this callback; from 400 on this
+      // callback refuses it with wallet-api's FeeRateOutOfRange, as @dfx.swiss/core hands it over, as if wallet-api's
+      // bounds had narrowed after the fees were read. The Ultra rate (switch walletUltraFee) is priced like a preset:
+      // 71 sats × n.
       const custom = typeof input.feeRate === 'object' && 'custom' in input.feeRate ? input.feeRate.custom : undefined;
       const ultra = typeof input.feeRate === 'object' && 'ultra' in input.feeRate ? input.feeRate.ultra : undefined;
-      if (custom !== undefined && custom > 500) {
+      if (custom !== undefined && custom >= 400) {
         throw Object.assign(new Error('FeeRateOutOfRange'), {
           statusCode: 422,
           code: 'FeeRateOutOfRange',

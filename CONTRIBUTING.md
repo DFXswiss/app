@@ -501,6 +501,13 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   switch has no route, menu entry or backend request of its own; `src/__tests__/passkey-send-amount-unit.test.tsx`
   tests both positions, and `src/__tests__/passkey-transfer.test.tsx` and `src/__tests__/passkey-send-scan.test.tsx`
   run with it off.
+- `walletFiatAmount` (only together with `walletBtcAmount` and `walletFiatValues`): when it is on, the unit button of
+  the amount step also offers CHF, EUR and USD (the display currency first, each only once wallet-api's value route
+  answered its price of one bitcoin). A fiat amount shows the BTC it sends, is turned into whole sats once at Continue,
+  and review, a change of the fee and Try again keep those sats. The amount step also refuses more than the balance in
+  every unit. When it is off, the unit button switches BTC and sats only and the amount step asks for no price, as
+  before; `src/__tests__/passkey-fiat-amount.test.tsx` tests both positions, and
+  `src/__tests__/passkey-send-amount-unit.test.tsx` and `src/__tests__/passkey-fiat-value.test.tsx` run with it off.
 - `languageFromAccount` (the language of the app comes from the DFX account, owner decision of 2026-12-12): when it is
   on, the language is the `lang` link parameter of the current visit when the app offers it, else the language of the
   signed-in DFX account, else the browser's. A choice while signed in updates the account (`PUT /v2/user`) and applies;

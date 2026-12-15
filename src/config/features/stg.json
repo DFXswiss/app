@@ -18,6 +18,7 @@
   "walletCustomFee": true,
   "walletUltraFee": false,
   "walletBtcAmount": true,
+  "walletFiatAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": true,
   "walletOfflineView": true,
