@@ -2828,8 +2828,10 @@ Enforced by tests:
   button whose label or text is the translation key `Close`) outside the listed
   files with their reasons, on a screen that switches the way back of the header
   off (`backButton` other than `true`, or `noHeader`) outside the listed
-  screens, and when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
-  longer puts its way back first.
+  screens, when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
+  longer puts its way back first, and on a screen that clears its URL
+  parameters by a push instead of replacing its history entry (the pushed copy
+  of the page would make its way back lead to the page itself).
 - `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
   back arrow goes back with history and to the parent page without, and the X
   of `Modal` comes before its title.
