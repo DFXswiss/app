@@ -31,11 +31,12 @@ import {
   AppHandlingContextProvider,
   AppParams,
   CloseType,
+  INVITE_SWITCHES_TIMEOUT_MS,
   useAppHandlingContext,
 } from '../contexts/app-handling.context';
 import { FeatureFlags } from '../config/feature-flags';
 import { TRADE_RESET, walletParam } from '../util/app-param-names';
-import { InviteSwitches, setInviteSwitches } from '../util/invite-switches';
+import { InviteSwitches, inviteSwitchesKnown, setInviteSwitches } from '../util/invite-switches';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -1025,6 +1026,32 @@ describe('AppHandlingContextProvider', () => {
 
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
         expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
+      });
+
+      it('initialises without the switches when the DFX API does not answer in time and ignores a later answer', async () => {
+        jest.useFakeTimers();
+        try {
+          let answer: (value: unknown) => void = () => undefined;
+          const pending = new Promise((resolve) => (answer = resolve));
+          answerConfig(() => pending);
+          window.history.pushState({}, '', '/buy?invite=Partner');
+
+          await renderProvider();
+          expect(ctx.isInitialized).toBe(false);
+
+          await act(async () => {
+            jest.advanceTimersByTime(INVITE_SWITCHES_TIMEOUT_MS);
+          });
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.invite).toBeUndefined();
+
+          await act(async () => answer({ invitation: true, pendingInvite: true }));
+          expect(inviteSwitchesKnown()).toBe(false);
+          expect(ctx.params.invite).toBeUndefined();
+          expect(mockCall).toHaveBeenCalledTimes(1);
+        } finally {
+          jest.useRealTimers();
+        }
       });
 
       it('keeps a stored invite through a change of the account while the switches are unknown', async () => {

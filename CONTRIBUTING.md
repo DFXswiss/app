@@ -366,8 +366,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - The invitation flow has no switch in this repository: it follows the DFX API's service switches `walletInvitation`
   and `pendingInvite` (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports before
   any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
-  `src/contexts/app-handling.context.tsx` before init). While that answer is missing or the request fails, both count
-  as off and the app deletes nothing it keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`,
+  `src/contexts/app-handling.context.tsx` before init, which waits at most `INVITE_SWITCHES_TIMEOUT_MS` for it). While
+  that answer is missing, comes too late or the request fails, both count as off and the app deletes nothing it keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`,
   `dfx.srv.deliveredInvite`). `src/__tests__/invite-switches.test.ts` tests the unknown state.
 - `invitation` off: the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;

@@ -24,6 +24,7 @@ jest.mock('../contexts/balance.context', () => ({
 import { act, render } from '@testing-library/react';
 import type { DataRouter as Router } from 'react-router-dom';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
+import { setInviteSwitches } from '../util/invite-switches';
 
 function fakeRouter(pathname: string): Router {
   return {
@@ -37,7 +38,11 @@ describe('personal-iban survives the initial address-bar cleanup', () => {
     jest.clearAllMocks();
     localStorage.clear();
     window.history.pushState({}, '', '/');
+    // the switches of the DFX API are known, so init does not wait for the request this mock never answers
+    setInviteSwitches({ invitation: false, pendingInvite: false });
   });
+
+  afterAll(() => setInviteSwitches(undefined));
 
   it('strips a removable param (address) but keeps personal-iban, in both the router navigation and the real URL', async () => {
     window.history.pushState({}, '', '/buy?personal-iban=frick&address=abc123');

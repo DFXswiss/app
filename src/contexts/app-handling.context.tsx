@@ -8,7 +8,13 @@ import { usePendingInviteApi } from '../hooks/pending-invite.hook';
 import { useStore } from '../hooks/store.hook';
 import { removeAccountMutationParams } from '../util/account-mutation-params';
 import { APP_PARAM_URL_NAMES, TRADE_RESET } from '../util/app-param-names';
-import { inviteSwitchesKnown, isInvitationOn, isPendingInviteOn, setInviteSwitches } from '../util/invite-switches';
+import {
+  InviteSwitches,
+  inviteSwitchesKnown,
+  isInvitationOn,
+  isPendingInviteOn,
+  setInviteSwitches,
+} from '../util/invite-switches';
 import {
   PendingInviteStatus,
   isInviteKey,
@@ -23,6 +29,9 @@ import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
 
 const HAND_OFF_BUSY_MS = 3000;
+
+// How long init waits for the switches of the invitation flow (GET auth/invite/config) before it goes on without them.
+export const INVITE_SWITCHES_TIMEOUT_MS = 5000;
 
 // An older version kept the address and signature of a launch in this tab's session store to sign in again with them
 // (SEC-084); nothing reads it any more.
@@ -394,19 +403,26 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // The switches of the invitation flow come from the DFX API, once per page load. Once they are settled - answered,
   // or the request failed - the stored values are cleaned and the stored invite key is checked, before init reads
   // the stored parameters.
+  // A request that throws at once fails like one that is refused; one that has not answered after
+  // INVITE_SWITCHES_TIMEOUT_MS leaves the switches unknown for this page load, and a later answer is ignored.
   useEffect(() => {
-    let mounted = true;
-    // a request that throws at once fails like one that is refused
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+    const settle = (switches?: InviteSwitches) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (switches) setInviteSwitches(switches);
+      applyInviteSwitches();
+      setInviteSwitchesSettled(true);
+    };
+    timer = setTimeout(() => settle(), INVITE_SWITCHES_TIMEOUT_MS);
     Promise.resolve()
-      .then(() => (inviteSwitchesKnown() ? undefined : getInviteSwitches().then(setInviteSwitches)))
-      .catch(() => undefined)
-      .then(() => {
-        if (!mounted) return;
-        applyInviteSwitches();
-        setInviteSwitchesSettled(true);
-      });
+      .then(() => (inviteSwitchesKnown() ? undefined : getInviteSwitches()))
+      .then(settle, () => settle());
     return () => {
-      mounted = false;
+      settled = true;
+      clearTimeout(timer);
     };
   }, []);
 
