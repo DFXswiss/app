@@ -4866,6 +4866,7 @@ export const FeatureTree: Page[] = [
   // --- OnRamper --- //
   {
     id: 'onramper',
+    service: 'buy',
     header: 'OnRamper x DFX',
     description: 'Buy and sell crypto directly into your wallet!',
     bottomImage: 'https://dfx.swiss/images/app/OnRamper.jpg',
