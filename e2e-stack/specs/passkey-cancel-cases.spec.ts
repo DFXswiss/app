@@ -12,7 +12,7 @@
  * transaction page, which offers it while wallet-api says the payment can be cancelled (fixtures/passkey-send-flow.ts,
  * openCancelPayment). The positions of the switches come from src/config/features/ (the set of the run) and those of
  * wallet-api's features from its GET /v1/wallet/config; each case reads them at run time (followAppSwitch,
- * requireWalletApiFeature) and asserts no position of its own.
+ * walletApiFeatureOn, cancelOn) and asserts no position of its own.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -27,7 +27,7 @@
  * limit after its cancellation while Fast is 3 sat/vB or more, which wallet-api's regtest fallback is), a payment that
  * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
  * the payment cancellable, which such a payment is not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
- * broadcaster back), a Cancel payment on a page that still offers it while another device's cancellation is being sent
+ * broadcaster back, DFXswiss/app#2107), a Cancel payment on a page that still offers it while another device's cancellation is being sent
  * (409 CancelPending; the page reads wallet-api again by itself and after Close, and that re-read cannot be held back
  * without a mock, DFXswiss/app#2093), and the race of a payment mined before its queued replacement (see
  * passkey-cancel.spec.ts).
@@ -42,8 +42,8 @@ import {
   cancelOn,
   confirmAndSend,
   doneToDesk,
+  customFeeOn,
   ENV,
-  expectNoCustomFee,
   followAppSwitch,
   fundedWallet,
   listValue,
@@ -57,6 +57,7 @@ import {
   reopenPayment,
   reviewPayment,
   WALLET_PASSWORD,
+  walletApiFeatureOn,
 } from './fixtures/passkey-send-flow';
 import { expectDesk, installPrfAuthenticator, openSendAmount, type StoredPasskey } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, mineBlocks, receivedSats, receiverAddress } from './fixtures/regtest';
@@ -98,7 +99,6 @@ async function sendPayment(
   await step.getByRole('button', { name: 'Continue', exact: true }).click();
   const review = await preparedReview(page, accountId);
   if (options.custom !== undefined) {
-    expect(followAppSwitch('walletCustomFee'), 'a custom rate needs the switch walletCustomFee').toBe(true);
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     await review.getByLabel('Fee rate (sat/vB)').fill(String(options.custom));
     await review.getByRole('button', { name: 'Apply' }).click();
@@ -193,9 +193,11 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     test.setTimeout(420_000);
     const { accountId } = await fundedWallet(page, 'E2E cancel custom fee wallet');
     const destination = await receiverAddress();
-    // Switch walletCustomFee off: the review offers no custom rate, so there is no payment at one to cancel.
-    if (!followAppSwitch('walletCustomFee')) {
-      await expectNoCustomFee(await reviewPayment(page, accountId, destination, 30_000));
+    // Switch walletCustomFee or wallet-api's customFeeRate off: the review takes no custom rate (customFeeOn proves it),
+    // so there is no payment at one to cancel.
+    const customOn = followAppSwitch('walletCustomFee') && (await walletApiFeatureOn('customFeeRate'));
+    if (!customOn) {
+      expect(await customFeeOn(await reviewPayment(page, accountId, destination, 30_000), accountId)).toBe(false);
       return;
     }
     // 10 sat/vB on 30 000 sats: no rate above twice what wallet-api offers (at least 10 sat/vB) and a fee below a tenth

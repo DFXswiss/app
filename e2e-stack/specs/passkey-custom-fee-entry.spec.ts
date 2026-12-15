@@ -7,6 +7,12 @@
  * and none reaches wallet-api. Spaces around a rate are no part of it. Before the fix of this case the field dropped
  * every character but digits, so 1.5 became the rate 15 and was prepared.
  *
+ * The case follows the switches it depends on in the switch set of the run (src/config/features/) and wallet-api's
+ * feature `customFeeRate` (its GET /v1/wallet/config), with the helpers of fixtures/passkey-send-flow.ts: the amount in
+ * the unit of `walletBtcAmount` (fillAmount), the preselected fee of `walletUltraFee` (preselectedFee), and Custom only
+ * while `walletCustomFee` and `customFeeRate` are on; while either is off it proves the review takes no custom rate
+ * (customFeeOn) and ends there.
+ *
  * The case runs on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"), whose GET /v1/wallet/config names its features, with a PRF passkey
  * of the Chromium virtual authenticator. The field needs no key and no login state, so a password account gets the same
@@ -32,6 +38,15 @@ import {
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
+  customBounds,
+  customFeeOn,
+  ENV,
+  fillAmount,
+  preparedReview,
+  preselectedFee,
+  reviewRates,
+} from './fixtures/passkey-send-flow';
+import {
   setWalletApiReachable,
   waitFor,
   waitForAccountSynced,
@@ -42,9 +57,6 @@ import {
 
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
-
-/** The wallet-api of the DEV build. */
-const ENV = 'dev';
 
 test.describe('Passkey wallet: what the Custom fee field takes', () => {
   test.beforeEach(async () => {
@@ -92,23 +104,19 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
         )
       ).map((row) => row.fee_rate);
 
+    // The amount in the unit of the switch walletBtcAmount (fillAmount); prepared as the visitor does, trying again while
+    // the sync service has not read the addresses Send asked about (preparedReview).
     const amount = await openSendAmount(page, await receiverAddress());
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    const shownAmount = await fillAmount(amount, 15_000);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-    const review = page.getByTestId('passkey-send-review');
-    await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+    const review = await preparedReview(page, accountId);
     const confirm = review.getByRole('button', { name: 'Confirm and send' });
     const notice = page.getByTestId('passkey-send-review-error');
-    // Until the sync service has read the addresses Send asked about, prepare answers AccountSyncPending; the visitor
-    // tries again, the test a bounded number of times.
-    for (let attempt = 0; ; attempt += 1) {
-      await expect(confirm.or(notice)).toBeVisible({ timeout: 30_000 });
-      if (await confirm.isVisible()) break;
-      await expect(notice).toContainText('still being synchronised');
-      expect(attempt, 'prepare still refused after the account was synced').toBeLessThan(5);
-      await waitForAccountSynced(accountId, 90_000, ENV);
-      await page.getByRole('button', { name: 'Try again' }).click();
-    }
+    // The rate of the preselected choice (Fast with walletUltraFee, else Normal): the one payment prepared so far.
+    const preselected = preselectedFee(await reviewRates(review));
+    // The switch walletCustomFee and wallet-api's feature customFeeRate: while either is off, customFeeOn proves that
+    // the review takes no custom rate, and the case ends there.
+    if (!(await customFeeOn(review, accountId))) return;
 
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     const field = review.getByLabel('Fee rate (sat/vB)');
@@ -116,13 +124,8 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const custom = review.getByRole('button', { name: /^Custom/ });
     const inline = review.getByTestId('passkey-custom-fee-error');
     // wallet-api's bounds as the open field names them ("0.1 to 15 sat/vB"), read from the screen instead of assuming
-    // wallet-api's rule. wallet-api's rates are sat/vB in steps of 0.1, so Fast may have one decimal.
-    const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
-    const fast = /(\d+(?:\.\d)?) sat\/vB/.exec(fastText)?.[1];
-    expect(Number(fast) > 0, `Fast: ${fastText}`).toBe(true);
-    const hint = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
-    await expect(hint).toBeVisible();
-    const [min, max] = (((await hint.textContent()) ?? '').match(/\d+(?:\.\d)?/g) ?? []).map(Number);
+    // wallet-api's rule (customBounds).
+    const { min, max } = await customBounds(review);
     expect(min, 'the lowest custom rate lies at or below 1.5').toBeLessThanOrEqual(1.5);
     // The digits of most of the texts below lie inside the bounds, so wallet-api would prepare them.
     expect(max, 'the digits of 1 5 and １５ lie inside the bounds').toBeGreaterThanOrEqual(15);
@@ -151,19 +154,19 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await field.fill(text);
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
-      // Refused at the field; the payment at Fast stays on the review and cannot be confirmed.
+      // Refused at the field; the payment at the preselected rate stays on the review and cannot be confirmed.
       await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`, {
         timeout: 30_000,
       });
       await expect(notice).toHaveCount(0);
       await expect(custom).not.toContainText(`${digits} sat/vB`);
-      await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+      await expect(review.getByText(shownAmount, { exact: true })).toBeVisible();
       await expect(confirm).toBeDisabled();
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
-    // Only the payment at the preselected Fast that opened the review was prepared, nothing at a rate made of the
+    // Only the payment at the preselected rate that opened the review was prepared, nothing at a rate made of the
     // digits.
-    expect((await preparedRates()).map(Number)).toEqual([Number(fast)]);
+    expect((await preparedRates()).map(Number)).toEqual([preselected.rate]);
 
     // A rate in steps of 0.1 is that rate: 1.5 is prepared at 1.5, not at 15, and is confirmable.
     await field.fill('1.5');

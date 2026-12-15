@@ -1413,9 +1413,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   while a switch is on and proves the feature unreachable while it is off (no BTC field or unit chip without
   `walletBtcAmount`, no value and no request to the value route without `walletFiatValues`, no Custom option without
   `walletCustomFee`, no Cancel payment and no request to the cancel route without `walletBitcoinCancel`, the app's
-  refusal of a passkey without PRF without `passwordWallet`). It records the wallet-api features it needs
-  (`wallet-api:<name>`) from wallet-api's GET /v1/wallet/config and fails when the wallet-api in DEV does not run them.
-  The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
+  refusal of a passkey without PRF without `passwordWallet`). It follows the wallet-api features it depends on the same
+  way (`walletApiFeatureOn`, recorded as `wallet-api:<name>` from wallet-api's GET /v1/wallet/config): while one is off
+  it proves from outside that the feature is unreachable (`fiatValues`: the value route refuses with 403
+  `WalletFeatureDisabled` and no value shows; `customFeeRate`: the Custom field names no bounds and wallet-api refuses a
+  custom rate, nothing is prepared at it; `bitcoinCancel`: the cancel route refuses with 403 `WalletFeatureDisabled` and
+  the page offers no Cancel payment; `passwordWallet`: the seed route refuses with 403 `WalletFeatureDisabled` and there
+  is no password step). The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
   run time; a run proves only the branch of the position it met.
   `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
   the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
@@ -1428,7 +1432,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   7 sats, more than 21 million BTC, which has none), EUR and USD as display currency on a 390-pixel screen, and a send
   without any stored price: that case deletes `price_quote` of wallet-api in DEV while the price source fails and lets
   the sync service store the prices again. Its values are those wallet-api returns; none is a value the app would have
-  to hide. `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
+  to hide. It also lets the stored price age past wallet-api's 60 seconds while the price source fails, so the value
+  route answers `stale: true`, and asserts the mark «Prices are not current.» on the amount step's value; the send flow
+  does not show that mark yet, so this case stays red until it does (DFXswiss/app#2106).
+  `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
   from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
   the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the
   expected reasons from the fee and the rates on the screen), the way back from Custom to Fast and Normal with the
@@ -1449,8 +1456,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   at Fast, so no payment the review can prepare leaves less than the dust limit after its cancellation while Fast is
   3 sat/vB or more, which is wallet-api's regtest fallback), 409 `PaymentHasDescendants` (the transaction page offers
   Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
-  `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), a stale price, or the sell, whose check
-  against the fast rate the desk does not make.
+  `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
+  whose values wallet-api always marks `testValue`), the loc app (wallet-api's `loc` environment keeps these features
+  off), the bounds of a custom rate from real fee estimates (the regtest node never gives those of a busy chain), or the
+  sell's fee choice (its payment needs a DFX sell route with KYC that the harness's sell cases do not reach with a funded
+  passkey wallet at a chosen fee); each of these needs a harness change, DFXswiss/app#2107.
   `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the DEV build, for the same
   reason, once with a PRF passkey and once with a password account. A green run proves that the values of the amount
   and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats

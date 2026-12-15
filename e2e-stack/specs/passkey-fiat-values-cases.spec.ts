@@ -9,7 +9,7 @@
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"). The positions of the switches come from src/config/features/ (the set of
  * the run) and that of wallet-api's feature `fiatValues` from its GET /v1/wallet/config; each case reads them at run
- * time (followAppSwitch, requireWalletApiFeature) and asserts no position of its own. The prices are the
+ * time (followAppSwitch, walletApiFeatureOn) and asserts no position of its own. The prices are the
  * price mock's (images/price-mock/server.mjs: 72 514.31 CHF, 77 810.20 EUR, 90 233.50 USD per BTC), stored by the sync
  * service's job price-quotes.
  *
@@ -21,8 +21,13 @@
  * screen of a visitor can empty them (README, "Writing passkey wallet tests"). Outcomes are checked on the screen first,
  * then where they land: wallet-api's value route, its outbox (`btc_outgoing_transaction`) and the mempool.
  *
- * Not covered here (docs/test-architecture.md): a stale price (wallet-api answers `stale: true` after 60 seconds, the app
- * shows the value without a mark), the values on mainnet (no `testValue`), and the loc app.
+ * A stale price: while the price source fails, wallet-api's stored price ages past its 60 seconds and the value route
+ * answers `stale: true`; the case asserts the mark «Prices are not current.» on the amount step's value, which the app
+ * does not show yet (DFXswiss/app#2106): that case stays red until the app marks a stale value.
+ *
+ * Not covered here (docs/test-architecture.md; the harness cannot reach them yet, DFXswiss/app#2107): the values on
+ * mainnet (the harness runs regtest, whose values wallet-api always marks `testValue`), and the loc app (wallet-api's
+ * `loc` environment keeps `fiatValues` off).
  */
 
 import type { Page, Response } from '@playwright/test';
@@ -44,13 +49,15 @@ import {
   outbox,
   passwordWalletOn,
   preparedReview,
+  expectWalletFeatureDisabled,
   recordRequests,
-  requireWalletApiFeature,
   reviewFeeSats,
+  walletApiFeatureOn,
 } from './fixtures/passkey-send-flow';
 import { openSendAmount, reloadUntilShown } from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
+  REGTEST,
   setWalletApiReachable,
   waitFor,
   waitForAccountSynced,
@@ -81,21 +88,24 @@ function valueAnswer(page: Page, sats: string): Promise<Response> {
 }
 
 /**
- * The switch walletFiatValues for a case of these values: while it is on, wallet-api's feature fiatValues must run too
- * and the case goes on (true). While it is off the amount step shows no value of a typed amount, and the page asks
- * wallet-api's value route for none; the case ends there (false).
+ * The switch walletFiatValues and wallet-api's feature fiatValues for a case of these values. Both on: the case goes on
+ * (true). The switch off: the amount step shows no value of a typed amount, and the page asks wallet-api's value route
+ * for none. Only wallet-api's feature off: its value route refuses (403 WalletFeatureDisabled), and the amount step
+ * shows no value either. The case ends there (false).
  */
 async function fiatValuesOn(page: Page): Promise<boolean> {
-  if (followAppSwitch('walletFiatValues')) {
-    await requireWalletApiFeature('fiatValues');
-    return true;
+  const appOn = followAppSwitch('walletFiatValues');
+  const apiOn = await walletApiFeatureOn('fiatValues');
+  if (appOn && apiOn) return true;
+  if (!apiOn) {
+    await expectWalletFeatureDisabled('GET', `/v1/wallet/prices/btc/value?sats=15000&currency=chf&blockchain=${REGTEST}`);
   }
   const step = await openSendAmount(page, await receiverAddress());
   const requests = recordRequests(page, ['/v1/wallet/prices/btc/value']);
   await fillAmount(step, 15_000);
   await expect(step.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
   await expect(step.getByTestId('passkey-amount-fiat')).toHaveCount(0);
-  expect(requests, 'requests to the value route').toEqual([]);
+  if (!appOn) expect(requests, 'requests to the value route').toEqual([]);
   return false;
 }
 
@@ -261,5 +271,40 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
     await expect
       .poll(async () => (await valueRoute(15_000)).status, { timeout: 180_000, intervals: [2_000] })
       .toBe(200);
+  });
+
+  test('without a fresh price the value is marked as not current', async ({ page }) => {
+    test.setTimeout(600_000);
+    await fundedWallet(page, 'E2E stale price wallet');
+    if (!(await fiatValuesOn(page))) return;
+    const step = await openSendAmount(page, await receiverAddress());
+    const amountFiat = step.getByTestId('passkey-amount-fiat');
+    await fillAmount(step, 15_000);
+    await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
+
+    // While the source fails, the sync service stores no new price, and the stored one ages past wallet-api's 60
+    // seconds: the value route still values the amount, marked `stale`.
+    await whilePriceSource('error', async () => {
+      await expect
+        .poll(async () => ((await valueRoute(16_000)).body as { stale?: unknown } | undefined)?.stale, {
+          message: 'wallet-api marks its value stale once the stored price is older than 60 seconds',
+          timeout: 180_000,
+          intervals: [5_000],
+        })
+        .toBe(true);
+      const answered = valueAnswer(page, '16000');
+      await fillAmount(step, 16_000);
+      expect((await answered).status()).toBe(200);
+      await expect(amountFiat).toContainText(`CHF ${chfOf(16_000)}`, { timeout: 30_000 });
+      // The intended mark of a stale value, as the portfolio chart writes it. The send flow does not show it yet
+      // (DFXswiss/app#2106): this assertion fails until it does.
+      await expect(amountFiat, 'a stale value is marked (DFXswiss/app#2106)').toContainText('Prices are not current.');
+    });
+    await expect
+      .poll(async () => ((await valueRoute(15_000)).body as { stale?: unknown } | undefined)?.stale, {
+        timeout: 180_000,
+        intervals: [2_000],
+      })
+      .not.toBe(true);
   });
 });

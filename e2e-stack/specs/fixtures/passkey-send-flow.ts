@@ -25,7 +25,7 @@ import {
 /**
  * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, whose features
  * `fiatValues`, `customFeeRate`, `bitcoinCancel` and `passwordWallet` the cases need; their positions are those of its
- * GET /v1/wallet/config (requireWalletApiFeature), and those of the app's switches come from src/config/features/
+ * GET /v1/wallet/config (walletApiFeatureOn), and those of the app's switches come from src/config/features/
  * (followAppSwitch). The helpers: a funded wallet of a PRF account or of a password account (a passkey without PRF), the review of a payment, and the rows wallet-api
  * keeps of prepared and sent payments, and the way to Cancel payment. Used by passkey-btc-amount.spec.ts,
  * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts and passkey-cancel-cases.spec.ts.
@@ -53,16 +53,41 @@ export function followAppSwitch(name: string): boolean {
 }
 
 /**
- * The position of a wallet-api feature of the wallet-api these cases use (its GET /v1/wallet/config), recorded like an
- * app switch as `wallet-api:<name>=on|off`. The cases need the feature on, and a case fails with the feature's name
- * when the wallet-api it uses does not run it.
+ * The position of a wallet-api feature of the wallet-api these cases use, as its GET /v1/wallet/config names it,
+ * recorded like an app switch as `wallet-api:<name>=on|off`. A case follows it like an app switch: it runs its function
+ * while the feature is on and proves from outside that the feature is unreachable while it is off.
  */
-export async function requireWalletApiFeature(name: string): Promise<void> {
+export async function walletApiFeatureOn(name: string): Promise<boolean> {
   const config = await walletApiGet('/v1/wallet/config', ENV);
   const value = (config.body as { features?: Record<string, unknown> } | undefined)?.features?.[name];
   expect(typeof value, `wallet-api ${ENV} names the feature ${name} in GET /v1/wallet/config`).toBe('boolean');
   test.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
-  expect(value, `wallet-api ${ENV} runs ${name}`).toBe(true);
+  return value === true;
+}
+
+/** wallet-api of the DEV build itself, past front-api (fixtures/wallet-api.ts, the service `wallet-api-dev`). */
+const WALLET_API_DEV = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
+
+/**
+ * wallet-api refuses a route of a feature that is off with 403 `WalletFeatureDisabled` (its WalletFeatureGuard runs
+ * before the session and the validation, so a request without a session gets that refusal). Asks wallet-api itself.
+ */
+export async function expectWalletFeatureDisabled(method: 'GET' | 'POST', path: string): Promise<void> {
+  const response = await fetch(`${WALLET_API_DEV}${path}`, {
+    method,
+    headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
+    body: method === 'POST' ? '{}' : undefined,
+  });
+  let code: unknown;
+  try {
+    code = ((await response.json()) as { code?: unknown }).code;
+  } catch {
+    code = undefined;
+  }
+  expect({ status: response.status, code }, `${method} ${path} of wallet-api ${ENV}`).toEqual({
+    status: 403,
+    code: 'WalletFeatureDisabled',
+  });
 }
 
 /** Every request of the page whose path starts with one of `prefixes`, for the proof that a feature asks for nothing. */
@@ -104,12 +129,16 @@ export async function expectNoBtcAmount(page: Page, destination: string): Promis
 }
 
 /**
- * For a case of a password account (a passkey without PRF), the switch `passwordWallet`: while it is off a passkey
- * without PRF holds no wallet, so the registration ends with the app's refusal and no password step. Returns false then
- * (the case ends), true while the switch is on.
+ * For a case of a password account (a passkey without PRF), the switch `passwordWallet` of the app and the feature
+ * `passwordWallet` of wallet-api: while both are on the case goes on (true). While either is off a passkey without PRF
+ * holds no wallet: the registration ends with the app's refusal and no password step, and where wallet-api's feature is
+ * off its seed route refuses (403 WalletFeatureDisabled). Returns false then (the case ends).
  */
 export async function passwordWalletOn(page: Page, name: string): Promise<boolean> {
-  if (followAppSwitch('passwordWallet')) return true;
+  const appOn = followAppSwitch('passwordWallet');
+  const apiOn = await walletApiFeatureOn('passwordWallet');
+  if (appOn && apiOn) return true;
+  if (!apiOn) await expectWalletFeatureDisabled('GET', '/v1/wallet/seed');
   await allowHostedNames(page);
   await installPrfAuthenticator(page, { prf: false });
   await openWalletAt(page, await ensureLocalBuildPage(ENV));
@@ -118,9 +147,11 @@ export async function passwordWalletOn(page: Page, name: string): Promise<boolea
   await page.getByRole('button', { name: 'Create a new wallet' }).click();
   await page.getByLabel('Wallet name').fill(name);
   await page.getByRole('button', { name: 'Create wallet' }).click();
-  await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
-    timeout: 30_000,
-  });
+  // The app's own refusal while its switch is off; while only wallet-api's feature is off, the refusal of the seed
+  // route in the app's words, whatever they are.
+  const refusal = page.getByRole('alert');
+  if (appOn) await expect(refusal).toBeVisible({ timeout: 30_000 });
+  else await expect(refusal).toHaveText('This passkey cannot hold a wallet on this device.', { timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
   return false;
 }
@@ -146,9 +177,9 @@ export async function reviewRates(review: Locator): Promise<FeeRates> {
 }
 
 /**
- * wallet-api's bounds of a custom rate as the open Custom field names them ("1 to 15 sat/vB"), before anything is
- * typed. wallet-api derives them from its rates (five times Fast, at least 10, at most 1000; 1000 while its feature
- * nextBlockFee is on); the cases read them from the screen instead of assuming either rule.
+ * wallet-api's bounds of a custom rate as the open Custom field names them ("0.1 to 15 sat/vB"), before anything is
+ * typed; rates are in steps of 0.1 sat/vB from 0.1. wallet-api derives the bounds from its rates and its features
+ * (for example nextBlockFee); the cases read them from the screen instead of assuming a rule.
  */
 export async function customBounds(review: Locator): Promise<{ min: number; max: number; text: string }> {
   const hint = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
@@ -216,9 +247,8 @@ export async function createWallet(
   if (kind === 'prf') {
     await registerWallet(page, name);
   } else {
-    // A password account needs the switch passwordWallet; its cases ask passwordWalletOn first.
-    expect(followAppSwitch('passwordWallet'), 'a password account needs the switch passwordWallet').toBe(true);
-    await requireWalletApiFeature('passwordWallet');
+    // A password account exists only while passwordWallet is on in the app and in wallet-api; every case of one asks
+    // passwordWalletOn first and ends there while either is off.
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
@@ -359,6 +389,33 @@ export async function expectNoCustomFee(review: Locator): Promise<void> {
   await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
 }
 
+/**
+ * The switch walletCustomFee and wallet-api's feature customFeeRate for a case on the prepared «Check the payment» of
+ * `accountId`. Both on: the case goes on (true). The switch off: no Custom option and no field (expectNoCustomFee).
+ * Only wallet-api's feature off: the open Custom field names no bounds (wallet-api sends none), and a rate wallet-api
+ * would otherwise take (7 sat/vB, inside the app's own bounds) is refused by wallet-api, so nothing is prepared at it and
+ * Confirm and send stays disabled. The case ends there (false).
+ */
+export async function customFeeOn(review: Locator, accountId: string): Promise<boolean> {
+  if (!followAppSwitch('walletCustomFee')) {
+    await expectNoCustomFee(review);
+    return false;
+  }
+  if (await walletApiFeatureOn('customFeeRate')) return true;
+  await review.getByRole('button', { name: 'Custom', exact: true }).click();
+  const field = review.getByLabel('Fee rate (sat/vB)');
+  await expect(field).toBeVisible();
+  await expect(review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/)).toHaveCount(0);
+  await expect(field).not.toHaveAttribute('aria-describedby', /.+/);
+  await field.fill('7');
+  await review.getByRole('button', { name: 'Apply' }).click();
+  await expect(review.page().getByTestId('passkey-send-review-error')).toBeVisible({ timeout: 30_000 });
+  await expect(review.getByRole('button', { name: /^Custom/ })).not.toContainText('7 sat/vB');
+  await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeDisabled();
+  expect((await preparedPayments(accountId)).map((row) => Number(row.fee_rate))).not.toContain(7);
+  return false;
+}
+
 /** The value of a row of a description list (for example «Network fee» of the review). */
 export function listValue(scope: Locator, label: string): Locator {
   return scope
@@ -467,16 +524,17 @@ export async function reopenPayment(page: Page): Promise<void> {
 export const OUTGOING_ROUTES = ['/v1/wallet/bitcoin/BitcoinRegtest/outgoing/'];
 
 /**
- * The switch walletBitcoinCancel for a case of Cancel payment, after the wallet sent an unconfirmed payment. While it is
- * on, wallet-api's feature bitcoinCancel must run too and the case goes on (true). While it is off the payment's history
- * row opens its page («Sent Bitcoin»), which offers no Cancel payment, and the page asked the cancel route for nothing
- * (`requests`, recordRequests of OUTGOING_ROUTES from the case's start); the case ends there (false).
+ * The switch walletBitcoinCancel and wallet-api's feature bitcoinCancel for a case of Cancel payment, after the wallet
+ * sent an unconfirmed payment. Both on: the case goes on (true). Either off: the payment's history row opens its page
+ * («Sent Bitcoin»), which offers no Cancel payment, and the page asked the cancel route for nothing (`requests`,
+ * recordRequests of OUTGOING_ROUTES from the case's start); where wallet-api's feature is off its cancel route refuses
+ * (403 WalletFeatureDisabled). The case ends there (false).
  */
 export async function cancelOn(page: Page, requests: readonly string[]): Promise<boolean> {
-  if (followAppSwitch('walletBitcoinCancel')) {
-    await requireWalletApiFeature('bitcoinCancel');
-    return true;
-  }
+  const appOn = followAppSwitch('walletBitcoinCancel');
+  const apiOn = await walletApiFeatureOn('bitcoinCancel');
+  if (appOn && apiOn) return true;
+  if (!apiOn) await expectWalletFeatureDisabled('POST', `/v1/wallet/bitcoin/${REGTEST}/outgoing/${'0'.repeat(64)}/cancel`);
   const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
   await row.click();
@@ -498,7 +556,6 @@ export async function cancelOn(page: Page, requests: readonly string[]): Promise
  * (it then shows the prepared cancellation or wallet-api's refusal).
  */
 export async function openCancelPayment(page: Page): Promise<Locator> {
-  expect(followAppSwitch('walletBitcoinCancel'), 'Cancel payment needs the switch walletBitcoinCancel').toBe(true);
   const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);

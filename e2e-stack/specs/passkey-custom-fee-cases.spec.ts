@@ -12,7 +12,7 @@
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"). The positions of the switches come from src/config/features/ (the set of
  * the run) and that of wallet-api's feature `customFeeRate` from its GET /v1/wallet/config; each case reads them at run
- * time (followAppSwitch, requireWalletApiFeature) and asserts no position of its own. The cases read the
+ * time (followAppSwitch, customFeeOn) and asserts no position of its own. The cases read the
  * rates and the bounds from the review (fixtures/passkey-send-flow.ts): wallet-api's fallback rates while the regtest
  * node has no estimates, the node's estimates once enough payments were mined.
  *
@@ -22,8 +22,11 @@
  * block that confirms it. Outcomes are checked on the screen first, then where they land: wallet-api's prepared payments
  * (`bitcoin_prepared_payment`), its outbox (`btc_outgoing_transaction`) and the mempool.
  *
- * Not covered here (docs/test-architecture.md): the bounds from real fee estimates, and the sell, which pays Normal and
- * has no Custom option (walletTradePages; its payment needs a DFX sell route with KYC, see passkey-wallet.spec.ts).
+ * Not covered here (docs/test-architecture.md; the harness cannot reach them yet, DFXswiss/app#2107): the bounds from
+ * real fee estimates (the regtest node gives wallet-api its fallback rates or estimates of a few blocks, never those of
+ * a busy chain), and the sell, which pays Normal and has no Custom option (walletTradePages; its payment needs a DFX
+ * sell route with KYC for the wallet's account, which the sell cases of passkey-wallet.spec.ts do not reach with a
+ * funded passkey wallet at a chosen fee).
  */
 
 import type { Locator } from '@playwright/test';
@@ -34,8 +37,8 @@ import {
   confirmAndSend,
   createWallet,
   customBounds,
+  customFeeOn,
   ENV,
-  expectNoCustomFee,
   fiatOf,
   followAppSwitch,
   fund,
@@ -43,8 +46,8 @@ import {
   passwordWalletOn,
   preparedPayments,
   preselectedFee,
-  requireWalletApiFeature,
   reviewFeeSats,
+  walletApiFeatureOn,
   reviewPayment,
   reviewRates,
 } from './fixtures/passkey-send-flow';
@@ -58,19 +61,6 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 const HIGH_FEE_SHARE_TEXT = 'The network fee is more than a tenth of the amount.';
 const HIGH_FEE_RATE_TEXT = 'This fee rate is far above what the network asks for right now.';
 
-/**
- * The switch walletCustomFee for a case on «Check the payment»: while it is on, wallet-api's feature customFeeRate must
- * run too and the case goes on (true); while it is off the review offers no Custom option and no field, and the case
- * ends there (false).
- */
-async function customFeeOn(review: Locator): Promise<boolean> {
-  if (!followAppSwitch('walletCustomFee')) {
-    await expectNoCustomFee(review);
-    return false;
-  }
-  await requireWalletApiFeature('customFeeRate');
-  return true;
-}
 
 test.describe('Passkey wallet: further cases of the custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
@@ -87,7 +77,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await fund(page, accountId, [400_000], /^Total balance 290 \.06 CHF/);
     const destination = await receiverAddress();
     const review = await reviewPayment(page, accountId, destination, 150_000);
-    if (!(await customFeeOn(review))) return;
+    if (!(await customFeeOn(review, accountId))) return;
     const rates = await reviewRates(review);
     const ultra = await ultraRate(review);
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
@@ -129,7 +119,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     expect(latest.at(-1)).toMatchObject({ fee: String(fee), live: true });
     // Switch walletFiatValues: the value of the fee in the display currency, or none while it is off.
     const feeFiat = review.getByTestId('passkey-review-fee-fiat');
-    if (followAppSwitch('walletFiatValues')) await expect(feeFiat).toContainText(`CHF ${fiatOf(fee)}`);
+    const fiatValues = followAppSwitch('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
+    if (fiatValues) await expect(feeFiat).toContainText(`CHF ${fiatOf(fee)}`);
     else await expect(feeFiat).toHaveCount(0);
 
     // walletUltraFee: a fee above a tenth of the amount, or a rate above twice the highest offered rate (Ultra, else
@@ -170,7 +161,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const { accountId } = await fundedWallet(page, 'E2E custom fee presets', 'password');
     const destination = await receiverAddress();
     const review = await reviewPayment(page, accountId, destination, 20_000);
-    if (!(await customFeeOn(review))) return;
+    if (!(await customFeeOn(review, accountId))) return;
     const group = review.getByRole('group', { name: 'Network fee' });
     const confirm = review.getByRole('button', { name: 'Confirm and send' });
     const custom = review.getByRole('button', { name: /^Custom/ });
@@ -271,7 +262,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const { accountId } = await fundedWallet(page, 'E2E custom fee rate limit');
     const destination = await receiverAddress();
     const review = await reviewPayment(page, accountId, destination, 15_000);
-    if (!(await customFeeOn(review))) return;
+    if (!(await customFeeOn(review, accountId))) return;
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     const field = review.getByLabel('Fee rate (sat/vB)');
     const apply = review.getByRole('button', { name: 'Apply' });
