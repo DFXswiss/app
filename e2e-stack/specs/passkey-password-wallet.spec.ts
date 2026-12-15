@@ -6,11 +6,12 @@
  * the device. Nothing of wallet management or imported seeds is needed or used: the cases follow the switches of the
  * switch set of the run (fixtures/password-wallet.ts, switchOn) and check that a password account gets exactly the
  * settings and requests those switches allow, so they pass with walletManagement, walletSeedImport, hardwareWallets and
- * ultra on (the switch set `test`) and off (the switch set `prd`, the harness mode of pull request #1962).
+ * ultra in either position.
  *
- * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV: DEV with the switch set
- * `test`, STG with `prd`) against its wallet-api behind front-api, whose `passwordWallet` and `sessionReloadSecret` are
- * on; the first case reads and records both.
+ * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV) against its wallet-api
+ * behind front-api. Each case of a password account follows the password wallet on both sides first (passwordWalletOn:
+ * the app switch passwordWallet and wallet-api's feature of the same name): while both are on it runs its function,
+ * while one is off it proves that a passkey without PRF holds no wallet and ends there.
  *
  * Covered (docs/passkey-wallet-scenarios.md): PW-BR-002 and PW-PW-001 (create a password wallet with a passkey without
  * PRF; wallet-api keeps the seed under the password, one passphrase slot and no plaintext), PW-PW-002 and the mismatch
@@ -33,13 +34,12 @@
  * the screens; outcomes are checked on the screen first, then in wallet-api's tables and the browser's storage.
  *
  * PW-PW-013 (the app with its switch on against a wallet-api with `passwordWallet` off) runs on the loc app
- * (http://localhost:3001) against the wallet-api of the loc app, whose `loc` environment keeps that feature off (wallet-api
- * in STG and DEV have it on): a passkey without PRF is refused at the registration with the sentence of such a passkey,
- * and wallet-api keeps no account of it. With the switch set `prd` the wallet-api of the loc app runs the switches of
- * Production, where the feature is on; the case follows the position it reads and then shows that the same registration
- * reaches the password step. Its login
- * variant ("This passkey did not unlock the wallet") needs a password account in a wallet-api that has the switch off,
- * which no wallet-api of the harness can hold; the unit tests of connect-passkey.tsx cover it.
+ * (http://localhost:3001) against the wallet-api of the loc app, a second pair whose positions the case reads (the app
+ * switch from the switch set, wallet-api's feature from its GET /v1/wallet/config) and follows: where one is off, a
+ * passkey without PRF is refused at the registration with the sentence of such a passkey and wallet-api keeps no account
+ * of it; where both are on, the same registration reaches the password step. Its login variant ("This passkey did not
+ * unlock the wallet") needs a password account in a wallet-api that has the feature off, which no wallet-api of the
+ * harness can hold; the unit tests of connect-passkey.tsx cover it.
  */
 
 import type { Browser, Page } from '@playwright/test';
@@ -58,6 +58,7 @@ import {
 import {
   accountOfDevice,
   EMPTY,
+  expectNoPasswordWallet,
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
   KEEP_UNLOCKED,
@@ -71,6 +72,7 @@ import {
   PASSWORD,
   PASSWORD_ENV,
   passwordStep,
+  passwordWalletOn,
   RATE_LIMITED,
   recordSeedAnswers,
   recordWalletRequests,
@@ -149,17 +151,11 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     }
   });
 
-  test('the wallet-api of the password pair has the password wallet and the reload secret on', async () => {
-    expect(await walletApiFeatureOn('passwordWallet'), `wallet-api (${PASSWORD_ENV}) passwordWallet`).toBe(true);
-    expect(await walletApiFeatureOn('sessionReloadSecret'), `wallet-api (${PASSWORD_ENV}) sessionReloadSecret`).toBe(
-      true,
-    );
-  });
-
   test('a passkey without PRF creates a password wallet: the rules, a mismatch, a cancelled dialog and Back store nothing; the password then opens it and wallet-api keeps the seed under it', async ({
     page,
   }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const requests = recordWalletRequests(page);
     const { device } = await openPasswordDevice(page);
 
@@ -239,6 +235,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const { accountId } = await registerPasswordWallet(page, 'E2E password unlock', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -271,6 +268,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(900_000);
+    if (!(await passwordWalletOn(page))) return;
     // Every read of this account counts, the one of the password's setup included.
     const answers = recordSeedAnswers(page);
     const { accountId } = await registerPasswordWallet(page, 'E2E password budget', { keepUnlocked: false });
@@ -314,6 +312,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
   }) => {
     test.setTimeout(300_000);
     await page.clock.install();
+    if (!(await passwordWalletOn(page))) return;
     const { accountId } = await registerPasswordWallet(page, 'E2E password device', { keepUnlocked: true });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -359,6 +358,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const requests = recordWalletRequests(page);
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password change', { keepUnlocked: false });
     const address = await openReceiveAddress(page);
@@ -420,6 +420,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     page,
   }) => {
     test.setTimeout(240_000);
+    if (!(await passwordWalletOn(page))) return;
     await registerPasswordWallet(page, 'E2E password words', { keepUnlocked: true });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -442,6 +443,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
   }) => {
     test.setTimeout(360_000);
     await page.clock.install();
+    if (!(await passwordWalletOn(page))) return;
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password lock', { keepUnlocked: false });
     await waitForLiveSessions(accountId, 1);
 
@@ -495,6 +497,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     browser,
   }) => {
     test.setTimeout(300_000);
+    if (!(await passwordWalletOn(page))) return;
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password devices', { keepUnlocked: true });
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -540,44 +543,33 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(active.map((row) => row.credential_id)).toEqual([second]);
   });
 
-  test('against a wallet-api with the password wallet off, a passkey without PRF is refused at the registration and no account is kept', async ({
+  test('the loc app follows the password wallet of its wallet-api: a passkey without PRF gets the password step where both sides have it on, and is refused at the registration with no account kept where one is off', async ({
     page,
   }) => {
     test.setTimeout(180_000);
-    expect(switchOn('passwordWallet'), 'the app switch passwordWallet in the switch set of the run').toBe(true);
-    // The wallet-api of the loc app, past front-api: its `loc` environment keeps the password wallet off; with the switch
-    // set `prd` it runs the switches of Production, where the feature is on.
+    // The app switch passwordWallet and the feature of the loc app's wallet-api (its GET /v1/wallet/config), followed.
+    const appOn = switchOn('passwordWallet');
     const walletApiOn = await walletApiFeatureOn('passwordWallet', LOC_WALLET_API_URL);
     await installPrfAuthenticator(page, { prf: false });
     const answers = recordCeremonies(page);
     await openWallet(page);
-    const requests = recordWalletRequests(page);
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill('E2E password switched off');
-    await page.getByRole('button', { name: 'Create wallet' }).click();
-    if (walletApiOn) {
-      // The feature is on in this wallet-api: the same registration reaches the password step.
-      await expect(page.getByRole('heading', { name: SET_HEADING })).toBeVisible({ timeout: 30_000 });
+    if (appOn && walletApiOn) {
+      // Both on: the same registration reaches the password step.
+      await startPasswordRegistration(page, 'E2E password loc app');
       return;
     }
-    await expect(page.getByText('This passkey cannot hold a wallet on this device.')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('heading', { name: SET_HEADING })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-    expect(requests.filter((request) => request.includes('/v1/wallet/seed'))).toEqual([]);
-    // wallet-api refused the registration of the passkey without PRF with its switch's own code.
-    const [finish] = await ceremonyAnswers(answers, 'register/finish');
-    expect(finish.status).toBe(403);
-    expect((finish.body as { code?: string }).code).toBe('WalletFeatureDisabled');
-    // Where its feature is off, wallet-api refuses the seed route itself.
-    const seed = await fetch(`${LOC_WALLET_API_URL}/v1/wallet/seed`);
-    expect(seed.status).toBe(403);
-    expect(((await seed.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+    await expectNoPasswordWallet(page, 'E2E password switched off', walletApiOn, LOC_WALLET_API_URL);
+    if (!walletApiOn) {
+      // wallet-api refused the registration of the passkey without PRF with its feature's own code.
+      const [finish] = await ceremonyAnswers(answers, 'register/finish');
+      expect(finish.status).toBe(403);
+      expect((finish.body as { code?: string }).code).toBe('WalletFeatureDisabled');
+    }
   });
 
   test('the error card of a failed login creates a password wallet once wallet-api is back', async ({ page }) => {
     test.setTimeout(240_000);
+    if (!(await passwordWalletOn(page))) return;
     const { device } = await openPasswordDevice(page);
     await setWalletApiReachable(false, PASSWORD_ENV);
     try {

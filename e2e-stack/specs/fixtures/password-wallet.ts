@@ -12,16 +12,17 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet on a hosted build of the app against its wallet-api behind front-api, the pair
- * whose wallet-api has `passwordWallet` and `sessionReloadSecret` on (its `loc` environment keeps both off): with the
- * switch set `test` the DEV pair (http://localhost:3003), with the switch set `prd` the STG pair (http://localhost:3002),
- * whose wallet-api runs the switches of Production (the switch set of the run: `E2E_SWITCH_SET`, scripts/up.sh, and
- * fixtures/hosted-wallet.ts featurePair where the harness has it).
+ * The harness runs the password wallet on a hosted build of the app against its wallet-api behind front-api: with the
+ * switch set `test` the DEV pair (http://localhost:3003), with the switch set `prd` the STG pair (http://localhost:3002)
+ * (the switch set of the run: `E2E_SWITCH_SET`, scripts/up.sh, and fixtures/hosted-wallet.ts featurePair where the
+ * harness has it).
  *
- * The cases follow the app switches they depend on in the switch set of the run and record each position on the case
- * (annotation `switch`, `<name>=on|off`, as fixtures/feature-switches.ts followSwitch does where the harness has it), and
- * the wallet-api features as `wallet-api:<name>=on|off`. The helpers below read the set themselves so that these specs
- * hold with and without that harness mode; once it is on develop they give way to followSwitch and featurePair.
+ * The cases follow every switch they depend on: the app switches as the switch set of the run holds them (the files are
+ * in src/config/features/), the wallet-api features as that wallet-api's GET /v1/wallet/config names them. They run the
+ * feature while it is on and prove it unreachable while it is off, never skip, and record each position on the case
+ * (annotation `switch`, `<name>=on|off` and `wallet-api:<name>=on|off`, as fixtures/feature-switches.ts followSwitch does
+ * where the harness has it). The helpers below read the set themselves so that these specs hold with and without that
+ * harness mode; once it is on develop they give way to followSwitch and featurePair.
  */
 
 /** The switch set of this run (E2E_SWITCH_SET, default `test`); any other value is an error, never a default. */
@@ -48,10 +49,8 @@ export const EMPTY = 'Please enter the password.';
 export const KEEP_UNLOCKED = /^Keep the wallet unlocked on this device for 7 days/;
 
 /**
- * The switches production keeps off while the password wallet and reload are on (wallet management, imported seeds,
- * hardware wallets, DFX Ultra). The harness builds with the test switch set src/config/features/test.json, where every
- * switch is on; a run of these cases with those features off is a build whose test set has them off (pull request
- * #1962 adds that harness mode). The cases follow the switches of the build they run on and assert both positions.
+ * The further features a password account must get exactly as their switches say (wallet management, imported seeds,
+ * hardware wallets, DFX Ultra): the settings and the requests of the cases follow each of them in either position.
  */
 export const EXCLUDED_FEATURES = ['walletManagement', 'walletSeedImport', 'hardwareWallets', 'ultra'] as const;
 
@@ -112,24 +111,77 @@ export async function walletApiFeatureOn(name: string, url = PASSWORD_WALLET_API
 }
 
 /**
- * The password wallet on both sides of the pair: the app switch passwordWallet and wallet-api's feature of the same name.
- * The cases of a password account need both on and say which one is off; a wallet-api with the feature off is covered by
- * the refusal case of passkey-password-wallet.spec.ts.
+ * Asks wallet-api at `url` itself, past front-api and without a session, for a route and checks that it refuses it with
+ * 403 `WalletFeatureDisabled`: wallet-api's feature guard runs before the session check, so the answer proves that the
+ * feature of the route is off there.
  */
-export async function requirePasswordWallet(): Promise<void> {
-  expect(switchOn('passwordWallet'), 'the app switch passwordWallet in the switch set of the run').toBe(true);
-  expect(await walletApiFeatureOn('passwordWallet'), `wallet-api (${PASSWORD_ENV}) has passwordWallet on`).toBe(true);
+export async function expectWalletApiRefuses(
+  method: 'GET' | 'POST',
+  route: string,
+  url = PASSWORD_WALLET_API_URL,
+): Promise<void> {
+  const response = await fetch(`${url}${route}`, {
+    method,
+    headers: method === 'POST' ? { 'content-type': 'application/json' } : undefined,
+    body: method === 'POST' ? '{}' : undefined,
+  });
+  const body = (await response.json().catch(() => ({}))) as { code?: unknown };
+  expect({ status: response.status, code: body.code }, `${method} ${route} of wallet-api at ${url}`).toEqual({
+    status: 403,
+    code: 'WalletFeatureDisabled',
+  });
+}
+
+/**
+ * The registration of a passkey without PRF while the password wallet is off on one side of `url`'s pair (the app switch
+ * passwordWallet, or wallet-api's feature of the same name): the passkey holds no wallet. The registration ends with the
+ * sentence of such a passkey, shows no password step and asks for no seed; where wallet-api's feature is off, wallet-api
+ * refuses the seed route itself. The page must show the login of the build.
+ */
+export async function expectNoPasswordWallet(
+  page: Page,
+  walletName: string,
+  walletApiOn: boolean,
+  url = PASSWORD_WALLET_API_URL,
+): Promise<void> {
+  const requests = recordWalletRequests(page);
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByText('This passkey cannot hold a wallet on this device.')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: SET_HEADING })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  expect(requests.filter((request) => request.includes('/v1/wallet/seed'))).toEqual([]);
+  if (!walletApiOn) await expectWalletApiRefuses('GET', '/v1/wallet/seed', url);
+}
+
+/**
+ * The password wallet on both sides of the pair, followed: the app switch passwordWallet and wallet-api's feature of the
+ * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
+ * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
+ * there. Call it first in a case, on a fresh page.
+ */
+export async function passwordWalletOn(page: Page, walletName = 'E2E password switched off'): Promise<boolean> {
+  const app = switchOn('passwordWallet');
+  const walletApi = await walletApiFeatureOn('passwordWallet');
+  if (app && walletApi) return true;
+  await allowHostedNames(page);
+  await installPrfAuthenticator(page, { prf: false });
+  await openWalletAt(page, await ensureLocalBuildPage(PASSWORD_ENV));
+  await expectNoPasswordWallet(page, walletName, walletApi);
+  return false;
 }
 
 /**
  * A password wallet device on the build of the password pair: the virtual authenticator without PRF and the page of
- * that build, once both sides have the password wallet on (requirePasswordWallet).
+ * that build. The case has followed the password wallet before (passwordWalletOn).
  */
 export async function openPasswordDevice(
   page: Page,
   path = '/wallet',
 ): Promise<{ device: VirtualPasskeyDevice; origin: string }> {
-  await requirePasswordWallet();
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
   const origin = await ensureLocalBuildPage(PASSWORD_ENV);

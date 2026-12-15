@@ -5,12 +5,13 @@
  * "Keep the wallet unlocked on this device" as the app proposes, unless a case says otherwise. Each case is the
  * password twin of the PRF case named in docs/passkey-wallet-scenarios.md and asserts the same outcome.
  *
- * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on
- * http://localhost:3003 with the switch set `test`, the STG build on http://localhost:3002 with `prd`) against its
- * wallet-api behind front-api, whose `passwordWallet` is on. They follow the switches of the switch set of the run and
- * record each position (fixtures/password-wallet.ts, switchOn): the feature a case covers is on in both sets (the message
- * says which; its off position is proven by its PRF case), and wallet management, imported seeds, hardware wallets and
- * DFX Ultra are checked in whatever position the set has them, with no request of a feature that is off.
+ * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV) against its wallet-api
+ * behind front-api. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,
+ * switchOn and walletApiFeatureOn): first the password wallet on both sides (passwordWalletOn), then the switch of the
+ * function it covers. While a switch is on the case runs the function; while it is off the case proves the function
+ * unreachable (no control, no screen, no request; wallet-api's refusal where its own feature is off) and ends, or, for
+ * a part of a case, goes on without that part. Wallet management, imported seeds, hardware wallets and DFX Ultra are
+ * checked in either position, with no request of a feature that is off.
  *
  * Covered: PW-PW-008 and PW-PF-003 (receive: unconfirmed, then confirmed, the transaction page, the total, the asset
  * list and the chart from the portfolio, another currency), PW-PW-009 with BTC and sats, the values in CHF and a custom
@@ -24,10 +25,10 @@
  * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-IN-007 / PW-XI-006 (a new wallet
  * through an invitation link) need the DFX sign-in of the wallet, and the DFX sign-in of the STG and DEV builds cannot
  * succeed in the harness: the API runs its `loc` environment and hands out the `loc` login text, while their signer
- * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text and refuses before `POST /v1/auth`. A
- * password account exists only on those builds here (wallet-api's `loc` environment keeps `passwordWallet` off). The PRF cases
- * of both run on the loc app (passkey-wallet.spec.ts); their password twins need either a wallet-api of the loc app with
- * `passwordWallet` on or an API process with the `dev` login text behind front-api-dev.
+ * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text and refuses before `POST /v1/auth`. The
+ * PRF cases of both run on the loc app (passkey-wallet.spec.ts); their password twins need a password account on the loc
+ * app's pair, whose positions those cases would then follow, or an API process with the `dev` login text behind
+ * front-api-dev.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -43,13 +44,16 @@ import { backToDesk, expectDesk, openReceiveAddress, reloadUntilShown, walletPag
 import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
+  expectWalletApiRefuses,
   openBlockPasskey,
   openSettingsGroup,
   PASSWORD,
   PASSWORD_ENV,
+  passwordWalletOn,
   recordWalletRequests,
   registerPasswordWallet,
   switchOn,
+  walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
 import {
@@ -82,12 +86,7 @@ const CHF_15000 = '10.88';
 /** A history row that has not reached a block yet: the Bitcoin history says Unconfirmed, the merged one Pending. */
 const NOT_CONFIRMED = /Unconfirmed|Pending|Processing/;
 
-/** The feature a case covers is on in the build it runs on. */
-function requireSwitch(name: string): void {
-  expect(switchOn(name), `this case covers ${name}; the build under test must have it on`).toBe(true);
-}
-
-/** A password wallet on the DEV build that received `sats` in a mined block, synced; its account and address. */
+/** A password wallet on the build of the password pair that received `sats` in a mined block, synced; its account and address. */
 async function fundedPasswordWallet(
   page: Page,
   name: string,
@@ -229,7 +228,9 @@ test.describe('Every wallet function with a password account', () => {
     page,
   }) => {
     test.setTimeout(600_000);
+    if (!(await passwordWalletOn(page))) return;
     const requests = recordWalletRequests(page);
+    const portfolio = switchOn('walletPortfolio');
     const { accountId } = await registerPasswordWallet(page, 'E2E password receive');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -248,29 +249,41 @@ test.describe('Every wallet function with a password account', () => {
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
     await reloadUntilShown(page, received.filter({ hasNotText: NOT_CONFIRMED }), 180_000);
-    // 100 000 sats at 72 514.31 CHF/BTC, marked as the test value of a regtest coin. The DEV build values the total
-    // from wallet-api's portfolio, which its sync service computes for confirmed coins ("Syncing…" until then).
-    await reloadUntilShown(
-      page,
-      page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
-      180_000,
-    );
-
-    // The portfolio (switch walletPortfolio): the asset with its value, and the chart that ends at the total.
-    requireSwitch('walletPortfolio');
-    await waitForSyncJobSuccess('portfolio', undefined, ENV);
     const assets = page.getByRole('region', { name: 'Your assets' });
-    const row = assets.getByTestId('passkey-asset-row').filter({ hasText: '0.001 BTC' });
-    await reloadUntilShown(page, row.filter({ hasText: /CHF\s?72\.51/ }), 180_000);
-    await expect(page.getByRole('img', { name: /^Total balance over 1W: from .+ to CHF 72\.51\.$/ })).toBeVisible({
-      timeout: 30_000,
-    });
+    const chart = page.getByRole('img', { name: /^Total balance over / });
+    if (portfolio) {
+      // 100 000 sats at 72 514.31 CHF/BTC, marked as the test value of a regtest coin. With the portfolio the desk
+      // values the total from wallet-api's portfolio, which its sync service computes for confirmed coins.
+      await reloadUntilShown(
+        page,
+        page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
+        180_000,
+      );
+      // The portfolio (switch walletPortfolio): the asset with its value, and the chart that ends at the total.
+      await waitForSyncJobSuccess('portfolio', undefined, ENV);
+      const row = assets.getByTestId('passkey-asset-row').filter({ hasText: '0.001 BTC' });
+      await reloadUntilShown(page, row.filter({ hasText: /CHF\s?72\.51/ }), 180_000);
+      await expect(page.getByRole('img', { name: /^Total balance over 1W: from .+ to CHF 72\.51\.$/ })).toBeVisible({
+        timeout: 30_000,
+      });
+    } else {
+      // walletPortfolio off: the total shows, with no asset list, no chart and no request for the portfolio.
+      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
+      await expect(assets).toHaveCount(0);
+      await expect(chart).toHaveCount(0);
+      expect(requests.filter((request) => request.includes('/v1/wallet/portfolio'))).toEqual([]);
+    }
 
-    // Another currency: wallet-api values the same balance in EUR (77 810.20 EUR/BTC).
+    // Another currency: the setting takes EUR, and with the portfolio wallet-api values the same balance in EUR
+    // (77 810.20 EUR/BTC).
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
+    const eur = page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true });
+    await eur.click();
+    await expect(eur).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+    if (portfolio) {
+      await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+    }
 
     // The page of the payment, opened from the history, says it is confirmed.
     await received.first().click();
@@ -288,54 +301,83 @@ test.describe('Every wallet function with a password account', () => {
     page,
   }) => {
     test.setTimeout(600_000);
-    requireSwitch('walletBtcAmount');
-    requireSwitch('walletFiatValues');
-    requireSwitch('walletCustomFee');
+    if (!(await passwordWalletOn(page))) return;
     const requests = recordWalletRequests(page);
+    // The switches of the function, followed: the amount in BTC (walletBtcAmount), its values in a currency
+    // (walletFiatValues, with wallet-api's fiatValues), the currencies on the unit chip (walletFiatAmount) and a custom fee
+    // rate (walletCustomFee, with wallet-api's customFeeRate for its bounds).
+    const btc = switchOn('walletBtcAmount');
+    const fiat = switchOn('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
+    const custom = switchOn('walletCustomFee') && (await walletApiFeatureOn('customFeeRate'));
+    const shownAmount = btc ? '0.00015 BTC' : '15000 sats';
     const { accountId } = await fundedPasswordWallet(page, 'E2E password send', 200_000);
-    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 145 \.03 CHF/ }), 180_000);
-    await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
+    await reloadUntilShown(
+      page,
+      page.getByRole('button', {
+        name: switchOn('walletPortfolio') ? /^Total balance 145 \.03 CHF/ : /^Total balance /,
+      }),
+      180_000,
+    );
+    if (fiat) await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
 
-    // The amount in BTC, the unit button to sats and back, and its value from wallet-api.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
-    await expect(amountFiat).toContainText(`CHF ${CHF_15000}`, { timeout: 30_000 });
-    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
-    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
-    // With walletFiatAmount and wallet-api's price the chip offers CHF, EUR and USD before BTC again.
-    const back = switchOn('walletFiatAmount')
-      ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
-      : ['sats, switch to BTC'];
-    for (const name of back) await amount.getByRole('button', { name }).click();
-    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
+    if (btc) {
+      // The amount in BTC, the unit button to sats and back.
+      await expect(amount.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
+      await amount.getByLabel('Amount (BTC)').fill('0.00015');
+      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+      // walletFiatAmount (only with the values): the chip offers CHF, EUR and USD before BTC again.
+      const back =
+        fiat && switchOn('walletFiatAmount')
+          ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
+          : ['sats, switch to BTC'];
+      for (const name of back) await amount.getByRole('button', { name }).click();
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
+    } else {
+      // walletBtcAmount off: the amount is typed in sats, with no BTC field and no unit button.
+      await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveCount(0);
+      await expect(amount.getByRole('button', { name: /, switch to / })).toHaveCount(0);
+      await amount.getByLabel('Amount (sats)').fill('15000');
+    }
+    if (fiat) await expect(amountFiat).toContainText(`CHF ${CHF_15000}`, { timeout: 30_000 });
+    else await expect(amountFiat).toHaveCount(0);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
 
     const { review, confirm } = await preparedReview(page, accountId);
-    await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-    await expect(review.getByTestId('passkey-review-fiat')).toContainText(`CHF ${CHF_15000}`);
+    await expect(review.getByText(shownAmount, { exact: true })).toBeVisible();
+    if (fiat) await expect(review.getByTestId('passkey-review-fiat')).toContainText(`CHF ${CHF_15000}`);
+    else await expect(review.getByTestId('passkey-review-fiat')).toHaveCount(0);
 
-    // A custom rate inside wallet-api's bounds that none of the choices has: Apply prepares the payment at that rate.
-    // wallet-api's rates are sat/vB in steps of 0.1 (DFXswiss/wallet-api#168); the choices are Fast and Normal, and
-    // Ultra while wallet-api sends its next-block rate (walletUltraFee), as in passkey-custom-fee.spec.ts.
-    const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
-    const rates = (await options.allTextContents())
-      .filter((text) => !/^Custom/.test(text))
-      .map((text) => Number(/(\d+(?:\.\d)?) sat\/vB/.exec(text)?.[1]));
-    expect(rates.length > 0 && rates.every((value) => value >= 0.1), `rates ${rates.join(', ')}`).toBe(true);
-    await review.getByRole('button', { name: 'Custom', exact: true }).click();
-    const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
-    await expect(bounds).toBeVisible({ timeout: 10_000 });
-    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
-    const rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
-      (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
-    )!;
-    expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
-    await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
-    await review.getByRole('button', { name: 'Apply' }).click();
-    await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
+    let rate: number | undefined;
+    if (custom) {
+      // A custom rate inside wallet-api's bounds that none of the choices has: Apply prepares the payment at that rate.
+      // wallet-api's rates are sat/vB in steps of 0.1 (DFXswiss/wallet-api#168); the choices other than Custom are
+      // followed as passkey-custom-fee.spec.ts follows them (walletUltraFee).
+      const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
+      const rates = (await options.allTextContents())
+        .filter((text) => !/^Custom/.test(text))
+        .map((text) => Number(/(\d+(?:\.\d)?) sat\/vB/.exec(text)?.[1]));
+      expect(rates.length > 0 && rates.every((value) => value >= 0.1), `rates ${rates.join(', ')}`).toBe(true);
+      await review.getByRole('button', { name: 'Custom', exact: true }).click();
+      const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
+      await expect(bounds).toBeVisible({ timeout: 10_000 });
+      const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+      rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
+        (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
+      );
+      expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
+      await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
+    } else if (!switchOn('walletCustomFee')) {
+      // walletCustomFee off: the fee choice has no Custom option and no field; the payment goes at the preselected rate.
+      await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveCount(0);
+      await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
+    }
     await expect(confirm).toBeEnabled();
     const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
     const fee = Number(/(\d+) sats/.exec((await feeRow.locator('dd').textContent()) ?? '')?.[1]);
@@ -345,8 +387,13 @@ test.describe('Every wallet function with a password account', () => {
     // Payment sent: the amount, its value; the key on the device signed what wallet-api prepared.
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
-    await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-    await expect(done.getByTestId('passkey-send-done-fiat')).toContainText(`CHF ${CHF_15000}`);
+    await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
+    if (fiat) await expect(done.getByTestId('passkey-send-done-fiat')).toContainText(`CHF ${CHF_15000}`);
+    else await expect(done.getByTestId('passkey-send-done-fiat')).toHaveCount(0);
+    // walletFiatValues off: the page asked wallet-api for no value.
+    if (!switchOn('walletFiatValues')) {
+      expect(requests.filter((request) => request.includes('/v1/wallet/prices/btc/value'))).toEqual([]);
+    }
     const [sent] = await waitFor(
       'the payment to be broadcast',
       () => outgoingTransactions(accountId, ENV),
@@ -356,7 +403,7 @@ test.describe('Every wallet function with a password account', () => {
     expect(await mempoolTxids()).toContain(sent.txid);
     const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
     expect(Math.round(entry.fees.base * 100_000_000)).toBe(fee);
-    expect(fee / entry.vsize).toBeGreaterThanOrEqual(rate);
+    if (rate !== undefined) expect(fee / entry.vsize).toBeGreaterThanOrEqual(rate);
 
     // The history names the payment's state (there is no list of outgoing payments of its own); a block confirms it,
     // and the receiver has exactly the sats.
@@ -381,9 +428,28 @@ test.describe('Every wallet function with a password account', () => {
 
   test('cancel a payment on its page: replaced in the mempool, then cancelled for good', async ({ page }) => {
     test.setTimeout(480_000);
-    requireSwitch('walletBitcoinCancel');
+    if (!(await passwordWalletOn(page))) return;
+    const cancelRoute = '/v1/wallet/bitcoin/BitcoinRegtest/outgoing/';
+    const requests = recordWalletRequests(page);
+    const appOn = switchOn('walletBitcoinCancel');
+    const walletApiOn = await walletApiFeatureOn('bitcoinCancel');
     const { accountId } = await fundedPasswordWallet(page, 'E2E password cancel', 200_000);
     const txid = await sendUnconfirmed(page, accountId);
+
+    if (!appOn || !walletApiOn) {
+      // Cancel payment off on one side (the app switch walletBitcoinCancel, wallet-api's bitcoinCancel): the home screen
+      // and the payment's page offer none, no request goes to the cancel route, and wallet-api refuses that route where
+      // its own feature is off.
+      const row = paymentRow(page, 'Sent, waiting for confirmation');
+      await reloadUntilShown(page, row);
+      await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+      await row.click();
+      await expect(page.getByRole('heading', { level: 1, name: /^Sent/ })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+      expect(requests.filter((request) => request.includes(cancelRoute) && request.endsWith('/cancel'))).toEqual([]);
+      if (!walletApiOn) await expectWalletApiRefuses('POST', `${cancelRoute}${'0'.repeat(64)}/cancel`);
+      return;
+    }
 
     // The payment's page, opened from its history row, offers Cancel payment; the home screen does not.
     const review = await openCancelReview(page);
@@ -442,8 +508,20 @@ test.describe('Every wallet function with a password account', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    requireSwitch('walletExit');
+    if (!(await passwordWalletOn(page))) return;
+    const exitOn = switchOn('walletExit');
     const { accountId } = await registerPasswordWallet(page, 'E2E password exit');
+    if (!exitOn) {
+      // walletExit off: Settings has no Advanced group and no way out of DFX; nothing opens the sheet.
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const settings = page.getByRole('dialog', { name: 'Settings' });
+      await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
+      await expect(settings.getByRole('button', { name: 'Advanced', exact: true })).toHaveCount(0);
+      await expect(settings.getByRole('button', { name: /Open your wallet outside DFX/ })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog', { name: 'Open your wallet outside DFX' })).toHaveCount(0);
+      return;
+    }
     const receiveAddress = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
@@ -489,12 +567,24 @@ test.describe('Every wallet function with a password account', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    requireSwitch('lastPasskeyWarning');
+    if (!(await passwordWalletOn(page))) return;
+    const warningOn = switchOn('lastPasskeyWarning');
     const { device, accountId } = await registerPasswordWallet(page, 'E2E password last passkey');
     const credentialId = await device.onlyCredentialId();
 
     await openBlockPasskey(page);
     const warning = page.getByTestId('passkey-revoke-last');
+    if (!warningOn) {
+      // lastPasskeyWarning off: the block sheet opens as the one without the warning, with no way to the recovery words
+      // from it and no word of PRF.
+      await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(warning).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
+      await expect(page.getByRole('dialog', { name: 'Block passkey' })).not.toContainText(/PRF/);
+      return;
+    }
     await expect(warning).toContainText('This is your only passkey.', { timeout: 30_000 });
     const dialog = page.getByRole('dialog', { name: 'Block passkey' });
     await expect(dialog).not.toContainText(/PRF/);
@@ -535,7 +625,10 @@ test.describe('Every wallet function with a password account', () => {
       keepUnlocked ? 'while the wallet is kept unlocked' : 'never without Keep the wallet unlocked'
     }`, async ({ page, context }) => {
       test.setTimeout(240_000);
-      requireSwitch('walletOfflineView');
+      if (!(await passwordWalletOn(page))) return;
+      // walletOfflineView shows the offline view; its copy on the device lies beside the reload entry (walletReload).
+      const offlineView = switchOn('walletOfflineView');
+      const reload = switchOn('walletReload');
       await registerPasswordWallet(page, `E2E password offline ${keepUnlocked ? 'kept' : 'not kept'}`, {
         keepUnlocked,
       });
@@ -568,7 +661,18 @@ test.describe('Every wallet function with a password account', () => {
               };
             }),
         );
-      if (keepUnlocked) await expect.poll(copies, { timeout: 30_000 }).toBe(1);
+      if (!offlineView) {
+        // walletOfflineView off: no copy on the device, and when the connection drops no offline view shows.
+        expect(await copies()).toBe(0);
+        await context.setOffline(true);
+        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+        await page.waitForTimeout(2_000);
+        await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+        await expect(page.getByText(/^Last synchronized on/)).toHaveCount(0);
+        expect(await copies()).toBe(0);
+        return;
+      }
+      if (keepUnlocked && reload) await expect.poll(copies, { timeout: 30_000 }).toBe(1);
       else expect(await copies()).toBe(0);
 
       let sent = 0;
@@ -586,7 +690,7 @@ test.describe('Every wallet function with a password account', () => {
       await context.setOffline(false);
       await expect(notice).toHaveCount(0, { timeout: 30_000 });
       await expectDesk(page);
-      if (!keepUnlocked) expect(await copies()).toBe(0);
+      if (!keepUnlocked || !reload) expect(await copies()).toBe(0);
     });
   }
 });
