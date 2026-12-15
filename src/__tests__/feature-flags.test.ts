@@ -192,7 +192,6 @@ describe('exactFeatureFlags', () => {
       walletFiatAmount: false,
       languageFromAccount: false,
       walletBitcoinCancel: false,
-      walletBitcoinSpeedUp: true,
       walletDataCentral: true,
       walletSeedImport: false,
       walletOfflineView: true,
@@ -206,6 +205,7 @@ describe('exactFeatureFlags', () => {
       walletEntryPoints: false,
       walletLiveUpdates: false,
       walletAssetIcons: false,
+      walletOnchainIcon: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -237,7 +237,6 @@ describe('checkedFeatureFlags', () => {
       walletFiatAmount: true,
       languageFromAccount: true,
       walletBitcoinCancel: true,
-      walletBitcoinSpeedUp: false,
       walletDataCentral: false,
       walletSeedImport: true,
       walletOfflineView: false,
@@ -251,6 +250,7 @@ describe('checkedFeatureFlags', () => {
       walletEntryPoints: true,
       walletLiveUpdates: true,
       walletAssetIcons: true,
+      walletOnchainIcon: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -277,7 +277,6 @@ describe('checkedFeatureFlags', () => {
       walletFiatAmount: true,
       languageFromAccount: true,
       walletBitcoinCancel: true,
-      walletBitcoinSpeedUp: false,
       walletDataCentral: false,
       walletSeedImport: true,
       walletOfflineView: false,
@@ -291,6 +290,7 @@ describe('checkedFeatureFlags', () => {
       walletEntryPoints: true,
       walletLiveUpdates: true,
       walletAssetIcons: true,
+      walletOnchainIcon: true,
     });
     expect(flags).not.toBe(config);
   });

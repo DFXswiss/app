@@ -432,20 +432,6 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions.
-- `walletBitcoinSpeedUp` (Speed up an unconfirmed payment of the passkey wallet, wallet-api `bitcoinSpeedUp`: an
-  outgoing payment by a replacement with a higher fee, an incoming one by a child that pays for its parent): when it is
-  on, the transaction page offers Speed up where wallet-api says a speed-up is possible (`speedUp.possible`), for a PRF
-  and a password account alike, and shows wallet-api's reason instead where it helps; only the click opens the review,
-  no route, query parameter, history state or stored value does. A replacement wallet-api marks as a speed-up
-  (`replacementKind`) stays the payment to its recipient, a child (`parentTxid`) is one transfer to the wallet itself.
-  When it is off, no Speed up and no reason shows anywhere, no request goes to
-  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/speed-up` or `.../incoming/:txid/speed-up`, and every replacement
-  is shown as a cancellation, as before. `src/__tests__/passkey-speed-up.test.tsx`,
-  `src/__tests__/passkey-speed-up-state.test.ts`, `src/__tests__/passkey-outgoing.test.tsx`,
-  `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-tx-breakdown.test.ts` test both positions. The
-  full-stack specs `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`,
-  `passkey-speed-up-incoming.spec.ts`, `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` run with
-  the test switch set (on) and need wallet-api's `bitcoinSpeedUp` (on in its `dev` environment).
 - `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
   session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
   the passkey settings show no "Imported wallets" row, the sheet cannot open, "Block passkey" checks no imported wallet
@@ -464,6 +450,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
+  other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
+  "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
@@ -490,7 +484,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  page keeps showing the result
+  of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
+  unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
+  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
@@ -1631,6 +1630,32 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   what earlier versions — of this app or of a package that uses the same key —
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
+
+### A switch exists only once, in the backend
+
+**Binding owner rule of 2026-12-15.** A feature switch never exists twice across repositories. When a feature spans the
+backend and this app, its switch lives only in the backend (wallet-api for wallet features), and the app follows it: it
+reads the backend's state, for wallet-api `features` of `GET /v1/wallet/config` through `isWalletFeatureEnabled` of
+`@dfx.swiss/core`, where an absent switch, an unloaded or a failed config count as off. The app has no switch of its
+own for such a feature, neither in `FEATURE_FLAG_NAMES` nor in `src/config/features/`.
+
+- Speed up (wallet-api `bitcoinSpeedUp`, DFXswiss/wallet-api#172: an outgoing payment by a replacement with a higher
+  fee, an incoming one by a child that pays for its parent). `passkey-speed-up-state.ts` keeps the state of the last
+  read config (`followWalletConfig`, read by `speedUpEnabled`); the transaction page and the wallet screen hand every
+  config they read to it, and a failed read switches it off. While it is on, the transaction page offers Speed up where
+  wallet-api says a speed-up is possible (`speedUp.possible`), for a PRF and a password account alike, and shows
+  wallet-api's reason instead where it helps; only the click opens the review, no route, query parameter, history
+  state or stored value does. A replacement wallet-api marks as a speed-up (`replacementKind`) stays the payment to its
+  recipient, a child (`parentTxid`) is one transfer to the wallet itself. While it is off (also absent, not loaded yet
+  or failed), no Speed up and no reason shows anywhere, no request goes to
+  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/speed-up` or `.../incoming/:txid/speed-up`, a pending incoming
+  entry of the merged history opens its own page, and every replacement is shown as a cancellation, as before.
+  `src/__tests__/passkey-speed-up.test.tsx`, `src/__tests__/passkey-speed-up-state.test.ts`,
+  `src/__tests__/passkey-outgoing.test.tsx`, `src/__tests__/passkey-desk.test.tsx`,
+  `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/passkey-tx-breakdown.test.ts` test it on, off, absent
+  and with no config read. The full-stack specs `e2e-stack/specs/passkey-speed-up.spec.ts`,
+  `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`, `passkey-speed-up-history.spec.ts` and
+  `passkey-speed-up-switch.spec.ts` need a wallet-api whose environment has `bitcoinSpeedUp` on.
 
 ## Passkey wallet: permanent RP ID and frozen derivations
 
