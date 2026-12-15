@@ -510,13 +510,13 @@ again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen,
 tun ist. **Back** und **Change amount** führen zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in der
 Einheit, in der du ihn eingegeben hast. Eine Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
 
-![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
+![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-linux.png)
 
-![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
+![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-linux.png)
 
-![Desktop: die vorgewählte Gebühr kann den Betrag nicht bezahlen, Normal ist gewählt](../e2e/screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-fee-fallback-chromium-linux.png)
+![Desktop: die vorgewählte Gebühr kann den Betrag nicht bezahlen, Normal ist gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-fee-fallback-chromium-linux.png)
 
-![Desktop: nur ein anderer Betrag löst die Ablehnung](../e2e/screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-change-amount-chromium-linux.png)
+![Desktop: nur ein anderer Betrag löst die Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-change-amount-chromium-linux.png)
 
 ### Zahlung prüfen
 
