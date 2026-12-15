@@ -126,10 +126,20 @@ export function LightningAddressSwitch({
   const { translate } = useSettingsContext();
   return (
     <div className="flex shrink-0 items-center justify-center gap-2 px-5 pb-3" data-testid="passkey-receive-kind">
-      <button type="button" aria-pressed={!lightning} onClick={() => onChange(false)} className={lightning ? KIND_OFF : KIND_ON}>
+      <button
+        type="button"
+        aria-pressed={!lightning}
+        onClick={() => onChange(false)}
+        className={lightning ? KIND_OFF : KIND_ON}
+      >
         {translate('screens/home', 'Spark address')}
       </button>
-      <button type="button" aria-pressed={lightning} onClick={() => onChange(true)} className={lightning ? KIND_ON : KIND_OFF}>
+      <button
+        type="button"
+        aria-pressed={lightning}
+        onClick={() => onChange(true)}
+        className={lightning ? KIND_ON : KIND_OFF}
+      >
         {translate('screens/home', 'Lightning address')}
       </button>
     </div>
