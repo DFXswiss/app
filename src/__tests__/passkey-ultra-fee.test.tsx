@@ -125,11 +125,11 @@ describe('the fee helpers of the switch walletUltraFee', () => {
 
   it("takes wallet-api's next-block rate only when it is a rate the wallet package takes", () => {
     expect(ultraFeeRate(FEES)).toBe(12);
-    // A fractional rate is rounded up to what the fee path of the app takes (whole sat/vB until DFXswiss/app#2015),
-    // never down below the next-block target.
-    expect(ultraFeeRate({ ...FEES, nextBlock: 3.2 })).toBe(4);
-    expect(ultraFeeRate({ ...FEES, nextBlock: 0.3 })).toBe(1);
-    expect(ultraFeeRate({ ...FEES, nextBlock: 999.1 })).toBe(1000);
+    // A multiple of 0.1 sat/vB passes as it is (DFXswiss/app#2015); a finer rate is rounded up to the next 0.1, never
+    // down below the next-block target.
+    expect(ultraFeeRate({ ...FEES, nextBlock: 3.2 })).toBe(3.2);
+    expect(ultraFeeRate({ ...FEES, nextBlock: 0.3 })).toBe(0.3);
+    expect(ultraFeeRate({ ...FEES, nextBlock: 999.95 })).toBe(1000);
     expect(ultraFeeRate({ ...FEES, nextBlock: 1000 })).toBe(1000);
     for (const nextBlock of [
       undefined,
@@ -146,26 +146,41 @@ describe('the fee helpers of the switch walletUltraFee', () => {
     expect(ultraFeeRate(undefined)).toBeUndefined();
   });
 
-  it('keeps a rate the fee path takes and rounds any other up to a whole sat/vB', () => {
+  it('keeps a rate the fee path takes and rounds any other up to the next 0.1 sat/vB', () => {
     expect(sendableFeeRate(4)).toBe(4);
-    expect(sendableFeeRate(3.2)).toBe(4);
-    expect(sendableFeeRate(3.9999)).toBe(4);
-    expect(sendableFeeRate(0.1)).toBe(1);
+    expect(sendableFeeRate(3.2)).toBe(3.2);
+    expect(sendableFeeRate(0.1)).toBe(0.1);
+    expect(sendableFeeRate(3.25)).toBe(3.3);
+    expect(sendableFeeRate(3.2001)).toBe(3.3);
+    expect(sendableFeeRate(0.05)).toBe(0.1);
   });
 
-  it('prepares and shows a fractional next-block rate rounded up, so it is never below the target', async () => {
+  it('prepares and shows a fractional next-block rate as it is', async () => {
     FeatureFlags.walletUltraFee = true;
     const { send } = reviewingSend();
     await renderSend(send, { ...FEES, nextBlock: 3.2 });
     await toReview();
-    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra4 sat/vB');
+    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra3.2 sat/vB');
     fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send).toHaveBeenLastCalledWith(
-      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 4 } },
+      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 3.2 } },
       expect.any(Function),
     );
-    await waitFor(() => expect(screen.getByText(`${VSIZE * 4} sats`)).toBeInTheDocument());
+  });
+
+  it('prepares and shows a rate finer than 0.1 sat/vB rounded up, so it is never below the target', async () => {
+    FeatureFlags.walletUltraFee = true;
+    const { send } = reviewingSend();
+    await renderSend(send, { ...FEES, nextBlock: 3.25 });
+    await toReview();
+    expect(screen.getByRole('button', { name: /^Ultra/ })).toHaveTextContent('Ultra3.3 sat/vB');
+    fireEvent.click(screen.getByRole('button', { name: /^Ultra/ }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: String(AMOUNT), feeRate: { ultra: 3.3 } },
+      expect.any(Function),
+    );
   });
 
   it('tells the Ultra rate from a choice and a custom rate', () => {

@@ -419,6 +419,7 @@ export async function openSettings(page: Page): Promise<void> {
 
 export async function openRevoke(page: Page): Promise<void> {
   await openSettings(page);
+  await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 

@@ -180,8 +180,13 @@ export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest):
 export function checkPaymentFee(prepared: PreparedBitcoinSend, request: SendRequest, fees: SendFees): SendReview {
   const review = sendReview(prepared, request);
   const fast = new BigNumber(fees.rates.fast);
-  // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division.
-  if (!fast.isFinite() || new BigNumber(review.fee).gt(fast.times(psbtVsize(prepared)))) {
+  // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division. wallet-api charges whole sats,
+  // ceil(rate × vsize), so with a fractional rate (0.2 sat/vB for 141 vB is 28.2 sat, paid as 29) the bound is that
+  // product rounded up.
+  if (
+    !fast.isFinite() ||
+    new BigNumber(review.fee).gt(fast.times(psbtVsize(prepared)).integerValue(BigNumber.ROUND_CEIL))
+  ) {
     throw new Error(FEE_RATE_TOO_HIGH);
   }
   if (new BigNumber(review.fee).gt(new BigNumber(review.amount).times(MAX_FEE_SHARE))) throw new Error(FEE_TOO_HIGH);

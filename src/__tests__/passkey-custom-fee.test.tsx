@@ -1,5 +1,8 @@
+// The app language; undefined is the default of the platform (English in jsdom).
+let mockLocale: string | undefined;
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
+    locale: mockLocale,
     translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
@@ -25,7 +28,9 @@ import {
   CUSTOM_APPLY_HINT,
   customFeeEntry,
   customFeeRate,
+  feeRateText,
   hasCustomFeeEntry,
+  isAllowedCustomFeeRate,
   PasskeySendPanel,
   isCustomFeeRate,
   sameFeeRate,
@@ -37,7 +42,9 @@ import {
 import { PASSKEY_ERROR_FEE_RATE, WALLET_PACKAGE_ERROR_TEXTS } from '../components/home/wallet/passkey-error-text';
 
 const ADDR = `bcrt1q${'q'.repeat(38)}`;
-const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 }, custom: { min: 1, max: 45 } };
+const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 }, custom: { min: 0.1, max: 45 } };
+// mempool.space /api/v1/fees/precise of 2026-12-15 (fastest 2.484, hour 0.621, economy 0.2) as wallet-api rounds them.
+const QUIET_FEES: SendFees = { rates: { fast: 2.5, normal: 0.7, slow: 0.2 }, custom: { min: 0.1, max: 12.5 } };
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
 const CUSTOM_REVIEW: SendReview = { ...REVIEW, fee: 1692, feeRate: 12 };
 const SENTENCE = 'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
@@ -49,7 +56,7 @@ function outOfRange(): Error {
     code: 'FeeRateOutOfRange',
     userMessage: SENTENCE,
     retryable: false,
-    min: 1,
+    min: 0.1,
     max: 45,
   });
 }
@@ -93,6 +100,7 @@ function feeOptions(): HTMLElement[] {
 const original = FeatureFlags.walletCustomFee;
 afterEach(() => {
   FeatureFlags.walletCustomFee = original;
+  mockLocale = undefined;
 });
 
 // These cases type the amount in sats, the position of the switch walletBtcAmount off; the review of an amount in BTC
@@ -133,10 +141,11 @@ describe('the custom fee rate on "Check the payment"', () => {
     { typed: '000', shown: '0', rate: 'refused' },
     { typed: '0', shown: '0', rate: 'refused' },
     { typed: '1001', shown: '1001', rate: 'refused' },
-    { typed: '1.5', shown: '1.5', rate: 'refused' },
-    { typed: '2.5', shown: '2.5', rate: 'refused' },
+    { typed: '1.5', shown: '1.5', rate: 1.5 },
+    { typed: '2.5', shown: '2.5', rate: 2.5 },
+    // English writes no decimal comma (the app language and the browser's): "2,5" names no rate there.
     { typed: '2,5', shown: '2,5', rate: 'refused' },
-    { typed: '1.0', shown: '1.0', rate: 'refused' },
+    { typed: '1.0', shown: '1.0', rate: 1 },
     { typed: '12.', shown: '12.', rate: 'refused' },
     { typed: '.', shown: '.', rate: 'refused' },
     { typed: ',', shown: ',', rate: 'refused' },
@@ -158,6 +167,16 @@ describe('the custom fee rate on "Check the payment"', () => {
     { typed: '1 5', shown: '1 5', rate: 'refused' },
     { typed: '0x10', shown: '0x10', rate: 'refused' },
     { typed: 'Infinity', shown: 'Infinity', rate: 'refused' },
+    // Rates below 1 sat/vB in steps of 0.1, down to the relay minimum of 0.1 sat/vB.
+    { typed: '0.1', shown: '0.1', rate: 0.1 },
+    { typed: '00.2', shown: '0.2', rate: 0.2 },
+    { typed: '0.05', shown: '0.05', rate: 'refused' },
+    { typed: '0.15', shown: '0.15', rate: 'refused' },
+    { typed: '0.10', shown: '0.10', rate: 0.1 },
+    { typed: '0.0', shown: '0.0', rate: 'refused' },
+    { typed: '.5', shown: '.5', rate: 'refused' },
+    { typed: '1000.0', shown: '1000.0', rate: 1000 },
+    { typed: '1000.1', shown: '1000.1', rate: 'refused' },
   ];
 
   it.each(ENTRY_FORMS)('keeps $typed as $shown and names the rate $rate', ({ typed, shown, rate }) => {
@@ -166,7 +185,28 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(customFeeRate(shown)).toBe(typeof rate === 'number' ? rate : undefined);
   });
 
-  it('applies only a whole rate from 1 to 1000 and refuses every other form on the device, without a prepare', async () => {
+  it('takes a decimal comma where the language writes one, and tells the allowed rates', () => {
+    expect(customFeeRate('0,2', ',')).toBe(0.2);
+    expect(customFeeRate('2,5', ',')).toBe(2.5);
+    expect(customFeeRate('0.2', ',')).toBe(0.2);
+    expect(customFeeRate('0,15', ',')).toBeUndefined();
+    expect(customFeeRate('1,000', ',')).toBe(1);
+    expect(customFeeEntry('00,2')).toBe('0,2');
+    for (const rate of [0.1, 0.2, 0.3, 0.7, 1, 1.5, 999.9, 1000]) expect(isAllowedCustomFeeRate(rate)).toBe(true);
+    for (const rate of [0, 0.05, 0.15, 1000.1, Number.NaN, Infinity]) expect(isAllowedCustomFeeRate(rate)).toBe(false);
+  });
+
+  it('writes a rate with the decimal separator of the app language', () => {
+    expect(feeRateText(0.2)).toBe('0.2');
+    expect(feeRateText(0.2, ',')).toBe('0,2');
+    expect(feeRateText(0.1 + 0.2)).toBe('0.3');
+    expect(feeRateText(2.5, ',')).toBe('2,5');
+    expect(feeRateText(12)).toBe('12');
+    expect(feeRateText(1000, ',')).toBe('1000');
+    expect(feeRateText(0.167, ',')).toBe('0,167');
+  });
+
+  it('applies only a rate in 0.1 sat/vB steps from 0.1 to 1000 and refuses every other form on the device, without a prepare', async () => {
     FeatureFlags.walletCustomFee = true;
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async (input, confirm) => {
       const rate = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
@@ -206,7 +246,7 @@ describe('the custom fee rate on "Check the payment"', () => {
         last = undefined;
         continue;
       }
-      // The same whole rate twice in a row prepares nothing again.
+      // The same rate twice in a row prepares nothing again.
       if (rate === last) continue;
       calls += 1;
       await waitFor(() => expect(send).toHaveBeenCalledTimes(calls));
@@ -221,21 +261,21 @@ describe('the custom fee rate on "Check the payment"', () => {
       expect(screen.queryByText(PASSKEY_ERROR_FEE_RATE)).not.toBeInTheDocument();
       expect(confirmButton()).toBeEnabled();
     }
-    // Only whole rates from 1 to 1000 reached the wallet package: never NaN, 0 or the digits of a refused text run
-    // together (1.5 is never 15, 2,5 never 25, 1e2 never 12 or 100, -5 never 5, １５ never 15).
+    // Only rates in 0.1 sat/vB steps from 0.1 to 1000 reached the wallet package: never NaN, 0, a finer fraction or the
+    // digits of a refused text run together (2,5 is never 25, 1e2 never 12 or 100, -5 never 5, １５ never 15).
     const sent = send.mock.calls.slice(1).map(([input]) => input.feeRate);
-    expect(sent).toEqual([7, 12, 1, 1000, 7].map((custom) => ({ custom })));
+    expect(sent).toEqual([7, 12, 1, 1000, 1.5, 2.5, 1, 7, 0.1, 0.2, 0.1, 1000].map((custom) => ({ custom })));
   });
 
-  it('refuses a fraction applied with Enter without a prepare, and a whole rate after it prepares again', async () => {
+  it('refuses a rate finer than 0.1 sat/vB applied with Enter without a prepare, and a valid rate after it prepares again', async () => {
     FeatureFlags.walletCustomFee = true;
     const { send } = reviewingSend([REVIEW, CUSTOM_REVIEW]);
     await renderSend(send);
     await toReview();
     fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
     const field = screen.getByLabelText('Fee rate (sat/vB)');
-    fireEvent.change(field, { target: { value: '1.5' } });
-    expect(field).toHaveValue('1.5');
+    fireEvent.change(field, { target: { value: '0.15' } });
+    expect(field).toHaveValue('0.15');
     expect(confirmButton()).toBeDisabled();
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(await screen.findByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
@@ -269,6 +309,61 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(send).toHaveBeenCalledWith({ destination: ADDR, amount: '15000', feeRate: 'normal' }, expect.any(Function));
   });
 
+  it('shows the rates below 1 sat/vB that wallet-api answers on a quiet network', async () => {
+    FeatureFlags.walletCustomFee = false;
+    const { send } = reviewingSend([REVIEW]);
+    await renderSend(send, async () => QUIET_FEES);
+    await toReview();
+    expect(feeOptions().map((button) => button.textContent)).toEqual([
+      'Fast2.5 sat/vB',
+      'Normal0.7 sat/vB',
+      'Slow0.2 sat/vB',
+    ]);
+  });
+
+  it('writes and takes the rates with the decimal comma of German, and applies 0,2 as 0.2 sat/vB', async () => {
+    mockLocale = 'de';
+    FeatureFlags.walletCustomFee = true;
+    const { send } = reviewingSend([REVIEW, { ...REVIEW, fee: 29, feeRate: 0.2 }]);
+    await renderSend(send, async () => QUIET_FEES);
+    await toReview();
+    expect(feeOptions().map((button) => button.textContent)).toEqual([
+      'Fast2,5 sat/vB',
+      'Normal0,7 sat/vB',
+      'Slow0,2 sat/vB',
+      'Custom',
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
+    const field = screen.getByLabelText('Fee rate (sat/vB)');
+    expect(field).toHaveAccessibleDescription('0,1 to 12,5 sat/vB');
+    fireEvent.change(field, { target: { value: '0,2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '15000', feeRate: { custom: 0.2 } },
+      expect.any(Function),
+    );
+    await waitFor(() => expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent('Custom0,2 sat/vB'));
+    expect(confirmButton()).toBeEnabled();
+  });
+
+  it('restores a custom rate below 1 sat/vB in the field with the separator of the app language', async () => {
+    mockLocale = 'de';
+    FeatureFlags.walletCustomFee = true;
+    const input: SendInput = { destination: ADDR, amount: '15000', feeRate: { custom: 0.2 } };
+    render(
+      <PasskeySendPanel
+        loadFees={async () => QUIET_FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        progress={{ status: 'submitting', input, review: { ...REVIEW, fee: 29, feeRate: 0.2 } }}
+      />,
+    );
+    await act(async () => undefined);
+    expect(screen.getByRole('button', { name: /Custom/ })).toHaveTextContent('Custom0,2 sat/vB');
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('0,2');
+  });
+
   it('offers Custom with the switch on, applies the typed rate and keeps it over Back', async () => {
     FeatureFlags.walletCustomFee = true;
     const { send, decisions } = reviewingSend([REVIEW, CUSTOM_REVIEW, CUSTOM_REVIEW]);
@@ -297,8 +392,9 @@ describe('the custom fee rate on "Check the payment"', () => {
     fireEvent.click(confirmButton());
     expect(decisions).toEqual([]);
     const field = screen.getByLabelText('Fee rate (sat/vB)');
-    expect(field).toHaveAttribute('inputMode', 'numeric');
-    expect(field).toHaveAccessibleDescription('1 to 45 sat/vB');
+    // A decimal keypad: rates below 1 sat/vB need the separator.
+    expect(field).toHaveAttribute('inputMode', 'decimal');
+    expect(field).toHaveAccessibleDescription('0.1 to 45 sat/vB');
     const apply = screen.getByRole('button', { name: 'Apply' });
     expect(apply).toBeDisabled();
     // Grey while disabled: the wallet shell would paint a blue button in its accent also when it is disabled.

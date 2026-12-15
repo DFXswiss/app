@@ -10,7 +10,15 @@ import {
   StyledButtonWidth,
   StyledLink,
 } from '@dfx.swiss/react-components';
-import { forwardRef, MouseEventHandler, PropsWithChildren, SetStateAction, useLayoutEffect, useRef } from 'react';
+import {
+  forwardRef,
+  MouseEventHandler,
+  PropsWithChildren,
+  SetStateAction,
+  useLayoutEffect,
+  useRef,
+  type JSX,
+} from 'react';
 import { useLocation } from 'react-router-dom';
 import { REACT_APP_BUILD_ID } from 'src/version';
 import { FeatureFlags } from '../config/feature-flags';
@@ -28,6 +36,12 @@ import { onboardingFeeCapabilities } from '../util/onboarding-fee-capability.uti
 import dfxLogo from '../static/assets/logo-dark.svg';
 import { isWebComponent } from '../util/web-component-mode';
 import { NavigationLink } from './navigation-link';
+
+// a staff session: the first factor of a staff account (pending token) or a token of a staff role
+function isStaffSession(token?: string): boolean {
+  const session = readHardwareKeySession(token);
+  return session != null && (session.pending || session.coveredRole);
+}
 
 interface BackButtonProps extends PropsWithChildren {
   onBack?: () => void;
@@ -354,6 +368,16 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                   icon={IconVariant.ACCOUNT}
                   label={translate('screens/hardware-key', 'Staff sign-in')}
                   url="/hardware-key"
+                  target="_self"
+                  onClose={() => setIsNavigationOpen(false)}
+                />
+              )}
+              {/* a further YubiKey, also for a staff session that lost its key and still waits for the proof */}
+              {FeatureFlags.staffHardwareKey && isStaffSession(session && getAuthToken()) && (
+                <NavigationLink
+                  icon={IconVariant.SETTINGS}
+                  label={translate('screens/hardware-key', 'Add a further YubiKey')}
+                  url="/hardware-key/add"
                   target="_self"
                   onClose={() => setIsNavigationOpen(false)}
                 />
