@@ -152,8 +152,11 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     expect(sent).toMatchObject({ amount: '150000', fee: String(fee), destination });
     const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
     expect(Math.round(entry.fees.base * 100_000_000)).toBe(fee);
+    // wallet-api's fee is ceil(rate × its estimated vsize), which counts every signature at its longest (72 bytes): the
+    // real vsize of this payment of one input is the estimate or up to 1 vB less (a shorter signature). So the fee pays
+    // at least the rate for the real size, and at most the rate for one vB more than it.
     expect(fee / entry.vsize).toBeGreaterThanOrEqual(bounds.max);
-    expect(fee / entry.vsize).toBeLessThan(bounds.max + 1);
+    expect(fee).toBeLessThanOrEqual(Math.ceil(bounds.max * (entry.vsize + 1)));
   });
 
   test('password account: back from Custom to a preset prepares the preset, each preset at the rate it shows, also after the connection dropped', async ({
@@ -261,8 +264,9 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const [sent] = await broadcastPayments(accountId);
     expect(sent).toMatchObject({ amount: '20000', fee: String(fee), destination });
     const entry = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [sent.txid]);
+    // As above: at least Normal for the real size, at most Normal for one vB more (the estimate's longest signature).
     expect(fee / entry.vsize).toBeGreaterThanOrEqual(rates.normal);
-    expect(fee / entry.vsize).toBeLessThan(rates.normal + 1);
+    expect(fee).toBeLessThanOrEqual(Math.ceil(rates.normal * (entry.vsize + 1)));
   });
 
   test('more prepares than wallet-api allows in a minute are refused in its words; after the minute Try again prepares', async ({
