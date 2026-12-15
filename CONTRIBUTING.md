@@ -370,7 +370,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   to an account (SEC-275): the stored `invite`, the key of a pending invite and the invite of the visit (a widget's in
   memory, without touching the host page's storage) end at every change of the DFX session after the start - the
   sign-in that carried it (it is used once), a switch to another account or address, and a logout or the end of the
-  session. A session that had already expired at the start counts as none: what an earlier visit stored ends at
+  session. The session a launch link or widget brings itself (`session`) carried no invitation: when it opens, the
+  invite that link or widget brought stays with its key for the sign-in that carries it (the passkey wallet signs in
+  for it over that session), and only what an earlier visit left ends; without an invite of its own, it ends all of
+  it. A session that had already expired at the start counts as none: what an earlier visit stored ends at
   once (with its stored `wallet`, `refcode` and `recommendationCode`), and what this page load's own link brought stays
   through a failed first sign-in. A sign-in reads what it sends (`wallet`, the invite in its place, `refcode`,
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
