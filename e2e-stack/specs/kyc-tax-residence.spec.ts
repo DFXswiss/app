@@ -15,6 +15,7 @@
 import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
+  apiPut,
   cleanupCreatedData,
   createKycStep,
   createUser,
@@ -23,6 +24,7 @@ import {
   loginAs,
   queryOne,
   queryRows,
+  required,
   test,
   trackRow,
   waitForMatchingRow,
@@ -38,6 +40,9 @@ interface StepRow {
 }
 
 const CUT_OFF_SETTING = 'taxResidenceCutOffDate';
+// the API's settings cache keeps a value up to 5 minutes; a change is waited for at most this long
+const CUT_OFF_SETTING_WAIT_MS = 6 * 60 * 1000;
+const TAX_RESIDENCE_REQUIRED = 'TaxResidenceRequired';
 const AUSTRIAN_TIN = '12-345/6789';
 
 // The labels of the form controls of @dfx.swiss/react-components carry no `for`, so getByLabel finds nothing: a control
@@ -334,8 +339,46 @@ test.describe('KYC step TaxResidence', () => {
 
   test.describe('the quote gate', () => {
     let previousCutOff: string | null = null;
+    let probe: { jwt: string; userDataId: number } | undefined;
+    let probeQuote: Record<string, unknown> = {};
+
+    // The API reads the setting through its settings cache of 5 minutes, on every signed-in quote and in the AML check,
+    // so the gate waits until a probe account's quote is refused before the case, and until the refusal is gone after
+    // the restore: no later case of this shard gets TaxResidenceRequired from a cached cut-off.
+    async function probeAnswer(): Promise<string> {
+      let status = 0;
+      const body = await apiPut<{ error?: string; message?: string } | undefined>('buy/paymentInfos', probeQuote, {
+        jwt: (probe as { jwt: string }).jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      const code = body?.error ?? body?.message;
+      return code === TAX_RESIDENCE_REQUIRED ? TAX_RESIDENCE_REQUIRED : `HTTP ${status}: ${String(code)}`;
+    }
 
     test.beforeAll(async () => {
+      test.setTimeout(CUT_OFF_SETTING_WAIT_MS + 60000);
+      // a customer who may trade in every other respect and has no self-certification, as the case's customer
+      probe = await createUser({
+        tag: 'tax-residence-gate-probe',
+        country: 'CH',
+        kycLevel: 50,
+        completePersonalData: true,
+        language: 'EN',
+      });
+      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [probe.userDataId]);
+      const chf = required(
+        (await apiGet<{ id: number; name: string }[]>('/fiat')).find((f) => f.name === 'CHF'),
+        'CHF',
+      );
+      const eth = required(
+        (await apiGet<{ id: number; name: string; blockchain: string }[]>('/asset')).find(
+          (a) => a.name === 'ETH' && a.blockchain === 'Ethereum',
+        ),
+        'ETH on Ethereum',
+      );
+      probeQuote = { currency: { id: chf.id }, asset: { id: eth.id }, amount: 100 };
+
       const row = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
       previousCutOff = row?.value ?? null;
       // every account created since 2000 needs the self-certification for a buy, sale or swap
@@ -343,11 +386,27 @@ test.describe('KYC step TaxResidence', () => {
         `INSERT INTO setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
         [CUT_OFF_SETTING, '2000-01-01'],
       );
+      await expect
+        .poll(probeAnswer, {
+          timeout: CUT_OFF_SETTING_WAIT_MS,
+          intervals: [5000],
+          message: `PUT /v1/buy/paymentInfos must answer ${TAX_RESIDENCE_REQUIRED} once the API has read the cut-off`,
+        })
+        .toBe(TAX_RESIDENCE_REQUIRED);
     });
 
     test.afterAll(async () => {
+      test.setTimeout(CUT_OFF_SETTING_WAIT_MS + 60000);
       if (previousCutOff === null) await queryRows(`DELETE FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
       else await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [previousCutOff, CUT_OFF_SETTING]);
+      if (!probe) return;
+      await expect
+        .poll(probeAnswer, {
+          timeout: CUT_OFF_SETTING_WAIT_MS,
+          intervals: [5000],
+          message: `PUT /v1/buy/paymentInfos must stop answering ${TAX_RESIDENCE_REQUIRED} once the cut-off is restored`,
+        })
+        .not.toBe(TAX_RESIDENCE_REQUIRED);
     });
 
     test('a buy without the self-certification shows the hint, and Declare tax residence opens the step', async ({
