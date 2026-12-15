@@ -108,26 +108,23 @@ open bugs, not granted deviations (none can be granted under this section).
 Each is fixed in a pull request of its own, and changing what a person can see
 needs the owner's order:
 
-- The same mainnets in every build: `src/wagmi.config.ts` and
-  `src/hooks/web3.hook.ts` name the same chains and use the same RPC endpoints
-  for every environment (in `src/wagmi.config.ts` the endpoints of all chains
-  but the two Citrea chains come from the chain definitions of the wagmi
-  package), so nothing keeps the builds of Develop and
-  Staging off mainnet RPCs. What must hold, as far as it is decided: the builds
-  of Develop and Staging reach no mainnet (interpretation above), and Staging
-  shows what Production shows (the last paragraph of
-  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)).
-  How both are met, for example the same networks backed by a mock or a
-  simulator, or test networks that Production names as well, is left to the
-  owner's decision on the test networks.
+- The same chains in every build, mainnets included: `src/wagmi.config.ts` and
+  `src/hooks/web3.hook.ts` name the same chains, test networks among them, and
+  use the same RPC endpoints for every environment (in `src/wagmi.config.ts`
+  the endpoints of all chains but the two Citrea chains come from the chain
+  definitions of the wagmi package), so nothing keeps the builds of Develop and
+  Staging off mainnet RPCs. What must hold: the builds of Develop and Staging
+  reach no mainnet (interpretation above), and Staging shows nothing that
+  Production does not show (the last paragraph of
+  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
+  says this for functions the page host or the URL flag switch on; applying it
+  to the chains is interpretation). How both are met, for example the same
+  networks backed by a mock or a simulator, or test networks that Production
+  names as well, is left to the owner's decision on the test networks.
 - WalletConnect: one project ID for every build, and the wallet list comes from
   the real WalletConnect explorer API
   (`src/hooks/wallets/wallet-connect.hook.ts`); there is no mock of the relay
   for Develop and Staging.
-- KYC: the SumSub WebSDK (`src/screens/kyc.screen.tsx`) runs with the token
-  the API of the environment hands out, and for other ident sessions the same
-  screen frames the session URL that API hands out; whether Develop and
-  Staging get a sandbox is set by that API.
 - Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map style
   (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
   from the real services in the Develop and Staging builds too, whenever a
@@ -143,6 +140,15 @@ stylesheet from `fonts.googleapis.com` in the browser; the app build
 self-hosts its font (`src/index.tsx`), and `src/Main.lib.tsx` loads the same
 stylesheet in any app that bundles the npm package. If such a host counts,
 that is an open bug of this part.
+
+Open, not decided here: whether the KYC sessions of Develop and Staging are
+covered as this part asks. The SumSub WebSDK (`src/screens/kyc.screen.tsx`)
+runs with the token the API of the environment hands out, and for other ident
+sessions the same screen frames the session URL that API hands out; whether
+these reach a provider's sandbox or the real provider is set by that API, and
+whether a provider's sandbox counts as a simulator is the owner's decision
+(interpretation above). If it does not count, or the API hands out real
+sessions there, that is an open bug of this part.
 
 Not yet checked for the test suites: Jest and the full-stack harness mock their
 providers, but whether every visual and full-stack case blocks every
