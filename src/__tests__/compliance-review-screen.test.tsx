@@ -5,6 +5,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { AmlReason, CheckStatus, KycStatus } from '@dfx.swiss/react';
+import type { JSX } from 'react';
 import { act, fireEvent, render, RenderResult, screen, waitFor } from '@testing-library/react';
 import { ComplianceReviewFreigabeSaveParams } from 'src/components/compliance/freigabe-panel';
 import { AmlCheckUpdate } from 'src/components/compliance/aml-check-panel';

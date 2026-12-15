@@ -1,3 +1,4 @@
+import type { JSX } from 'react';
 import { KycStepName, KycStepType, TransactionError, TransactionType } from '@dfx.swiss/react';
 import {
   StyledButton,

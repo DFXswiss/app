@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { type JSX } from 'react';
 
 let mockIsComplete = false;
 let mockUser: { accountId?: number; kyc?: { level: number } } | undefined = { kyc: { level: 0 } };
