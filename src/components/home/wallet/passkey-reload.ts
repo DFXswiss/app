@@ -744,8 +744,7 @@ function removeQueued(
 // proof names the entry the reload left, which is no other tab's.
 function clearAfterRemoval(removedEnd: unknown): void {
   const marker = readMarker();
-  const keptElsewhere =
-    (marker ?? 0) > Date.now() && !Object.is(marker, removedEnd) && marker !== reloadedEntry();
+  const keptElsewhere = (marker ?? 0) > Date.now() && !Object.is(marker, removedEnd) && marker !== reloadedEntry();
   if (keptElsewhere) return;
   writeMarker(undefined);
   writeActive(undefined);
