@@ -7,13 +7,14 @@
  * passkey has PRF and for a password wallet (a passkey without PRF), which confirms with its passkey alone and is never
  * asked for its password while it is open.
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against wallet-api
- * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"); they need its `transactionPasskeyConfirmation`
- * (and `bitcoinCancel`, `passwordWallet` where they use them) on. The case of the feature off runs the STG build against
- * wallet-api in STG and needs it off there: the app then changes nothing (no begin, no ceremony, no confirmation).
- * Every case reads the switches of its wallet-api (GET /v1/wallet/config) and follows the state it finds: it is skipped,
- * with the reason, where its wallet-api has a switch in the other position, so a one-line switch change in wallet-api
- * never needs a change here.
+ * The confirmed cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
+ * the harness's wallet-api of that build (`wallet-api-dev` behind front-api-dev, compose.yml, "The hosted relying
+ * parties") and skip, with the reason, unless they find its `transactionPasskeyConfirmation` (and `bitcoinCancel`,
+ * `passwordWallet` where they use them) on. The case of the feature off runs the STG build against the harness's
+ * wallet-api of that build (`wallet-api-stg`) and skips unless it finds the feature off there: the app then changes
+ * nothing (no begin, no ceremony, no confirmation). Every case reads the switches of its wallet-api
+ * (GET /v1/wallet/config) and follows the state it finds, so a one-line switch change in wallet-api never needs a change
+ * here.
  *
  * A ceremony is cancelled with the virtual authenticator's user verification off (the browser refuses it, as a person who
  * closes the passkey prompt), and it fails on wallet-api's side with the authenticator's answer that clears the
@@ -30,7 +31,7 @@
  * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
  * its challenges (`passkey_challenge`) and the chain.
  *
- * The two positions: on is every DEV case; off is the STG case, where the app sends what it sent before this feature (a
+ * The two positions: on is every case on the DEV build; off is the case on the STG build, where the app sends what it sent before this feature (a
  * signed submit without `confirmation`, no begin, no ceremony). A submit without a confirmation against wallet-api on is
  * refused and nothing is queued (the case "refuses a submit without a confirmation" sends exactly that body). The state
  * the app could not load yet or cannot load (it confirms nothing then) is covered by the unit tests
@@ -78,7 +79,7 @@ import {
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api with the feature on: DEV. */
+/** The build of the confirmed cases and the harness's wallet-api of it; they skip unless they find the feature on there. */
 const ENV = 'dev';
 const PASSWORD = 'correct horse battery staple 42';
 
@@ -147,14 +148,14 @@ async function fundedWallet(page: Page, kind: Kind, name: string, env: HostedEnv
   await payTo(address, 300_000);
   await mineBlocks(1);
   if (env !== ENV) {
-    // wallet-api in STG has no database helper here: the desk shows the coins once its sync service has them.
+    // The wallet-api of the STG build has no database helper here: the desk shows the coins once its sync service has them.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
     return { page, device, accountId: '', address };
   }
   await waitForChainTip(await blockCount(), 60_000, ENV);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
+    'the wallet-api of the DEV build to store the passkey',
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
@@ -576,18 +577,19 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   }
 
   for (const kind of KINDS) {
-    test(`${kind}: with wallet-api’s feature off (STG), nothing changes: no begin, no ceremony, no confirmation`, async ({
+    test(`${kind}: with wallet-api’s feature off, nothing changes: no begin, no ceremony, no confirmation`, async ({
       page,
     }) => {
       test.setTimeout(420_000);
+      // Runs against the harness's wallet-api of the STG build and skips unless it finds the feature off there.
       const stg = await walletApiGetStg();
       test.skip(
         stg.features?.transactionPasskeyConfirmation === true,
-        'wallet-api in STG has transactionPasskeyConfirmation on: the position off has no wallet-api here',
+        'the wallet-api of the STG build has transactionPasskeyConfirmation on: the position off has no wallet-api here',
       );
       test.skip(
         kind === 'password' && stg.features?.passwordWallet !== true,
-        'wallet-api in STG has passwordWallet off',
+        'the wallet-api of the STG build has passwordWallet off',
       );
       const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'stg');
       const begins: number[] = [];
@@ -612,12 +614,13 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   }
 });
 
-/** The feature switches of wallet-api in DEV (GET /v1/wallet/config), read once per worker. */
+/** The feature switches of the harness's wallet-api of the DEV build (GET /v1/wallet/config), read once per worker. */
 let devFeaturesRead: Promise<Record<string, boolean>> | undefined;
 
 /**
- * Skips the running case, with the reason, unless wallet-api in DEV has `transactionPasskeyConfirmation`, the switches
- * the case names and, for a password wallet, `passwordWallet` on: the case follows the state it finds.
+ * Skips the running case, with the reason, unless the harness's wallet-api of the DEV build has
+ * `transactionPasskeyConfirmation`, the switches the case names and, for a password wallet, `passwordWallet` on: the
+ * case follows the state it finds.
  */
 async function needDevFeatures(kind: Kind, ...more: string[]): Promise<void> {
   devFeaturesRead ??= walletApiGet('/v1/wallet/config', ENV).then(
@@ -626,10 +629,13 @@ async function needDevFeatures(kind: Kind, ...more: string[]): Promise<void> {
   const features = await devFeaturesRead;
   const needed = ['transactionPasskeyConfirmation', ...more, ...(kind === 'password' ? ['passwordWallet'] : [])];
   const off = needed.filter((name) => features[name] !== true);
-  test.skip(off.length > 0, `wallet-api in DEV has ${off.join(', ')} off`);
+  test.skip(off.length > 0, `the wallet-api of the DEV build has ${off.join(', ')} off`);
 }
 
-/** GET /v1/wallet/config of wallet-api in STG, through the STG app host's API, as the STG build reads it. */
+/**
+ * GET /v1/wallet/config of the harness's wallet-api of the STG build (`wallet-api-stg`, E2E_WALLET_API_STG_URL of
+ * compose.tests.yml), which the STG build reads through its front-api.
+ */
 async function walletApiGetStg(): Promise<{ features?: Record<string, boolean> }> {
   const response = await fetch(
     `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
@@ -688,9 +694,9 @@ async function makeTradeReady(page: Page, address: string): Promise<void> {
 }
 
 /**
- * Reloads the wallet's sell page and waits for its form. wallet-api in DEV has `sessionReloadSecret` on, so the reload
- * opens the wallet again by itself (CONTRIBUTING.md, "Reload of the passkey wallet"); where the page asks for the passkey
- * instead, the person signs in with it.
+ * Reloads the wallet's sell page and waits for its form. Where the harness's wallet-api has `sessionReloadSecret` on, the
+ * reload opens the wallet again by itself (CONTRIBUTING.md, "Reload of the passkey wallet"); where the page asks for the
+ * passkey instead, the person signs in with it.
  */
 async function reloadSell(page: Page): Promise<void> {
   await page.reload();
