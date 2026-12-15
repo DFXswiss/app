@@ -28,6 +28,7 @@ export const FEATURE_FLAG_NAMES = [
   'hardwareWallets', // Ledger, Trezor and BitBox02 accounts in the wallet (/wallet/hardware): route, menu entry and requests
   'walletCreateOnError', // passkey login: "Create a new wallet" on the error card of a failed login; off means only Try again
   'walletReload', // passkey wallet: a page reload keeps the open wallet while its session is valid (wallet-api sessionReloadSecret)
+  'walletPasskeyOnOpen', // passkey wallet: every opening of the app or website asks for the passkey; only a reload of the same tab keeps it open
   'realunitCustomerExport', // RealUnit dashboard: the customer export for HubSpot on /realunit/compliance; off means no panel
   'walletTradePages', // passkey wallet: Bank purchase and To bank open /wallet/buy and /wallet/sell; off means the hand-off to /buy and /sell
   'walletFiatValues', // passkey wallet send flow: values in the display currency from wallet-api (its feature fiatValues)
