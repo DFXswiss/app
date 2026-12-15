@@ -2578,9 +2578,12 @@ request besides the sign-in that wallet-api counts as use of the session. A
 hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
 idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
 whose last activity is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no such time (an entry of an earlier
-build), as idle. They remove it and end its session on wallet-api before asking wallet-api anything, and the next load
-shows the sign-in. A page that started while another tab holds the entry removes it when it becomes idle, unless the
-user was active in that tab meanwhile; activity after the limit does not make the entry live again. wallet-api holds the
+build), as idle. They remove it before asking wallet-api anything, and the next load shows the sign-in; a restore also
+ends its session on wallet-api. A page that started while another tab holds the entry removes it when it becomes idle,
+unless the user was active in that tab meanwhile; activity after the limit does not make the entry live again. The start
+of the app does not end the session of an idle entry: the stored time lags the user's last activity by up to 30 seconds,
+so the tab that holds the open wallet may have its user back after a pause of 14:30 to 15:00, and that tab keeps a live
+session (its own idle lock ends it; an entry whose 12 hours ended is removed with its session). wallet-api holds the
 same limit on the reload secret (wallet-api README, "Reload secret": 15 minutes without the sign-in or an activity
 signal erase it for good; until wallet-api has that limit, the signal answers 404 and is ignored). When wallet-api
 refuses the secret (a 4xx other than 408 and 429), or the
@@ -2599,7 +2602,9 @@ be reached (the restore keeps the entry, shows at most the read-only offline vie
 for honest users: after a real idle time of 15 minutes, also with the page open in the background, a password change,
 an export of the words or an import with the password needs a new sign-in. wallet-api keeps the seed of a session that
 never signalled (an app without the signal), so both rollout orders are safe; until this app and DFXswiss/wallet-api#182
-are both deployed, only the browser's clock and storage hold the 15 minutes for such a wallet. A change that keeps the
+(merged into wallet-api's `develop`) are both deployed, only the browser's clock and storage hold the 15 minutes for such
+a wallet. `e2e-stack/specs/passkey-reload.spec.ts` tests the idle limit against wallet-api: the app alone, wallet-api
+alone for a PRF wallet and for a password wallet kept unlocked, and activity within the limit. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session or its idle limit, or keeps it after a lock breaks this rule.
 

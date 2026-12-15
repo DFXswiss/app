@@ -380,7 +380,11 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 // the entry of that session is removed and only that session ended: another tab may have kept a newer one meanwhile.
 // Without it (the start of the app, which knows only the marker) the marker and the time of activity are read again
 // when the timer fires: a later end means another tab kept a newer entry or the user was active meanwhile, and the timer
-// waits for that end instead; an entry that ended or became idle goes, and its session is ended.
+// waits for that end instead; an entry that ended goes, and its session is ended. An entry that became idle while its
+// marker is still valid goes without ending its session: the stored time of activity lags the user's last activity by
+// up to RELOAD_ACTIVE_STEP_MS, so the tab that holds the open wallet may have a user who is back; ending the session
+// from here would leave that tab with a wallet whose session is dead. The entry is gone at the idle end all the same,
+// wallet-api ends the reload secret by its own idle limit, and that tab's own idle lock ends the session.
 function removeAt(expiresAt: number, token?: string): void {
   clearTimeout(endTimer);
   endTimer = setTimeout(
@@ -389,8 +393,10 @@ function removeAt(expiresAt: number, token?: string): void {
         void forgetOpenPasskey(token);
         return;
       }
-      const due = keptDue(Date.now());
-      if (due !== undefined && due > Date.now()) removeAt(due);
+      const now = Date.now();
+      const due = keptDue(now);
+      if (due !== undefined && due > now) removeAt(due);
+      else if (due !== undefined && (readMarker() as number) > now) void dropEntry();
       else void forgetOpenPasskey();
     },
     // At most RELOAD_MAX_MS: a browser runs a longer delay than about 24.8 days at once, so an end that far ahead (a

@@ -1489,7 +1489,7 @@ describe('passkey-reload', () => {
       installReloadPersistence();
     });
 
-    it('removes an idle entry and ends its session at the start of the app', async () => {
+    it('removes an idle entry at the start of the app without ending its session', async () => {
       installReloadPersistence()();
       const session = prfSession();
       await keepOpenPasskey(session);
@@ -1498,11 +1498,14 @@ describe('passkey-reload', () => {
       installReloadPersistence();
       await settle(() => stored() === undefined);
       expect(stored()).toBeUndefined();
-      await settle(() => mockLogout.mock.calls.length > 0);
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(window.localStorage.getItem(RELOAD_ACTIVE)).toBeNull();
+      await flush();
+      // The tab that holds the open wallet may have a user who is back (the stored time lags by up to one step).
+      expect(mockLogout).not.toHaveBeenCalled();
     });
 
-    it('removes the entry at the start of the app once it becomes idle', async () => {
+    it('removes the entry at the start of the app once it becomes idle, without ending its session', async () => {
       installReloadPersistence()();
       const session = prfSession();
       await keepOpenPasskey(session);
@@ -1512,6 +1515,47 @@ describe('passkey-reload', () => {
       installReloadPersistence();
       await settle();
       expect(stored()).toBeDefined();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+      await flush();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('leaves the session of the other tab live after a pause of 14:30 to 15:00 there, and its entry ends at the idle end', async () => {
+      // Tab A holds the open wallet: its user was last active at `last`, but the stored time is the one written a step
+      // earlier (`written`), because tab A writes at most once per step. Tab B is this page, started meanwhile: its
+      // timer fires at the stored idle end, which is 14:30 to 15:00 after the user's real last activity.
+      installReloadPersistence()();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      const now = Date.now();
+      const written = now - RELOAD_IDLE_MS + 300;
+      const last = written + RELOAD_ACTIVE_STEP_MS - 1;
+      window.localStorage.setItem(RELOAD_ACTIVE, String(written));
+      mockLogout.mockClear();
+      // This page starts as tab B: its start reads only the marker and the shared time.
+      installReloadPersistence();
+      await settle(() => stored() === undefined);
+      const pause = Date.now() - last;
+      expect(pause).toBeGreaterThanOrEqual(RELOAD_IDLE_MS - RELOAD_ACTIVE_STEP_MS);
+      expect(pause).toBeLessThan(RELOAD_IDLE_MS);
+      // The entry is gone at the stored idle end (no reload opens it past the limit) ...
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      // ... and tab A's session was not ended: its user, back after less than 15 minutes, keeps a live wallet.
+      await flush();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('ends the session at the start of the app when the marker ended before the idle end', async () => {
+      installReloadPersistence()();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      // The marker ends in 300 ms, the idle time much later: the end of the entry is the end of its session.
+      window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 300));
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+      mockLogout.mockClear();
+      installReloadPersistence();
       await settle(() => stored() === undefined);
       expect(stored()).toBeUndefined();
       await settle(() => mockLogout.mock.calls.length > 0);
