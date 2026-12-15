@@ -1637,7 +1637,10 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
 backend and this app, its switch lives only in the backend (wallet-api for wallet features), and the app follows it: it
 reads the backend's state, for wallet-api `features` of `GET /v1/wallet/config` through `isWalletFeatureEnabled` of
 `@dfx.swiss/core`, where an absent switch, an unloaded or a failed config count as off. The app has no switch of its
-own for such a feature, neither in `FEATURE_FLAG_NAMES` nor in `src/config/features/`.
+own for such a feature, neither in `FEATURE_FLAG_NAMES` nor in `src/config/features/`. `isWalletFeatureEnabled` is
+therefore one of the named imports of `@dfx.swiss/core` the [Wallet client rule](#wallet-client-rule) allows the
+wallet files (`src/__tests__/passkey-wallet-api-only.test.ts`): it only reads wallet-api's own config answer and calls
+no service.
 
 - Speed up (wallet-api `bitcoinSpeedUp`, DFXswiss/wallet-api#172: an outgoing payment by a replacement with a higher
   fee, an incoming one by a child that pays for its parent). `passkey-speed-up-state.ts` keeps the state of the last

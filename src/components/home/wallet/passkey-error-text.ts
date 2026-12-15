@@ -330,6 +330,14 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   AncestryUnknown: PASSKEY_ERROR_SYNCING,
   ParentFeeSufficient: PASSKEY_ERROR_SPEED_UP_RATE_PAID,
   PaymentSpedUp: PASSKEY_ERROR_SPEED_UP_SPED_UP,
+  // Also listed by the @dfx.swiss/core of DFXswiss/packages#350, which the speed-up needs: the passkey confirmation of a
+  // transaction (feature transactionPasskeyConfirmation) and wallet names, which this app does not use yet, so the
+  // general sentence shows and the code goes to the diagnostic; the settings' rate limit is a rate limit like the others.
+  TransactionConfirmationRequired: null,
+  TransactionConfirmationInvalid: null,
+  WalletNameInvalid: null,
+  WalletNameNotSupported: null,
+  WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
@@ -504,6 +512,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // signed, and an address list of the request that is no list (a mistake of the caller).
   'speed-up-mismatch': PASSKEY_ERROR_SPEED_UP_MISMATCH,
   'invalid-addresses': null,
+  // Also thrown by that @dfx.swiss/wallet: its passkey confirmation of a transaction (`confirmTransaction`, which this
+  // app does not pass to BitcoinSend yet) and wallet names, which this app does not use yet.
+  'confirmation-required': null,
+  'credential-required': null,
+  'confirmation-mismatch': null,
+  'wallet-name-not-supported': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

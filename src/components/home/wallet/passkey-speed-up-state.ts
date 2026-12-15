@@ -3,7 +3,6 @@ import {
   type WalletBitcoinOutgoing,
   type WalletBitcoinSpeedUpState,
   type WalletConfig,
-  type WalletFeatureName,
 } from '@dfx.swiss/core';
 import { useSyncExternalStore } from 'react';
 import {
@@ -22,10 +21,6 @@ import {
 // absent, not read yet or its read failed, every function here answers as if wallet-api had sent nothing of the speed-up,
 // so nothing existing changes.
 
-// wallet-api's name of the switch. The WalletFeatureName of @dfx.swiss/core (DFXswiss/packages#350) does not list it yet;
-// wallet-api#172 answers it under exactly this name.
-const SPEED_UP_FEATURE = 'bitcoinSpeedUp' as WalletFeatureName;
-
 // The state of the switch in the last config the app read; off until one is read.
 let speedUpOn = false;
 const listeners = new Set<() => void>();
@@ -35,7 +30,7 @@ const listeners = new Set<() => void>();
  * when the read failed (then the speed-up is off, as without the feature).
  */
 export function followWalletConfig(config: WalletConfig | undefined): void {
-  const on = isWalletFeatureEnabled(config, SPEED_UP_FEATURE);
+  const on = isWalletFeatureEnabled(config, 'bitcoinSpeedUp');
   if (on === speedUpOn) return;
   speedUpOn = on;
   listeners.forEach((listener) => listener());
@@ -114,12 +109,7 @@ export function isCancellationRow(row: Row): boolean {
 
 // A child that pays for an incoming transaction: one transfer to the wallet itself that costs its fee.
 export function isChildRow(row: Row): boolean {
-  return (
-    speedUpOn &&
-    !row.replacesTxid &&
-    typeof row.parentTxid === 'string' &&
-    row.parentTxid !== ''
-  );
+  return speedUpOn && !row.replacesTxid && typeof row.parentTxid === 'string' && row.parentTxid !== '';
 }
 
 // Whether the page offers Speed up for a row: wallet-api's switch, and its answer that it is possible now.
@@ -195,10 +185,5 @@ export function childOf(
 // Whether a payment wallet-api still sends has a faster version on its way: wallet-api names its live version
 // (`currentTxid`), which is another transaction than the payment while a speed-up is queued or broadcast.
 export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
-  return (
-    speedUpOn &&
-    typeof row.currentTxid === 'string' &&
-    row.currentTxid !== row.txid &&
-    OPEN.includes(row.status)
-  );
+  return speedUpOn && typeof row.currentTxid === 'string' && row.currentTxid !== row.txid && OPEN.includes(row.status);
 }
