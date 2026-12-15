@@ -1574,8 +1574,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `pendingInvite` as its public `GET /v1/auth/invite/config` reports them, recorded as `dfx-api:invitation=on|off` and
   `dfx-api:pendingInvite=on|off`. While `pendingInvite` is off and the app hands invites to it, each case proves that
   both invite routes answer 404, the device keeps no key and no invite, and the new wallet does not sign in on its
-  own; while `invitation` is off, that the invite route refuses the invite with 400 `INVITE_INVALID` and no invitation
-  is created (with the app's pending invite nothing is kept and no sign-in follows, without it the sign-in sends the
+  own; while `invitation` is off, that the invite route refuses the invite (400 `INVITE_INVALID`, or 404 while
+  `pendingInvite` is off too, which the route checks first) and no invitation is created (with the app's pending invite nothing is kept and no sign-in follows, without it the sign-in sends the
   invite as `wallet` and the DFX API records no invitation of the account). A green run does not prove a pending invite
   that ran out by itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: a password wallet needs wallet-api's
   feature `passwordWallet` (its value is in wallet-api's configuration), so the case would run on the DEV build against
