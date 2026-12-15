@@ -369,7 +369,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     // What the desk of this build shows: wallet-api's `loc` environment has the switches `assetList` and
     // `portfolioHistory` on, so the card's total, its chart and the asset list come from the portfolio the sync
     // service pre-computes (job `portfolio`, at most every 30 seconds); the history list and the transaction page
-    // come from the account. The desk reads the portfolio when the wallet opens and on Reload data only.
+    // come from the account. The desk reads the portfolio when the wallet opens, on Reload data and through its live
+    // updates (on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when the
+    // window gets the focus and when the tab becomes visible again); the case reloads the data until the new state
+    // shows, so it does not depend on which of these brings it first.
     const history = page.getByRole('region', { name: 'History' });
     const received = history
       .getByRole('button')
@@ -2156,7 +2159,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await makeTradeReady(page, address);
+    await makeTradeReady(page, address, [], { sell: true });
 
     const sell = walletPage(page, 'Sell');
     const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });

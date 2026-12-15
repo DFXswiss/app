@@ -85,10 +85,13 @@ function boundToSats(
   return feeValue.minus(implied).abs().lte(tolerance) ? { amount, fee } : undefined;
 }
 
-// A value as wallet-api writes it (wallet-api src/prices/fiat-value.ts, fiatValue: `${units}.${cents}`, digits only):
-// no sign, no exponent, no hexadecimal, no blank, and at most 15 digits before the point, so that the number the
-// display reads (`Number`, formatFiatValue) is the decimal the bound checked with BigNumber. Anything else is dropped.
-const PLAIN_DECIMAL = /^\d{1,15}(\.\d+)?$/;
+// A value exactly as wallet-api writes it (wallet-api src/prices/fiat-value.ts, fiatValue: `${units}.${cents}`, the
+// units a bigint without leading zeros, the cents always 2 digits): no sign, no exponent, no hexadecimal, no blank,
+// exactly 2 decimals, and at most 13 digits before the point. The display rounds to 2 decimals (formatFiatValue), so
+// only 2 decimals show what the bound checked; and up to 13 digits the number the display reads (`Number`) lies within
+// 2^-10 of the decimal, so it rounds back to the same cent. A 14th digit can lose the cent (99999999999999.01 shows
+// 99,999,999,999,999.02). Anything else is dropped.
+const PLAIN_DECIMAL = /^(0|[1-9]\d{0,12})\.\d{2}$/;
 
 function isPlainDecimal(value: unknown): value is string {
   return typeof value === 'string' && PLAIN_DECIMAL.test(value);
