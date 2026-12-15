@@ -406,23 +406,23 @@ section:has(.passkey-send-review[data-send-desk]) #passkey-wallet-page-title,
 /* The desktop review with the high-fee warning (#2007) is its tallest state: on a 1280×720 screen it keeps one page
    without scrolling. While the warning shows, the empty space below Back goes (the page's, the layout's and the wallet
    main's bottom padding; the actions keep their own) and the review takes a tighter rhythm. The other reviews and every
-   phone layout keep theirs. */
-.dfx-layout-content:has(.passkey-send-review[data-send-desk] .passkey-send-high-fee),
-main:has(.passkey-send-review[data-send-desk] .passkey-send-high-fee),
-div:has(> .passkey-send-review[data-send-desk] .passkey-send-high-fee) {
+   phone layout keep theirs. The warning is found by its test id, the only name it has. */
+.dfx-layout-content:has(.passkey-send-review[data-send-desk] [data-testid='passkey-send-high-fee']),
+main:has(.passkey-send-review[data-send-desk] [data-testid='passkey-send-high-fee']),
+div:has(> .passkey-send-review[data-send-desk] [data-testid='passkey-send-high-fee']) {
   padding-bottom: 0;
 }
 
-div.passkey-send-review[data-send-desk]:has(.passkey-send-high-fee) {
+div.passkey-send-review[data-send-desk]:has([data-testid='passkey-send-high-fee']) {
   gap: 8px;
 }
 
-.passkey-send-review[data-send-desk]:has(.passkey-send-high-fee) div:has(> .passkey-review-value) {
+.passkey-send-review[data-send-desk]:has([data-testid='passkey-send-high-fee']) div:has(> .passkey-review-value) {
   padding-top: 0;
   padding-bottom: 0;
 }
 
-.passkey-send-review[data-send-desk]:has(.passkey-send-high-fee) .passkey-review-actions {
+.passkey-send-review[data-send-desk]:has([data-testid='passkey-send-high-fee']) .passkey-review-actions {
   padding-top: 8px;
 }
 
