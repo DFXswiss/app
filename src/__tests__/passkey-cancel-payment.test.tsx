@@ -48,6 +48,8 @@ jest.mock('../contexts/settings.context', () => ({
 
 import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { RawTx } from '@scure/btc-signer';
+import { sha256x2 } from '@scure/btc-signer/utils';
 import {
   CANCEL_CONFIRM,
   CANCEL_EXPIRED,
@@ -55,6 +57,7 @@ import {
   CANCEL_MAY_BE_SENT,
   CANCEL_NEW_FEE_LABEL,
   CANCEL_NOT_SENT,
+  CANCEL_PAID_FEE_LABEL,
   CANCEL_PREPARING,
   CANCEL_REFUND_LABEL,
   CANCEL_RETRY,
@@ -71,7 +74,7 @@ import {
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
-import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
+import { CANCEL_PAYMENT_UNPROVEN, FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTxDetail, { CANCELLATION_TEXTS } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
@@ -125,13 +128,48 @@ function account(row = payment()) {
 }
 
 // The replacement as the SDK decodes it: one own input, one P2WPKH output back to the wallet (110 vB), fee 392 sats.
-// At the fast rate of 3 sat/vB the device allows at most 3 × (110 + 43) + 110 = 569 sats (checkCancelFee).
+// At the fast rate of 3 sat/vB the device allows at most 3 × (110 + 43) + 110 = 569 sats (checkCancelFee); the
+// payment's reported fee of 282 sats allows less: max(282 + 11, ⌊282 × 110 ÷ 109⌋ + 1) + 110 = 403.
 const REFUND_ADDRESS = `bcrt1q${'r'.repeat(38)}`;
-function prepared(fee: number) {
+const INPUT = { txid: 'c'.repeat(64), vout: 1 };
+function prepared(fee: number, change: Record<string, unknown> = {}) {
   return {
     blockchain: 'BitcoinRegtest',
-    prepare: { prepareId: 'cancel-prep', refund: 100_000 - fee, fee, originalFee: 282 },
-    summary: { inputs: [{ amount: BigInt(100_000) }], outputs: [{ address: REFUND_ADDRESS }], fee: BigInt(fee) },
+    prepare: { prepareId: 'cancel-prep', replacesTxid: TXID, refund: 100_000 - fee, fee, originalFee: 282, ...change },
+    summary: {
+      inputs: [{ ...INPUT, amount: BigInt(100_000) }],
+      outputs: [{ address: REFUND_ADDRESS }],
+      fee: BigInt(fee),
+    },
+  };
+}
+
+// The signed payment wallet-api sends with the prepared cancellation (DFXswiss/wallet-api#173): it spends INPUT, pays
+// 40 000 sats and the change and `fee` sats of fee; the prepared cancellation names its txid.
+function signedPayment(fee: number) {
+  const tx = {
+    version: 2,
+    segwitFlag: true,
+    inputs: [
+      {
+        txid: Uint8Array.from(Buffer.from(INPUT.txid, 'hex')),
+        index: INPUT.vout,
+        finalScriptSig: new Uint8Array(),
+        sequence: 0xfffffffd,
+      },
+    ],
+    outputs: [
+      { amount: BigInt(40_000), script: Uint8Array.from([0x00, 0x14, ...Array<number>(20).fill(1)]) },
+      { amount: BigInt(60_000 - fee), script: Uint8Array.from([0x00, 0x14, ...Array<number>(20).fill(2)]) },
+    ],
+    witnesses: [[new Uint8Array(72).fill(0x30), new Uint8Array(33).fill(0x02)]],
+    lockTime: 0,
+  };
+  const stripped = RawTx.encode({ ...tx, segwitFlag: false, witnesses: undefined });
+  return {
+    replacesTxid: Buffer.from(sha256x2(stripped).reverse()).toString('hex'),
+    originalFee: fee,
+    originalTransaction: Buffer.from(RawTx.encode(tx)).toString('hex'),
   };
 }
 const PREPARED = prepared(392);
@@ -193,9 +231,9 @@ describe('Cancel payment on the transaction page', () => {
     const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
     expect(value(CANCEL_REFUND_LABEL)).toHaveTextContent('0.00099608 BTC');
     expect(value(CANCEL_NEW_FEE_LABEL)).toHaveTextContent('0.00000392 BTC');
-    // The fee of the cancelled payment is wallet-api's figure, which nothing on this device proves: not shown.
+    // Without the signed payment the fee of the cancelled payment is wallet-api's figure only: not shown.
     expect(within(screen.getByTestId('passkey-cancel-payment')).getAllByRole('definition')).toHaveLength(2);
-    expect(screen.queryByText('Network fee paid so far')).not.toBeInTheDocument();
+    expect(screen.queryByText(CANCEL_PAID_FEE_LABEL)).not.toBeInTheDocument();
 
     // wallet-api reports the replacement as pending after the submit; the page reloads its answer.
     mockReceiveAccount.mockResolvedValue(account(PENDING));
@@ -346,7 +384,8 @@ describe('Cancel payment on the transaction page', () => {
     expect(mockSend).not.toHaveBeenCalled();
   });
 
-  // SEC-276: the device bounds the replacement's fee by the current fast rate (checkCancelFee).
+  // SEC-276: the device bounds the replacement's fee by the higher of the fast limit and the replacement limit of the
+  // payment it replaces (checkCancelFee).
   it('refuses a replacement fee above the device’s limit before it is shown, and releases it', async () => {
     mockPrepare.mockResolvedValueOnce(prepared(570));
     await renderPage();
@@ -370,6 +409,36 @@ describe('Cancel payment on the transaction page', () => {
     fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
     await settle();
     expect(mockSend).toHaveBeenCalledWith(prepared(569));
+  });
+
+  it('cancels a payment sent far above Fast and shows the fee it paid, proven from the signed payment', async () => {
+    // Sent at 50 sat/vB (7050 sats over 141 vB) while Fast is 3: wallet-api asks 7050 + 11 = 7061 for the replacement.
+    const sent = signedPayment(7050);
+    mockPrepare.mockResolvedValueOnce(prepared(7061, sent));
+    await renderPage();
+    await openReview();
+    const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
+    expect(value(CANCEL_NEW_FEE_LABEL)).toHaveTextContent('0.00007061 BTC');
+    expect(value(CANCEL_PAID_FEE_LABEL)).toHaveTextContent('0.0000705 BTC');
+    expect(within(screen.getByTestId('passkey-cancel-payment')).getAllByRole('definition')).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    // The row stays while the cancellation is sent.
+    expect(value(CANCEL_PAID_FEE_LABEL)).toHaveTextContent('0.0000705 BTC');
+    await settle();
+    expect(mockSend).toHaveBeenCalledWith(prepared(7061, sent));
+    expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
+  });
+
+  it('refuses a cancellation whose signed payment does not prove the payment, and releases it', async () => {
+    // wallet-api reports a higher fee for the payment than its signed transaction pays.
+    mockPrepare.mockResolvedValueOnce(prepared(7061, { ...signedPayment(7050), originalFee: 9000 }));
+    await renderPage();
+    await openReview();
+    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_PAYMENT_UNPROVEN);
+    expect(screen.queryByText(CANCEL_NEW_FEE_LABEL)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CANCEL_CONFIRM })).not.toBeInTheDocument();
+    expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
+    expect(mockSend).not.toHaveBeenCalled();
   });
 
   it('refuses the replacement when the fee rates cannot be read, and releases it', async () => {
@@ -543,6 +612,8 @@ describe('the texts of Cancel payment', () => {
       CANCEL_RETRY,
       CANCEL_REFUND_LABEL,
       CANCEL_NEW_FEE_LABEL,
+      CANCEL_PAID_FEE_LABEL,
+      CANCEL_PAYMENT_UNPROVEN,
       FEE_RATE_TOO_HIGH,
       'Cancelled',
       'Cancelling…',

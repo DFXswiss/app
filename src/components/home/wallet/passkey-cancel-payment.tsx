@@ -19,8 +19,9 @@ export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
 export const CANCEL_REFUND_LABEL = 'Refund to your wallet';
 export const CANCEL_NEW_FEE_LABEL = 'New network fee';
-// The fee of the payment it cancels is not shown: wallet-api reports it (`originalFee`), and nothing in the prepared
-// cancellation proves it on this device (SEC-276).
+// The fee of the payment it cancels, shown only when this device proved it from the signed payment wallet-api sends
+// with the prepared cancellation (checkCancelFee, SEC-276); wallet-api's own figure (`originalFee`) is never shown.
+export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -64,8 +65,8 @@ function submitFailure(error: unknown): SubmitFailure | undefined {
 
 type Step =
   | { status: 'preparing' }
-  | { status: 'review'; prepared: PreparedBitcoinCancel }
-  | { status: 'sending'; prepared: PreparedBitcoinCancel }
+  | { status: 'review'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
+  | { status: 'sending'; prepared: PreparedBitcoinCancel; paidFee?: bigint }
   | { status: 'submit-failed'; failure: SubmitFailure; message: string; retry: boolean }
   | { status: 'error'; message: string };
 
@@ -116,12 +117,13 @@ export default function PasskeyCancelPayment({
     sendRef.current
       .cancelPayment(txid, async (prepared) => {
         // The device's own limit of the replacement's fee (checkCancelFee); a refusal here throws out of confirm, so
-        // the SDK releases the prepared cancellation and nothing is shown or signed.
-        checkCancelFee(prepared, await sendRef.current.fees());
+        // the SDK releases the prepared cancellation and nothing is shown or signed. It returns the payment's fee when
+        // it proved it from the signed payment.
+        const paid = checkCancelFee(prepared, await sendRef.current.fees());
         return new Promise<boolean>((resolve) => {
           if (!alive) return resolve(false);
           decision.current = resolve;
-          setStep({ status: 'review', prepared });
+          setStep({ status: 'review', prepared, paidFee: paid?.fee });
         });
       })
       .then(() => {
@@ -150,8 +152,8 @@ export default function PasskeyCancelPayment({
     resolve?.(confirmed);
   }
 
-  function confirm(prepared: PreparedBitcoinCancel): void {
-    setStep({ status: 'sending', prepared });
+  function confirm(prepared: PreparedBitcoinCancel, paidFee?: bigint): void {
+    setStep({ status: 'sending', prepared, paidFee });
     answer(true);
   }
 
@@ -176,6 +178,7 @@ export default function PasskeyCancelPayment({
   const button =
     'min-h-[44px] w-full rounded-lg px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2';
   const prepared = step.status === 'review' || step.status === 'sending' ? step.prepared : undefined;
+  const paidFee = step.status === 'review' || step.status === 'sending' ? step.paidFee : undefined;
 
   return (
     <section
@@ -219,6 +222,7 @@ export default function PasskeyCancelPayment({
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
               [CANCEL_NEW_FEE_LABEL, formatBtc(prepared.prepare.fee)],
+              ...(paidFee === undefined ? [] : [[CANCEL_PAID_FEE_LABEL, formatBtc(paidFee.toString())]]),
             ].map(([label, value]) => (
               <div
                 key={label}
@@ -235,7 +239,11 @@ export default function PasskeyCancelPayment({
             </p>
           ) : (
             <div className="mt-4 grid gap-2">
-              <button type="button" className={`${button} bg-dfxBlue-800 text-white`} onClick={() => confirm(prepared)}>
+              <button
+                type="button"
+                className={`${button} bg-dfxBlue-800 text-white`}
+                onClick={() => confirm(prepared, paidFee)}
+              >
                 {t(CANCEL_CONFIRM)}
               </button>
               <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>

@@ -2,17 +2,20 @@
  * The device's own limit of the fee of a cancellation (SEC-276), against the real wallet-api (switch
  * `walletBitcoinCancel` of the app, on in test.json; wallet-api's features `bitcoinCancel` and `customFeeRate`, on in
  * its `dev` environment). wallet-api builds the replacement of an unconfirmed payment and its fee; before the review
- * shows it, the device checks that fee against the current Fast rate of wallet-api's fee answer
- * (passkey-send-review.ts, checkCancelFee): at most what a payment over the same inputs with one more output paid at
- * Fast, plus 1 sat/vB of the replacement's own size. The review shows the refund and the new fee, and no longer the fee
- * of the cancelled payment, which wallet-api reports and nothing on the device proves.
+ * shows it, the device checks that fee (passkey-send-review.ts, checkCancelFee) against the higher of two limits: the
+ * fast limit (what a payment over the same inputs with one more output paid at the current Fast rate, plus 1 sat/vB of
+ * the replacement's own size) and the replacement limit of the payment it replaces (that payment's fee plus the
+ * incremental relay fee for the replacement's size, or above that payment's own rate, plus 1 sat/vB of margin). When
+ * wallet-api sends the signed payment with the prepared cancellation (`originalTransaction`, DFXswiss/wallet-api#173),
+ * the device proves that payment's fee from it and the review shows it as "Network fee paid so far"; without it the
+ * replacement limit uses wallet-api's `originalFee`, and the row is not shown.
  *
- * - A payment sent at Normal is cancelled: the review shows two rows, the replacement goes out. Once with a PRF passkey
- *   and once with a passkey without PRF, a password account (CONTRIBUTING.md, "Password wallets are equal to PRF
- *   wallets"): the check needs no key and no login state, so both accounts get it alike.
- * - A payment sent at the highest Custom rate wallet-api allows (five times Fast, at least 10 sat/vB): its replacement
- *   has to pay more than that rate, far above Fast, so the device refuses it with the send flow's text, shows no
- *   review, and wallet-api's outbox holds no replacement; the payment stays in the mempool.
+ * Every case runs once with a PRF passkey and once with a passkey without PRF, a password account (CONTRIBUTING.md,
+ * "Password wallets are equal to PRF wallets"): the check needs no key and no login state, so both accounts get it alike.
+ * - A payment sent at Normal is cancelled: the review shows the refund, the new fee and, when proven, the fee paid so
+ *   far (the payment's fee in wallet-api's outbox); the replacement goes out.
+ * - A payment sent at the highest Custom rate wallet-api allows (five times Fast, at least 10 sat/vB) is cancelled too:
+ *   its replacement pays more than that rate, far above Fast, and stays inside the replacement limit.
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"), as passkey-cancel.spec.ts does. They are a file of their own so that
@@ -52,7 +55,6 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** The wallet-api of the DEV build: the environment of the harness with `bitcoinCancel` and `customFeeRate` on. */
 const ENV = 'dev';
-const FEE_REFUSED = 'The network fee rate of this payment is above the current fast rate.';
 
 type Outbox = { txid: string; status: string; replaces_txid: string | null; fee: string };
 
@@ -149,6 +151,25 @@ async function reopenPayment(page: Page): Promise<void> {
   await row.click();
 }
 
+/** Sats as the wallet shows them in BTC (formatBtc): eight decimals at most, without trailing zeros. */
+function btc(sats: string): string {
+  const digits = sats.padStart(9, '0');
+  const fraction = digits.slice(-8).replace(/0+$/, '');
+  return `${digits.slice(0, -8)}${fraction ? `.${fraction}` : ''} BTC`;
+}
+
+/** wallet-api's answer to the prepare of a cancellation (POST …/outgoing/<txid>/cancel), as the device received it. */
+function cancelPrepareAnswer(page: Page): Promise<Record<string, unknown>> {
+  return page
+    .waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        /\/outgoing\/[0-9a-f]{64}\/cancel$/.test(new URL(response.url()).pathname),
+      { timeout: 90_000 },
+    )
+    .then((response) => response.json() as Promise<Record<string, unknown>>);
+}
+
 /**
  * Opens the payment's Bitcoin page from Outgoing payments and taps Cancel payment, as a visitor does, once wallet-api
  * says the payment can be cancelled. Returns the cancel card, which then prepares the cancellation.
@@ -179,49 +200,46 @@ test.describe('Passkey wallet: the device limits the fee of a cancellation', () 
   });
 
   for (const kind of ['prf', 'password'] as const) {
-    test(`a payment sent at Normal is cancelled with a fee inside the limit, without the old fee row (${kind} account)`, async ({
-      page,
-    }) => {
-      test.setTimeout(360_000);
-      const { accountId, txid } = await walletWithUnconfirmedPayment(page, kind, 'normal');
-      const card = await startCancel(page);
-      await expect(card.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
-      await expect(card.getByText('Refund to your wallet', { exact: true })).toBeVisible();
-      // Two rows: the refund and the new fee; the fee of the cancelled payment is not shown.
-      await expect(card.getByRole('definition')).toHaveCount(2);
-      await expect(card.getByText('Network fee paid so far')).toHaveCount(0);
-      await expect(card.getByRole('alert')).toHaveCount(0);
+    for (const rate of ['normal', 'highest-custom'] as const) {
+      test(`a payment sent at ${rate === 'normal' ? 'Normal' : 'the highest Custom rate'} is cancelled inside the limit (${kind} account)`, async ({
+        page,
+      }) => {
+        test.setTimeout(360_000);
+        const { accountId, txid } = await walletWithUnconfirmedPayment(page, kind, rate);
+        const answer = cancelPrepareAnswer(page);
+        const card = await startCancel(page);
+        const prepare = await answer;
+        await expect(card.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+        await expect(card.getByText('Refund to your wallet', { exact: true })).toBeVisible();
+        // A payment far above Fast is not refused: the replacement limit starts from the fee it paid.
+        await expect(card.getByRole('alert')).toHaveCount(0);
+        const [payment] = await outbox(accountId);
+        const paid = card.getByText('Network fee paid so far', { exact: true });
+        if (typeof prepare.originalTransaction === 'string') {
+          // wallet-api sent the signed payment: the device proved its fee, which is the one in wallet-api's outbox.
+          await expect(card.getByRole('definition')).toHaveCount(3);
+          await expect(paid.locator('xpath=following-sibling::dd')).toHaveText(btc(payment.fee));
+        } else {
+          // Without it nothing about the payment is proven, and its fee is not shown.
+          await expect(card.getByRole('definition')).toHaveCount(2);
+          await expect(paid).toHaveCount(0);
+        }
 
-      await card.getByRole('button', { name: 'Cancel payment' }).click();
-      await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
-        timeout: 60_000,
+        await card.getByRole('button', { name: 'Cancel payment' }).click();
+        await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
+          timeout: 60_000,
+        });
+        const [, replacement] = await waitFor(
+          'the replacement to be broadcast',
+          () => outbox(accountId),
+          (rows) => rows[1]?.replaces_txid === txid && rows[1]?.status === 'broadcast',
+        );
+        // The replacement pays more than the payment, as the replacement rules ask.
+        expect(BigInt(replacement.fee)).toBeGreaterThan(BigInt(payment.fee));
+        const mempool = await mempoolTxids();
+        expect(mempool).toContain(replacement.txid);
+        expect(mempool).not.toContain(txid);
       });
-      const [, replacement] = await waitFor(
-        'the replacement to be broadcast',
-        () => outbox(accountId),
-        (rows) => rows[1]?.replaces_txid === txid && rows[1]?.status === 'broadcast',
-      );
-      const mempool = await mempoolTxids();
-      expect(mempool).toContain(replacement.txid);
-      expect(mempool).not.toContain(txid);
-    });
+    }
   }
-
-  test('a replacement that has to pay far above Fast is refused on the device and nothing is sent', async ({
-    page,
-  }) => {
-    test.setTimeout(360_000);
-    const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'prf', 'highest-custom');
-    const card = await startCancel(page);
-    await expect(card.getByRole('alert')).toHaveText(FEE_REFUSED, { timeout: 30_000 });
-    // No review: nothing to confirm, no fee shown, and no Try again.
-    await expect(card.getByText('New network fee', { exact: true })).toHaveCount(0);
-    await expect(card.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
-    await expect(card.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-    // wallet-api queued no replacement; the payment is still waiting in the mempool.
-    expect((await outbox(accountId)).filter((row) => row.replaces_txid === txid)).toEqual([]);
-    expect(await mempoolTxids()).toContain(txid);
-    await card.getByRole('button', { name: 'Close' }).click();
-    await expect(card).toHaveCount(0);
-  });
 });

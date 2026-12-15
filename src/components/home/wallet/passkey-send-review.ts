@@ -1,4 +1,6 @@
 import BigNumber from 'bignumber.js';
+import { RawTx } from '@scure/btc-signer';
+import { sha256x2 } from '@scure/btc-signer/utils';
 import type { SendFees, SendInput, SendReview } from './passkey-transfer';
 import type { PreparedBitcoinSend } from './wallet-client';
 
@@ -200,29 +202,139 @@ export const LARGEST_OUTPUT_BYTES = 8 + 1 + 34;
 // MAX_PREPARE_FEE_RATE of @dfx.swiss/wallet.
 export const HIGHEST_FEE_RATE = 1000;
 
-// The parts of a cancellation BitcoinSend verified (PreparedBitcoinCancel) that the fee check reads: its PSBT summary.
+// The shortest P2WPKH signature counted for the payment a cancellation replaces: 68 bytes (a 67-byte DER signature and
+// the sighash byte). Its signatures are 72 or 71 bytes (MAX_SIGNATURE_LENGTH); one of 68 bytes or fewer needs r and s
+// together to start with 24 zero bits, about 1 in 16 million per input. Counting it shorter makes the payment's vsize a
+// lower bound, so the fee rate it paid an upper bound, whatever witness the transaction wallet-api sent carries.
+export const MIN_SIGNATURE_LENGTH = 68;
+// The incremental relay fee of Bitcoin Core since 29.1 in sat/vB: what a replacement pays for its own size on top of
+// the fee of the payment it replaces (wallet-api's INCREMENTAL_RELAY_SAT_PER_VB).
+export const INCREMENTAL_RELAY_FEE_RATE = 0.1;
+// Refused when the signed payment that wallet-api sends with a prepared cancellation is not the payment the customer
+// chose, does not spend exactly the inputs of the replacement, or pays another fee than wallet-api reports for it.
+export const CANCEL_PAYMENT_UNPROVEN =
+  'The payment to cancel could not be verified on this device. Nothing was signed.';
+
+// The parts of a cancellation BitcoinSend verified (PreparedBitcoinCancel) that the fee check reads: its PSBT summary,
+// with the inputs whose amounts BitcoinSend proved by their previous transactions, and of wallet-api's answer the
+// payment it replaces, the fee wallet-api reports for it and, once wallet-api sends it, its signed transaction (hex).
 export interface CancelFeeSummary {
-  summary: { inputs: unknown[]; outputs: { address?: string }[]; fee: bigint | number };
+  prepare: { replacesTxid: string; originalFee: number; originalTransaction?: unknown };
+  summary: {
+    inputs: { txid: string; vout: number; amount: bigint | number }[];
+    outputs: { address?: string }[];
+    fee: bigint | number;
+  };
 }
 
-// Cancel payment (SEC-276): the highest fee this device signs for the replacement wallet-api prepared, from the PSBT
-// summary BitcoinSend decoded and the current `fast` rate of `fees()`, the rate the send flow bounds its fee by. The
-// replacement spends the inputs of the payment and pays one output back to the wallet; the payment it replaces paid
-// at most one more output (its destination next to the change), so it was at most LARGEST_OUTPUT_BYTES larger. A
-// payment sent at a rate up to `fast` therefore paid at most `fast` × (vsize + LARGEST_OUTPUT_BYTES), and the
-// replacement rules ask the replacement to pay that plus 1 sat/vB of its own vsize. Above that the fee is refused
-// with the send flow's text, and fails closed when the fast rate is not a usable number. The rate counts at most
-// HIGHEST_FEE_RATE, the highest rate this wallet signs a payment at, whatever `fees()` reports.
-export function checkCancelFee(prepared: CancelFeeSummary, fees: { rates: { fast: number } }): void {
+// The payment a cancellation replaces, as this device proved it from its signed transaction: its fee, and the lower
+// bound of its vsize with signatures of MIN_SIGNATURE_LENGTH.
+export interface ProvenCancelledPayment {
+  fee: bigint;
+  vsize: number;
+}
+
+function hex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Proves the payment a cancellation replaces from `originalTransaction`, the signed transaction wallet-api sends with
+// the prepared cancellation; undefined while wallet-api sends none. Refused with CANCEL_PAYMENT_UNPROVEN unless:
+// - it decodes and its txid, the double SHA-256 of its serialization without witnesses, is `replacesTxid`, the payment
+//   the customer chose: so it is that payment, byte for byte, whoever sent it;
+// - it spends exactly the inputs of the replacement, each once: their amounts are the ones BitcoinSend proved by the
+//   previous transaction of each input (`nonWitnessUtxo`), so its fee, those amounts minus its outputs, is proven;
+// - that fee is not negative and is the `originalFee` wallet-api reports.
+// Its vsize is counted from its serialization without witnesses, which the txid commits to, and one P2WPKH witness per
+// input with a signature of MIN_SIGNATURE_LENGTH: a lower bound, whatever witnesses it carries.
+export function proveCancelledPayment(prepared: CancelFeeSummary): ProvenCancelledPayment | undefined {
+  const raw = prepared.prepare.originalTransaction;
+  if (raw === undefined || raw === null) return undefined;
+  const unproven = () => new Error(CANCEL_PAYMENT_UNPROVEN);
+  if (typeof raw !== 'string' || !/^(?:[0-9a-fA-F]{2})+$/.test(raw)) throw unproven();
+  let payment: ReturnType<typeof RawTx.decode>;
+  let stripped: Uint8Array;
+  try {
+    payment = RawTx.decode(Uint8Array.from(raw.match(/../g) as string[], (byte) => parseInt(byte, 16)));
+    // The serialization without witnesses: what the txid commits to, and the non-witness part of the vsize.
+    stripped = RawTx.encode({ ...payment, segwitFlag: false, witnesses: undefined });
+  } catch {
+    throw unproven();
+  }
+  // The txid is the double SHA-256 of that serialization, shown in reverse byte order.
+  if (hex(sha256x2(stripped).reverse()) !== String(prepared.prepare.replacesTxid).toLowerCase()) throw unproven();
+  const { inputs } = prepared.summary;
+  const amounts = new Map(inputs.map((input) => [`${input.txid.toLowerCase()}:${input.vout}`, BigInt(input.amount)]));
+  if (amounts.size !== inputs.length || payment.inputs.length !== inputs.length) throw unproven();
+  let spent = BigInt(0);
+  for (const input of payment.inputs) {
+    // RawTx decodes the previous txid in display order, as the PSBT summary has it.
+    const key = `${hex(input.txid)}:${input.index}`;
+    const amount = amounts.get(key);
+    if (amount === undefined) throw unproven();
+    amounts.delete(key);
+    spent += amount;
+  }
+  const paid = payment.outputs.reduce((total, output) => total + output.amount, BigInt(0));
+  if (paid > spent) throw unproven();
+  const fee = spent - paid;
+  if (!Number.isSafeInteger(prepared.prepare.originalFee) || fee !== BigInt(prepared.prepare.originalFee)) {
+    throw unproven();
+  }
+  const witness = 2 + (1 + 1 + MIN_SIGNATURE_LENGTH + 1 + 33) * payment.inputs.length;
+  return { fee, vsize: Math.ceil((4 * stripped.length + witness) / 4) };
+}
+
+// Cancel payment (SEC-276): the highest fee this device signs for the replacement wallet-api prepared. The replacement
+// spends every input of the payment and pays one output back to the wallet; `vsize` is its size from the PSBT summary
+// with 72-byte signatures. The limit is the higher of two:
+// (a) the fast limit: a payment sent at a rate up to the current `fast` of `fees()` (counted at most at
+//     HIGHEST_FEE_RATE) paid at most `fast` × (vsize + LARGEST_OUTPUT_BYTES), as it had at most one more output; its
+//     replacement pays that plus 1 sat/vB of its own vsize;
+// (b) the replacement limit: what the replacement rules ask of a replacement of THIS payment, from its fee F and the
+//     lower bound of its vsize V: F + ⌈INCREMENTAL_RELAY_FEE_RATE × vsize⌉ (its fee plus the incremental relay fee for
+//     the replacement's size) or ⌊F × vsize ÷ V⌋ + 1 (above the payment's own fee rate), whichever is higher, plus a
+//     margin of 1 sat/vB of the replacement's vsize.
+// (b) is what wallet-api charges at most besides the market rate (its replacementFee), so a payment sent at a custom
+// rate above `fast` can always be cancelled. F and V are proven (proveCancelledPayment) when wallet-api sends the
+// signed payment. Until it does, F is wallet-api's `originalFee`, counted at most at HIGHEST_FEE_RATE over the largest
+// size the payment can have (vsize + LARGEST_OUTPUT_BYTES), and V is the smallest size it can have (its inputs and one
+// P2WPKH output with signatures of MIN_SIGNATURE_LENGTH): that bound trusts wallet-api's figure. Refused with the send
+// flow's text above the limit, and when the fast rate is not a usable number. Returns the proven payment, or undefined
+// when nothing about it is proven.
+export function checkCancelFee(
+  prepared: CancelFeeSummary,
+  fees: { rates: { fast: number } },
+): ProvenCancelledPayment | undefined {
   const fast = BigNumber.min(fees.rates.fast, HIGHEST_FEE_RATE);
   const { inputs, outputs, fee } = prepared.summary;
   const vsize = transactionVsize(
     inputs.length,
     outputs.map((output) => outputScriptLength(output.address)),
   );
-  const limit = fast
+  if (!fast.isFinite() || fast.lte(0)) throw new Error(FEE_RATE_TOO_HIGH);
+  const fastLimit = fast
     .times(vsize + LARGEST_OUTPUT_BYTES)
     .integerValue(BigNumber.ROUND_CEIL)
     .plus(vsize);
-  if (!fast.isFinite() || fast.lte(0) || new BigNumber(sats(fee)).gt(limit)) throw new Error(FEE_RATE_TOO_HIGH);
+
+  const proven = proveCancelledPayment(prepared);
+  let paymentFee: BigNumber;
+  let paymentVsize: number;
+  if (proven) {
+    paymentFee = new BigNumber(proven.fee.toString());
+    paymentVsize = proven.vsize;
+  } else {
+    const reported = prepared.prepare.originalFee;
+    if (!Number.isSafeInteger(reported) || reported < 0) throw new Error(CANCEL_PAYMENT_UNPROVEN);
+    paymentFee = BigNumber.min(reported, new BigNumber(HIGHEST_FEE_RATE).times(vsize + LARGEST_OUTPUT_BYTES));
+    paymentVsize = transactionVsize(inputs.length, [22], MIN_SIGNATURE_LENGTH);
+  }
+  const replacementLimit = BigNumber.max(
+    paymentFee.plus(new BigNumber(INCREMENTAL_RELAY_FEE_RATE).times(vsize).integerValue(BigNumber.ROUND_CEIL)),
+    paymentFee.times(vsize).idiv(paymentVsize).plus(1),
+  ).plus(vsize);
+
+  if (new BigNumber(sats(fee)).gt(BigNumber.max(fastLimit, replacementLimit))) throw new Error(FEE_RATE_TOO_HIGH);
+  return proven;
 }

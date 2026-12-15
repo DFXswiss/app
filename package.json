@@ -24,6 +24,7 @@
     "@r2wc/react-to-web-component": "^2.1.1",
     "@scure/bip32": "^2.0.1",
     "@scure/bip39": "^2.0.1",
+    "@scure/btc-signer": "^1.8.1",
     "@solana/wallet-adapter-base": "^0.9.26",
     "@solana/wallet-adapter-phantom": "^0.9.27",
     "@solana/wallet-adapter-trust": "^0.1.16",
