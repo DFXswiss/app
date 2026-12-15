@@ -1469,8 +1469,10 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      section describes), the end time of that entry in the `localStorage` key `dfx.wallet.reload.v1`, and the time of
      the user's last activity with the kept wallet in the `localStorage` key `dfx.wallet.reload.active.v1` (a time,
      nothing else; written at the sign-in and on activity of the visible page that holds the entry, shared by every
-     tab, so the entry ends 15 minutes after the last activity, SEC-260; it goes with the entry, and every removal of
-     the entry removes it unless a marker in the future names another entry that is still kept). Required, because a
+     tab, so the entry ends 15 minutes after the last activity, SEC-260; it goes with the marker: it exists only together with a marker,
+     and every path that clears the marker clears it in the same step, through the one function that removes the
+     marker, unless a marker in the future names another entry that is still kept or the store holds another tab's
+     entry, whose time it is). Required, because a
      reload must open the wallet before any server knows who the user is, and the owner decided that this function is
      specific to the device; the time of activity is required because the idle limit must hold also when no page of
      the wallet stays open.
@@ -2780,6 +2782,12 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   `pagehide` of the reload to come before the lock of the first tab, and the second tab to be closed within the 15
   seconds of the reload window. A per-entry random value in the entry, the marker and the tab mark would close it, but
   would change the form of the marker, which the start of the app and a DFX logout read as a time; it is not made.
+- The time of activity (`dfx.wallet.reload.active.v1`) exists only together with a marker: every path that clears the
+  marker clears the time in the same step, unless a marker in the future of another kept entry remains after it, or
+  the store holds another tab's entry, whose time it is (a sign-in that gave its marker up while another session's
+  entry is stored). A removal that finds no entry at all clears both the same
+  way. `setMarker` and `clearMarker` are the only writes of the marker, `clearMarker` applies the rule, and a unit test
+  fails when any other line writes or removes the marker key.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429

@@ -1576,6 +1576,165 @@ describe('passkey-reload', () => {
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(other);
         expect(active()).toBe(now);
       });
+
+      // Review 2 on e5172808: the time of activity exists only together with a marker; every path that clears the
+      // marker clears the time in the same step, also where no entry is removed.
+      describe('the time of activity goes with every clear of the marker (switch on)', () => {
+        const marker = () => window.localStorage.getItem(RELOAD_MARKER);
+
+        // A marker and a time of activity without an entry (the store lost it, or another tab removed it).
+        function markerWithoutEntry(): number {
+          const end = Date.now() + 3_600_000;
+          window.localStorage.setItem(RELOAD_MARKER, String(end));
+          window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+          return end;
+        }
+
+        it('an opening that finds a marker and a time without an entry', async () => {
+          markerWithoutEntry();
+          start();
+          await settle(() => marker() === null);
+          await settle();
+          expectNothingLeft();
+          expect(mockLogout).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          ['without a restore', false],
+          ['after a restore that found nothing', true],
+        ])('a proven reload in the same state, %s, then the end of the reload', async (_case, restore) => {
+          onOpen.reloadedEntry.mockReturnValue(markerWithoutEntry());
+          start();
+          await settle();
+          if (restore) expect(await restoreOpenPasskey()).toBeUndefined();
+          await endReloadOfDocument(true);
+          await settle();
+          expectNothingLeft();
+        });
+
+        it('a sign-in whose store write fails', async () => {
+          mockStore.set.mockRejectedValue(new Error('quota'));
+          await keepOpenPasskey(prfSession());
+          expect(mockStore.set).toHaveBeenCalled();
+          expectNothingLeft();
+        });
+
+        it('a sign-in whose store write fails after the lock of the page', async () => {
+          let fail: (error: Error) => void = () => undefined;
+          mockStore.set.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+          const kept = keepOpenPasskey(prfSession()).catch(() => undefined);
+          await settle(() => mockStore.set.mock.calls.length > 0);
+          const locked = forgetOpenPasskey();
+          // The lock clears the marker at once, and the time with it.
+          expect(marker()).toBeNull();
+          expect(active()).toBeNull();
+          fail(new Error('quota'));
+          await kept;
+          await locked;
+          await settle();
+          expectNothingLeft();
+        });
+
+        it('a lock before the own entry was written clears the time at once', async () => {
+          let answer: (value: unknown) => void = () => undefined;
+          mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+          const session = prfSession();
+          const kept = keepOpenPasskey(session);
+          expect(active()).not.toBeNull();
+          const locked = forgetOpenPasskey();
+          expect(marker()).toBeNull();
+          expect(active()).toBeNull();
+          answer({ secret: SECRET });
+          await kept;
+          await locked;
+          await settle();
+          expectNothingLeft();
+          expect(mockLogout).toHaveBeenCalledWith(session.token);
+        });
+
+        it('the retry of a failed removal that finds no entry any more', async () => {
+          const { end } = await leftByReload();
+          mockReloadSecret.mockImplementationOnce(async () => {
+            mockDeviceFails = true;
+            throw Object.assign(new Error('Unauthorized'), { statusCode: 401 });
+          });
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          mockDeviceFails = false;
+          start();
+          expect(marker()).toBe(String(end));
+          // Meanwhile the entry is gone (another removal of this browser): the retry finds none.
+          mockStoreData.delete(ENTRY);
+          window.dispatchEvent(new Event('online'));
+          await settle(() => marker() === null);
+          await settle();
+          expectNothingLeft();
+        });
+
+        // The controls: what is another tab's stays when this page clears its own.
+        it("a lock of this page's session leaves another tab's entry, marker and time", async () => {
+          const session = prfSession();
+          await keepOpenPasskey(session);
+          const end = plant('other-tab');
+          const time = String(Date.now() - 1_000);
+          window.localStorage.setItem(RELOAD_ACTIVE, time);
+          await forgetOpenPasskey(session.token);
+          await settle();
+          expect(stored()?.token).toBe('other-tab');
+          expect(marker()).toBe(String(end));
+          expect(active()).toBe(time);
+        });
+
+        it("a sign-in that leaves another tab's entry alone gives up its marker and leaves that entry's time", async () => {
+          plant('other-tab');
+          // The sign-in's first read fails, so the entry it finds before its write is one it did not read: another tab's.
+          mockStore.get.mockRejectedValueOnce(new Error('busy'));
+          await keepOpenPasskey(prfSession());
+          expect(stored()?.token).toBe('other-tab');
+          expect(marker()).toBeNull();
+          expect(active()).not.toBeNull();
+          expect(mockLogout).not.toHaveBeenCalled();
+        });
+
+        it('a sign-in whose keep fails while the store cannot be read clears its marker and the time', async () => {
+          plant('other-tab');
+          // The first read fails, the second answers another tab's entry, the read of the give-up fails again: this
+          // page cannot tell that the entry is stored, and the time goes with the marker (the entry then counts as idle).
+          mockStore.get
+            .mockRejectedValueOnce(new Error('busy'))
+            .mockImplementationOnce(async (namespace: string, key: string) => mockStoreData.get(`${namespace}/${key}`))
+            .mockRejectedValueOnce(new Error('busy'));
+          await keepOpenPasskey(prfSession());
+          expect(stored()?.token).toBe('other-tab');
+          expect(marker()).toBeNull();
+          expect(active()).toBeNull();
+        });
+
+        it('a removal that finds no entry keeps the marker and the time of the sign-in this page still writes', async () => {
+          let answer: (value: unknown) => void = () => undefined;
+          mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+          const session = prfSession();
+          // A removal of another session queued before this page's keep runs: it finds no entry.
+          const removed = forgetOpenPasskey('other-session');
+          const kept = keepOpenPasskey(session);
+          await removed;
+          expect(marker()).not.toBeNull();
+          expect(active()).not.toBeNull();
+          answer({ secret: SECRET });
+          await kept;
+          expect(stored()?.token).toBe(session.token);
+          expect(marker()).toBe(String(stored()?.expiresAt));
+        });
+
+        // The switch off behaves as develop: a failed write leaves the marker and the time of the sign-in.
+        it('with the switch off, a sign-in whose store write fails leaves its marker and time as before', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          mockStore.set.mockRejectedValue(new Error('quota'));
+          await keepOpenPasskey(prfSession());
+          expect(mockStore.set).toHaveBeenCalled();
+          expect(marker()).not.toBeNull();
+          expect(active()).not.toBeNull();
+        });
+      });
     });
 
     // Invariant C for the offline copy: only the copy of the entry whose end the marker and the proof both name.
