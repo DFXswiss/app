@@ -1,4 +1,4 @@
-import { test, expect, Page } from './visual/fixtures';
+import { test, expect, imagesLoaded, Page } from './visual/fixtures';
 
 // Utils.isJwt rejects "="
 function handbookJwt(): string {
@@ -19,6 +19,17 @@ const address = {
   volumes,
   isCustody: false,
 };
+
+// The header logo loads after the first paint: the screenshot waits until it is shown and loaded, or a busy runner
+// takes the header without it (#2046 committed such a baseline).
+async function headerLogoLoaded(page: Page): Promise<void> {
+  const logo = page.getByRole('link', { name: 'DFX', exact: true }).getByRole('img', { name: 'DFX', exact: true });
+  await expect(logo).toBeVisible();
+  await expect
+    .poll(() => logo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBeGreaterThan(0);
+  await imagesLoaded(page);
+}
 
 // Answers the API of the signed-in handbook user (KYC code "handbook"); no KYC request is expected.
 async function routeSyntheticApi(page: Page): Promise<void> {
@@ -103,6 +114,7 @@ test('KYC link of another account asks which account to use', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Continue with my account' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open link' })).toBeVisible();
 
+  await headerLogoLoaded(page);
   await expect(page).toHaveScreenshot('kyc-link-other-account.png', { fullPage: true, animations: 'disabled' });
 });
 
@@ -117,5 +129,6 @@ test('KYC step link asks before starting the step', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
 
+  await headerLogoLoaded(page);
   await expect(page).toHaveScreenshot('kyc-link-step-confirmation.png', { fullPage: true, animations: 'disabled' });
 });
