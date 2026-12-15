@@ -162,6 +162,14 @@ export async function startPasswordRegistration(page: Page, walletName: string):
   return passwordStep(page, 'set');
 }
 
+/**
+ * Leaves the password step (set or unlock) with its way back, Back at the top left of the step (CONTRIBUTING.md,
+ * "Navigation: the way back"): it gives the running step up.
+ */
+export async function leavePasswordStep(page: Page): Promise<void> {
+  await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true }).click();
+}
+
 /** Ticks or clears "Keep the wallet unlocked on this device" of the password step. */
 export async function setKeepUnlocked(page: Page, keep: boolean): Promise<void> {
   const box = page.getByLabel(KEEP_UNLOCKED);

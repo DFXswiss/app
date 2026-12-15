@@ -201,11 +201,12 @@ rates there.
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
 `sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
-`specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
-`specs/passkey-password-manager.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-fiat-values.spec.ts`,
-`specs/passkey-fiat-values-bound.spec.ts`, `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`,
-`specs/passkey-password-wallet.spec.ts`, `specs/passkey-password-functions.spec.ts` and
-`specs/passkey-reload-pages.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
+`specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
+`specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
+`specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
+`specs/passkey-password-functions.spec.ts` and `specs/passkey-reload-pages.spec.ts`; the password wallet's helpers
+are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |

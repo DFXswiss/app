@@ -15,7 +15,7 @@
  * Covered (docs/passkey-wallet-scenarios.md): PW-BR-002 and PW-PW-001 (create a password wallet with a passkey without
  * PRF; wallet-api keeps the seed under the password, one passphrase slot and no plaintext), PW-PW-002 and the mismatch
  * (refused on the device, nothing stored), PW-PW-011 (a cancelled passkey dialog stores nothing, a new try works),
- * PW-PW-012 (Cancel of the set step and of the unlock step: nothing opens, the locked session ends on wallet-api; the
+ * PW-PW-012 (Back, the way back of the set step and of the unlock step: nothing opens, the locked session ends on wallet-api; the
  * next sign-in goes on where it stopped), PW-PW-003 and PW-PW-004 (unlock with the password; a wrong and an empty one
  * are refused), PW-PW-005 (wallet-api's seed budget: the 429 is said in the password's words), PW-PW-006 ("Keep the
  * wallet unlocked on this device": no password at the next sign-in, the settings show until when, "Ask for the password
@@ -61,6 +61,7 @@ import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
   KEEP_UNLOCKED,
+  leavePasswordStep,
   LOC_WALLET_API_URL,
   loginWithPassword,
   MISMATCH,
@@ -155,7 +156,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     );
   });
 
-  test('a passkey without PRF creates a password wallet: the rules, a mismatch, a cancelled dialog and Cancel store nothing; the password then opens it and wallet-api keeps the seed under it', async ({
+  test('a passkey without PRF creates a password wallet: the rules, a mismatch, a cancelled dialog and Back store nothing; the password then opens it and wallet-api keeps the seed under it', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -191,8 +192,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(requests.filter((request) => request === 'POST /v1/wallet/seed')).toEqual([]);
     expect((await storedSeed(accountId)).seeds).toEqual([]);
 
-    // Cancel leaves the step: nothing opens, and the locked session ends on wallet-api.
-    await step.getByRole('button', { name: 'Cancel' }).click();
+    // Back leaves the step: nothing opens, and the locked session ends on wallet-api.
+    await leavePasswordStep(page);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     await waitForLiveSessions(accountId, 0);
@@ -234,7 +235,7 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await expect(sheet.getByTestId('passkey-password-device')).toHaveCount(0);
   });
 
-  test('unlock with the password: a wrong and an empty one are refused, Cancel opens nothing, the right one opens the same wallet', async ({
+  test('unlock with the password: a wrong and an empty one are refused, Back opens nothing, the right one opens the same wallet', async ({
     page,
   }) => {
     test.setTimeout(300_000);
@@ -256,8 +257,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     await expect(step.getByLabel('Password', { exact: true })).toHaveValue('');
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
 
-    // Cancel: nothing opens, the session of the sign-in ends on wallet-api.
-    await step.getByRole('button', { name: 'Cancel' }).click();
+    // Back: nothing opens, the session of the sign-in ends on wallet-api.
+    await leavePasswordStep(page);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await waitForLiveSessions(accountId, 0);
 

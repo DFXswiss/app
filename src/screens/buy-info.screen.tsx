@@ -82,7 +82,10 @@ export default function BuyInfoScreen(): JSX.Element {
   const { getCurrency } = useFiat();
   const { currencies, receiveFor } = useBuy();
   const { currencies: fiatCurrencies } = useFiatContext();
-  const { closeServices } = useAppHandlingContext();
+  const { closeServices, isEmbedded, canClose } = useAppHandlingContext();
+  // Close hands the customer back to the partner (frame, widget or redirect); the app alone has nothing to close, and
+  // its way back is the arrow at the top left (CONTRIBUTING.md, "Navigation: the way back").
+  const partnerClose = isEmbedded || canClose;
   const { isInitialized: isWalletInitialized } = useWalletContext();
   const { scrollToTop } = useLayoutContext();
   const activeUser =
@@ -581,7 +584,7 @@ export default function BuyInfoScreen(): JSX.Element {
     errorMessage != null;
   const showsActiveCompletion = showsCompletion && activeCompletedPaymentInfo !== undefined;
 
-  useLayoutOptions({ textStart: true, backButton: false });
+  useLayoutOptions({ textStart: true });
 
   return (
     <>
@@ -604,11 +607,13 @@ export default function BuyInfoScreen(): JSX.Element {
             }
             color={StyledButtonColor.STURDY_WHITE}
           />
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </StyledVerticalStack>
       ) : errorMessage ? (
         <StyledVerticalStack center className="text-center">
@@ -630,11 +635,13 @@ export default function BuyInfoScreen(): JSX.Element {
             className="mt-4"
             color={StyledButtonColor.STURDY_WHITE}
           />
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </StyledVerticalStack>
       ) : isLoading ? (
         <div className="mt-4">
@@ -643,11 +650,13 @@ export default function BuyInfoScreen(): JSX.Element {
       ) : customAmountError ? (
         <>
           <StyledInfoText invertedIcon>{customAmountError}</StyledInfoText>
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </>
       ) : kycError ? (
         <QuoteErrorHint type={TransactionType.BUY} error={kycError} message={kycMessageOverride} />
@@ -671,11 +680,13 @@ export default function BuyInfoScreen(): JSX.Element {
             onClick={handleContinueWithoutPersonalIban}
             color={StyledButtonColor.STURDY_WHITE}
           />
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </StyledVerticalStack>
       ) : (
         paymentInfo && (
