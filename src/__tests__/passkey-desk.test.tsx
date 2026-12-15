@@ -3395,6 +3395,8 @@ describe('PasskeyDesk', () => {
       expect.objectContaining({ token: session.token, password: session.password }),
     );
     expect(await within(dialog).findByTestId('passkey-password-device')).toBeInTheDocument();
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(within(dialog).getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
     await click('Ask for the password on this device', dialog);
     expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(
       expect.objectContaining({ token: session.token, password: session.password }),
@@ -3444,6 +3446,8 @@ describe('PasskeyDesk', () => {
     within(dialog)
       .getAllByRole('checkbox')
       .forEach((box) => fireEvent.click(box));
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(within(dialog).getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
     const reveal = async () => {
       fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
       await click('Show recovery phrase', dialog);

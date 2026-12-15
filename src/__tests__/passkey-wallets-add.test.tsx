@@ -131,7 +131,7 @@ const lockedKey: ManagedWallet = {
 };
 
 const session: OpenPasskey = { token: 'wallet-token', bitcoinNetwork: 'regtest' };
-const passwordSession = { ...session, password: {} } as unknown as OpenPasskey;
+const passwordSession = { ...session, accountId: 'account-9', password: {} } as unknown as OpenPasskey;
 
 function management() {
   return {
@@ -548,6 +548,10 @@ describe('Add wallet with content recognition', () => {
       const field = screen.getByLabelText('Password');
       expect(field).toHaveAttribute('type', 'password');
       expect(field).toHaveFocus();
+      // The password manager saves the password under this wallet, never under another login of this origin.
+      const username = screen.getByTestId('passkey-password-username');
+      expect(username).toHaveAttribute('autocomplete', 'username');
+      expect(username).toHaveValue('DFX Wallet account-9');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
       // The password rules of the unlock step: an empty password is not sent.
