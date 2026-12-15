@@ -906,8 +906,8 @@ export function PasskeyReceivePanel({
 }
 
 // The line under a copy control that says what was copied, or that the clipboard refused it (useCopyFeedback). It is
-// always in the page, so a screen reader announces each new text (role status), and it keeps its height while empty,
-// so the page does not jump.
+// always in the page, so a screen reader announces each new text (a polite live region; no role status, which "Payment
+// sent" already is), and it keeps its height while empty, so the page does not jump.
 export function CopyStatus({
   feedback,
   text,
@@ -921,7 +921,7 @@ export function CopyStatus({
 }): JSX.Element {
   return (
     <p
-      role="status"
+      aria-live="polite"
       data-testid={testId}
       className={`min-h-[1.25rem] text-center text-sm leading-[1.43] ${
         feedback?.ok === false ? 'text-dfxRed-100' : 'text-dfxBlue-800'

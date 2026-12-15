@@ -2400,8 +2400,9 @@ describe('PasskeySendPanel', () => {
     expect(copy).toHaveClass('h-9', 'w-9');
     expect(copy.closest('dl')).toHaveClass('overflow-hidden', 'rounded-[16px]', 'bg-dfxGray-300');
     expect(copy.closest('dl')?.parentElement).toHaveClass('passkey-send-done-content', 'grid-cols-1');
-    const statusSaysCopied = (status: HTMLElement): boolean => status.textContent === 'Transaction ID copied';
-    expect(screen.queryAllByRole('status').filter(statusSaysCopied)).toHaveLength(0);
+    const line = screen.getByTestId('passkey-send-copy-status');
+    expect(line).toHaveAttribute('aria-live', 'polite');
+    expect(line).toBeEmptyDOMElement();
     await act(async () => fireEvent.click(copy));
     expect(mockWriteText).toHaveBeenCalledWith(txid);
     view.rerender(
@@ -2413,10 +2414,10 @@ describe('PasskeySendPanel', () => {
         progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid } }}
       />,
     );
-    // Visible and announced: one status line under the facts, not only a hidden one.
-    const copied = screen.getAllByRole('status').filter(statusSaysCopied);
-    expect(copied).toHaveLength(1);
-    expect(copied[0]).not.toHaveClass('sr-only');
+    // Visible and announced: a live line under the facts, not only a hidden one; "Payment sent" stays the only status.
+    expect(screen.getByTestId('passkey-send-copy-status')).toHaveTextContent('Transaction ID copied');
+    expect(screen.getByTestId('passkey-send-copy-status')).not.toHaveClass('sr-only');
+    expect(screen.getByRole('status')).toHaveTextContent('Payment sent');
     expect(screen.getByRole('button', { name: 'Copy transaction ID' })).toBeInTheDocument();
   });
 

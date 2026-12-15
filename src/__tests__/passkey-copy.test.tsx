@@ -48,10 +48,15 @@ const writeText = jest.fn<Promise<void>, [string]>();
 function clipboard(value: unknown): void {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value });
 }
+// The copy by selection (document.execCommand), which jsdom does not have: false unless a test says otherwise.
+const execCommand = jest.fn<boolean, [string]>();
+Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
 
 beforeEach(() => {
   writeText.mockReset();
   writeText.mockResolvedValue(undefined);
+  execCommand.mockReset();
+  execCommand.mockReturnValue(false);
   clipboard({ writeText });
 });
 afterEach(() => {
@@ -59,13 +64,29 @@ afterEach(() => {
 });
 
 describe('writeClipboard', () => {
-  it('answers whether the browser confirmed the write', async () => {
+  it('answers whether the text is on the clipboard', async () => {
     await expect(writeClipboard('x')).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith('x');
+    expect(execCommand).not.toHaveBeenCalled();
     writeText.mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
     await expect(writeClipboard('x')).resolves.toBe(false);
     clipboard(undefined);
     await expect(writeClipboard('x')).resolves.toBe(false);
+    execCommand.mockImplementation(() => {
+      throw new Error('no copy');
+    });
+    await expect(writeClipboard('x')).resolves.toBe(false);
+  });
+
+  it('copies by selection where the clipboard is missing or refused, and leaves no field behind', async () => {
+    execCommand.mockReturnValue(true);
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    await expect(writeClipboard('x')).resolves.toBe(true);
+    clipboard(undefined);
+    await expect(writeClipboard('y')).resolves.toBe(true);
+    expect(execCommand).toHaveBeenCalledTimes(2);
+    expect(execCommand).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
   });
 
   it('writes at once, inside the tap, before it waits for anything', () => {
@@ -85,6 +106,31 @@ describe('useCopyFeedback', () => {
     writeText.mockRejectedValueOnce(new Error('denied'));
     await act(async () => result.current.copy('x', TXID_COPIED));
     expect(result.current.feedback).toEqual({ text: COPY_FAILED, ok: false });
+  });
+
+  it('shows only the latest of two quick copies, for its full time', async () => {
+    jest.useFakeTimers();
+    let finishFirst: () => void = () => undefined;
+    writeText.mockImplementationOnce(() => new Promise<void>((resolve) => (finishFirst = resolve)));
+    const { result } = renderHook(() => useCopyFeedback());
+    let first: Promise<void> = Promise.resolve();
+    act(() => {
+      first = result.current.copy('a', TXID_COPIED);
+    });
+    writeText.mockRejectedValueOnce(new Error('denied'));
+    execCommand.mockReturnValueOnce(true);
+    await act(async () => result.current.copy('b', ADDRESS_COPIED));
+    expect(result.current.feedback).toEqual({ text: ADDRESS_COPIED, ok: true });
+    // The first copy finishes later: it neither replaces the newer result nor cuts its time short.
+    await act(async () => {
+      finishFirst();
+      await first;
+    });
+    expect(result.current.feedback).toEqual({ text: ADDRESS_COPIED, ok: true });
+    act(() => jest.advanceTimersByTime(COPY_FEEDBACK_MS - 1));
+    expect(result.current.feedback).toEqual({ text: ADDRESS_COPIED, ok: true });
+    act(() => jest.advanceTimersByTime(1));
+    expect(result.current.feedback).toBeUndefined();
   });
 
   it('sets nothing after the screen is gone', async () => {
@@ -120,7 +166,7 @@ describe('the transaction ID on "Payment sent"', () => {
   it('says visibly and to screen readers that the transaction ID was copied', async () => {
     renderDone();
     const status = screen.getByTestId('passkey-send-copy-status');
-    expect(status).toHaveAttribute('role', 'status');
+    expect(status).toHaveAttribute('aria-live', 'polite');
     expect(status).toBeEmptyDOMElement();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' })));
     expect(writeText).toHaveBeenCalledWith(TXID);
@@ -165,7 +211,7 @@ describe('the receive address', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(writeText).toHaveBeenCalledWith(ADDR);
     expect(screen.getByTestId('passkey-receive-copy-status')).toHaveTextContent(ADDRESS_COPIED);
-    expect(screen.getByTestId('passkey-receive-copy-status')).toHaveAttribute('role', 'status');
+    expect(screen.getByTestId('passkey-receive-copy-status')).toHaveAttribute('aria-live', 'polite');
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
     // Half a second, as before, is not enough to see it; it stays for COPY_FEEDBACK_MS.
     act(() => jest.advanceTimersByTime(1000));
