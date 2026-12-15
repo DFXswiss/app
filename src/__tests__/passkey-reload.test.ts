@@ -1884,12 +1884,20 @@ describe('passkey-reload', () => {
     // The opening reads the store only after the device part loaded, which can take a while: a tab that signs in
     // meanwhile keeps its entry and its session, and its sign-in ends the session of the closed tab's entry.
     describe('an opening while a tab signs in', () => {
+      // A case that fails before it releases its read must not hold the queue of the cases after it.
+      let held: { release: () => void } | undefined;
+      afterEach(() => {
+        held?.release();
+        held = undefined;
+      });
+
       function holdFirstStoreRead(): { release: () => void } {
         const record = mockStoreData.get(ENTRY);
         const hold = { release: () => undefined as void };
         mockStore.get.mockImplementationOnce(
           () => new Promise((resolve) => (hold.release = () => resolve(record))),
         );
+        held = hold;
         return hold;
       }
 
@@ -1967,6 +1975,16 @@ describe('passkey-reload', () => {
         expect(mockLogout.mock.calls).toEqual([['restored']]);
       });
 
+      it('ends the session this page restored also when its entry is no longer in the store', async () => {
+        await reloaded('restored');
+        expect((await restoreOpenPasskey())?.token).toBe('restored');
+        mockStoreData.delete(ENTRY);
+        await endReloadOfDocument(true);
+        await settle(() => mockLogout.mock.calls.length > 0);
+        expect(mockLogout).toHaveBeenCalledWith('restored');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      });
+
       it('only spends the proof when the restore did not ask for the entry (another tab held the wallet)', async () => {
         await reloaded();
         await endReloadOfDocument(false);
@@ -1990,6 +2008,8 @@ describe('passkey-reload', () => {
       it('holds the restored session when the device part fails, and ends it once the browser is online', async () => {
         await reloaded('restored');
         expect((await restoreOpenPasskey())?.token).toBe('restored');
+        // The store no longer names the session: only the page's own memory can end it.
+        mockStoreData.delete(ENTRY);
         mockDeviceFails = true;
         await endReloadOfDocument(true).catch(() => undefined);
         await settle();

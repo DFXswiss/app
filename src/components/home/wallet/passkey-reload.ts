@@ -797,7 +797,8 @@ function forgetEntryAt(end: number): Promise<void> {
 export function endReloadOfDocument(ran: boolean): Promise<void> {
   const reloaded = reloadedEntry();
   forgetReloadedEntry();
-  if (!ran || reloaded === undefined || readMarker() !== reloaded) return queue;
+  // forgetEntryAt leaves an entry kept since (another marker) alone.
+  if (!ran || reloaded === undefined) return queue;
   return forgetEntryAt(reloaded);
 }
 
