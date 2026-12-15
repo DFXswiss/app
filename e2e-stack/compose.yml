@@ -121,9 +121,9 @@ services:
       start_period: 60s
     restart: "no"
 
-  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off: the position
-  # DEV, STG and PRD run (backend src/config/environments/dev.ts), while the api service runs the loc file, where it is
-  # on. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
+  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off (the position
+  # an environment file of the API may set), while the api service runs the loc file with the switch as that file sets
+  # it. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
   # turns the switch on with it, and refuses any other value at its start (backend src/config/service-switches.ts).
   # specs/hardware-key.spec.ts sends the page's API requests of its switch-off cases here (fixtures/hardware-key-switch-off.ts):
   # a staff screen without the gate, and the proof the staff sign-in and the admin page ask for with a role token.

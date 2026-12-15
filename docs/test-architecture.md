@@ -2548,15 +2548,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
-  The app's feature switch `staffHardwareKey` (its value per environment is in `src/config/features/`) is
-  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
-  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key`,
-  `/hardware-key/add` and `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys", no "Staff
-  sign-in" and no "Add a further YubiKey"), `sitemap-personal-iban.test.tsx` (off: none of the pages listed) and
-  `pending-hardware-key-redirect.hook.test.tsx` (off: a pending staff session is not sent to `/hardware-key`). The
-  handbook spec and the full-stack cases build with
-  the test switch set `test.json`, where every switch is on, so a green run of them proves nothing about the other
-  position.
+  The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
+  answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
+  covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
+  with and without the pending claim; a green run proves what the app does with those answers, not that the API gives
+  them.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
@@ -2589,7 +2585,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
   That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
   database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
-  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  process. Its staff login gives the role token itself, and `useSwitchOffApi`
   (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
   `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
   - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
@@ -2729,7 +2725,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
   them need an API that serves the hardware-key routes. A green run does not prove:
-  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+  - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
