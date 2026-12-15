@@ -22,7 +22,6 @@ import { ensureConfirmedCoins, inMempool, refuseReplacementsOf } from './fixture
 import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   applyReviewRate,
-  confirmSpeedUp,
   createWallet,
   ENV,
   fact,
@@ -92,7 +91,13 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       try {
         const review = await openSpeedUpReview(page, reopenOutgoing);
         await applyReviewRate(review, 5);
-        await confirmSpeedUp(page, review);
+        await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
+        // wallet-api's submit waits up to 5 s for the broadcaster's first result (DEFAULT_SUBMIT_TIMING; the harness's
+        // broadcaster runs every 2 s): the node's refusal answers 422 BroadcastRejected, retryable false, and the review
+        // ends with its sentence in its place (no Try again).
+        await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.notSent, { timeout: 60_000 });
+        await expect(review).toHaveCount(0);
+        await expect(page.getByText(TEXT.sent)).toHaveCount(0);
         // The node refused it: the sync service marks it `rejected` (a node refusal; `failed` would be a send that never
         // reached a node, with its own sentence) and the payment still waits in the mempool.
         const refused = await outboxRow(

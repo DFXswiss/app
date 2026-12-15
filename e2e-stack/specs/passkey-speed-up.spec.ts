@@ -18,7 +18,8 @@
  * land: wallet-api's outbox (`btc_outgoing_transaction` with `replacement_kind`), the node's mempool and the chain.
  *
  * Not covered here: a replacement mined while wallet-api's outbox still says queued (the sync service cannot be
- * stopped per test; docs/test-architecture.md, "Speed up"). Hardware wallets have no speed-up: the transaction page
+ * stopped per test; docs/test-architecture.md, "Speed up"), and the refusals that docs/test-architecture.md names as
+ * Jest only with their reasons. Hardware wallets have no speed-up: the transaction page
  * offers it only for the passkey wallet's own account (passkey-tx-detail.tsx).
  */
 
@@ -49,6 +50,8 @@ import {
   reviewValue,
   satsOfShown,
   sendAtRate,
+  showHistoryRow,
+  speedUpAt,
   speedUpFeatureOn,
   waitForStored,
   TEXT,
@@ -104,24 +107,6 @@ async function walletWithSlowPayment(
   const { txid, fee } = await sendAtRate(page, accountId, destination, { btc: PAYMENT_BTC, rate: SLOW });
   expect(await inMempool(txid)).toBe(true);
   return { accountId, txid, fee, destination };
-}
-
-/** Speeds the open page's payment up at `rate` and returns the replacement wallet-api broadcast. */
-async function speedUpAt(page: Page, accountId: string, original: string, rate: number) {
-  const review = await openSpeedUpReview(page, reopenOutgoing);
-  await applyReviewRate(review, rate);
-  const fee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
-  const known = new Set((await outbox(accountId)).map((row) => row.txid));
-  await confirmSpeedUp(page, review);
-  const replacement = await outboxRow(
-    accountId,
-    'the speed-up to be broadcast',
-    (row) => !known.has(row.txid) && row.status === 'broadcast',
-  );
-  expect(replacement).toMatchObject({ replaces_txid: original, replacement_kind: 'speedUp' });
-  // The device never signs more than the review showed.
-  expect(Number(replacement.fee)).toBeLessThanOrEqual(fee);
-  return replacement;
 }
 
 test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', () => {
@@ -409,6 +394,43 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
       await expect(page.getByTestId('passkey-speed-up-reason')).toHaveCount(0);
       expect((await outbox(accountId)).filter((row) => row.replacement_kind === 'speedUp')).toHaveLength(0);
+
+      // The cancellation is in a block: the payment reads cancelled (wallet-api's cancelStatus `confirmed`, its row
+      // `replaced`), and still no speed-up is offered (PaymentCancelled has no sentence of its own: the page shows it).
+      await mineBlocks(1);
+      await outboxRow(
+        accountId,
+        'the cancellation to be confirmed',
+        (row) => row.replaces_txid === txid && row.replacement_kind !== 'speedUp' && row.status === 'confirmed',
+      );
+      expect((await outbox(accountId)).find((row) => row.txid === txid)?.status).toBe('replaced');
+      // The open page reads wallet-api again on its live event (as the twice-in-a-row case above relies on).
+      await expect(page.getByTestId('passkey-cancellation')).toContainText('This payment was cancelled.', {
+        timeout: 90_000,
+      });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+      await expect(page.getByTestId('passkey-speed-up-reason')).toHaveCount(0);
+      expect((await outbox(accountId)).filter((row) => row.replacement_kind === 'speedUp')).toHaveLength(0);
+    });
+
+    test(`${kindName(kind)} wallet: a payment whose change another payment of the wallet spends offers no speed-up`, async ({
+      page,
+    }) => {
+      test.setTimeout(540_000);
+      const { accountId, txid } = await walletWithSlowPayment(page, kind, `E2E speed-up onward ${kind}`);
+      // The wallet's only other coin is the payment's unconfirmed change: a second payment spends it (the app prepares
+      // with `includeUnconfirmed`). wallet-api's speedUpRefusal then answers PaymentSpentOnward on the payment's row
+      // (`hasDescendant`: a queued or broadcast payment spends one of its outputs), so the page names the reason instead
+      // of Speed up.
+      const onward = await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.0003', rate: 3 });
+      expect((await spentOutpoints(onward.txid)).map((input) => input.txid)).toContain(txid);
+      const row = paymentRow(page, /waiting for confirmation/).filter({ hasText: PAYMENT_BTC });
+      await showHistoryRow(page, row);
+      await row.first().click();
+      await expect(page.getByTestId('passkey-speed-up-reason')).toHaveText(TEXT.spentOnward, { timeout: 60_000 });
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+      expect((await outbox(accountId)).filter((entry) => entry.replacement_kind === 'speedUp')).toHaveLength(0);
+      expect(await livePrepares(accountId, txid)).toBe(0);
     });
 
     test(`${kindName(kind)} wallet: the rate stays within its bounds, and a high fee needs the confirmation`, async ({

@@ -16,16 +16,17 @@
  * that fee (DFXswiss/wallet-api src/business-receipts/cointracking-export.ts, `outflow()`). A child is one `Other Fee`
  * row whose `sellAmount` is its fee, without a fee column (a transfer to the wallet itself that costs its fee), next to
  * the `Deposit` of the incoming amount, also without a fee (the sender paid it). Amounts are compared in satoshis. The
- * receipt values an entry at a price wallet-api stored (`price-quotes`).
+ * receipt values an entry at a price wallet-api stored (`price-quotes`). The same holds for a payment sped up twice in
+ * a row (only the second version) and for a speed-up that added a further input (its fee includes that input's part).
  */
 
 import { readFile } from 'fs/promises';
 import type { Download, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { ensureConfirmedCoins, payAtRate } from './fixtures/mempool';
-import { expectDesk, reloadUntilShown } from './fixtures/passkey-wallet';
-import { mineBlocks, receiverAddress } from './fixtures/regtest';
+import { ensureConfirmedCoins, keepOutOfBlocks, payAtRate, spentOutpoints } from './fixtures/mempool';
+import { expectDesk, openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
+import { mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   applyReviewRate,
   confirmSpeedUp,
@@ -43,7 +44,9 @@ import {
   reopenIncoming,
   reopenOutgoing,
   sendAtRate,
+  speedUpAt,
   totalBalance,
+  waitForStored,
   WALLET_KINDS,
 } from './fixtures/speed-up';
 import { setWalletApiReachable, waitForAccountSynced, waitForSyncJobSuccess } from './fixtures/wallet-api';
@@ -63,9 +66,13 @@ async function download(page: Page, name: string): Promise<{ file: Download; con
   return { file, content: await readFile((await file.path()) as string) };
 }
 
-/** The rows of both CoinTracking exports (from the wallet settings), each split into its columns. */
+/**
+ * The rows of both CoinTracking exports (from the wallet settings, whose group Export opens collapsed, as
+ * passkey-business-history.spec.ts opens it), each split into its columns; the settings are closed again afterwards.
+ */
 async function exportRows(page: Page): Promise<string[][][]> {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettingsGroup(page, 'Export');
   const files: string[][][] = [];
   for (const name of EXPORTS) {
     const exported = await download(page, name);
@@ -74,15 +81,21 @@ async function exportRows(page: Page): Promise<string[][][]> {
     expect(header).toBe(COINTRACKING_HEADER);
     files.push(rows.filter((line) => line !== '').map((line) => line.split(',')));
   }
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  // Escape closes the sheet (passkey-settings-sheet.tsx: the X, Escape or a click beside it).
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   return files;
 }
 
 /** Opens the entry page of `row`, checks its chain transactions and downloads its PDF receipt. */
-async function receiptOf(page: Page, row: Locator, shown: string, hidden?: string): Promise<void> {
+async function receiptOf(page: Page, row: Locator, shown: string, hidden: string | string[] = []): Promise<void> {
   await row.click();
   const chain = page.getByRole('region', { name: 'Chain transactions' });
   await expect(chain.getByText(shown, { exact: true })).toBeVisible({ timeout: 30_000 });
-  if (hidden) await expect(chain.getByText(hidden, { exact: true })).toHaveCount(0);
+  for (const txid of typeof hidden === 'string' ? [hidden] : hidden) {
+    await expect(chain.getByText(txid, { exact: true })).toHaveCount(0);
+  }
   const receipt = await download(page, 'Download receipt (PDF)');
   expect(receipt.file.suggestedFilename()).toMatch(/\.pdf$/);
   expect(receipt.content.subarray(0, 5).toString('latin1')).toBe('%PDF-');
@@ -110,6 +123,45 @@ function settledRows(page: Page, title: RegExp): Locator {
 const SENT = /Sent(?! to yourself)/;
 const SELF = /Sent to yourself/;
 const RECEIVED = /Received/;
+
+/**
+ * After the faster version `paid` of a payment of `amount` sats is in a block: the desk shows one sent payment (no
+ * transfer to the wallet itself, no outbox row) and the balance `balance`; its entry names only `paid` among the
+ * versions `versions`, its receipt downloads, and each export holds one Withdrawal under `paid` whose `sellAmount` is
+ * the amount plus the fee really paid and whose `fee` is that fee, and no row of another version.
+ */
+async function expectOneSentPayment(
+  page: Page,
+  accountId: string,
+  paid: { txid: string; fee: string },
+  versions: string[],
+  amount: number,
+  balance: number,
+): Promise<void> {
+  await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectDesk(page);
+  await waitForAccountSynced(accountId, 90_000, ENV);
+  await reloadUntilShown(page, settledRows(page, SENT).first(), 180_000);
+  await expect(settledRows(page, SENT)).toHaveCount(1);
+  await expect(settledRows(page, SELF)).toHaveCount(0);
+  await expect(paymentRow(page)).toHaveCount(0);
+  const others = versions.filter((txid) => txid !== paid.txid);
+  await receiptOf(page, settledRows(page, SENT).first(), paid.txid, others);
+  for (const rows of await exportRows(page)) {
+    for (const txid of others) expect(rows.filter((columns) => columns.includes(txid))).toHaveLength(0);
+    const payment = rows.filter((columns) => columns[11] === paid.txid);
+    expect(payment).toHaveLength(1);
+    const [type, buyAmount, , sellAmount, sellAsset, fee, feeAsset] = payment[0];
+    expect(type).toBe('Withdrawal');
+    expect(buyAmount).toBe('');
+    expect(sats(sellAmount)).toBe(amount + Number(paid.fee));
+    expect(sellAsset).toBe('BTC');
+    expect(sats(fee)).toBe(Number(paid.fee));
+    expect(feeAsset).toBe('BTC');
+  }
+  await reloadUntilShown(page, totalBalance(page, balance), 120_000);
+}
 
 test.describe('Passkey wallet: the history after a speed-up', () => {
   test.beforeEach(async () => {
@@ -355,6 +407,72 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
         expect(fee).toBe('');
       }
       await expect(page.getByRole('alert')).toHaveCount(0);
+    });
+
+    test(`${kindName(kind)} wallet: sped up twice in a row, the history, the receipt and both exports hold the second version once`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      await ensureConfirmedCoins(2, 1_000_000);
+      const accountId = await createWallet(page, kind, `E2E speed-up twice history ${kind}`);
+      await fundConfirmed(page, accountId, [200_000]);
+      const { txid } = await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.0005', rate: 1 });
+      await openOutgoing(page);
+      const first = await speedUpAt(page, accountId, txid, 5);
+      const second = await speedUpAt(page, accountId, txid, 10);
+      await mineBlocks(1);
+      await outboxRow(
+        accountId,
+        'the second speed-up to be confirmed',
+        (row) => row.txid === second.txid && row.status === 'confirmed',
+      );
+      await expectOneSentPayment(
+        page,
+        accountId,
+        second,
+        [txid, first.txid, second.txid],
+        50_000,
+        150_000 - Number(second.fee),
+      );
+    });
+
+    test(`${kindName(kind)} wallet: sped up with a further input, the history, the receipt and both exports hold it once`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      await ensureConfirmedCoins(2, 1_000_000);
+      const accountId = await createWallet(page, kind, `E2E speed-up inputs history ${kind}`);
+      const address = await fundConfirmed(page, accountId, [30_000]);
+      // 28 000 of 30 000 at 1 sat/vB: the change cannot pay 20 sat/vB, so the speed-up adds the coin that arrives.
+      const { txid } = await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.00028', rate: 1 });
+      let coin = '';
+      const release = await keepOutOfBlocks(txid);
+      try {
+        coin = await payTo(address, 100_000);
+        await mineBlocks(1);
+      } finally {
+        await release();
+      }
+      await waitForStored(coin, ['confirmed']);
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      const original = await spentOutpoints(txid);
+      await openOutgoing(page);
+      const replacement = await speedUpAt(page, accountId, txid, 20);
+      expect((await spentOutpoints(replacement.txid)).length).toBe(original.length + 1);
+      await mineBlocks(1);
+      await outboxRow(
+        accountId,
+        'the speed-up to be confirmed',
+        (row) => row.txid === replacement.txid && row.status === 'confirmed',
+      );
+      await expectOneSentPayment(
+        page,
+        accountId,
+        replacement,
+        [txid, replacement.txid],
+        28_000,
+        130_000 - 28_000 - Number(replacement.fee),
+      );
     });
   }
 });

@@ -27,7 +27,7 @@ import {
   payAtRate,
   replaceFundingPayment,
 } from './fixtures/mempool';
-import { expectDesk, reloadUntilShown } from './fixtures/passkey-wallet';
+import { expectDesk } from './fixtures/passkey-wallet';
 import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   anyOf,
@@ -35,6 +35,7 @@ import {
   confirmSpeedUp,
   createWallet,
   ENV,
+  incomingRow,
   kindName,
   livePrepares,
   openIncoming,
@@ -46,6 +47,7 @@ import {
   reviewValue,
   satsOfShown,
   sendAtRate,
+  showHistoryRow,
   TEXT,
   totalBalance,
   waitForStored,
@@ -101,15 +103,13 @@ async function expectNotPossible(page: Page, text: string | RegExp, rate?: numbe
   await expect(end.or(refusal)).toHaveText(text, { timeout: 30_000 });
 }
 
-/** Opens the page of the unconfirmed incoming payment whose row shows `amount` (BTC) in the history of the desk. */
+/**
+ * Opens the page of the unconfirmed incoming payment whose row shows `amount` (BTC) in the history of the desk. The
+ * history may hold more than five entries (the chain case holds 25 pending ones): it is expanded until the row shows.
+ */
 async function openIncomingOf(page: Page, amount: string): Promise<void> {
-  const row = page
-    .getByRole('region', { name: 'History' })
-    .getByRole('button')
-    .filter({ hasText: 'Received' })
-    .filter({ hasText: amount })
-    .filter({ hasText: /Unconfirmed|Pending/ });
-  await reloadUntilShown(page, row.first(), 180_000);
+  const row = incomingRow(page, amount);
+  await showHistoryRow(page, row, 180_000);
   await row.first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
 }

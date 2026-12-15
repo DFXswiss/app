@@ -18,9 +18,9 @@ import {
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   registerPasswordWallet,
   registerWallet,
-  reloadUntilShown,
 } from './passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './regtest';
 import {
@@ -53,6 +53,7 @@ export const TEXT = {
   hint: 'You do not need to wait for this payment to be confirmed. You can already send the amount on: unconfirmed incoming amounts can be sent directly.',
   sent: 'The speed-up was sent. Its status is shown on this page.',
   mayBeSent: 'The speed-up may have been sent. Try again submits this same speed-up again.',
+  notSent: 'The speed-up was not sent. Nothing changed for this transaction.',
   offline: 'You are offline. Sending, receiving and changes need a connection.',
   speedingUp: 'Speeding up…',
   pending: 'A faster version of this payment is being sent. It waits for confirmation.',
@@ -78,6 +79,7 @@ export const TEXT = {
   senderReplaced:
     'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.',
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
+  spentOnward: 'Another payment already spends part of this transaction, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
   ratePaid: 'This transaction already pays this fee rate.',
   ratePaidNote: (rate: string) =>
@@ -300,27 +302,86 @@ export function paymentRow(
 export async function reopenOutgoing(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
-  const row = paymentRow(page).first();
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.click();
+  const row = paymentRow(page);
+  // The history may hold more than five entries: expanded as the visitor does.
+  await expect(async () => {
+    expect(await expandHistoryUntil(page, row)).toBe(true);
+  }).toPass({ timeout: 30_000 });
+  await row.first().click();
+}
+
+/**
+ * Expands the desk's history as a visitor does until `row` is in it: the desk shows five entries, «Show more» shows
+ * the loaded page (wallet-api's pages hold HISTORY_PAGE_SIZE, 20, entries) and scrolling to its end loads the next one
+ * (passkey-wallet-history.tsx). Returns whether the row is shown; false once the whole history is shown without it.
+ */
+export async function expandHistoryUntil(page: Page, row: Locator): Promise<boolean> {
+  const history = page.getByRole('region', { name: 'History' });
+  const more = page.getByRole('button', { name: 'Show more', exact: true });
+  const loading = page.getByLabel('Loading more transactions');
+  for (let step = 0; step < 50; step += 1) {
+    if (await row.first().isVisible()) return true;
+    if (await more.isVisible()) {
+      await more.click();
+      continue;
+    }
+    const entries = history.getByRole('button');
+    const before = await entries.count();
+    if (before === 0) return false;
+    await entries.last().scrollIntoViewIfNeeded();
+    await expect(loading).toHaveCount(0, { timeout: 30_000 });
+    // The marker at the end of an expanded history loads the next page; without one, the history is complete.
+    await page.waitForTimeout(1_000);
+    await expect(loading).toHaveCount(0, { timeout: 30_000 });
+    if ((await entries.count()) === before) return row.first().isVisible();
+  }
+  return row.first().isVisible();
+}
+
+/**
+ * Reloads the desk's data (Settings › Help › Reload data, as reloadUntilShown) and expands the history until `row`
+ * shows, within `timeoutMs`; a history with more than five entries hides the row behind «Show more» otherwise.
+ */
+export async function showHistoryRow(page: Page, row: Locator, timeoutMs = 90_000): Promise<void> {
+  const started = Date.now();
+  for (;;) {
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
+    await page.getByRole('button', { name: 'Reload data' }).click();
+    await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
+    if (await expandHistoryUntil(page, row)) return;
+    if (Date.now() - started > timeoutMs) {
+      await expect(row.first(), `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
+    }
+    // A reload asks wallet-api for the balance history, which it allows 10 times a minute per account.
+    await page.waitForTimeout(6_000);
+  }
 }
 
 /** Opens the page of the waiting payment from its history row, as the visitor does. */
 export async function openOutgoing(page: Page): Promise<void> {
   const row = paymentRow(page, /waiting for confirmation/);
-  await reloadUntilShown(page, row.first());
+  await showHistoryRow(page, row);
   await row.first().click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });
 }
 
-/** Opens the page of the unconfirmed incoming payment from the history of the desk (its pending row). */
-export async function openIncoming(page: Page): Promise<void> {
-  const row = page
+/** The pending history row of an unconfirmed incoming payment, of the one that shows `amount` (BTC) when given. */
+export function incomingRow(page: Page, amount?: string): Locator {
+  const rows = page
     .getByRole('region', { name: 'History' })
     .getByRole('button')
     .filter({ hasText: 'Received' })
     .filter({ hasText: /Unconfirmed|Pending/ });
-  await reloadUntilShown(page, row.first(), 180_000);
+  return amount === undefined ? rows : rows.filter({ hasText: amount });
+}
+
+/** Opens the page of the unconfirmed incoming payment from the history of the desk (its pending row). */
+export async function openIncoming(page: Page): Promise<void> {
+  const row = incomingRow(page);
+  await showHistoryRow(page, row, 180_000);
   await row.first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
 }
@@ -422,6 +483,27 @@ export async function applyReviewRate(review: Locator, rate: number): Promise<vo
 export async function confirmSpeedUp(page: Page, review: Locator): Promise<void> {
   await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
   await expect(page.getByText(TEXT.sent)).toBeVisible({ timeout: 60_000 });
+}
+
+/**
+ * Speeds the open page's payment up at `rate` and returns the replacement wallet-api broadcast (a speed-up of
+ * `original`, never with more fee than the review showed).
+ */
+export async function speedUpAt(page: Page, accountId: string, original: string, rate: number): Promise<OutboxRow> {
+  const review = await openSpeedUpReview(page, reopenOutgoing);
+  await applyReviewRate(review, rate);
+  const fee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
+  const known = new Set((await outbox(accountId)).map((row) => row.txid));
+  await confirmSpeedUp(page, review);
+  const replacement = await outboxRow(
+    accountId,
+    'the speed-up to be broadcast',
+    (row) => !known.has(row.txid) && row.status === 'broadcast',
+  );
+  expect(replacement).toMatchObject({ replaces_txid: original, replacement_kind: 'speedUp' });
+  // The device never signs more than the review showed.
+  expect(Number(replacement.fee)).toBeLessThanOrEqual(fee);
+  return replacement;
 }
 
 /** The value of a fact of the transaction page (Status, Date, Network fee). */

@@ -1396,7 +1396,22 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
   (pinned since `d90823a`). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
   on without a speed-up (the payment's own package fee, `includeUnconfirmed`) on the same build against the same
-  wallet-api. Further limits of these specs: a reload and going offline are covered only while the review is open; no
+  wallet-api. The history, the receipt and both exports are also checked after a payment sped up twice in a row (one
+  entry and one `Withdrawal` under the second version, no row of the payment or the first one) and after a speed-up
+  that added a further input (`passkey-speed-up-history.spec.ts`); a payment cancelled first offers no speed-up while the
+  cancellation waits and after it is in a block, when the payment reads cancelled; and a payment whose change a second
+  payment of the same wallet spends (the app prepares with `includeUnconfirmed`) shows wallet-api's
+  `PaymentSpentOnward` sentence instead of Speed up (`passkey-speed-up.spec.ts`). Desk lookups expand the history
+  («Show more», then the next pages) before they look for a row, since the desk shows five entries. Jest only, with
+  the reason: `PaymentSpentOnward` for a payment on the change that is only prepared (one tab holds the wallet, and
+  leaving Send releases its prepare, so no page can show the payment while the prepare lives); `ParentIsOutgoingPayment`
+  (it needs a transfer of the wallet to itself older than the account answer's window, which a test cannot age);
+  `OutputNotSpendable` (it needs wallet-api to store the transaction before its unspent outputs, a moment of its sync
+  service that a test cannot hold); `PsbtTooLarge` (it needs more coins than the input budget of a PSBT, hundreds of
+  funding payments); `PaymentNotReplaceable` (the app never sets `rbf` on a prepare, so wallet-api's default signals BIP
+  125 on every payment it sends); the limit of 25 versions of a payment (`MAX_PAYMENT_VERSIONS`: 26 signed speed-ups exceed the time
+  of a case); and the states after a reorganisation of the chain (`invalidateblock` on the shared regtest node would undo
+  the blocks of every other spec). Further limits of these specs: a reload and going offline are covered only while the review is open; no
   rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
   full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
   covers it); the speed-up specs have never run (the harness needs the DFX API image), so only their first run
