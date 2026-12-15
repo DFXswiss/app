@@ -127,6 +127,26 @@ describe('passkey-opening', () => {
       expect(opening.reloadedEntry()).toBe(END);
       opening.forgetReloadedEntry();
       expect(opening.reloadedEntry()).toBeUndefined();
+      // A mark written afterwards does not turn this document into a reload again.
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now()}:${END}`);
+      expect(opening.reloadedEntry()).toBeUndefined();
+      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).not.toBeNull();
+    });
+
+    it('decides an opening once: a mark written after the first call never makes a later call a reload', () => {
+      const opening = freshOpening();
+      const entries = jest.fn((type: string) => (type === 'navigation' ? [RELOAD] : []));
+      setEntriesByType(entries);
+
+      expect(opening.reloadedEntry()).toBeUndefined();
+      expect(entries).toHaveBeenCalledTimes(1);
+      // The next pagehide of this tab writes its mark; this document stays an opening and leaves the mark alone.
+      const mark = `${Date.now()}:${END}`;
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, mark);
+      expect(opening.reloadedEntry()).toBeUndefined();
+      expect(opening.reloadedEntry()).toBeUndefined();
+      expect(entries).toHaveBeenCalledTimes(1);
+      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBe(mark);
     });
   });
 

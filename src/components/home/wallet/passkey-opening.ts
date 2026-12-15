@@ -75,12 +75,13 @@ export function reloadedEntryOf(navigation: NavigationOfLoad, mark: string | nul
 }
 
 // The answer for this document, decided once, at the first call (the start of the app, installReloadPersistence): the
-// mark is taken then. `null` stands for an opening.
+// mark is taken then. `null` stands for an opening and stays decided; only `undefined` means "not decided yet", so a later
+// call never reads the navigation timing or takes a mark again.
 let decided: number | null | undefined;
 
 // The end of the kept entry this document may open without the passkey: only after a reload of the tab that held it.
 export function reloadedEntry(): number | undefined {
-  decided ??= reloadedEntryOf(navigationOfThisLoad(), takeTabMark(), Date.now()) ?? null;
+  if (decided === undefined) decided = reloadedEntryOf(navigationOfThisLoad(), takeTabMark(), Date.now()) ?? null;
   return decided ?? undefined;
 }
 
