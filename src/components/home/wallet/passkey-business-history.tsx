@@ -7,7 +7,6 @@ import {
   businessHistoryClient,
   businessRefusal,
   businessRow,
-  dfxLinkState,
   fileName,
   HISTORY_PAGE_SIZE,
   saveFile,
@@ -15,9 +14,7 @@ import {
   type BusinessHistoryClient,
   type BusinessHistoryPage,
   type CoinTrackingScope,
-  type DfxLinkState,
 } from './passkey-business';
-import PasskeyDfxLink from './passkey-dfx-link';
 import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -43,15 +40,7 @@ type Loaded = {
   token?: string;
   entries: BusinessEntry[];
   nextCursor?: string | null;
-  link?: DfxLinkState;
 };
-
-// The link state of the DFX account, read beside the first page; a package without the call, a failed read or an
-// answer without a known state shows the history without a notice.
-function readLink(api: BusinessHistoryClient): Promise<DfxLinkState | undefined> {
-  if (!api.getDfxLink) return Promise.resolve(undefined);
-  return api.getDfxLink().then(dfxLinkState, () => undefined);
-}
 
 // A page whose entries are no list (an answer that is not wallet-api's history) is a failed load, never a broken screen.
 function checkedPage(page: BusinessHistoryPage): BusinessHistoryPage {
@@ -73,7 +62,8 @@ export default function PasskeyBusinessHistory({
   reload = 0,
   onShown,
 }: {
-  onOpen: (id: string) => void;
+  // `entry`: the merged history's entry of the row, so the desk can open a pending payment on its Bitcoin page.
+  onOpen: (id: string, entry?: BusinessEntry) => void;
   fallback: JSX.Element;
   reload?: number;
   onShown?: (shown: ShownHistoryList) => void;
@@ -86,8 +76,6 @@ export default function PasskeyBusinessHistory({
   const available = client !== undefined;
   const [view, setView] = useState<View>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
-  const [exporting, setExporting] = useState<CoinTrackingScope>();
-  const [exportError, setExportError] = useState(false);
   // Raised on every new load, so a late page of an earlier session or attempt never lands in this list.
   const generation = useRef(0);
   // The session and attempt of the last load: a load for the same ones is a reload, which keeps a shown list.
@@ -101,12 +89,14 @@ export default function PasskeyBusinessHistory({
     const reloading = loadedFor.current === key;
     loadedFor.current = key;
     setView((shown) => (reloading && shown.status === 'loaded' ? shown : { status: 'loading' }));
-    Promise.all([api.getHistory({ limit: HISTORY_PAGE_SIZE }).then(checkedPage), readLink(api)])
-      .then(([page, link]) => {
+    api
+      .getHistory({ limit: HISTORY_PAGE_SIZE })
+      .then(checkedPage)
+      .then((page) => {
         if (current !== generation.current) return;
         // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
         generation.current += 1;
-        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor, link });
+        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor });
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
@@ -144,20 +134,6 @@ export default function PasskeyBusinessHistory({
     }));
   }
 
-  async function exportCoinTracking(scope: CoinTrackingScope): Promise<void> {
-    const api = clientRef.current as BusinessHistoryClient;
-    setExporting(scope);
-    setExportError(false);
-    try {
-      const file = await api.getCoinTrackingExport({ scope });
-      saveFile(file, fileName(file, `dfx-wallet-cointracking-${scope}.csv`));
-    } catch {
-      setExportError(true);
-    } finally {
-      setExporting(undefined);
-    }
-  }
-
   if (!available || view.status === 'unavailable') return fallback;
 
   if (view.status !== 'loaded') {
@@ -181,43 +157,70 @@ export default function PasskeyBusinessHistory({
   }
 
   const cursor = view.nextCursor;
+  return (
+    <PasskeyWalletHistory
+      history={{
+        items: view.entries.map((entry) => businessRow(entry, t, locale)),
+        hasMore: Boolean(cursor),
+        loadMore: cursor ? () => loadMore(cursor) : undefined,
+      }}
+      onOpen={(id) =>
+        onOpen(
+          id,
+          view.entries.find((entry) => entry.id === id),
+        )
+      }
+    />
+  );
+}
+
+// The two CoinTracking exports of the merged history (wallet-api) with the hint between them and a failed download.
+// The wallet settings show it while the home page shows the merged history; one export runs at a time.
+export function PasskeyCoinTrackingExport({ client }: { client: BusinessHistoryClient }): JSX.Element {
+  const { translate } = useSettingsContext();
+  const t = (key: string) => translate('screens/home', key);
+  const [exporting, setExporting] = useState<CoinTrackingScope>();
+  const [exportError, setExportError] = useState(false);
+
+  async function exportCoinTracking(scope: CoinTrackingScope): Promise<void> {
+    setExporting(scope);
+    setExportError(false);
+    try {
+      const file = await client.getCoinTrackingExport({ scope });
+      saveFile(file, fileName(file, `dfx-wallet-cointracking-${scope}.csv`));
+    } catch {
+      setExportError(true);
+    } finally {
+      setExporting(undefined);
+    }
+  }
+
   const button =
     'flex min-h-[48px] w-full items-center justify-center rounded-[12px] border border-dfxGray-500 px-3 text-[15px] font-semibold focus-visible:outline focus-visible:outline-2';
   return (
-    <>
-      <PasskeyDfxLink state={view.link} />
-      <PasskeyWalletHistory
-        history={{
-          items: view.entries.map((entry) => businessRow(entry, t, locale)),
-          hasMore: Boolean(cursor),
-          loadMore: cursor ? () => loadMore(cursor) : undefined,
-        }}
-        onOpen={onOpen}
-      />
-      <div className="mt-4 grid gap-2">
-        <button
-          type="button"
-          className={button}
-          disabled={exporting !== undefined}
-          onClick={() => void exportCoinTracking('all')}
-        >
-          {t(exporting === 'all' ? 'Preparing the export…' : 'Export for CoinTracking (CSV)')}
-        </button>
-        <button
-          type="button"
-          className={button}
-          disabled={exporting !== undefined}
-          onClick={() => void exportCoinTracking('withoutDfxExport')}
-        >
-          {t(exporting === 'withoutDfxExport' ? 'Preparing the export…' : 'Export without the DFX account (CSV)')}
-        </button>
-        <p className="text-sm text-dfxGray-800">{t(EXPORT_SCOPE_HINT)}</p>
-        {exportError && (
-          <p role="alert" className="text-sm text-dfxRedBlue-400">
-            {t(EXPORT_ERROR)}
-          </p>
-        )}
-      </div>
-    </>
+    <div className="grid gap-2">
+      <button
+        type="button"
+        className={button}
+        disabled={exporting !== undefined}
+        onClick={() => void exportCoinTracking('all')}
+      >
+        {t(exporting === 'all' ? 'Preparing the export…' : 'Export for CoinTracking (CSV)')}
+      </button>
+      <button
+        type="button"
+        className={button}
+        disabled={exporting !== undefined}
+        onClick={() => void exportCoinTracking('withoutDfxExport')}
+      >
+        {t(exporting === 'withoutDfxExport' ? 'Preparing the export…' : 'Export without the DFX account (CSV)')}
+      </button>
+      <p className="text-sm text-dfxGray-800">{t(EXPORT_SCOPE_HINT)}</p>
+      {exportError && (
+        <p role="alert" className="text-sm text-dfxRedBlue-400">
+          {t(EXPORT_ERROR)}
+        </p>
+      )}
+    </div>
   );
 }
