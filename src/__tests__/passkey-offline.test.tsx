@@ -829,7 +829,8 @@ describe('PasskeyDesk offline', () => {
       rejectWalletApi();
       await click('Reload wallet');
       await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+      // jsdom has no overscroll-behavior: a value never set reads undefined, as a browser's reads ''.
+      expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
       const loads = mockGetConfig.mock.calls.length;
       touch('touchstart', 0);
       touch('touchmove', 400);
