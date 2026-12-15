@@ -202,7 +202,7 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
     if (await shown.isVisible()) return;
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
@@ -234,7 +234,7 @@ export async function recoveryWords(page: Page): Promise<string> {
   const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   return mnemonic;
 }
 

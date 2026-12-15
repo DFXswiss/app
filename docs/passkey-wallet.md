@@ -688,10 +688,15 @@ angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläch
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-darwin.png)
 
-Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
-Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
+Bei Fragen öffnet **Contact support** direkt unter **Display** und **Wallets** die Support-Seite der App mit FAQ und
+Support-Tickets. Die Gruppen **Security**, **Export** und **Help** sind beim Öffnen der Einstellungen geschlossen, wie
+**Advanced** und **Danger zone**: Tippe auf ihre Überschrift, um sie zu öffnen, und noch einmal, um sie zu schließen.
 
-Wähle unter **Security** die Aktion **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
+Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
+Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung, und **Sign out**
+sperrt die Wallet.
+
+Öffne **Security** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
 Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
 in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
 Wer die Wörter kennt, kann über das Guthaben verfügen.

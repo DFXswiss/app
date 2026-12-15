@@ -188,7 +188,7 @@ describe('PasskeySettingsSheet', () => {
       for (const entry of entries) expect(screen.queryByRole('button', { name: entry })).not.toBeInTheDocument();
     });
 
-    it('opens a group from the keyboard', () => {
+    it('opens a group through a native button that takes the keyboard focus', () => {
       renderSheet(everyEntry);
       const toggle = screen.getByRole('button', { name: 'Help' });
       // A native button: Enter and Space click it.
