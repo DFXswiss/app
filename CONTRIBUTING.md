@@ -639,8 +639,11 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
     confirms nothing, the package releases the prepared payment and signs nothing, and the page shows "Your passkey
-    could not confirm this. Nothing was sent. Please try again."; the next payment loads it again. So a payment is
-    never signed without the gate while wallet-api has the feature on.
+    could not confirm this. Nothing was sent. Please try again."; the next payment loads it again.
+  - Remaining trust: the app's reading of the config decides whether a ceremony is asked; wallet-api's check at submit
+    is the only enforcement. When the app reads the feature as off while wallet-api has it on (a kept state that is
+    stale, or a forged or faulty answer; an absent switch counts as off), the device signs without a ceremony and
+    submits, and wallet-api refuses the submit (see "The switch changes while the tab is open" below): nothing is queued.
   - Off (or absent): the gate answers no confirmation, nothing else happens: no ceremony, no begin request, no field at
     submit, the payment goes as before. A session without its passkey pays as before.
   - On: the gate asks wallet-api for a challenge bound to the prepared payment and the txid the package computed from

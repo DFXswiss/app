@@ -8,11 +8,14 @@ import { passkeyErrorCode } from './passkey-error-text';
 // never exists twice; the app has no switch of its own for it and follows wallet-api). It is the one gate of the
 // wallet: `@dfx.swiss/wallet`'s BitcoinSend runs it (`confirmTransaction`) after the customer confirmed the final review
 // and before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX
-// and the replacement that cancels a payment. While wallet-api has the feature on, nothing is signed without the
+// and the replacement that cancels a payment. While this tab reads the feature as on, nothing is signed without the
 // gate's success for exactly that prepared payment, and BitcoinSend releases the prepared payment when it fails. While
-// it is off, the gate answers no confirmation and the payment goes as it went before. A password wallet confirms with
-// its passkey alone, like a PRF wallet: no password is asked while the wallet is open (CONTRIBUTING.md, "Password
-// wallets are equal to PRF wallets", item 5).
+// it reads it as off, the gate answers no confirmation and the payment is signed and submitted as before. If that
+// reading is stale (wallet-api switched the feature on since), the device signs without a ceremony and only wallet-api's
+// submit check stops the payment (403 TransactionConfirmationRequired, nothing queued, the payment released): the
+// app's reading decides whether a ceremony is asked, wallet-api's check is the only enforcement. A password wallet
+// confirms with its passkey alone, like a PRF wallet: no password is asked while the wallet is open (CONTRIBUTING.md,
+// "Password wallets are equal to PRF wallets", item 5).
 
 export const TRANSACTION_CONFIRMATION_FEATURE = 'transactionPasskeyConfirmation';
 
@@ -28,9 +31,10 @@ export const PASSKEY_CONFIRMATION_NO_PASSKEY =
 // says (isWalletFeatureEnabled: an absent switch is off). The desk hands over the config it loads anyway
 // (rememberWalletConfig), so a payment from the desk adds no request. Before any answer was seen (a sale or a page
 // opened directly, a reload), the gate loads the config itself when the payment reaches it; a load that fails confirms
-// nothing, so a payment is never signed without the gate while wallet-api may have the feature on. A refusal that shows
-// the state changed (the begin refused because the feature is off, a submit refused because it is on) forgets it, so
-// the next payment reads the config again.
+// nothing and signs nothing. A kept state can be stale: kept as off while wallet-api switched the feature on, the
+// device signs without a ceremony and wallet-api refuses the submit. A refusal that shows the state changed (the begin
+// refused because the feature is off, a submit refused because it is on) forgets it, so the next payment reads the
+// config again.
 const featureStates = new Map<string, Promise<boolean>>();
 
 export function rememberWalletConfig(token: string, config: WalletConfig): void {
