@@ -1314,7 +1314,6 @@
     "Sign in with your passkey again to open your imported wallets.": "Melde Dich erneut mit Deinem Passkey an, um Deine importierten Wallets zu öffnen.",
     "Add an existing wallet with its recovery words": "Bestehende Wallet mit ihren Wiederherstellungswörtern hinzufügen",
     "After this, DFX can no longer open these imported wallets: {{names}}. Do you have their recovery words?": "Danach kann DFX diese importierten Wallets nicht mehr öffnen: {{names}}. Hast Du ihre Wiederherstellungswörter?",
-    "Enter the recovery words.": "Gib die Wiederherstellungswörter ein.",
     "Recovery words are 12, 15, 18, 21 or 24 words.": "Wiederherstellungswörter sind 12, 15, 18, 21 oder 24 Wörter.",
     "These words do not fit together. Check each word and its order.": "Diese Wörter passen nicht zusammen. Prüfe jedes Wort und die Reihenfolge.",
     "These are Electrum recovery words. Only BIP39 recovery words can be added.": "Das sind Electrum-Wiederherstellungswörter. Hinzufügen lassen sich nur BIP39-Wiederherstellungswörter.",
@@ -1334,7 +1333,6 @@
     "This wallet uses a BIP39 passphrase (advanced)": "Diese Wallet nutzt eine BIP39-Passphrase (fortgeschritten)",
     "BIP39 passphrase": "BIP39-Passphrase",
     "Only if you set one in the other wallet. A different passphrase opens a different, empty wallet.": "Nur wenn Du in der anderen Wallet eine festgelegt hast. Eine andere Passphrase öffnet eine andere, leere Wallet.",
-    "First address": "Erste Adresse",
     "Compare it with the other wallet.": "Vergleiche sie mit der anderen Wallet.",
     "Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.": "Deine Wörter werden auf diesem Gerät verschlüsselt. DFX speichert nur verschlüsselte Daten und kann sie nicht lesen.",
     "If you lose all your passkeys, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.": "Verlierst Du alle Deine Passkeys, kann DFX diese Wallet nicht mehr öffnen. Bewahre Deine Wiederherstellungswörter auf: Mit ihnen kannst Du die Wallet wieder hinzufügen.",
@@ -1385,7 +1383,6 @@
     "This payment was cancelled. The amount is back in your wallet.": "Diese Zahlung wurde storniert. Der Betrag ist zurück in deiner Wallet.",
     "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "Die vorbereitete Stornierung zahlt nicht an diese Wallet zurück. Es wurde nichts signiert.",
     "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Eine andere Zahlung gibt bereits einen Ausgang dieser Zahlung aus. Bitte warte, bis sie bestätigt ist.",
-    "Refund to your wallet": "Rückzahlung an deine Wallet",
     "The cancellation may have been sent. Try again submits this same cancellation again.": "Die Stornierung wurde vielleicht gesendet. «Erneut versuchen» sendet dieselbe Stornierung noch einmal.",
     "The cancellation was not sent. The payment is still waiting for confirmation.": "Die Stornierung wurde nicht gesendet. Die Zahlung wartet weiterhin auf Bestätigung.",
     "This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.": "Diese Stornierung ist abgelaufen. Es wurde nichts gesendet. Zahlung stornieren bereitet eine neue vor."
