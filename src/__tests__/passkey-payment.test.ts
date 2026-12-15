@@ -1,9 +1,11 @@
 const mockSend = jest.fn();
 const mockSubmit = jest.fn();
 const mockReceiveAccount = jest.fn();
+const mockOutcome = jest.fn();
 const mockBitcoinSend = jest.fn((_session: unknown, _keys: unknown) => ({
   send: mockSend,
   submit: mockSubmit,
+  outcome: mockOutcome,
   receiveAccount: mockReceiveAccount,
 }));
 
@@ -90,10 +92,12 @@ describe('passkey payment', () => {
     mockSend.mockReset();
     mockSubmit.mockReset();
     mockReceiveAccount.mockReset();
+    mockOutcome.mockReset();
     mockReceiveAccount.mockImplementation(async () => receiveAnswer(0));
     mockBitcoinSend.mockImplementation(() => ({
       send: mockSend,
       submit: mockSubmit,
+      outcome: mockOutcome,
       receiveAccount: mockReceiveAccount,
     }));
     mockHold.mockImplementation(() => mockRelease);
@@ -466,6 +470,52 @@ describe('passkey payment', () => {
       await passkeyResubmit(Object.assign(failure('submit-unknown'), { confirmation }));
       expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: true, confirmation });
       expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    // A refused confirmation after a lost answer (packages#358): the lost attempt may have been queued, so wallet-api is
+    // asked for the outcome of the payment, never for a second submit.
+    describe('after a refused confirmation that followed a lost answer', () => {
+      const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+      const refusedAfterLoss = () =>
+        Object.assign(failure('submit-unknown'), {
+          confirmation,
+          refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'x', retryable: false },
+        });
+
+      it('answers a queued payment as sent', async () => {
+        setOpenPasskey(session);
+        mockOutcome.mockResolvedValueOnce({ txid: keptSigned.txid, status: 'queued' });
+        await expect(passkeyResubmit(refusedAfterLoss())).resolves.toEqual({
+          txid: keptSigned.txid,
+          alreadySubmitted: true,
+        });
+        expect(mockOutcome).toHaveBeenCalledWith('prep-1');
+        expect(mockSubmit).not.toHaveBeenCalled();
+        expect(mockRelease).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        [409, 'PaymentNotSubmitted'],
+        [410, 'PrepareExpired'],
+        [404, 'PrepareNotFound'],
+      ])('ends the payment as refused when wallet-api answers %s %s', async (statusCode, code) => {
+        setOpenPasskey(session);
+        const answer = Object.assign(new Error(code), { statusCode, code, userMessage: `${code}.`, retryable: false });
+        mockOutcome.mockRejectedValueOnce(answer);
+        await expect(passkeyResubmit(refusedAfterLoss())).rejects.toMatchObject({
+          code: 'submit-refused',
+          refusal: { code, userMessage: `${code}.`, retryable: false },
+        });
+        expect(mockSubmit).not.toHaveBeenCalled();
+      });
+
+      it('keeps the payment as it was when the outcome cannot be read', async () => {
+        setOpenPasskey(session);
+        const kept = refusedAfterLoss();
+        mockOutcome.mockRejectedValueOnce(new Error('offline'));
+        await expect(passkeyResubmit(kept)).rejects.toBe(kept);
+        expect(mockSubmit).not.toHaveBeenCalled();
+      });
     });
 
     it('submits a refused payment again without an unknown outcome', async () => {

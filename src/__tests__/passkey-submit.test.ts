@@ -110,13 +110,49 @@ describe('passkey submit failure', () => {
       },
     );
 
-    it('throws wallet-api refusal when nothing was sent, and keeps the failure when the outcome cannot be read', async () => {
-      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
-      const notSent = Object.assign(new Error('x'), { statusCode: 409, code: 'PaymentNotSubmitted' });
+    // wallet-api#176 outcome(): each answer that nothing was ever queued ends the payment with its own sentence.
+    it.each([
+      [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
+      [410, 'PrepareExpired', 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.'],
+      [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+    ])('ends the payment as refused when the outcome answers %s %s: nothing was sent', async (statusCode, code, text) => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' }, true);
+      const answer = apiAnswer({ statusCode, code, userMessage: text, retryable: false });
       const send = sender();
-      send.outcome.mockRejectedValueOnce(notSent);
-      await expect(retryKeptPayment(send, failure)).rejects.toBe(notSent);
-      for (const lost of [new Error('offline'), null]) {
+      send.outcome.mockRejectedValueOnce(answer);
+      const thrown = await retryKeptPayment(send, failure).catch((error: unknown) => error);
+      expect(thrown).toMatchObject({
+        message: text,
+        code: 'submit-refused',
+        prepared,
+        signed,
+        refusal: { code, userMessage: text, retryable: false },
+        cause: answer,
+      });
+      // Every page reads it as a final refusal: wallet-api's sentence, no Try again.
+      expect(submitFailureCode(thrown)).toBe('submit-refused');
+      expect(paymentFailure(thrown)).toEqual({ text, retry: false });
+      expect(send.submit).not.toHaveBeenCalled();
+    });
+
+    it("ends the payment with the app's sentence when such an answer carries none", async () => {
+      const send = sender();
+      send.outcome.mockRejectedValueOnce(apiAnswer({ statusCode: 410, code: 'PrepareExpired' }));
+      const thrown = await retryKeptPayment(send, kept('submit-unknown', { code: 'TransactionConfirmationRequired' })).catch(
+        (error: unknown) => error,
+      );
+      expect(paymentFailure(thrown)).toEqual({ text: 'The payment was not sent. Please start it again.', retry: false });
+    });
+
+    it('keeps the failure when the outcome cannot be read', async () => {
+      const failure = kept('submit-unknown', { code: 'TransactionConfirmationInvalid' });
+      const send = sender();
+      for (const lost of [
+        new Error('offline'),
+        null,
+        apiAnswer({ statusCode: 503, code: 'SpendLockBusy' }),
+        apiAnswer({ statusCode: 409, code: 404 }),
+      ]) {
         send.outcome.mockRejectedValueOnce(lost);
         await expect(retryKeptPayment(send, failure)).rejects.toBe(failure);
       }

@@ -681,7 +681,13 @@ describe('imported wallets sheet (M-03 part B)', () => {
   it('asks for the outcome, not a second submit, after a refused confirmation that followed a lost answer', async () => {
     const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
     // The refusal of a confirmation carries its code as well (submitFailure types only the two fields it shows).
-    for (const answer of ['sent', 'not sent'] as const) {
+    // wallet-api#176 outcome(): queued, or one of its three answers that nothing was ever queued.
+    const notSent: Record<string, [number, string]> = {
+      PaymentNotSubmitted: [409, 'This payment was not sent. Nothing left your wallet.'],
+      PrepareExpired: [410, 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.'],
+      PrepareNotFound: [404, 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+    };
+    for (const answer of ['sent', ...Object.keys(notSent)]) {
       mockSend.mockReset();
       mockSubmit.mockReset();
       mockOutcome.mockReset();
@@ -689,9 +695,13 @@ describe('imported wallets sheet (M-03 part B)', () => {
         await confirm(PREPARED);
         throw submitFailure('submit-unknown', refused);
       });
-      const notSubmitted = Object.assign(new Error('x'), { statusCode: 409, code: 'PaymentNotSubmitted' });
       if (answer === 'sent') mockOutcome.mockResolvedValueOnce({ txid: 'e'.repeat(64) });
-      else mockOutcome.mockRejectedValueOnce(notSubmitted);
+      else {
+        const [statusCode, userMessage] = notSent[answer];
+        mockOutcome.mockRejectedValueOnce(
+          Object.assign(new Error('x'), { statusCode, code: answer, userMessage, retryable: false }),
+        );
+      }
       const view = await openSavings(fakeImports());
       await reviewPayment();
       await act(async () => {
@@ -704,8 +714,11 @@ describe('imported wallets sheet (M-03 part B)', () => {
       expect(mockOutcome).toHaveBeenCalledTimes(1);
       expect(mockSubmit).not.toHaveBeenCalled();
       if (answer === 'sent') expect(screen.getByText(`Sent. Transaction: ${'e'.repeat(64)}`)).toBeTruthy();
-      // Nothing was sent: the payment is over, no Try again of it.
-      else expect(screen.queryByText('Try again')).toBeNull();
+      else {
+        // Nothing was sent: the payment is over with wallet-api's sentence, no Try again of it.
+        expect(screen.getByText(notSent[answer][1])).toBeTruthy();
+        expect(screen.queryByText('Try again')).toBeNull();
+      }
       view.unmount();
     }
   });

@@ -391,6 +391,31 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
 
+  // wallet-api#176 outcome(): each answer that nothing was ever queued ends the cancellation, without Try again.
+  it.each<[number, string, string]>([
+    [409, 'PaymentNotSubmitted', CANCEL_NOT_SENT],
+    [410, 'PrepareExpired', CANCEL_EXPIRED],
+    [404, 'PrepareNotFound', CANCEL_EXPIRED],
+  ])(
+    'ends the cancellation when the outcome after a refused confirmation answers %s %s',
+    async (statusCode, code, text) => {
+      const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+      mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
+      mockOutcome.mockRejectedValueOnce(
+        Object.assign(new Error(code), { statusCode, code, userMessage: 'Nothing left your wallet.', retryable: false }),
+      );
+      await renderPage();
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+      await settle();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+    },
+  );
+
   it.each([PASSKEY_ERROR_CONFIRMATION_CANCELLED, PASSKEY_ERROR_CONFIRMATION_FAILED])(
     'shows "%s" when the passkey gate stops the cancellation, and offers no Try again',
     async (text) => {

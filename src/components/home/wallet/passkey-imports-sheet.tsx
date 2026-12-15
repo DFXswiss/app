@@ -931,9 +931,9 @@ function ImportDetail(props: {
         const result = await retryKeptPayment(kept.sender, kept.failure);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
-        // wallet-api's 409 PaymentNotSubmitted of the outcome: nothing was sent, the payment is over.
-        const notSent = (caught as { code?: unknown } | null)?.code === 'PaymentNotSubmitted';
-        if (submitFailureCode(caught) || notSent) return finish({ error: caught }, kept.sender, kept.review);
+        // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
+        // text, and Try again only where it can succeed.
+        if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);
         // Any other failure leaves the signed payment kept as it was.
         record({ kind: 'kept', payment: kept });
         throw caught;

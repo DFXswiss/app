@@ -1,5 +1,5 @@
 import type { ApiException, WalletApiRefusal, WalletTransactionConfirmation } from '@dfx.swiss/core';
-import { passkeyErrorText } from './passkey-error-text';
+import { PASSKEY_ERROR_NOT_SENT, passkeyErrorText } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import type { BitcoinSubmitFailure } from './wallet-client';
 
@@ -96,13 +96,39 @@ export interface KeptSubmitFailure<P, S> {
   confirmation?: WalletTransactionConfirmation;
 }
 
+// wallet-api's answers of `outcome(prepareId)` that nothing was ever queued (DFXswiss/wallet-api#176, BitcoinSendService
+// outcome): 409 PaymentNotSubmitted (it never received the signed transaction and has ended the prepared payment now),
+// 410 PrepareExpired (it expired so) and 404 PrepareNotFound (no such payment, swept a day after it expired). Only
+// wallet-api broadcasts, so nothing was sent, and none of them can turn into a sent payment later.
+const NOT_SENT_OUTCOMES = new Set(['PaymentNotSubmitted', 'PrepareExpired', 'PrepareNotFound']);
+
+// The final refusal of a kept payment whose outcome says nothing was sent: `submit-refused` with wallet-api's refusal
+// (its sentence, never retryable) and the answer as its cause, as BitcoinSend reports a final refusal, so every page
+// ends the payment. A wallet-api that sends no sentence gets the app's "The payment was not sent. Please start it
+// again."
+function notSentFailure<P, S>(
+  failure: KeptSubmitFailure<P, S>,
+  answer: unknown,
+  code: string,
+): KeptSubmitFailure<P, S> & Error & { cause: unknown } {
+  const userMessage = paymentRefusal(answer)?.userMessage ?? PASSKEY_ERROR_NOT_SENT;
+  return Object.assign(new Error(userMessage), {
+    code: 'submit-refused' as const,
+    prepared: failure.prepared,
+    signed: failure.signed,
+    refusal: { code, userMessage, retryable: false },
+    cause: answer,
+  });
+}
+
 // Try again of a kept signed payment, as the package asks (BitcoinSend.submit, DFXswiss/packages#358): after a lost
 // answer whose retry found the passkey confirmation refused, the lost attempt may have been queued, so wallet-api is
 // asked for the payment's outcome (`outcome(prepareId)`) instead of a second submit. Queued, broadcast or confirmed: the
-// payment was sent, and it is answered like an accepted repeat. 409 PaymentNotSubmitted: nothing was sent and wallet-api
-// ended the prepared payment; its refusal is thrown (wallet-api's sentence, no Try again: the person starts over). An
-// outcome that cannot be read keeps the failure as it was (the payment may have been sent; Try again asks again). Every
-// other failure submits the same signed payment again with its confirmation.
+// payment was sent, and it is answered like an accepted repeat. The outcome's answers that nothing was ever queued
+// (NOT_SENT_OUTCOMES): the payment is over; a final refusal of it is thrown (`submit-refused`, notSentFailure), which
+// every page shows with wallet-api's sentence and without Try again: the person starts over. An outcome that cannot be
+// read keeps the failure as it was (the payment may have been sent; Try again asks again). Every other failure submits
+// the same signed payment again with its confirmation.
 export async function retryKeptPayment<P extends { prepare: { prepareId: string } }, S>(
   sender: KeptPaymentSender<P, S>,
   failure: KeptSubmitFailure<P, S>,
@@ -112,7 +138,8 @@ export async function retryKeptPayment<P extends { prepare: { prepareId: string 
     try {
       answer = await sender.outcome(failure.prepared.prepare.prepareId);
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code === 'PaymentNotSubmitted') throw error;
+      const code = (error as { code?: unknown } | null)?.code;
+      if (typeof code === 'string' && NOT_SENT_OUTCOMES.has(code)) throw notSentFailure(failure, error, code);
       throw failure;
     }
     return { txid: answer.txid, alreadySubmitted: true };
