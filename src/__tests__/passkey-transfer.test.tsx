@@ -1334,18 +1334,23 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(continueButton);
     expect(dialog).toBeInTheDocument();
     // An address is checked as it is typed: an invalid one says so at the field and keeps Continue off.
+    // The reason is a polite live region (read once the typing settles), not an alert per key.
+    const reason = within(dialog).getByTestId('passkey-send-address-error');
+    expect(reason).toHaveAttribute('aria-live', 'polite');
+    expect(reason).toBeEmptyDOMElement();
     fireEvent.change(field, { target: { value: 'not-an-address' } });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('This is not a valid Bitcoin address.');
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(reason).toHaveTextContent('This is not a valid Bitcoin address.');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field).toHaveAttribute('aria-describedby', 'passkey-send-address-error passkey-send-address-hint');
     expect(continueButton).toBeDisabled();
     fireEvent.click(continueButton);
     expect(dialog).toBeInTheDocument();
     fireEvent.change(field, { target: { value: 'bc1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq9e75rs' } });
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('This address belongs to another Bitcoin network.');
+    expect(reason).toHaveTextContent('This address belongs to another Bitcoin network.');
     expect(continueButton).toBeDisabled();
     fireEvent.change(field, { target: { value: ADDR } });
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(reason).toBeEmptyDOMElement();
     expect(field).not.toHaveAttribute('aria-invalid');
     expect(field).toHaveAttribute('aria-describedby', 'passkey-send-address-hint');
     expect(continueButton).toBeEnabled();
@@ -1408,9 +1413,13 @@ describe('PasskeySendPanel', () => {
     const send = jest.fn();
     await renderSend(send);
     enterAmount(ADDR, typed);
-    expect(screen.getByTestId('passkey-send-dust')).toHaveTextContent(
-      `This amount is too small to send. The minimum is ${minimum} sats.`,
-    );
+    const message = screen.getByTestId('passkey-send-dust');
+    expect(message).toHaveTextContent(`This amount is too small to send. The minimum is ${minimum} sats.`);
+    expect(message).toHaveAttribute('aria-live', 'polite');
+    // The amount field is described by the message and marked invalid.
+    const field = screen.getByLabelText('Amount (sats)');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAttribute('aria-describedby', message.id);
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     expect(send).not.toHaveBeenCalled();
@@ -1418,6 +1427,21 @@ describe('PasskeySendPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send everything' }));
     expect(screen.queryByTestId('passkey-send-dust')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+  });
+
+  it('describes a dust amount by the dust message and the missing fee estimates together', async () => {
+    await renderSend(jest.fn(), () => Promise.reject(new Error('503')));
+    enterAmount(ADDR, '100');
+    const field = screen.getByLabelText('Amount (sats)');
+    const notes = (field.getAttribute('aria-describedby') ?? '').split(' ');
+    expect(notes).toHaveLength(2);
+    expect(document.getElementById(notes[0])).toHaveTextContent('The minimum is 294 sats.');
+    expect(document.getElementById(notes[1])).toHaveTextContent('Fee estimates are not available.');
+    fireEvent.change(field, { target: { value: '1000' } });
+    expect(document.getElementById(field.getAttribute('aria-describedby') ?? '')).toHaveTextContent(
+      'Fee estimates are not available.',
+    );
+    expect(field).not.toHaveAttribute('aria-invalid');
   });
 
   it('fits the amount figure to the measured field and clears it when the field has no room', async () => {

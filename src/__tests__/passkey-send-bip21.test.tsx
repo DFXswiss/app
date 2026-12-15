@@ -98,7 +98,7 @@ describe('a BIP21 recipient typed into Enter', () => {
     const send = preparingSend();
     await renderPanel(send, 'mainnet');
     const dialog = enter(FIXTURE_URI);
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('passkey-send-address-error')).toBeEmptyDOMElement();
     fireEvent.click(sheetContinue(dialog));
 
     expect(recipientShown()).toHaveTextContent(SHORT);
@@ -194,7 +194,7 @@ describe('a BIP21 recipient typed into Enter', () => {
     const send = jest.fn();
     await renderPanel(send, 'mainnet');
     const dialog = enter(text);
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(reason);
+    expect(within(dialog).getByTestId('passkey-send-address-error')).toHaveTextContent(reason);
     expect(within(dialog).getByLabelText('Bitcoin address')).toHaveAttribute('aria-invalid', 'true');
     expect(sheetContinue(dialog)).toBeDisabled();
     fireEvent.click(sheetContinue(dialog));
@@ -285,5 +285,45 @@ describe('a BIP21 recipient pasted or scanned', () => {
     fireEvent.click(continueButton());
     await screen.findByTestId('passkey-send-review');
     expect(send.mock.calls[0][0]).toEqual({ destination: ADDRESS, amount: '100000', feeRate: 'normal', unit: 'btc' });
+  });
+
+  it('takes a paste while a refused code is in view', async () => {
+    // The Lightning code stays in front of the camera: every frame reads it again.
+    const detect = jest.fn().mockResolvedValue([{ rawValue: 'lightning:lnbc10u1p3xyz' }]);
+    class Detector {
+      detect = detect;
+    }
+    let nextFrame: FrameRequestCallback | undefined;
+    Object.defineProperty(globalThis, 'BarcodeDetector', { configurable: true, value: Detector });
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: jest.fn().mockResolvedValue({ getTracks: () => [{ stop: jest.fn() }] }) },
+    });
+    window.requestAnimationFrame = jest.fn((callback: FrameRequestCallback) => {
+      nextFrame = callback;
+      return 6;
+    });
+    window.cancelAnimationFrame = jest.fn();
+    let finishPaste: (text: string) => void = () => undefined;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn(() => new Promise<string>((resolve) => (finishPaste = resolve))) },
+    });
+    await renderPanel(preparingSend(), 'mainnet');
+    expect(await screen.findByTestId('passkey-send-recipient-invalid')).toHaveTextContent('Lightning payment request');
+    await waitFor(() => expect(nextFrame).toBeDefined());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Paste' }));
+    // One more frame reads the same refused code while the clipboard is still being read.
+    const frame = nextFrame as FrameRequestCallback;
+    nextFrame = undefined;
+    await act(async () => frame(0));
+    expect(detect).toHaveBeenCalledTimes(2);
+    expect(nextFrame).toBeDefined();
+    expect(screen.getByTestId('passkey-send-recipient-invalid')).toBeInTheDocument();
+
+    await act(async () => finishPaste(ADDRESS));
+    await screen.findByTestId('passkey-send-amount');
+    expect(recipientShown()).toHaveTextContent(SHORT);
   });
 });

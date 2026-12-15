@@ -20,7 +20,13 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
-import { AMOUNT_BELOW_DUST, belowDust, parseRecipient, recipientDustLimit } from './passkey-send-recipient';
+import {
+  AMOUNT_BELOW_DUST,
+  belowDust,
+  parseRecipient,
+  recipientDustLimit,
+  recipientOf,
+} from './passkey-send-recipient';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -914,6 +920,8 @@ export function PasskeyRecipientCapture({
   const [rejected, setRejected] = useState<string>();
   const checkRef = useRef(check);
   checkRef.current = check;
+  // The last code the camera read that `check` refused; it is not checked again while the camera runs.
+  const refusedCodeRef = useRef<string | undefined>(undefined);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
   const enterButtonRef = useRef<HTMLButtonElement>(null);
@@ -933,6 +941,7 @@ export function PasskeyRecipientCapture({
   function stopScan(): void {
     scanGenRef.current += 1;
     cancelledRef.current = true;
+    refusedCodeRef.current = undefined;
     if (frameIdRef.current !== undefined) {
       cancelAnimationFrame(frameIdRef.current);
       frameIdRef.current = undefined;
@@ -951,17 +960,16 @@ export function PasskeyRecipientCapture({
     setCameraOpen(false);
   }
 
-  // Hands the value on, or keeps it with the reason `check` names and returns false.
-  function select(value: string): boolean {
+  // Hands a pasted, entered or scanned value on, or keeps it with the reason `check` names.
+  function select(value: string): void {
     pasteGenRef.current += 1;
     setPasteState(undefined);
     const reason = checkRef.current?.(value);
     setRejected(reason);
-    if (reason !== undefined) return false;
+    if (reason !== undefined) return;
     stopScan();
     setManualOpen(false);
     onSelectRef.current(value);
-    return true;
   }
 
   // Leaving the field stops everything it started: a live camera, a camera or QR reader still awaited (through the
@@ -998,8 +1006,17 @@ export function PasskeyRecipientCapture({
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      // A code `check` refuses shows its reason and the camera keeps reading.
-      if (found !== undefined && !busyRef.current && select(found)) return;
+      // A code `check` refuses shows its reason and the camera keeps reading. Such a code often stays in view: it is
+      // checked once, and it leaves a paste in flight and its notices alone.
+      if (found !== undefined && !busyRef.current && found !== refusedCodeRef.current) {
+        const reason = checkRef.current?.(found);
+        if (reason === undefined) {
+          select(found);
+          return;
+        }
+        refusedCodeRef.current = found;
+        setRejected(reason);
+      }
       frameIdRef.current = requestAnimationFrame(() => void frame());
     }
     try {
@@ -1130,14 +1147,15 @@ export function PasskeyRecipientCapture({
           />
         )}
       </label>
-      {entryError ? (
+      {/* A polite live region, there whenever the host checks: it is read once the typing settles, not per key. */}
+      {check ? (
         <p
           id="passkey-send-address-error"
-          role="alert"
+          aria-live="polite"
           data-testid="passkey-send-address-error"
-          className="text-sm leading-[1.43] text-[#ae445f]"
+          className={entryError ? 'text-sm leading-[1.43] text-[#ae445f]' : 'sr-only'}
         >
-          {t(entryError)}
+          {entryError ? t(entryError) : null}
         </p>
       ) : null}
       <p id="passkey-send-address-hint" className="text-sm leading-[1.43] text-dfxGray-800">
@@ -1456,6 +1474,9 @@ export function PasskeySendPanel({
   // An amount below the dust limit of the recipient's output type cannot be sent: it is refused here, not at prepare.
   const dustLimit = destination.trim() === '' ? undefined : recipientDustLimit(destination.trim(), network);
   const dust = belowDust(satsAmount, dustLimit);
+  const dustId = useId();
+  // The amount field is described by the dust message and the missing fee estimates, whichever shows.
+  const amountDescribedBy = [dust ? dustId : '', feesFailed ? feeHelpId : ''].filter(Boolean).join(' ') || undefined;
   const canContinue = destination.trim() !== '' && satsAmount !== undefined && !dust && stage === 'amount';
   // The unit is passed along only with the switch on, so a request without it stays as it was.
   const unitInput = btcAmount ? { unit } : {};
@@ -1712,14 +1733,13 @@ export function PasskeySendPanel({
 
   // The recipient field has stopped its camera and its paste before it hands the value on; leaving the camera stage
   // unmounts it, which stops whatever it still runs. Only the bare address is kept; a BIP21 URI's amount fills the
-  // amount field in the chosen unit.
+  // amount field in the chosen unit. The field hands on only what recipientReason took.
   function selectDestination(value: string): void {
-    const parsed = parseRecipient(value, network);
-    if (!parsed.ok) return;
-    setDestination(parsed.recipient.address);
-    if (parsed.recipient.amount !== undefined) {
+    const recipient = recipientOf(value, network);
+    setDestination(recipient.address);
+    if (recipient.amount !== undefined) {
       setSendMax(false);
-      setAmount(amountText(parsed.recipient.amount, unit, separator));
+      setAmount(amountText(recipient.amount, unit, separator));
     }
     setSendError(undefined);
     setStage('amount');
@@ -2131,7 +2151,8 @@ export function PasskeySendPanel({
                 ref={amountInputRef}
                 inputMode={unit === 'btc' ? 'decimal' : 'numeric'}
                 aria-label={t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)')}
-                aria-describedby={feesFailed ? feeHelpId : undefined}
+                aria-describedby={amountDescribedBy}
+                aria-invalid={dust || undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -2159,7 +2180,8 @@ export function PasskeySendPanel({
                 ref={amountInputRef}
                 inputMode="numeric"
                 aria-label={t('Amount (sats)')}
-                aria-describedby={feesFailed ? feeHelpId : undefined}
+                aria-describedby={amountDescribedBy}
+                aria-invalid={dust || undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -2176,7 +2198,8 @@ export function PasskeySendPanel({
           )}
           {dust ? (
             <p
-              role="alert"
+              id={dustId}
+              aria-live="polite"
               data-testid="passkey-send-dust"
               className="text-center text-sm leading-[1.43] text-[#ae445f]"
             >

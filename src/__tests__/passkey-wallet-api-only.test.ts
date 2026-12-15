@@ -154,6 +154,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // A secret it recognises stays in memory; the preview never holds it.
     'recognizeWalletImport',
     'importPreview',
+    // The recipient of a send (passkey-send-recipient): the output script of an address on the wallet's network, the
+    // SDK's own decoding of the checksum and the network prefix on this device; no data, no connection, no storage.
+    'bitcoinOutputScript',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.

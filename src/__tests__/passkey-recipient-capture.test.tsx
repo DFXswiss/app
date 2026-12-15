@@ -191,12 +191,15 @@ describe('the recipient field inside a sheet (Add wallet)', () => {
     expect(screen.queryByTestId('passkey-send-recipient-invalid')).not.toBeInTheDocument();
     const entry = screen.getByLabelText('Address, key, descriptor or recovery words');
     fireEvent.change(entry, { target: { value: 'refused words' } });
-    expect(screen.getByRole('alert')).toHaveTextContent('This is not a valid Bitcoin address.');
+    const reason = screen.getByTestId('passkey-send-address-error');
+    expect(reason).toHaveAttribute('aria-live', 'polite');
+    expect(reason).toHaveTextContent('This is not a valid Bitcoin address.');
     expect(entry).toHaveAttribute('aria-invalid', 'true');
     expect(entry).toHaveAttribute('aria-describedby', 'passkey-send-address-error passkey-send-address-hint');
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
     fireEvent.change(entry, { target: { value: 'taken words' } });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(reason).toBeEmptyDOMElement();
+    expect(reason).toHaveClass('sr-only');
     expect(entry).not.toHaveAttribute('aria-invalid');
     expect(entry).toHaveAttribute('aria-describedby', 'passkey-send-address-hint');
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -213,5 +216,7 @@ describe('the recipient field inside a sheet (Add wallet)', () => {
     expect(screen.getByRole('dialog', { name: SEND_RECIPIENT_TEXTS.manualTitle })).toBeInTheDocument();
     expect(screen.getByLabelText('Bitcoin address').tagName).toBe('INPUT');
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    // Without a check of the host there is no reason region.
+    expect(screen.queryByTestId('passkey-send-address-error')).not.toBeInTheDocument();
   });
 });

@@ -10,6 +10,7 @@ import {
   RECIPIENT_REQUEST_UNSUPPORTED,
   RECIPIENT_WRONG_NETWORK,
   recipientDustLimit,
+  recipientOf,
   scriptType,
 } from '../components/home/wallet/passkey-send-recipient';
 
@@ -187,6 +188,13 @@ describe('parseRecipient: addresses', () => {
     expect(refusal(REGTEST_P2WPKH, 'testnet4')).toBe(RECIPIENT_WRONG_NETWORK);
     expect(refusal(P2WPKH, 'regtest')).toBe(RECIPIENT_WRONG_NETWORK);
     expect(refusal(P2PKH, 'testnet4')).toBe(RECIPIENT_WRONG_NETWORK);
+  });
+
+  it('recipientOf gives the recipient of a taken value and throws the reason of any other', () => {
+    expect(recipientOf(FIXTURE_URI)).toEqual({ address: P2WPKH, type: 'p2wpkh', amount: '100' });
+    expect(recipientOf(REGTEST_P2WPKH, 'regtest')).toEqual({ address: REGTEST_P2WPKH, type: 'p2wpkh' });
+    expect(() => recipientOf(REGTEST_P2WPKH)).toThrow(RECIPIENT_WRONG_NETWORK);
+    expect(() => recipientOf('lightning:lnbc1')).toThrow(RECIPIENT_LIGHTNING);
   });
 
   it('parseAddress takes no URI', () => {

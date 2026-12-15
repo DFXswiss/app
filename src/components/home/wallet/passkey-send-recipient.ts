@@ -124,6 +124,14 @@ export function parseRecipient(input: string, network: PasskeyBitcoinNetwork = '
   return parseAddress(text, network);
 }
 
+// The recipient of a value the recipient field has already taken (its check is parseRecipient); anything else throws
+// with the reason, so a value that was not checked never becomes a destination.
+export function recipientOf(input: string, network: PasskeyBitcoinNetwork = 'mainnet'): Recipient {
+  const parsed = parseRecipient(input, network);
+  if (!parsed.ok) throw new Error(parsed.error);
+  return parsed.recipient;
+}
+
 // The dust limit in sats of the recipient's output type, or undefined for an address parseAddress() refuses.
 export function recipientDustLimit(address: string, network: PasskeyBitcoinNetwork = 'mainnet'): number | undefined {
   const parsed = parseAddress(address, network);
