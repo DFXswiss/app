@@ -104,7 +104,9 @@ export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
   'The amount of this transaction was already sent on. It can no longer be sped up.';
 export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL = 'This incoming amount is too small to pay for a faster confirmation.';
 export const PASSKEY_ERROR_SPEED_UP_RATE_PAID = 'This transaction already pays this fee rate.';
-export const PASSKEY_ERROR_SPEED_UP_SPED_UP = 'A faster version of this transaction was already confirmed.';
+// PaymentSpedUp: another version of the payment takes its place, in the mempool (a cancel request names an older
+// version) or in a block (a submit of a payment whose speed-up was mined); wallet-api names it in `replacedBy`.
+export const PASSKEY_ERROR_SPEED_UP_SPED_UP = 'A faster version of this transaction takes its place.';
 export const PASSKEY_ERROR_SPEED_UP_MISMATCH =
   'The prepared speed-up does not match this transaction. Nothing was signed.';
 

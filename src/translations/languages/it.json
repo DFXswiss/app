@@ -591,7 +591,7 @@
     "The amount of this transaction was already sent on. It can no longer be sped up.": "L’importo di questa transazione è già stato inoltrato. Non può più essere accelerata.",
     "This incoming amount is too small to pay for a faster confirmation.": "Questo importo in entrata è troppo piccolo per pagare una conferma più rapida.",
     "This transaction already pays this fee rate.": "Questa transazione paga già questa tariffa.",
-    "A faster version of this transaction was already confirmed.": "Una versione più rapida di questa transazione è già stata confermata.",
+    "A faster version of this transaction takes its place.": "Una versione più rapida di questa transazione la sostituisce.",
     "The prepared speed-up does not match this transaction. Nothing was signed.": "L’accelerazione preparata non corrisponde a questa transazione. Non è stato firmato nulla.",
     "Speed up this payment?": "Accelerare questo pagamento?",
     "Speed up this incoming payment?": "Accelerare questo pagamento in entrata?",
