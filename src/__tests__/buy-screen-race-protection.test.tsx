@@ -66,6 +66,7 @@ jest.mock('@dfx.swiss/react', () => {
     confirmFor: (...args: unknown[]) => mockConfirmFor(...args),
     getPersonalIbans: () => Promise.resolve(mockEmptyPersonalIbans),
   };
+  const apiInterface = { call: () => Promise.reject(new Error('No estimate in this test')) };
   return {
     AssetCategory: { PUBLIC: 'Public', PRIVATE: 'Private' },
     FiatPaymentMethod: { BANK: 'Bank', INSTANT: 'Instant', CARD: 'Card' },
@@ -103,6 +104,7 @@ jest.mock('@dfx.swiss/react', () => {
       getAssets: mockGetAssets,
     }),
     useAuthContext: () => ({ session: mockSession }),
+    useApi: () => apiInterface,
     useBuy: () => buyInterface,
     useFiat: () => ({
       toSymbol: () => '',

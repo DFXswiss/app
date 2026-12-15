@@ -576,6 +576,15 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
+  refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
+  (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
+  the fee details next to the unchanged notice and its button. An answer of the account's quote with such an error
+  shows its own values; a refusal (HTTP 400, for example `KycRequired` of a bank transfer below KYC 50) shows the
+  answer of the public quote `PUT /v1/buy/quote` for the same pair and amount, asked without a token, so with the
+  standard fee and no special fee. The price is display only: no payment details show and nothing can be confirmed.
+  When it is off, the page shows only the notice, without amount and rate, and sends no request to the public quote.
+  It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

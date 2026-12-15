@@ -21,6 +21,7 @@ import {
 import { apiGet, apiPut } from './fixtures/api-client';
 import { startEmbedder } from './fixtures/embedder';
 import { cleanupCreatedData, createBuy, createTransaction, createUser, trackRow } from './fixtures/factories';
+import { testSwitch } from './fixtures/feature-switches';
 import {
   expectQuoteFeeDisclosure,
   matchesQuoteRequest,
@@ -873,6 +874,68 @@ test.describe('Buy flow', () => {
       ),
     ).toBeVisible();
     await expect(page.getByText('I am already verified with DFX', { exact: true })).toHaveCount(0);
+  });
+
+  test('/buy: a quote refused until verification still shows amount, rate and fees of the standard quote', async ({
+    page,
+  }) => {
+    test.skip(!testSwitch('buyPriceEstimate'), 'buyPriceEstimate is off in the test switch set');
+    test.setTimeout(90000);
+    const user = await createUser({
+      tag: 'buy-estimate-kyc30',
+      kycLevel: 30,
+      completePersonalData: true,
+      language: 'EN',
+    });
+    await withDb((client) =>
+      client.query(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]),
+    );
+
+    const rejectedResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === '/v1/buy/paymentInfos' &&
+        Number(response.request().postDataJSON()?.amount) === 300,
+      { timeout: 45000 },
+    );
+    const estimateResponsePromise = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === '/v1/buy/quote' &&
+        Number(response.request().postDataJSON()?.amount) === 300,
+      { timeout: 45000 },
+    );
+
+    await gotoWithSession(
+      page,
+      '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum',
+      user.jwt,
+    );
+    const [rejectedResponse, estimateResponse] = await Promise.all([rejectedResponsePromise, estimateResponsePromise]);
+
+    // the account's quote stays refused
+    expect(rejectedResponse.status()).toBe(400);
+    expect(((await rejectedResponse.json()) as { message?: string }).message).toBe('KycRequired');
+
+    // the price comes from the public quote, asked without the account's token: the standard fee
+    expect(estimateResponse.ok(), `PUT /v1/buy/quote returned ${estimateResponse.status()}`).toBe(true);
+    expect(estimateResponse.request().headers()['authorization']).toBeUndefined();
+    const estimate = (await estimateResponse.json()) as PaymentInfoPayload & { estimatedAmount: number };
+
+    await expect(getAmountInput(page)).toHaveValue(String(estimate.estimatedAmount));
+    await expect(page.getByRole('heading', { name: 'You get about', exact: true })).toBeVisible();
+    await expectQuoteFeeDisclosure(page, { ...estimate, currency: { name: 'CHF' } }, 'buy');
+
+    // the notice and its action stay, the purchase cannot start
+    await expect(
+      page.getByText(
+        'This transaction is only possible with a verified account. Please complete our KYC (Know-Your-Customer) process.',
+        { exact: true },
+      ),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Complete KYC', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Payment Information' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Click here once you have issued the transfer/i })).toHaveCount(0);
   });
 
   test('/buy: confirm after already confirmed shows completion, not error', async ({ page }) => {

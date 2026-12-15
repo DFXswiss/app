@@ -247,6 +247,7 @@ describe('checkedFeatureFlags', () => {
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      buyPriceEstimate: false,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -285,6 +286,7 @@ describe('checkedFeatureFlags', () => {
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      buyPriceEstimate: false,
     });
     expect(flags).not.toBe(config);
   });
