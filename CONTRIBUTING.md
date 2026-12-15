@@ -2735,7 +2735,8 @@ content:
   wallet page (no app header) every screen after the login card has it: the
   welcome and password steps return to the step before, and the choice after a
   dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
-  cards return to the login card (the wallet starts over). The platform screens
+  cards return to the login card in place (no new start of the wallet, whose
+  restore of a kept session would show the same card again). The platform screens
   are an exception (table below). On `/login` the arrow of the app header is
   their way back.
 

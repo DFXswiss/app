@@ -714,6 +714,14 @@ describe('ConnectPasskey', () => {
       fireEvent.click(within(back).getByRole('button', { name: 'Back' }));
     }
 
+    // Back returns to the login card in place: the wallet is not started over, so no restore runs again.
+    function expectLoginCard(): void {
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    }
+
     it.each([
       ['an old OS', { available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' }],
       ['a blocked platform', { available: false, prf: 'unknown' }],
@@ -733,16 +741,21 @@ describe('ConnectPasskey', () => {
       await click('Log in');
       expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
       pressBack();
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expectLoginCard();
+      expect(screen.queryByTestId('passkey-choice-card')).not.toBeInTheDocument();
     });
 
-    it('returns from the error card of a failed login to the login card (the wallet starts over)', async () => {
+    it('returns from the error card of a failed login to the login card, without its sentence', async () => {
       mockLogin.mockRejectedValueOnce(new Error(SEED_MISMATCH));
       await renderReady();
       await click('Log in');
       expect(screen.getByRole('alert')).toHaveTextContent(SEED_MISMATCH);
       pressBack();
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expectLoginCard();
+      // Log in from there signs in anew
+      mockLogin.mockReturnValueOnce(new Promise(() => undefined));
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(2);
     });
 
     it('returns from the unknown-passkey card to the login card', async () => {
@@ -751,17 +764,25 @@ describe('ConnectPasskey', () => {
       await click('Log in');
       expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
       pressBack();
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expectLoginCard();
     });
 
-    it('returns from the open-elsewhere card to the login card and leaves the wallet to the other tab', async () => {
-      mockClaim.mockResolvedValueOnce('busy');
-      await renderReady();
-      await click('Log in');
-      expect(screen.getByRole('button', { name: 'Use here' })).toBeInTheDocument();
-      pressBack();
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
-      expect(mockTakeOver).not.toHaveBeenCalled();
+    // The card after a login whose tab claim finds another tab; the card after a restore is tested with the restore
+    // ("returns from the other-tab card of a restore ...").
+    it('returns from the open-elsewhere card of a login to the login card and leaves the wallet to the other tab', async () => {
+      const reload = FeatureFlags.walletReload;
+      FeatureFlags.walletReload = false;
+      try {
+        await renderReady();
+        mockClaim.mockResolvedValueOnce('busy');
+        await click('Log in');
+        expect(screen.getByRole('button', { name: 'Use here' })).toBeInTheDocument();
+        pressBack();
+        expectLoginCard();
+        expect(mockTakeOver).not.toHaveBeenCalled();
+      } finally {
+        FeatureFlags.walletReload = reload;
+      }
     });
 
     it('shows no way back on the login card, the start of the wallet', async () => {
@@ -2879,6 +2900,32 @@ describe('ConnectPasskey after a reload', () => {
       .mockImplementation(((handler: () => void, ms?: number) =>
         realSetTimeout(handler, ms === RESTORE_CLAIM_WAIT_MS ? 1 : ms)) as typeof setTimeout);
   }
+
+  // Review 2 of #2080: with the reload restore on and the other tab still holding the wallet, Back on a wallet page must
+  // reach the login card and not run the restore again (which would land on the same card).
+  it('returns from the other-tab card of a restore to the login card on a wallet page, without a new restore', async () => {
+    mockPathname = '/wallet';
+    mockClaim.mockResolvedValue('busy');
+    mockRestore.mockResolvedValue(session());
+    const spy = shortClaimWaits();
+    try {
+      await renderReady();
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.'),
+      );
+      const claims = mockClaim.mock.calls.length;
+      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' }));
+      await act(async () => undefined);
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(screen.queryByText('Your wallet is open in another tab.')).not.toBeInTheDocument();
+      expect(mockClaim).toHaveBeenCalledTimes(claims);
+      expect(mockRestore).not.toHaveBeenCalled();
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      mockPathname = '/login';
+    }
+  });
 
   it('restores nothing while another tab holds the wallet, and Use here signs in with the passkey', async () => {
     mockClaim.mockResolvedValue('busy');

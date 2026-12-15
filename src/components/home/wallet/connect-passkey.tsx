@@ -888,14 +888,25 @@ export default function ConnectPasskey(
   }
 
   // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back"):
-  // a dismissed, failed or refused step returns to the wallet's login card (the wallet starts over). Only on a wallet
-  // page: it shows no app header, while elsewhere (/login) the arrow of the header is the way back. A platform the
-  // wallet cannot use (system too old, wrong host, blocked, in-app browser) has none: it shows on every wallet page,
-  // so the login card or a parent wallet page would show it again, and a way out of the wallet into the main app needs
-  // the owner's decision ("The wallet is a product of its own"); it is a listed exception.
+  // a dismissed, failed or refused step returns to the wallet's login card, in place. It does not start the wallet over:
+  // a new start runs the restore of a kept session again, which would show the same card again (another tab still
+  // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
+  // elsewhere (/login) the arrow of the header is the way back. A platform the wallet cannot use (system too old, wrong
+  // host, blocked, in-app browser) has none: it shows on every wallet page, so the login card or a parent wallet page
+  // would show it again, and a way out of the wallet into the main app needs the owner's decision ("The wallet is a
+  // product of its own"); it is a listed exception.
+  function backToLoginCard(): void {
+    dropLockedSession();
+    setPasswordError(undefined);
+    setPasswordNotice(undefined);
+    setSheetError(undefined);
+    setEntry('login');
+    setView('idle');
+  }
+
   function signInBack(): { label: string; onClick: () => void } | undefined {
     if (!onWalletPage) return undefined;
-    return { label: translate('general/actions', 'Back'), onClick: cancel };
+    return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
   }
 
   function preparing(ceremony = true): JSX.Element {
