@@ -148,7 +148,7 @@ export function childOf(
   return { state, child };
 }
 
-// Whether a payment of Outgoing payments has a faster version on its way: wallet-api names its live version
+// Whether a payment wallet-api still sends has a faster version on its way: wallet-api names its live version
 // (`currentTxid`), which is another transaction than the payment while a speed-up is queued or broadcast.
 export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
   return (

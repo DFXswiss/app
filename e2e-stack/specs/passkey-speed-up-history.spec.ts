@@ -1,6 +1,6 @@
 /**
  * What the desk shows after a speed-up, against the real wallet-api (switch `walletBitcoinSpeedUp`, wallet-api's
- * `bitcoinSpeedUp`, DFXswiss/wallet-api#172): a sped-up payment is one payment in Outgoing payments and in the history,
+ * `bitcoinSpeedUp`, DFXswiss/wallet-api#172): a sped-up payment is one payment in the history, while it waits and after,
  * never a payment to the wallet itself, with the fee really paid; a child that paid for an incoming payment is one
  * transfer to the wallet itself that costs its fee, next to the incoming payment; a speed-up that was cancelled leaves
  * only the fee of the cancellation. The total balance (the portfolio's total while `walletPortfolio` is on) counts each
@@ -31,6 +31,7 @@ import {
   openSpeedUpReview,
   outbox,
   outboxRow,
+  paymentRow,
   receiveAddress,
   reopenIncoming,
   reopenOutgoing,
@@ -77,12 +78,12 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
         (row) => row.replaces_txid === txid && row.status === 'broadcast',
       );
 
-      // While it waits, Outgoing payments lists the payment once.
+      // While it waits, the history shows the payment once, as Speeding up…, and no second row of its faster version.
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
       await expect(async () => {
-        await reloadUntilShown(page, page.getByTestId('passkey-outgoing'));
-        await expect(page.getByTestId('passkey-outgoing').getByRole('listitem')).toHaveCount(1, { timeout: 5_000 });
+        await reloadUntilShown(page, paymentRow(page, 'Speeding up…').first());
+        await expect(paymentRow(page)).toHaveCount(1, { timeout: 5_000 });
       }).toPass({ timeout: 90_000 });
 
       await mineBlocks(1);

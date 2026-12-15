@@ -242,23 +242,32 @@ export async function sendAtRate(
 }
 
 /**
- * From a transaction page (it has Back) to the desk and back through the payment's row of Outgoing payments, which
- * reads wallet-api's answer again; the account holds one payment.
+ * The history row of a payment wallet-api still sends, by the status wallet-api names under its date (the Bitcoin
+ * history's unconfirmed row, the merged history's pending entry, or the payment's own row while the history does not
+ * hold it yet). There is no list of outgoing payments of its own.
+ */
+export function paymentRow(
+  page: Page,
+  status: string | RegExp = /Being sent|Sent, waiting for confirmation|Speeding up…|Cancelling…/,
+): Locator {
+  return page.getByRole('region', { name: 'History' }).getByRole('button').filter({ hasText: status });
+}
+
+/**
+ * From a transaction page (it has Back) to the desk and back through the payment's history row, which reads
+ * wallet-api's answer again; the account holds one payment.
  */
 export async function reopenOutgoing(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
-  const row = page.getByTestId('passkey-outgoing').getByRole('listitem').first().getByRole('button').first();
+  const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
 }
 
-/** Opens the page of the waiting payment from Outgoing payments, as the visitor does. */
+/** Opens the page of the waiting payment from its history row, as the visitor does. */
 export async function openOutgoing(page: Page): Promise<void> {
-  const row = page
-    .getByTestId('passkey-outgoing')
-    .getByRole('button')
-    .filter({ hasText: /waiting for confirmation/ });
+  const row = paymentRow(page, /waiting for confirmation/);
   await reloadUntilShown(page, row.first());
   await row.first().click();
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 30_000 });

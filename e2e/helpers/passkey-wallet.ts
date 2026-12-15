@@ -341,7 +341,10 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
-const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
+// 392 sats for a reported 110 vB (one P2WPKH input, one P2WPKH output): 3.56 sat/vB, which wallet-api reports rounded
+// up to 0.1 sat/vB as 3.6. The SDK refuses a reported rate the fee does not pay (rate − 0.1 < fee / vsize ≤ rate).
+const CANCEL_FEE = 392;
+const CANCEL_FEE_RATE = 3.6;
 
 // A wallet-api cancellation (`POST outgoing/:txid/cancel`, feature bitcoinCancel) the SDK verifies: the input of the
 // payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
@@ -369,7 +372,7 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
     refundAddress: own,
     refund,
     fee: CANCEL_FEE,
-    feeRate: 4,
+    feeRate: CANCEL_FEE_RATE,
     vsize: 110,
     originalFee: 282,
     originalAmount: SEND_AMOUNT,
