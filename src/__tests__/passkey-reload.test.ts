@@ -1625,13 +1625,14 @@ describe('passkey-reload', () => {
           const kept = keepOpenPasskey(prfSession()).catch(() => undefined);
           await settle(() => mockStore.set.mock.calls.length > 0);
           const locked = forgetOpenPasskey();
-          // The lock clears the marker at once, and the time with it.
-          expect(marker()).toBeNull();
-          expect(active()).toBeNull();
+          // The lock clears the marker at once, and the time with it. Read before the write fails, asserted after it,
+          // so a failed assertion never leaves the queue of the module waiting for the write.
+          const atLock = [marker(), active()];
           fail(new Error('quota'));
           await kept;
           await locked;
           await settle();
+          expect(atLock).toEqual([null, null]);
           expectNothingLeft();
         });
 
@@ -1640,14 +1641,16 @@ describe('passkey-reload', () => {
           mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
           const session = prfSession();
           const kept = keepOpenPasskey(session);
-          expect(active()).not.toBeNull();
+          const atSignIn = active();
           const locked = forgetOpenPasskey();
-          expect(marker()).toBeNull();
-          expect(active()).toBeNull();
+          // Read while the write still waits, asserted after it, so the queue never stays blocked.
+          const atLock = [marker(), active()];
           answer({ secret: SECRET });
           await kept;
           await locked;
           await settle();
+          expect(atSignIn).not.toBeNull();
+          expect(atLock).toEqual([null, null]);
           expectNothingLeft();
           expect(mockLogout).toHaveBeenCalledWith(session.token);
         });
@@ -1717,10 +1720,10 @@ describe('passkey-reload', () => {
           const removed = forgetOpenPasskey('other-session');
           const kept = keepOpenPasskey(session);
           await removed;
-          expect(marker()).not.toBeNull();
-          expect(active()).not.toBeNull();
+          const afterRemoval = [marker(), active()];
           answer({ secret: SECRET });
           await kept;
+          expect(afterRemoval).not.toContain(null);
           expect(stored()?.token).toBe(session.token);
           expect(marker()).toBe(String(stored()?.expiresAt));
         });
