@@ -62,6 +62,7 @@ async function activeCredentials(walletAccountId: string): Promise<string[]> {
 async function openBlockSheet(page: Page): Promise<CredentialRow[]> {
   const list = page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(CREDENTIALS));
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
   const response = await list;
   expect(response.status()).toBe(200);
@@ -248,6 +249,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     const list = warningOn
       ? page.waitForResponse((response) => new URL(response.url()).pathname.endsWith(CREDENTIALS))
       : undefined;
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     if (list) {
       const rows = (await (await list).json()) as CredentialRow[];

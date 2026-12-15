@@ -1,10 +1,9 @@
 import {
   assetSymbol,
+  businessExplorerTxUrl,
   businessHistoryClient,
   businessRefusal,
   businessRow,
-  DFX_LINK_NOTICES,
-  dfxLinkNotice,
   entryLegs,
   fiatLegsText,
   fiatMovementText,
@@ -39,14 +38,19 @@ function entry(patch: Partial<BusinessEntry> = {}): BusinessEntry {
   };
 }
 
-describe('dfxLinkNotice', () => {
-  it('names no notice for an active link or an unknown state', () => {
-    expect(dfxLinkNotice('active')).toBeUndefined();
-    expect(dfxLinkNotice(undefined)).toBeUndefined();
+describe('businessExplorerTxUrl', () => {
+  it('links a transaction of Bitcoin and Bitcoin Testnet4 on mempool.space', () => {
+    expect(businessExplorerTxUrl('Bitcoin', 'a'.repeat(64))).toBe(`https://mempool.space/tx/${'a'.repeat(64)}`);
+    expect(businessExplorerTxUrl('BitcoinTestnet4', 'b'.repeat(64))).toBe(
+      `https://mempool.space/testnet4/tx/${'b'.repeat(64)}`,
+    );
   });
 
-  it.each(['none', 'revoking', 'revoked', 'refused'] as const)('names the notice of the link state %s', (state) => {
-    expect(dfxLinkNotice(state)).toBe(DFX_LINK_NOTICES[state]);
+  it('gives no link on a regtest chain, another chain or a name the map does not list itself', () => {
+    expect(businessExplorerTxUrl('BitcoinRegtest', 'c'.repeat(64))).toBeUndefined();
+    expect(businessExplorerTxUrl('Ethereum', `0x${'d'.repeat(64)}`)).toBeUndefined();
+    expect(businessExplorerTxUrl('bitcoin', 'e'.repeat(64))).toBeUndefined();
+    expect(businessExplorerTxUrl('constructor', 'f'.repeat(64))).toBeUndefined();
   });
 });
 

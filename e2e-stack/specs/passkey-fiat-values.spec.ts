@@ -140,7 +140,15 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
         await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
         await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
         await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
-        await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+        // walletFiatAmount (only with walletBtcAmount and walletFiatValues): while it is on, with wallet-api's price
+        // the chip offers CHF, EUR and USD before BTC again, and the way back gives the same sats; while it is off the
+        // chip switches BTC and sats only.
+        const units = followSwitch('walletFiatAmount')
+          ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
+          : ['sats, switch to BTC'];
+        for (const name of units) {
+          await amount.getByRole('button', { name }).click();
+        }
         await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
         await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
       }

@@ -18,6 +18,9 @@ let mockBusiness: Record<string, jest.Mock> | undefined;
 const mockClient = {
   bitcoinSend: jest.fn(),
   syncAddresses: jest.fn(),
+  // The settings routes of the switch walletDataCentral (GET and POST wallet/settings).
+  walletSettings: jest.fn(),
+  saveWalletSettings: jest.fn(),
 };
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -111,6 +114,7 @@ import { clearPortfolioCache } from '../components/home/wallet/passkey-portfolio
 import {
   getDeskSend,
   getOpenPasskey,
+  clearDeskSendProgress,
   reserveDeskSend,
   setOpenPasskey,
   settleDeskSend,
@@ -485,9 +489,14 @@ function offlineLine(): string {
 
 describe('PasskeyDesk offline', () => {
   let now: jest.SpyInstance;
+  const walletDataCentralDefault = FeatureFlags.walletDataCentral;
 
   beforeEach(() => {
     FeatureFlags.walletOfflineView = true;
+    // The cases keep the display currency on the device; one case below takes it from wallet-api.
+    FeatureFlags.walletDataCentral = false;
+    mockClient.walletSettings.mockReset();
+    mockClient.saveWalletSettings.mockReset();
     FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletTradePages = true;
     clearChartCache();
@@ -532,6 +541,7 @@ describe('PasskeyDesk offline', () => {
 
   afterAll(() => {
     FeatureFlags.walletPortfolio = false;
+    FeatureFlags.walletDataCentral = walletDataCentralDefault;
   });
 
   it('keeps what it shows after a sync, without the session token, and replaces it on the next answer', async () => {
@@ -610,6 +620,25 @@ describe('PasskeyDesk offline', () => {
     await waitFor(() => expect(getWalletDisplay()).toBeDefined());
     setOnline(false);
     expect(screen.getByTestId('passkey-offline-desk')).toBeInTheDocument();
+  });
+
+  it('keeps and shows the display currency of wallet-api while the switch walletDataCentral is on', async () => {
+    FeatureFlags.walletDataCentral = true;
+    // A choice an earlier build kept on the device is not read.
+    localStorage.setItem('dfx.wallet.currency', 'USD');
+    mockClient.walletSettings.mockResolvedValue({ currency: 'EUR' });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getWalletDisplay()?.display.currency).toBe('EUR'));
+    await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith('BitcoinRegtest', expect.objectContaining({ currency: 'eur' }));
+    expect(mockKeepDisplay).toHaveBeenLastCalledWith(expect.anything(), getWalletDisplay()?.display);
+
+    setOnline(false);
+    await click('Show wallet');
+    expect(screen.getByText('EUR 12.00')).toBeInTheDocument();
+    expect(localStorage.getItem('dfx.wallet.currency')).toBe('USD');
+    localStorage.removeItem('dfx.wallet.currency');
   });
 
   it('shows the offline view when wallet-api cannot be reached, and Try again loads again', async () => {
@@ -842,6 +871,38 @@ describe('PasskeyDesk offline', () => {
     await act(async () => undefined);
     setOnline(false);
     expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+  });
+
+  // A submission without an answer: the send page says the payment may have been sent and offers Try again of the same
+  // signed payment. The reload after it fails while wallet-api is away; the page stays, the home page goes offline.
+  it.each(['/wallet/send', '/wallet/send/address'])(
+    'keeps %s while it shows the outcome of a payment, and shows the offline view on the home page',
+    async (path) => {
+      const session = open();
+      await renderDesk(path);
+      const operation = new Promise<never>(() => undefined);
+      reserveDeskSend(session, operation, { status: 'submitting' });
+      settleDeskSend(session, operation, { status: 'failed', error: 'The payment may have been sent.' });
+      await act(async () => undefined);
+      setOnline(false);
+      expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+
+      await act(async () => {
+        routerNavigate('/wallet');
+      });
+      expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+      clearDeskSendProgress(session);
+    },
+  );
+
+  it('shows the offline view on a send page without a payment', async () => {
+    open();
+    await renderDesk('/wallet/send');
+    expect(screen.getByTestId('send-panel')).toBeInTheDocument();
+    setOnline(false);
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    expect(screen.queryByTestId('send-panel')).not.toBeInTheDocument();
   });
 
   it('keeps a trade page whose form runs a payment', async () => {

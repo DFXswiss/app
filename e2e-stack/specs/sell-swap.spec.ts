@@ -1330,7 +1330,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1437,7 +1437,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1534,7 +1534,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -2878,7 +2878,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 

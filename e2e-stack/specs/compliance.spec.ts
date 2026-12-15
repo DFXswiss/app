@@ -1626,7 +1626,7 @@ test.describe('Compliance area (overview)', () => {
     }
     const signature = await new ethers.Wallet(wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 

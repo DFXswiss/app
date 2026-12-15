@@ -380,6 +380,7 @@ test.describe('Imported wallets of the passkey wallet', () => {
     await sheet.getByRole('button', { name: 'Close', exact: true }).last().click();
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByRole('dialog').getByRole('note').filter({ hasText: 'imported wallets' })).toHaveText(
       'After this, DFX can no longer open these imported wallets: E2E only this passkey. Do you have their recovery words?',

@@ -2,7 +2,7 @@
  * The merged business history of the passkey wallet against the real wallet-api (switch walletBusinessHistory, on in
  * test.json): the real frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain
  * of the harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts, fixtures/wallet-api.ts). The visitor opens /wallet,
- * sees the history wallet-api answers (GET /v1/wallet/history and /v1/wallet/dfx-link), opens an entry
+ * sees the history wallet-api answers (GET /v1/wallet/history), opens an entry
  * (GET /v1/wallet/history/:id), downloads its PDF receipt (GET /v1/wallet/history/:id/receipt) and both CoinTracking
  * exports (GET /v1/wallet/history/export/cointracking, scope all and withoutDfxExport).
  *
@@ -10,10 +10,10 @@
  *
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the regtest
  * chain to the address the wallet shows, and the block the test mines. Case 1: the DFX account is not linked, so
- * wallet-api answers the wallet's own chain transactions only and the screen says so. The linked case: the visitor
- * opens a buy, whose existing DFX login (with the wallet key) also asks the DFX API for the read-only history
- * credential and hands it to wallet-api (PUT /v1/wallet/dfx-link), once and without a screen of its own; back on the
- * desk the screen says that the DFX account is linked.
+ * wallet-api answers the wallet's own chain transactions only; the screen shows no hint about the link. The linked
+ * case: the visitor opens a buy, whose existing DFX login (with the wallet key) also asks the DFX API for the read-only
+ * history credential and hands it to wallet-api (PUT /v1/wallet/dfx-link), once and without a screen of its own; back
+ * on the desk the screen shows no hint about the link either.
  *
  * Pending (test.fixme in each test), switched on in the pull request that brings what it waits for into this
  * repository; until then a test marked so is no run of its function:
@@ -51,8 +51,8 @@ import {
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitForChainTip, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
-const NOT_LINKED = 'Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.';
-const LINKED = 'Your DFX account is linked. Its buys, sells, swaps, bank deposits and payouts are shown here.';
+// The removed hints about the link of the DFX account above the history (none in any link state).
+const LINK_HINT = /DFX account is (not )?linked|link to your DFX account/i;
 const COINTRACKING_HEADER =
   'type,buyAmount,buyAsset,sellAmount,sellAsset,fee,feeAsset,exchange,tradeGroup,comment,date,txid,buyValueInEur,sellValueInEur';
 const WAITS_FOR_HISTORY =
@@ -75,13 +75,13 @@ async function walletWithPayment(page: Page, name: string): Promise<{ txid: stri
   await mineBlocks(1);
   await waitForChainTip(await blockCount());
 
-  // The history wallet-api merged: without a linked DFX account only the chain transaction of the wallet, and the
-  // screen says why. The merged row is titled «Received»; the Bitcoin history of the wallet would say «Received
+  // The history wallet-api merged: without a linked DFX account only the chain transaction of the wallet, and no hint
+  // about the link. The merged row is titled «Received»; the Bitcoin history of the wallet would say «Received
   // Bitcoin».
   const history = page.getByRole('region', { name: 'History' });
   const received = history.getByRole('button').filter({ hasText: 'Received' }).filter({ hasText: '+0.001' });
   await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing/ }), 180_000);
-  await expect(page.getByText(NOT_LINKED, { exact: true })).toBeVisible();
+  await expect(page.getByText(LINK_HINT)).toHaveCount(0);
   await expect(history.getByText('Received Bitcoin')).toHaveCount(0);
   return { txid, received };
 }
@@ -107,8 +107,7 @@ async function businessHistoryOn(page: Page): Promise<boolean> {
   const history = page.getByRole('region', { name: 'History' });
   const received = history.getByRole('button').filter({ hasText: 'Received Bitcoin' }).filter({ hasText: '+0.001' });
   await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
-  await expect(page.getByText(NOT_LINKED, { exact: true })).toHaveCount(0);
-  await expect(page.getByText(LINKED, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(LINK_HINT)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)', exact: true })).toHaveCount(0);
   await received.click();
   await expect(page).toHaveURL(/\/wallet\/tx\//);
@@ -155,20 +154,21 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     await openEntry(page, received, txid);
     await expect(page.getByText('Completed', { exact: true })).toBeVisible();
     await expect(page.getByText('+0.001 BTC', { exact: true }).first()).toBeVisible();
+    // The payment is on the regtest chain (networkId BitcoinRegtest), which no public explorer knows: no link.
+    await expect(page.getByRole('link', { name: 'View in block explorer' })).toHaveCount(0);
 
     // Back on the desk, the history still holds the entry.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expect(received).toBeVisible({ timeout: 30_000 });
   });
 
-  test('the DFX login of a buy links the DFX account once and the history says so', async ({ page }) => {
+  test('the DFX login of a buy links the DFX account once, without a hint about the link', async ({ page }) => {
     test.setTimeout(360_000);
     if (!(await businessHistoryOn(page))) return;
     test.fixme(true, WAITS_FOR_LINK);
     const { received } = await walletWithPayment(page, 'E2E business link wallet');
 
-    // The history says when the link comes and offers no button of its own: the grant belongs to the DFX login.
-    await expect(page.getByText(/gives the DFX wallet service read-only access/)).toBeVisible();
+    // The history offers no button of its own: the grant belongs to the DFX login.
     await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
     const granted = page.waitForResponse(
       (response) => response.request().method() === 'PUT' && response.url().endsWith('/v1/wallet/dfx-link'),
@@ -182,11 +182,10 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
     await page.goBack();
     await backToDesk(page, 'Receive');
-    await reloadUntilShown(page, page.getByText(LINKED, { exact: true }), 60_000);
-    await expect(page.getByText(NOT_LINKED, { exact: true })).toHaveCount(0);
+    // The wallet's own payment stays in the merged history, and no hint about the link shows in the linked state either.
+    await reloadUntilShown(page, received, 60_000);
+    await expect(page.getByText(LINK_HINT)).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
-    // The wallet's own payment stays in the merged history.
-    await expect(received).toBeVisible();
   });
 
   test('the entry page downloads the PDF receipt wallet-api renders for the payment', async ({ page }) => {
@@ -209,6 +208,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     if (!(await businessHistoryOn(page))) return;
     test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid } = await walletWithPayment(page, 'E2E business export wallet');
+    // The exports are in the wallet settings, not on the home page.
+    await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
 
     // The payment is a deposit of the wallet, which the export of the DFX account never holds, so both carry it.
     for (const name of ['Export for CoinTracking (CSV)', 'Export without the DFX account (CSV)']) {

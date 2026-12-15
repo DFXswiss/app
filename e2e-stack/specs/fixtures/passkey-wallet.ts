@@ -120,6 +120,31 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await expectDesk(page);
 }
 
+/**
+ * Creates a new password wallet the way a visitor with a passkey without PRF does: the same steps as
+ * {@link registerWallet}, then the password step ("Set your wallet password"): the password twice, without keeping
+ * the wallet unlocked on this device (with `keepUnlocked`, keeping it, as the box is set by default), and the desk opens.
+ */
+export async function registerPasswordWallet(
+  page: Page,
+  walletName: string,
+  password: string,
+  keepUnlocked = false,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  if (keepUnlocked) await page.getByRole('checkbox').check();
+  else await page.getByRole('checkbox').uncheck();
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await expectDesk(page);
+}
+
 /** Logs in with the passkey the device holds and waits for the desk. */
 export async function loginWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();

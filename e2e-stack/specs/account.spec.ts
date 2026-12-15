@@ -339,6 +339,49 @@ test.describe('Account area e2e', () => {
     await expect.poll(stored, { timeout: 15000 }).toBe(true);
   });
 
+  // Links to /settings?a=call (KYC phone-call step) land on the Verification Call section: the screen scrolls there
+  // once the user, the bank accounts and the Emails section have loaded, and then removes a=call from the URL. A new
+  // account has no phoneCallStatus, so the section is shown. The viewport is short enough that the heading starts
+  // below the fold; the last assertion proves it, so without the scroll the heading is never in view.
+  test('/settings?a=call scrolls to the Verification Call section after every section has loaded', async ({ page }) => {
+    test.setTimeout(90000);
+
+    const user = await createUser({ tag: 'settings-anchor-call', language: 'EN' });
+    await createBankAccount(user.jwt, { label: 'E2E anchor bank' });
+    await page.setViewportSize({ width: 1280, height: 400 });
+
+    await openScreen(page, '/settings', user.jwt);
+    await page.goto('/settings?a=call');
+
+    await expect(
+      page.getByRole('checkbox', {
+        name: 'Optional emails (newsletters, marketing, announcements, community invitations)',
+      }),
+    ).toBeVisible({ timeout: 15000 });
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get('a'), {
+        message: 'the screen removes a=call once it has scrolled',
+        timeout: 15000,
+      })
+      .toBeNull();
+    expect(normPath(new URL(page.url()).pathname)).toBe('/settings');
+
+    const heading = page.getByRole('heading', { name: 'Verification Call', exact: true });
+    await expect(heading).toBeInViewport({ timeout: 15000 });
+
+    // The heading is in view only because the scroll area moved: its distance from the top of the unscrolled page
+    // is larger than the viewport.
+    const position = await heading.evaluate((element) => {
+      let scrolled = 0;
+      for (let node = element.parentElement; node; node = node.parentElement) scrolled += node.scrollTop;
+      return { scrolled, top: element.getBoundingClientRect().top + scrolled, height: window.innerHeight };
+    });
+    expect(position.scrolled, 'the scroll area must have scrolled').toBeGreaterThan(0);
+    expect(position.top, 'the heading must start below the fold of the unscrolled page').toBeGreaterThan(
+      position.height,
+    );
+  });
+
   test('/settings without session redirects away (useUserGuard → /login)', async ({ page }) => {
     await page.goto('/settings');
     await page.waitForLoadState('networkidle');
