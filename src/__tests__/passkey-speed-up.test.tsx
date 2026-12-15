@@ -749,6 +749,42 @@ describe('Speed up on the transaction page (switch walletBitcoinSpeedUp)', () =>
     expect(screen.getAllByTestId('passkey-speed-up-reason')).toHaveLength(1);
   });
 
+  it('offers Speed up again only from the answer read after the review closed', async () => {
+    await renderPage();
+    await openReview();
+    let answer: (value: unknown) => void = () => undefined;
+    mockReceiveAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    // The answer of before the review may be old: no button until the new one is in.
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    await act(async () => answer(account([outRow()], [payment()])));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+  });
+
+  it('never offers Speed up on the page of a cancelling replacement or of a child, whatever wallet-api says', async () => {
+    const C = 'e'.repeat(64);
+    const cancelRow = payment({
+      txid: C,
+      replacesTxid: P,
+      replacementKind: 'cancel',
+      cancellable: false,
+      currentTxid: C,
+      speedUp: { possible: true },
+    });
+    mockReceiveAccount.mockResolvedValue(account([outRow(C)], [payment({ status: 'replaced' }), cancelRow]));
+    const cancelPage = await renderPage(C);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    cancelPage.unmount();
+
+    const childRow = payment({ txid: CHILD, parentTxid: PARENT, currentTxid: CHILD, speedUp: { possible: true } });
+    mockReceiveAccount.mockResolvedValue(account([outRow(CHILD)], [childRow]));
+    await renderPage(CHILD);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+  });
+
   it('offers no speed-up while a cancellation is on its way or done', async () => {
     const cancelling = payment({
       cancellable: false,
@@ -905,6 +941,8 @@ describe('the helpers of the review', () => {
       expect(sameSpeedUp(prepared(change) as never, shown)).toBe(false);
     }
     expect(sameSpeedUp(preparedChild() as never, shown)).toBe(false);
+    // The same figures in the other direction are another speed-up.
+    expect(sameSpeedUp({ ...prepared(), direction: 'incoming' } as never, shown)).toBe(false);
   });
 
   it('reads the lowest rate only from a refusal FeeRateTooLow with a finite number', () => {
@@ -972,6 +1010,7 @@ describe('the helpers of the review', () => {
       prepareSpeedUp: mockPrepareSpeedUp,
       cancel: mockRelease,
     };
+    const onClose = jest.fn();
     render(
       <PasskeySpeedUp
         target={{ direction: 'outgoing', txid: P }}
@@ -979,13 +1018,18 @@ describe('the helpers of the review', () => {
         t={(text) => text}
         locale="de-CH"
         online
-        onClose={jest.fn()}
+        onClose={onClose}
         onSent={jest.fn()}
         onRefused={jest.fn()}
       />,
     );
     await settle();
     await waitFor(() => expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10'));
+    // Keep releases the shown preview itself, also while the page keeps the review mounted.
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
   });
 });
 
