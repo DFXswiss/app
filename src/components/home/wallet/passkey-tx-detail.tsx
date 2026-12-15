@@ -377,8 +377,10 @@ export default function PasskeyTxDetail({
         : row.direction !== 'outgoing' && offersSpeedUp(row.speedUp)
           ? { direction: 'incoming', txid: row.txid }
           : undefined;
+  // A child of this wallet already pays for the incoming transaction: its state says enough (its outputs are spent by
+  // that child, so wallet-api's OutputAlreadySpent would read as if the amount had been sent elsewhere).
   const speedUpReason =
-    row && !row.confirmed && !speedUpOffer && !cancelling
+    row && !row.confirmed && !speedUpOffer && !cancelling && !child
       ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)
       : undefined;
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).

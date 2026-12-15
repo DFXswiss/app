@@ -1,4 +1,4 @@
-import { walletApiRefusal, type WalletBitcoinFees } from '@dfx.swiss/core';
+import type { WalletBitcoinFees } from '@dfx.swiss/core';
 import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -88,6 +88,14 @@ function submitFailure(error: unknown): SubmitFailure | undefined {
     candidate.signed
     ? (candidate as SubmitFailure)
     : undefined;
+}
+
+// The lowest rate wallet-api names in its refusal FeeRateTooLow (`min`, a multiple of 0.1 sat/vB), read from the
+// refusal itself: the wallet files take no value import of @dfx.swiss/core but ApiException (wallet-api-only rule).
+export function lowestReplacementRate(error: unknown): number | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { code, min } = error as { code?: unknown; min?: unknown };
+  return code === 'FeeRateTooLow' && typeof min === 'number' && Number.isFinite(min) ? min : undefined;
 }
 
 // The text of a refused submit: a submit failure always carries a code (its own, or wallet-api's below it).
@@ -245,9 +253,9 @@ export default function PasskeySpeedUp({
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!alive.current) return;
-      const refusal = walletApiRefusal(error);
-      if (suggested && refusal?.code === 'FeeRateTooLow' && typeof refusal.min === 'number' && refusal.min > rate) {
-        await prepare(sendableFeeRate(refusal.min), false);
+      const min = lowestReplacementRate(error);
+      if (suggested && min !== undefined && min > rate) {
+        await prepare(sendableFeeRate(min), false);
         return;
       }
       failed(error);

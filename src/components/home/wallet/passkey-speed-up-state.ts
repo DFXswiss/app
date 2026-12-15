@@ -2,6 +2,7 @@ import type { WalletBitcoinOutgoing, WalletBitcoinSpeedUpState } from '@dfx.swis
 import { FeatureFlags } from '../../../config/feature-flags';
 import {
   PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
@@ -51,6 +52,8 @@ export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
   PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PaymentSpentOnward: PASSKEY_ERROR_CANCEL_DESCENDANTS,
   ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  // An incoming row whose unconfirmed outputs are all spent or reserved by live prepared payments (wallet-api#172).
+  OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
 };
 
 type Row = Pick<WalletBitcoinOutgoing, 'replacesTxid' | 'replacementKind' | 'parentTxid'>;

@@ -1,6 +1,7 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import {
   PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
@@ -93,6 +94,7 @@ describe('the rows of a speed-up (switch walletBitcoinSpeedUp)', () => {
     expect(text('PaymentNotReplaceable')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
     expect(text('PaymentSpentOnward')).toBe(PASSKEY_ERROR_CANCEL_DESCENDANTS);
     expect(text('ParentReplaced')).toBe(PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED);
+    expect(text('OutputAlreadySpent')).toBe(PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT);
     // Nothing for a confirmed one, a cancellation on its way, an unknown reason, a property of every object.
     for (const reason of ['PaymentAlreadyConfirmed', 'ParentConfirmed', 'CancelPending', 'Brand new', 'toString']) {
       expect(text(reason)).toBeUndefined();

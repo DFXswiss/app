@@ -71,6 +71,7 @@ import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
   PASSKEY_ERROR_SPEED_UP_CONFIRMED,
   PASSKEY_ERROR_SPEED_UP_MISMATCH,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
@@ -80,6 +81,7 @@ import {
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeySpeedUp, {
+  lowestReplacementRate,
   sameSpeedUp,
   SPEED_UP_ADDITIONAL_FEE,
   SPEED_UP_AMOUNT,
@@ -848,6 +850,15 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.getByText('1 to 100 sat/vB')).toBeInTheDocument();
     reviewPage.unmount();
 
+    // Sent on by the customer (or reserved by a prepared payment): the sentence instead of the button.
+    mockReceiveAccount.mockResolvedValue(
+      account([{ ...incoming, speedUp: { possible: false, reason: 'OutputAlreadySpent' } }], []),
+    );
+    const spentPage = await renderPage(PARENT);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT);
+    spentPage.unmount();
+
     const child = payment({
       txid: CHILD,
       parentTxid: PARENT,
@@ -868,6 +879,8 @@ describe('the states of a speed-up on the transaction page', () => {
       );
       const view = await renderPage(PARENT);
       expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_TEXTS[state]);
+      // The wallet's own child spends the outputs: no sentence as if the amount had been sent elsewhere.
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
       expect(screen.getByTestId('passkey-tx-original')).toHaveTextContent('Incoming transaction');
       fireEvent.click(
         within(screen.getByTestId('passkey-tx-replacement')).getByRole('button', { name: 'Copy transaction ID' }),
@@ -892,6 +905,20 @@ describe('the helpers of the review', () => {
       expect(sameSpeedUp(prepared(change) as never, shown)).toBe(false);
     }
     expect(sameSpeedUp(preparedChild() as never, shown)).toBe(false);
+  });
+
+  it('reads the lowest rate only from a refusal FeeRateTooLow with a finite number', () => {
+    expect(lowestReplacementRate({ code: 'FeeRateTooLow', min: 2.1 })).toBe(2.1);
+    for (const error of [
+      { code: 'FeeRateTooLow', min: Infinity },
+      { code: 'FeeRateTooLow', min: '2.1' },
+      { code: 'FeeRateTooLow' },
+      { code: 'FeeRateOutOfRange', min: 2.1 },
+      null,
+      'FeeRateTooLow',
+    ]) {
+      expect(lowestReplacementRate(error)).toBeUndefined();
+    }
   });
 
   it('bounds the rate by wallet-api’s limits, the fees, or the package limits, and a replacement by its floor', () => {
