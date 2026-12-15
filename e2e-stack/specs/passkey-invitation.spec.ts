@@ -30,12 +30,12 @@
  *   (auth.service.ts of the DFX API, also when the account keeps its own referrer), so the passkey wallet created after
  *   the launch signs in to DFX on its own no more.
  *
- * Not covered here: PW-IN-007, the invitation of a password wallet (a passkey without PRF). No build of the harness can
- * run it: the wallet-api of the loc build runs without wallet-api's feature `passwordWallet`, and the DEV build (whose
- * wallet-api runs with it; the values are in wallet-api's configuration) signs its DFX login with the login text of the
- * `dev` environment
- * (`LoginAutoSigner` of `@dfx.swiss/wallet`, environment from `walletEnvForHost`), while the one DFX API of the harness
- * answers with the text of `loc`: the signer refuses it (`LoginMessageMismatchError`) and no sign-in is sent. The gap of
+ * Not covered here: PW-IN-007, the invitation of a password wallet (a passkey without PRF). A password wallet needs
+ * wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration), so such a case runs on the DEV
+ * build against wallet-api behind front-api-dev, as the other password cases do. That build signs its DFX login with
+ * the login text of the `dev` environment (`LoginAutoSigner` of `@dfx.swiss/wallet`, environment from
+ * `walletEnvForHost`), while the one DFX API of the harness (`loc`) answers with the text of `loc`: the signer refuses
+ * it (`LoginMessageMismatchError`) and no sign-in is sent. The gap of
  * the harness is DFXswiss/app#2091; until it is closed, the unit tests of the invitation and the password wallet cover it
  * (docs/test-architecture.md).
  *

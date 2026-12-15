@@ -7,9 +7,9 @@
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
  * opens the wallet as a password account. The cases run on the DEV build of the app (test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"),
- * because they need wallet-api's features `passwordWallet` and `sessionReloadSecret`, which wallet-api in DEV runs with
- * (their values are in wallet-api's configuration).
+ * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"), because
+ * they need wallet-api's features `passwordWallet` and `sessionReloadSecret` (their values are in wallet-api's
+ * configuration).
  *
  * Covered:
  * - kept: the copy lies beside the reload entry; a reload while wallet-api cannot be reached shows it read-only; once
@@ -24,7 +24,7 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the outage of front-api-dev's link to wallet-api in DEV (fixtures/wallet-api.ts). Outcomes are
+ * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts). Outcomes are
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  */
 

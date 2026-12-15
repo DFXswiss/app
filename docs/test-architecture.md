@@ -1529,10 +1529,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
   and the password wallet, with a page of the test for the guide.**
   The words the warning's button shows are checked against the wallet by the first receive address the test derives
-  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api in DEV, because a
-  password wallet needs wallet-api's feature `passwordWallet` (its values are in wallet-api's configuration). The guide
-  link opens a new tab whose address is the guide on
-  docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
+  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api behind
+  front-api-dev, because they need wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration).
+  The guide link opens a new tab whose address is the guide on docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
   the test. A green run does not prove that the guide on docs.dfx.swiss exists or what it says.
 - **`e2e-stack/specs/passkey-invitation.spec.ts`: the pending invite with a planted unknown key, a planted end of
   validity and a launched account with a referrer of its own.**
@@ -1543,10 +1542,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   set the harness builds with and checks the position it finds: `walletInvitation` off (no invite is read), on without
   `walletPendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX
   API keeps the invite and the sign-in sends its key). A green run does not prove a pending invite that ran out by
-  itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: the wallet-api of the loc build runs
-  without its feature `passwordWallet`, and the DEV build signs its DFX login with the login text of `dev`, which the
-  one DFX API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses it and no sign-in goes out. The gap is issue #2091; until it is closed, only the unit tests of the invitation and of
-  the password wallet cover it.
+  itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: a password wallet needs wallet-api's
+  feature `passwordWallet` (its value is in wallet-api's configuration), so the case would run on the DEV build against
+  wallet-api behind front-api-dev, and that build signs its DFX login with the login text of `dev`, which the one DFX
+  API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses it and no sign-in goes out. The gap is issue
+  #2091; until it is closed, only the unit tests of the invitation and of the password wallet cover it.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

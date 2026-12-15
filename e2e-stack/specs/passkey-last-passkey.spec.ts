@@ -12,9 +12,8 @@
  * - PW-LP-006 (password wallet, a passkey without PRF): the same way leads to a words sheet that asks for the
  *   password of the wallet instead of the passkey; a wrong password shows no word, the right one shows this wallet's
  *   words; the block then sends the confirmation and wallet-api revokes the passkey. It runs on the DEV build
- *   (test.json) on http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted
- *   relying parties"), because a password wallet needs wallet-api's feature `passwordWallet`, which wallet-api in DEV
- *   runs with (its values are in wallet-api's configuration).
+ *   (test.json) on http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying
+ *   parties"), because it needs wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration).
  *
  * Both cases follow the switch `lastPasskeyWarning` (the password case also `passwordWallet`) of the switch set the
  * harness builds with (fixtures/switch-positions.ts): while it is off they prove that the block sheet shows no warning,

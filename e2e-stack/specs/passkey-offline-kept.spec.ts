@@ -5,9 +5,9 @@
  * read-only, without an open session.
  *
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
- * passkey-reload.spec.ts does: a reload entry of a PRF wallet needs wallet-api's feature `sessionReloadSecret`, which
- * wallet-api in DEV runs with and the wallet-api of the loc app does not (their values are in wallet-api's configuration).
+ * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"), as
+ * passkey-reload.spec.ts does, because a reload entry of a PRF wallet needs wallet-api's feature `sessionReloadSecret`
+ * (its value is in wallet-api's configuration).
  *
  * Covered:
  * - PW-OF-004: the offline view of a kept wallet locks after 15 minutes without activity like an open wallet (the page
@@ -29,7 +29,7 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the outage of front-api-dev's link to wallet-api in DEV (fixtures/wallet-api.ts), and for
+ * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts), and for
  * PW-OF-005 a DFX session of a new EVM account in the second tab (a signature login, fixtures/auth.ts). Outcomes are
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  *
@@ -98,7 +98,7 @@ async function expectNoKeptOfflineView(page: Page): Promise<void> {
   expect(await keptDisplayCopy(page)).toBeUndefined();
 }
 
-/** Reloads while wallet-api in DEV cannot be reached and waits for the offline view of the kept wallet. */
+/** Reloads while the wallet-api behind front-api-dev cannot be reached and waits for the offline view of the kept wallet. */
 async function reloadIntoOfflineView(page: Page): Promise<void> {
   await setWalletApiReachable(false, ENV);
   await page.reload();

@@ -11,10 +11,9 @@
  *   button at the top left and with a tap on the shade beside it, and the wallet stays open;
  * - PW-EX-004: a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its first address is the
  *   receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet watch-only from the
- *   descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV behind
- *   front-api-dev (compose.yml, "The hosted relying parties"), because a password wallet needs wallet-api's feature
- *   `passwordWallet`, which wallet-api in DEV runs with (its value is in wallet-api's configuration); both wallet-apis
- *   read the same regtest chain.
+ *   descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api behind front-api-dev
+ *   (compose.yml, "The hosted relying parties"), because it needs wallet-api's feature `passwordWallet` (its value is in
+ *   wallet-api's configuration); both wallet-apis of the harness read the same regtest chain.
  *
  * Every case follows the switch `walletExit` (the password case also `passwordWallet`) of the switch set the harness
  * builds with (fixtures/switch-positions.ts): while it is off it proves that the settings offer no way to the sheet (or
@@ -177,7 +176,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     if (!exit) return expectNoExit(page);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      'the wallet-api behind front-api-dev to store the passkey',
       () => walletAccountOfCredential(credentialId, 'dev'),
       (row) => row !== undefined,
     );
@@ -195,7 +194,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     const accountKey = await shown('passkey-exit-xpub');
     const segwitKey = await shown('passkey-exit-zpub');
 
-    // The first address is the receive address of the desk and the address wallet-api in DEV registered.
+    // The first address is the receive address of the desk and the address its wallet-api registered.
     expect(firstAddress).toBe(receiveAddress);
     expect((await registeredAddresses(account!.wallet_account_id, 'dev')).bitcoin).toBe(firstAddress);
     expect(accountKey).toMatch(/^tpub/);
