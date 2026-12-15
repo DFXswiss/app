@@ -1486,12 +1486,13 @@ export const MUTATIONS = [
   ['the stop on errors', 'set -euo pipefail\n', 'set -uo pipefail\n'],
 ];
 
-// The case that catches each mutation of the job evaluate: the first case of CASES that fails on it. The proof runs
-// that case first, so a mutant costs one run of the script and not a run of every case before it: in CASES order the
-// 67 mutants took 4067 runs, 161 s in a 4-CPU work VM and 407 s on a GitHub-hosted runner, at the limit of the light
-// job. Whether a mutant is caught does not depend on the order; a mutation without an entry here, or whose case here
-// no longer catches it, still runs every case and then fails the proof with the case to name, so an entry cannot go
-// stale without the test saying so.
+// The case that catches each mutation of the job evaluate: a case of CASES that fails on it (the first one when it was
+// measured). The proof runs that case first, so a mutant costs one run of the script and not a run of every case
+// before it: in CASES order the 67 mutants took 4067 runs, 161 s in a 4-CPU work VM and 407 s on a GitHub-hosted
+// runner, at the limit of the light job. Whether a mutant is caught does not depend on the order. The test checks only
+// that the named case catches its mutant, not that it is the first: it fails when the named case no longer catches
+// the mutant (it then runs every case and names the first that fails), when an entry is missing or names an unknown
+// mutation or case, or when a mutation or case name is duplicated.
 export const CAUGHT_BY = {
   ...Object.fromEntries(HEAVY.map((file) => [`the heavy suite ${file}`, `no run of ${file} fails`])),
   'the app commit of the full-stack run': 'a full-stack run of another app commit fails',
