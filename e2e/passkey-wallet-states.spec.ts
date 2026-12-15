@@ -58,6 +58,17 @@ async function expandWallet(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Hide wallet' }).first()).toBeVisible();
 }
 
+// With the asset list, an asset row expands to the address of its network.
+async function expandAsset(page: Page, name: string): Promise<void> {
+  const toggle = page
+    .getByTestId('passkey-asset-row')
+    .filter({ hasText: name })
+    .first()
+    .getByRole('button', { name: new RegExp(`^${name}`) });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
 function region(page: Page, title: string): Locator {
   return page.getByRole('region', { name: title });
 }
@@ -283,15 +294,32 @@ test.describe('Passkey wallet home states', () => {
 
   test('shows the reused-address hint when every address is used', async ({ page }) => {
     await openWallet(page, { account: { allUsed: true } });
-    await expandWallet(page);
+    await expandAsset(page, 'Bitcoin');
     await expect(page.getByTestId('passkey-address-reuse')).toBeVisible();
     await shot(page, 'passkey-home-address-reuse.png');
+  });
+
+  test('keeps the address inside the collapsed asset row and shows it once the row is expanded', async ({ page }) => {
+    await openLoadedWallet(page);
+    const row = page.getByTestId('passkey-asset-row').filter({ hasText: 'Bitcoin' });
+    // No address section of its own, and the row starts collapsed.
+    await expect(page.getByRole('heading', { name: 'Your wallet' })).toHaveCount(0);
+    await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('passkey-asset-address')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
+
+    await expandAsset(page, 'Bitcoin');
+    await expect(row.getByTestId('passkey-asset-address')).toContainText('Bitcoin Regtest');
+    // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
+    await expect(row.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
   });
 
   test('shows the copied-address toast', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await openLoadedWallet(page);
-    await expandWallet(page);
+    await expandAsset(page, 'Bitcoin');
     await page.getByRole('button', { name: /^Copy address/ }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Address copied' })).toBeVisible();
     await shot(page, 'passkey-home-address-copied.png');
@@ -518,7 +546,11 @@ test.describe('Passkey receive and send states', () => {
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue(String(SEND_AMOUNT));
     await expect(amountFiat).toHaveText(`≈ CHF ${SEND_FIAT_VALUE}${hint}`);
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // walletFiatAmount (test.json): with a price the chip offers the display currency and the others before BTC; the
+    // way back gives the same sats.
+    for (const name of ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']) {
+      await amount.getByRole('button', { name }).click();
+    }
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue(SEND_AMOUNT_BTC);
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -1071,7 +1103,8 @@ test.describe('Passkey business history', () => {
     await openBusinessWallet(page);
     await expect(page.getByText('Unassigned bank deposit', { exact: true })).toBeVisible();
     await expect(page.getByText('Failed', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeVisible();
+    // The CoinTracking exports are in the wallet settings, not under the list.
+    await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
     await shot(page, 'passkey-business-history.png');
   });
 
@@ -1100,7 +1133,7 @@ test.describe('Passkey business history', () => {
   test('shows an empty merged history', async ({ page }) => {
     await openWithBusinessHistory(page, 'empty');
     await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
     await shot(page, 'passkey-business-history-empty.png');
   });
 
@@ -1116,20 +1149,26 @@ test.describe('Passkey business history', () => {
     await shot(page, 'passkey-business-history-error.png');
   });
 
-  test('shows the CoinTracking export while it runs', async ({ page }) => {
+  // The exports are a group of the wallet settings, shown while the home page shows the merged history.
+  test('shows the CoinTracking export in the settings while it runs', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getCoinTrackingExport = 'hold';
-    await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
-    await expect(page.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+    await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
+    await expect(settings.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
+    await expect(settings.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
     await shot(page, 'passkey-business-export-busy.png');
   });
 
-  test('shows a failed CoinTracking export', async ({ page }) => {
+  test('shows a failed CoinTracking export in the settings', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getCoinTrackingExport = 'fail';
-    await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
-    await expect(page.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
+    await expect(settings.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-export-error.png');
   });
 

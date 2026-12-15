@@ -581,6 +581,44 @@ describe('PasskeyDesk', () => {
     }));
   }
 
+  // The CoinTracking exports moved from the home page into the wallet settings: there while the merged history shows.
+  describe('CoinTracking export in the settings', () => {
+    it('offers both exports in the settings while the merged history shows, and none on the home page', async () => {
+      const getCoinTrackingExport = jest.fn().mockRejectedValue(new Error('down'));
+      withBusinessHistory(jest.fn().mockResolvedValue({ entries: [], nextCursor: null }), { getCoinTrackingExport });
+      open();
+      await renderDesk();
+      expect(await screen.findByText('No transactions yet.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).getByRole('heading', { name: 'Export' })).toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
+      await act(async () =>
+        fireEvent.click(within(settings).getByRole('button', { name: 'Export without the DFX account (CSV)' })),
+      );
+      expect(getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'withoutDfxExport' });
+      expect(within(settings).getByText('The export could not be downloaded. Try again.')).toBeInTheDocument();
+    });
+
+    it('offers no export in the settings while the Bitcoin history shows (wallet-api has the history off)', async () => {
+      const refusal = Object.assign(new Error('WalletFeatureDisabled'), {
+        statusCode: 403,
+        code: 'WalletFeatureDisabled',
+      });
+      withBusinessHistory(jest.fn().mockRejectedValue(refusal));
+      open();
+      await renderDesk();
+      expect(await screen.findByRole('button', { name: /Received Bitcoin/ })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('heading', { name: 'Export' })).not.toBeInTheDocument();
+      expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+    });
+  });
+
   describe('history grant at the DFX login', () => {
     const CREDENTIAL = `dfxh_${'C'.repeat(43)}`;
 
@@ -4990,8 +5028,8 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(mockGetBalanceHistory).not.toHaveBeenCalled();
     expect(totalButton()).toHaveTextContent(/1,200.*\.00.*CHF/);
     expect(screen.getByTestId('passkey-test-value')).toBeInTheDocument();
-    // The chart shows on the collapsed card.
-    expect(screen.getByRole('button', { name: 'Show wallet' })).toHaveAttribute('aria-expanded', 'false');
+    // The chart shows on the card; with the asset list there are no details below it to show.
+    expect(screen.queryByRole('button', { name: 'Show wallet' })).not.toBeInTheDocument();
     expect(chart()).toHaveAccessibleName('Total balance over 1W: from CHF 600.00 to CHF 1,200.00.');
     const rows = within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId('passkey-asset-row');
     expect(rows).toHaveLength(1);
@@ -4999,11 +5037,111 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(rows[0]).toHaveTextContent('Bitcoin Regtest');
     expect(rows[0]).toHaveTextContent('0.015 BTC');
     expect(rows[0]).toHaveTextContent('CHF 1,200.00');
-
-    // The details keep the addresses; the account's own asset row gives way to the asset list.
-    await click('Show wallet');
-    expect(screen.getByTitle('bcrt1qreceiveaddress2')).toBeInTheDocument();
+    // The account's own asset row gives way to the asset list, and there is no address section of its own.
     expect(screen.queryByText('0.00015 BTC')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Your wallet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Addresses' })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('bcrt1qreceiveaddress2')).not.toBeInTheDocument();
+  });
+
+  it('shows the address of an asset only inside its expanded row, with a copy button', async () => {
+    const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    try {
+      open();
+      await renderDesk();
+      const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+      const toggle = within(row).getByRole('button', { name: /^Bitcoin/ });
+      // Collapsed at first: no address, no copy button.
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(within(row).queryByTitle('bcrt1qreceiveaddress2')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Copy address Bitcoin Regtest' })).not.toBeInTheDocument();
+
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const panel = within(row).getByTestId('passkey-asset-address');
+      expect(toggle).toHaveAttribute('aria-controls', panel.id);
+      expect(within(panel).getByTitle('bcrt1qreceiveaddress2')).toHaveTextContent('bcrt1qrece…address2');
+      expect(within(panel).queryByTestId('passkey-address-reuse')).not.toBeInTheDocument();
+      await click('Copy address Bitcoin Regtest', panel);
+      expect(writeText).toHaveBeenCalledWith('bcrt1qreceiveaddress2');
+      expect(screen.getByRole('status')).toHaveTextContent('Address copied');
+
+      // Collapsed again, the address is gone.
+      await act(async () => {
+        fireEvent.click(toggle);
+      });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).not.toHaveAttribute('aria-controls');
+      expect(within(row).queryByTestId('passkey-asset-address')).not.toBeInTheDocument();
+    } finally {
+      if (previous) Object.defineProperty(navigator, 'clipboard', previous);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  it('shows the reuse hint under the Bitcoin address and the address of each family in the rows of that family', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: false } });
+    mockGetAssets.mockResolvedValue({
+      ...REGISTRY,
+      networks: [
+        ...REGISTRY.networks,
+        { id: 'BitcoinTestnet4', name: 'Bitcoin Testnet4', family: 'bitcoin', testnet: true },
+        { id: 'Ethereum', name: 'Ethereum', family: 'evm', testnet: false },
+      ],
+      assets: [
+        ...REGISTRY.assets,
+        { ...REGISTRY.assets[0], id: 'BitcoinTestnet4:BTC', network: 'BitcoinTestnet4' },
+        { ...REGISTRY.assets[0], id: 'Ethereum:ETH', network: 'Ethereum', family: 'evm', symbol: 'ETH', name: 'Ether' },
+      ],
+    });
+    mockGetPortfolio.mockImplementation((currency: string) => {
+      const answer = portfolioAnswer(currency);
+      return Promise.resolve({
+        ...answer,
+        assets: [
+          ...answer.assets,
+          { ...answer.assets[0], assetId: 'BitcoinTestnet4:BTC', balance: '0', value: 0 },
+          { ...answer.assets[0], assetId: 'Ethereum:ETH', balance: '0', value: 0 },
+        ],
+      });
+    });
+    // Every address wallet-api scans is used, so the last one is shown again with the reuse hint.
+    mockGetAccount.mockImplementation(
+      (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) =>
+        account(MAX_ADDRESSES)(body),
+    );
+    open();
+    await renderDesk();
+    await waitFor(() => expect(getOpenPasskey()).toMatchObject({ receiveAddressReused: true }));
+    const [bitcoin, testnet4, ether] = within(screen.getByRole('region', { name: 'Your assets' })).getAllByTestId(
+      'passkey-asset-row',
+    );
+    // A Bitcoin asset on another network than the wallet's own has no address of this wallet.
+    expect(testnet4).toHaveTextContent('Bitcoin Testnet4');
+    expect(within(testnet4).queryByRole('button')).not.toBeInTheDocument();
+
+    await click(/^Bitcoin/, bitcoin);
+    expect(within(bitcoin).getByTitle(`bcrt1qreceiveaddress${MAX_ADDRESSES - 1}`)).toBeInTheDocument();
+    expect(within(bitcoin).getByTestId('passkey-address-reuse')).toHaveTextContent(ADDRESS_REUSE_HINT);
+    await click(/^Ether/, ether);
+    const panel = within(ether).getByTestId('passkey-asset-address');
+    expect(within(panel).getByTitle('0x00000000000000000000000000000000000000e0')).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeInTheDocument();
+    expect(within(panel).queryByTestId('passkey-address-reuse')).not.toBeInTheDocument();
+  });
+
+  it('says why the address of a family cannot be shown, without a copy button', async () => {
+    open();
+    await renderDesk({ receiveError: 'bitcoin' });
+    const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
+    await click(/^Bitcoin/, row);
+    const panel = within(row).getByTestId('passkey-asset-address');
+    expect(panel).toHaveTextContent('Bitcoin Regtest');
+    expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
   });
 
   it('reads the chart of another period and the portfolio of another currency', async () => {
