@@ -642,16 +642,17 @@ describe('Passkey wallet dialogs', () => {
     ).not.toBeInTheDocument();
     // Address verification against a server list is gone; wallet-api checks the payment instead.
     expect(screen.queryByRole('button', { name: /Check addresses/ })).not.toBeInTheDocument();
+    // The recovery phrase and the way out of DFX (M-04, E-05) sit under Export, closed at first (owner order of
+    // 2026-12-15); there is no group Advanced any more.
+    expect(screen.queryByRole('button', { name: /Export recovery phrase/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /Export recovery phrase/ }));
-    // The way out of DFX (M-04, E-05) is no longer in the security group: it sits under Advanced, closed at first.
-    expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
     const exitButton = screen.getByRole('button', { name: /Open your wallet outside DFX/ });
     expect(exitButton).toHaveTextContent('Standard wallets and watch-only');
-    expect(exitButton.parentElement).not.toBe(
-      screen.getByRole('button', { name: /Export recovery phrase/ }).parentElement,
-    );
+    expect(exitButton.parentElement).toBe(screen.getByRole('button', { name: /Export recovery phrase/ }).parentElement);
     fireEvent.click(exitButton);
     fireEvent.click(screen.getByRole('button', { name: 'Reload data' }));
     fireEvent.click(screen.getByRole('button', { name: 'Check passkey status' }));
@@ -697,17 +698,15 @@ describe('Passkey wallet dialogs', () => {
     view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} busy />);
     expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
 
-    // With the switch walletExit off the desk passes no onExit: the row is not there at all.
-    // Advanced then has no entry and is not shown either.
+    // With the switch walletExit off the desk passes no onExit: the row is not there at all; Export keeps the phrase.
     view.rerender(<PasskeySettingsSheet {...props} onExit={undefined} />);
     expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
 
     view.rerender(<PasskeySettingsSheet {...props} busy />);
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
-    // Advanced and the danger zone, opened above, stay open while the same sheet is shown.
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'true');
+    // Export and the danger zone, opened above, stay open while the same sheet is shown.
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Block passkey' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();

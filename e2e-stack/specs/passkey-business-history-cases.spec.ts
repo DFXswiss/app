@@ -21,8 +21,11 @@
  *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
  * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.
  *
- * Every case follows the switches it depends on and never skips (followBusinessHistory of fixtures/business-history.ts),
- * as in passkey-business-history.spec.ts.
+ * Every case follows the app switch and the wallet-api features it depends on and never skips (followBusinessHistory of
+ * fixtures/business-history.ts), as in passkey-business-history.spec.ts. The DFX API's switch walletHistoryGrant is not
+ * followed: the link once, the refusal with 503 DfxLinkNotConfigured, the buy order and the password account need it on
+ * to get the grant, because the harness can neither read nor vary its position (fixtures/business-history.ts,
+ * DFXswiss/app#2107).
  *
  * Owns no route: /wallet, /wallet/tx/:txid and /wallet/buy are claimed by auth.spec.ts (registry/auth-account.ts).
  *

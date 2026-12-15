@@ -14,10 +14,12 @@
  * receipt of a send, a DFX business entry, another account's entry, a reload, a password account, a narrow screen) are
  * in passkey-business-history-cases.spec.ts.
  *
- * Every case follows the switches it depends on and never skips (followBusinessHistory of fixtures/business-history.ts):
- * the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and chainReceipts it
- * needs. While all are on it runs the function; otherwise it proves the function unreachable and ends there. The form
- * of an entry's id follows opaqueHistoryIds (openEntry).
+ * Every case follows the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and
+ * chainReceipts it needs and never skips (followBusinessHistory of fixtures/business-history.ts). While all are on it
+ * runs the function; otherwise it proves the function unreachable and ends there. The form of an entry's id follows
+ * opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link case needs it on to get
+ * the grant, because the harness can neither read nor vary its position (fixtures/business-history.ts,
+ * DFXswiss/app#2107).
  *
  * Owns no route: /wallet and /wallet/tx/:txid are claimed by auth.spec.ts (registry/auth-account.ts).
  *

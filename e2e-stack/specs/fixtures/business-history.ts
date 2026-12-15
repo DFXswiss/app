@@ -24,8 +24,14 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * app switch `walletBusinessHistory` (src/config/features/test.json, the set of the harness builds), the wallet-api
  * features `dfxHistory`, `businessReceipts`, `chainReceipts` and `opaqueHistoryIds` (src/config/environments/<env>.ts
  * of DFXswiss/wallet-api) and the DFX API's switch `walletHistoryGrant` of the history-grant routes
- * (src/config/environments/<env>.ts of DFXswiss/backend). No helper assumes a position: followBusinessHistory reads the
- * app switch from the set and the wallet-api features from GET /v1/wallet/config, and each case follows what it finds.
+ * (src/config/environments/<env>.ts of DFXswiss/backend). followBusinessHistory reads the app switch from the set and the
+ * wallet-api features from GET /v1/wallet/config, and each case follows what it finds.
+ *
+ * `walletHistoryGrant` is the exception: the cases that make the link (expectLinked, and the refusal case, which
+ * needs the grant before wallet-api refuses it) need it on and do not follow it. The harness can neither read the
+ * position the api service runs with nor run an API process with it off (as api-switch-off does for hardwareKeyLogin),
+ * so a link case run against an API with the switch off fails at POST /v1/historyGrant instead of proving the off
+ * position. The gap is tracked in DFXswiss/app#2107.
  *
  * These helpers drive the screens as a visitor does and read where the function left its outcome (wallet-api's
  * `dfx_link`, the DFX API's `history_grant`); they answer no request.
@@ -396,7 +402,8 @@ export async function historyGrantsOfAccount(userDataId: number): Promise<{ id: 
 /**
  * Waits for the link the DFX login of a buy makes: wallet-api answered `none` first, the DFX API issued the grant
  * (201), and wallet-api stored it (200 `active`); then wallet-api's link row is active and the grant at DFX is not
- * revoked. Returns the grant's id.
+ * revoked. Returns the grant's id. Needs the DFX API's switch `walletHistoryGrant` on, which it does not follow (see
+ * the module comment, DFXswiss/app#2107).
  */
 export async function expectLinked(calls: LinkCall[], walletAccountId: string): Promise<number> {
   const [saved] = await waitForCalls(calls, 'PUT', DFX_LINK);

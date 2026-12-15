@@ -226,7 +226,10 @@ switch in `src/config/features/test.json` (the set of the harness builds); the w
 `businessReceipts`, `chainReceipts` and `opaqueHistoryIds` in DFXswiss/wallet-api `src/config/environments/<env>.ts`,
 read by the cases from `GET /v1/wallet/config`; and the DFX API's switch `walletHistoryGrant` of the history-grant
 routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
-`src/config/environments/<env>.ts`, of the environment the `api` service runs. `scripts/up.sh` makes an X25519 test key pair per run (in
+`src/config/environments/<env>.ts`, of the environment the `api` service runs. The cases that make the link need
+`walletHistoryGrant` on and do not follow it: the harness can neither read its position nor run an API process with it
+off, so such a case fails at `POST /v1/historyGrant` against an API with the switch off (DFXswiss/app#2107).
+`scripts/up.sh` makes an X25519 test key pair per run (in
 `.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
 (`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
 and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). One more
