@@ -279,7 +279,16 @@ export default function PasskeyTxDetail({
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
   const amounts = view.status === 'found' ? txAmounts(view.row, view.payment) : undefined;
   const recipients = view.status === 'found' ? txRecipients(view.row, view.payment) : [];
-  const pair = view.status === 'found' ? cancelPair(view.payment, view.payments) : undefined;
+  // One shown state of the cancellation for the note and both transaction cards: a chain row of the payment in a block
+  // means the payment won (`confirmedFirst`), also while wallet-api's outbox still says the cancellation waits.
+  const lagging = view.status === 'found' && view.row.confirmed && payment?.cancellation?.state === 'pending';
+  const cancellation = payment?.cancellation
+    ? { ...payment.cancellation, state: lagging ? ('confirmedFirst' as const) : payment.cancellation.state }
+    : undefined;
+  const pair =
+    view.status === 'found'
+      ? cancelPair(view.payment, view.payments, lagging ? 'confirmedFirst' : undefined)
+      : undefined;
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
   const cancelSend = useMemo(
     () => (reviewing && open?.keys ? createWalletClient().bitcoinSend(open, open.keys) : undefined),
@@ -356,9 +365,9 @@ export default function PasskeyTxDetail({
           onCopyAddress={(value) => void copyTxid(value, 'Address copied')}
         />
       )}
-      {payment?.cancellation && (
+      {cancellation && (
         <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-cancellation">
-          {t(CANCELLATION_TEXTS[payment.cancellation.state], { amount: formatBtc(payment.cancellation.refund) })}
+          {t(CANCELLATION_TEXTS[cancellation.state], { amount: formatBtc(cancellation.refund) })}
         </p>
       )}
       {pair && (
@@ -366,7 +375,7 @@ export default function PasskeyTxDetail({
           pair={pair}
           // The note above already says how much came back once the payment is cancelled: the card does not repeat it.
           // Whether anything comes back at all is cancelPair's (no refund for confirmedFirst or failed).
-          showRefund={payment?.cancellation?.state !== 'cancelled'}
+          showRefund={cancellation?.state !== 'cancelled'}
           network={network}
           locale={locale}
           t={t}

@@ -740,13 +740,27 @@ describe('the transaction page follows wallet-api while the payment waits for a 
       // The chain view has the payment in a block (it won), the outbox still waits for the cancellation.
       mockReceiveAccount.mockResolvedValue({
         ...confirmedAccount(),
-        outgoing: [payment({ status: 'broadcast', cancellable: false, cancellation: cancellation('pending') })],
+        outgoing: [
+          payment({ status: 'broadcast', cancellable: false, cancellation: cancellation('pending') }),
+          replacement('broadcast'),
+        ],
       });
       await tick();
       expect(heading()).toHaveTextContent('Sent Bitcoin');
       expectConfirmed();
       expect(heading()).not.toHaveTextContent('Cancelling…');
       expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+      // The note and both transaction cards say the same: the payment won, the cancellation was never sent, nothing
+      // comes back.
+      const note = screen.getByTestId('passkey-cancellation');
+      expect(note).toHaveTextContent(CANCELLATION_TEXTS.confirmedFirst);
+      expect(note).not.toHaveTextContent(CANCELLATION_TEXTS.pending);
+      expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent('Confirmed');
+      expect(screen.getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Could not be sent');
+      expect(screen.queryByText(/Cancelling…/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^Unconfirmed$/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
+      expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
       // The outbox has not caught up: the page keeps reading.
       await tick();
       expect(mockReceiveAccount).toHaveBeenCalledTimes(3);
