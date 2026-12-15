@@ -35,6 +35,7 @@ import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
   retryKeptPayment,
   submitFailureCode,
 } from './passkey-submit';
@@ -106,9 +107,17 @@ function appTextOf(error: unknown): string | undefined {
   return message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(message) ? message : undefined;
 }
 
-// The SDK's rule for a kept payment: submit it again only when its outcome is unknown or wallet-api says it may retry.
+// The SDK's rule for a kept payment, as every payment page reads it (paymentFailure): submit it again only when its
+// outcome is unknown or wallet-api says it may retry.
 function canResubmit(failure: BitcoinSubmitFailure): boolean {
-  return failure.code === 'submit-unknown' || failure.refusal?.retryable === true;
+  return paymentFailure(failure).retry;
+}
+
+// The line below the headline of a kept payment ("The payment may have been sent." or "The payment was refused."): the
+// text paymentFailure chooses when it is not that headline, else none.
+function keptReason(failure: BitcoinSubmitFailure): string | undefined {
+  const { text } = paymentFailure(failure);
+  return text === PAYMENT_MAY_HAVE_BEEN_SENT || text === PAYMENT_REFUSED ? undefined : text;
 }
 
 // The imported wallets only the passkey of this session can open: revoking that passkey makes them unreadable.
@@ -1031,16 +1040,11 @@ function ImportDetail(props: {
               <p className="font-semibold">
                 {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
               </p>
-              {kept.failure.code === 'submit-unknown' ? (
-                <>
-                  {/* wallet-api's reason, when it sent one (for example another payment still being sent). */}
-                  {userMessageOf(kept.failure) && <p>{userMessageOf(kept.failure)}</p>}
-                  <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
-                </>
-              ) : (
-                // wallet-api's sentence for the user when it sent one; never the raw text of the node (as the desk).
-                userMessageOf(kept.failure) && <p>{userMessageOf(kept.failure)}</p>
-              )}
+              {/* The text of the one rule of every payment page (paymentFailure): wallet-api's reason when it sent one
+                  that holds (for example another payment still being sent; never its "Nothing was sent" after a lost
+                  answer, when the payment may have been queued), translated; never the raw text of the node. */}
+              {keptReason(kept.failure) && <p>{t(keptReason(kept.failure) as string)}</p>}
+              {kept.failure.code === 'submit-unknown' && <p>{t(PAYMENT_RESUBMIT_HINT)}</p>}
             </div>
           )}
           <p className="break-all">

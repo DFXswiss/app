@@ -19,10 +19,18 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
     };
   },
 }));
+// The catalogue of a test: a key in `marked` is translated as «key», so a case sees whether the sheet passed that
+// sentence through the translation (empty by default: every other text reads as it is).
+const mockTranslation = { marked: new Set<string>() };
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
-    translate: (_ns: string, key: string, params?: Record<string, string | number>) =>
-      Object.entries(params ?? {}).reduce((text, [name, value]) => text.replace(`{{${name}}}`, String(value)), key),
+    translate: (_ns: string, key: string, params?: Record<string, string | number>) => {
+      const text = Object.entries(params ?? {}).reduce(
+        (result, [name, value]) => result.replace(`{{${name}}}`, String(value)),
+        key,
+      );
+      return mockTranslation.marked.has(key) ? `«${text}»` : text;
+    },
   }),
 }));
 jest.mock('../components/home/wallet/wallet-client', () => ({
@@ -173,6 +181,7 @@ const configuredSeedImport = FeatureFlags.walletSeedImport;
 
 beforeEach(() => {
   FeatureFlags.walletSeedImport = true;
+  mockTranslation.marked.clear();
 });
 
 afterAll(() => {
@@ -679,7 +688,13 @@ describe('imported wallets sheet (M-03 part B)', () => {
   });
 
   it('asks for the outcome, not a second submit, after a refused confirmation that followed a lost answer', async () => {
-    const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
+    // wallet-api's sentence of the refusal says nothing was sent, which does not hold after a lost answer: the sheet
+    // never shows it while the outcome is unknown (paymentFailure, as the desk and the sell page).
+    const refused = {
+      code: 'TransactionConfirmationInvalid',
+      userMessage: 'The confirmation of this payment is not valid. Nothing was sent.',
+      retryable: false,
+    };
     // The refusal of a confirmation carries its code as well (submitFailure types only the two fields it shows).
     // wallet-api#176 outcome(): queued, or one of its three answers that nothing was ever queued.
     const notSent: Record<string, [number, string]> = {
@@ -711,6 +726,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
         fireEvent.click(screen.getByText('Confirm and send'));
       });
       expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+      expect(screen.queryByText(/Nothing was sent/)).toBeNull();
       await act(async () => {
         fireEvent.click(screen.getByText('Try again'));
       });
@@ -796,6 +812,77 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
     expect(screen.getByText('Another payment is still being sent.')).toBeTruthy();
     expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  it('never says nothing was sent for a payment kept after wallet-api asked for a confirmation following a lost answer', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown', {
+        code: 'TransactionConfirmationRequired',
+        userMessage: 'Please confirm this payment. Nothing was sent.',
+        retryable: false,
+      });
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('The payment may have been sent.')).toBeTruthy();
+    expect(screen.queryByText(/Nothing was sent/)).toBeNull();
+    expect(screen.getByText('Try again')).toBeTruthy();
+  });
+
+  // A German, French or Italian customer reads wallet-api's sentence in the catalogue's words: the sheet translates it.
+  it.each<[string, string, Record<string, unknown>]>([
+    [
+      'a payment whose outcome is unknown',
+      'submit-unknown',
+      { userMessage: 'Another payment is still being sent.', retryable: true },
+    ],
+    ['a refused payment', 'submit-refused', { userMessage: 'The network refused this payment.', retryable: false }],
+  ])("translates wallet-api's sentence of %s", async (_name, code, refusal) => {
+    mockTranslation.marked.add(refusal.userMessage as string);
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure(code, refusal);
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText(`«${refusal.userMessage as string}»`)).toBeTruthy();
+  });
+
+  it("translates wallet-api's sentence of an outcome that says nothing was sent", async () => {
+    const text = 'This payment was not sent. Nothing left your wallet.';
+    mockTranslation.marked.add(text);
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw submitFailure('submit-unknown', {
+        code: 'TransactionConfirmationInvalid',
+        userMessage: 'The confirmation of this payment is not valid. Nothing was sent.',
+        retryable: false,
+      });
+    });
+    mockOutcome.mockRejectedValueOnce(
+      Object.assign(new Error('x'), {
+        statusCode: 409,
+        code: 'PaymentNotSubmitted',
+        userMessage: text,
+        retryable: false,
+      }),
+    );
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(screen.getByText(`«${text}»`)).toBeTruthy();
   });
 
   it('offers no new submit of a refusal without retry hint, and shows no raw text of the node', async () => {

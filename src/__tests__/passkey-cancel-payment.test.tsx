@@ -383,6 +383,8 @@ describe('Cancel payment on the transaction page', () => {
     fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
     await settle();
     expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_MAY_BE_SENT);
+    // wallet-api's sentence says nothing was sent, which does not hold after a lost answer.
+    expect(screen.queryByText(/Nothing was sent/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
     await settle();
     // The lost attempt was queued: the cancellation was sent, and nothing was submitted a second time.

@@ -2718,6 +2718,8 @@ describe('SellScreen', () => {
           await Promise.resolve();
         });
         expect(screen.getByTestId('sell-kept-payment')).toHaveTextContent('The payment may have been sent.');
+        // wallet-api's sentence of the refusal ("Not valid.") is not shown while the outcome is unknown.
+        expect(screen.queryByText(/Not valid/)).not.toBeInTheDocument();
         await act(async () => {
           screen.getByRole('button', { name: 'Try again' }).click();
           await Promise.resolve();
