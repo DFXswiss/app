@@ -27,6 +27,7 @@ import {
   sendAmount,
   sendPasskeyPayment,
 } from '../components/home/wallet/passkey-payment';
+import type { WalletBitcoinPackageFee } from '@dfx.swiss/core';
 import { RECEIVE_MISMATCH, RECEIVE_PENDING } from '../components/home/wallet/passkey-bitcoin';
 import { FEE_RATE_TOO_HIGH, FEE_TOO_HIGH, PAYMENT_MISMATCH } from '../components/home/wallet/passkey-send-review';
 import {
@@ -187,9 +188,11 @@ describe('passkey payment', () => {
     // The whole balance is an unconfirmed output whose parent (200 vB) pays nothing: 705 sats for the payment's own
     // 141 vB plus 1000 sats (5 sat/vB × 200 vB) for the parent are within the fast rate; one sat more is not.
     // A sell of 20,000 sats, so the fee stays within MAX_FEE_SHARE.
-    const withParent = (fee: number, parent: number, ancestorVsize = 200) => {
+    const withParent = (fee: number, parent: number, ancestorVsize = 200, ancestorCount = 1) => {
       const sample = prepared([30000], fee, 3, 20000) as { prepare: Record<string, unknown> };
-      sample.prepare.packageFee = { fee: parent, ancestorCount: 1, ancestorVsize };
+      // The shape @dfx.swiss/core names for wallet-api's prepare (WalletBitcoinPrepare.packageFee).
+      const packageFee: WalletBitcoinPackageFee = { fee: parent, ancestorCount, ancestorVsize };
+      sample.prepare.packageFee = packageFee;
       return sample;
     };
     let sample = withParent(1705, 1000);
@@ -207,6 +210,14 @@ describe('passkey payment', () => {
     // The payment's own part above the fast rate over its vsize.
     sample = withParent(1706, 1000);
     await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // A parent that confirmed meanwhile: wallet-api reports no ancestors and nothing for them, the payment alone counts.
+    sample = withParent(705, 0, 0, 0);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).resolves.toBe('sent-cpfp');
+    sample = withParent(706, 0, 0, 0);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // A parent's part that is no whole, non-negative number of sats is no payment this device signs.
+    sample = withParent(1705, -1);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(PAYMENT_MISMATCH);
   });
 
   it('refuses a sell payment whose PSBT pays above the fast rate or whose fee is out of proportion', async () => {

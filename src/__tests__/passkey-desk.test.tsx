@@ -32,6 +32,8 @@ const mockClient = {
   deviceUnlockUntil: jest.fn(),
   forgetOnDevice: jest.fn(),
   passwordWords: jest.fn(),
+  walletSettings: jest.fn(),
+  saveWalletSettings: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -182,6 +184,7 @@ import PasskeyDesk, {
 } from '../components/home/wallet/passkey-desk';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -203,10 +206,12 @@ const onRevoked = jest.fn();
 // tests the other position switches it again. The wallet-outside-DFX cases run with the switch walletExit on; one case
 // turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
-// (walletTradePages) and the imported wallets (walletSeedImport) are on.
+// (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
+// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletExit = true;
+  FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
@@ -493,6 +498,162 @@ describe('PasskeyDesk', () => {
       if (typeof to === 'number') routerNavigate(to);
       else routerNavigate(to, options);
     });
+  });
+
+  // Live updates (switch walletLiveUpdates, passkey-live.ts): an event of wallet-api loads the wallet again in the
+  // background.
+  it('loads nothing on a live event without an open passkey', async () => {
+    await renderDesk();
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).not.toHaveBeenCalled();
+    expect(mockGetConfig).not.toHaveBeenCalled();
+  });
+
+  it('loads the account again on a live event, keeps what it shows until the answer and then shows it', async () => {
+    open();
+    await renderDesk();
+    const total = (await screen.findByRole('button', { name: /^Total balance/ })).textContent;
+    expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
+    const sent = {
+      txid: 'live1',
+      prepareId: 'prep-live1',
+      status: 'broadcast',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:00:01.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+    };
+    let answer: (value: unknown) => void = () => undefined;
+    mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const charts = mockGetBalanceHistory.mock.calls.length;
+
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    // Nothing is cleared while the answer is on its way: no spinner, the same total.
+    expect(totalButton().textContent).toBe(total);
+
+    await act(async () => {
+      answer({ ...(await account(2)({ receiveAddresses: mockReceiveAddresses })), outgoing: [sent] });
+    });
+    expect(await screen.findByTestId('passkey-outgoing')).toBeInTheDocument();
+    await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBeGreaterThan(charts));
+    expect(totalButton().textContent).toBe(total);
+  });
+
+  it('keeps what it shows and says nothing when the load of a live event fails', async () => {
+    open();
+    await renderDesk();
+    const total = (await screen.findByRole('button', { name: /^Total balance/ })).textContent;
+    mockGetAccount.mockRejectedValueOnce(Object.assign(new Error('refused'), { statusCode: 500 }));
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(totalButton().textContent).toBe(total);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('keeps total and chart while the balance chart of a live event loads, and when that read fails', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    const total = totalButton().textContent;
+    await click('Show wallet');
+    const chartBefore = screen.getByTestId('passkey-chart').getAttribute('aria-label');
+    const charts = mockGetBalanceHistory.mock.calls.length;
+    mockGetBalanceHistory.mockImplementationOnce(() => new Promise(() => undefined));
+
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBe(charts + 1));
+    // The new account answer set a new chart source: its chart is on the way, and the shown one stays.
+    expect(totalButton().textContent).toBe(total);
+    expect(screen.getByTestId('passkey-chart')).toHaveAttribute('aria-label', chartBefore);
+
+    mockGetBalanceHistory.mockRejectedValueOnce(new Error('down'));
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBe(charts + 2));
+    await act(async () => undefined);
+    expect(totalButton().textContent).toBe(total);
+    expect(screen.getByTestId('passkey-chart')).toHaveAttribute('aria-label', chartBefore);
+  });
+
+  // A live event never replaces a foreground load (the first load of a session, a reload): it waits for that load to
+  // end, so a failure of that load is still shown, and then loads once in the background.
+  it('shows the failure of the first load when a live event arrives meanwhile, then loads once in the background', async () => {
+    let failFirst: (reason: unknown) => void = () => undefined;
+    mockGetConfig
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failFirst = reject)))
+      .mockReturnValueOnce(new Promise(() => undefined));
+    open();
+    await renderDesk();
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
+
+    await act(async () => publishLiveVersion());
+    // The first load still runs: the live event waits.
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
+
+    await act(async () => failFirst({ statusCode: 502, message: 'config offline' }));
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
+    // The background load of the live event follows the failed first load.
+    expect(mockGetConfig).toHaveBeenCalledTimes(2);
+    await click('Show wallet');
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('shows the failure of a reload when a live event arrives meanwhile, then loads once in the background', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Show wallet');
+    const configs = mockGetConfig.mock.calls.length;
+
+    let failReload: (reason: unknown) => void = () => undefined;
+    mockGetConfig
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failReload = reject)))
+      .mockReturnValueOnce(new Promise(() => undefined));
+    await click('Settings');
+    await click('Reload data');
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
+    await act(async () => publishLiveVersion());
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
+
+    await act(async () => failReload({ statusCode: 502, message: 'config offline' }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog).toHaveTextContent('The wallet service cannot be reached right now.');
+    expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 2);
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('runs exactly one background load for the live events that arrived during a reload', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    const configs = mockGetConfig.mock.calls.length;
+    const accounts = mockGetAccount.mock.calls.length;
+
+    let finishReload: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishReload = resolve)));
+    await click('Settings');
+    await click('Reload data');
+    await act(async () => publishLiveVersion());
+    await act(async () => publishLiveVersion());
+    await act(async () => publishLiveVersion());
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
+
+    await act(async () => finishReload({ families: { bitcoin: true, evm: false, spark: false } }));
+    await waitFor(() => expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 2));
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    await act(async () => undefined);
+    // The reload and one background load: two config reads, two account reads.
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 2);
+    expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 2);
   });
 
   it('renders an empty stack without an open passkey', async () => {
@@ -5102,6 +5263,20 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(screen.queryByTitle('bcrt1qreceiveaddress2')).not.toBeInTheDocument();
   });
 
+  it('keeps the shown asset list when the registry read of a live event fails', async () => {
+    open();
+    await renderDesk();
+    const region = () => screen.getByRole('region', { name: 'Your assets' });
+    expect(within(region()).getAllByTestId('passkey-asset-row')).toHaveLength(1);
+    mockGetAssets.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 500 }));
+
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetAssets).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(screen.queryByText('Assets not available')).not.toBeInTheDocument();
+    expect(within(region()).getAllByTestId('passkey-asset-row')).toHaveLength(1);
+  });
+
   it('shows the address of an asset only inside its expanded row, with a copy button', async () => {
     const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     const writeText = jest.fn().mockResolvedValue(undefined);
@@ -5483,6 +5658,262 @@ describe('PasskeyDesk with the portfolio', () => {
     mockGetPortfolio.mockImplementation(() => new Promise(() => undefined));
     await renderDesk();
     expect(totalButton()).toHaveTextContent('Not available yet');
+  });
+});
+
+describe('PasskeyDesk with the display currency on wallet-api', () => {
+  const mockGetWalletSettings = jest.fn();
+  const mockSaveWalletSettings = jest.fn();
+
+  function deferred<T>() {
+    let resolve: (value: T) => void = () => undefined;
+    let reject: (reason: unknown) => void = () => undefined;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function settingsDialog(): HTMLElement {
+    return screen.getByRole('dialog', { name: 'Settings' });
+  }
+
+  beforeEach(() => {
+    FeatureFlags.walletDataCentral = true;
+    FeatureFlags.walletPortfolio = false;
+    jest.useRealTimers();
+    setOpenPasskey(undefined);
+    localStorage.clear();
+    sessionStorage.clear();
+    clearChartCache();
+    mockUseWalletApi.mockImplementation(() => ({
+      getConfig: mockGetConfig,
+      getBitcoinAccount: (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) =>
+        mockGetAccount(_blockchain, body),
+      getBitcoinFees: mockGetFees,
+      getBitcoinBalanceHistory: (...args: unknown[]) => mockGetBalanceHistory(...args),
+      getBtcPriceHistory: (...args: unknown[]) => mockGetPriceHistory(...args),
+    }));
+    // The wallet client's settings routes (GET and POST wallet/settings) with the token of the session they get.
+    mockClient.walletSettings.mockImplementation((session: OpenPasskey) => mockGetWalletSettings(session.token));
+    mockClient.saveWalletSettings.mockImplementation((_session: OpenPasskey, currency: string) =>
+      mockSaveWalletSettings({ currency }),
+    );
+    mockGetWalletSettings.mockReset();
+    mockGetWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockSaveWalletSettings.mockReset();
+    mockSaveWalletSettings.mockImplementation((request: { currency: string }) => Promise.resolve(request));
+    mockGetBalanceHistory.mockReset();
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    mockGetPriceHistory.mockReset();
+    mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetAccount.mockImplementation(
+      (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
+    );
+    mockClient.bitcoinSend.mockImplementation((session: unknown) => ({
+      receiveAccount: () =>
+        mockGetAccount(mockChains[(session as OpenPasskey).bitcoinNetwork], { receiveAddresses: mockReceiveAddresses }),
+    }));
+    mockClient.syncAddresses.mockResolvedValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    mockOwnSession = false;
+    mockIsOwnSession.mockImplementation(() => mockOwnSession);
+    mockConnect.mockResolvedValue(undefined);
+    mockInvitationPending = false;
+    mockNavigate.mockImplementation((to: string | number, options?: NavigateOptions) => {
+      if (typeof to === 'number') routerNavigate(to);
+      else routerNavigate(to, options);
+    });
+  });
+
+  it('asks no settings without an open session', async () => {
+    await renderDesk();
+    expect(mockGetWalletSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the currency wallet-api stores and ignores the choice an earlier build kept on the device', async () => {
+    localStorage.setItem('dfx.wallet.currency', 'USD');
+    mockGetWalletSettings.mockResolvedValue({ currency: 'EUR' });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    expect(mockGetWalletSettings).toHaveBeenCalledTimes(1);
+    expect(mockGetWalletSettings).toHaveBeenCalledWith('wallet-token');
+    expect(mockGetBalanceHistory).toHaveBeenLastCalledWith(
+      'BitcoinRegtest',
+      expect.objectContaining({ currency: 'eur', period: '1w' }),
+    );
+    expect(localStorage.getItem('dfx.wallet.currency')).toBe('USD');
+  });
+
+  it('shows CHF while the settings load and when wallet-api answers no currency it knows', async () => {
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await act(async () => settings.resolve({ currency: 'GBP' }));
+    expect(totalButton()).toHaveTextContent('12.00 CHF');
+  });
+
+  it('saves a new choice on wallet-api, shows its answer and writes nothing on the device', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    await click('USD', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenCalledWith({ currency: 'USD' });
+    expect(mockClient.saveWalletSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'wallet-token' }),
+      'USD',
+    );
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
+
+    // wallet-api answers the settings after the change; the desk shows what it stored.
+    mockSaveWalletSettings.mockResolvedValueOnce({ currency: 'CHF' });
+    await click('EUR', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenLastCalledWith({ currency: 'EUR' });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+
+    // An answer with a currency the app does not know keeps the choice.
+    mockSaveWalletSettings.mockResolvedValueOnce({ currency: 'GBP' });
+    await click('USD', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    await act(async () => undefined);
+    expect(totalButton()).toHaveTextContent('13.50 $');
+  });
+
+  it('keeps a choice made before the settings answered', async () => {
+    const settings = deferred<unknown>();
+    mockGetWalletSettings.mockReturnValue(settings.promise);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('USD', settingsDialog());
+    await act(async () => settings.resolve({ currency: 'EUR' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+  });
+
+  it('shows only the answer of the newest choice', async () => {
+    const first = deferred<unknown>();
+    mockSaveWalletSettings.mockReturnValueOnce(first.promise);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await click('USD', settingsDialog());
+    await act(async () => first.resolve({ currency: 'EUR' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    expect(mockSaveWalletSettings.mock.calls).toEqual([[{ currency: 'EUR' }], [{ currency: 'USD' }]]);
+  });
+
+  it('keeps choices in memory and sends none while wallet-api has walletSettings off', async () => {
+    mockGetWalletSettings.mockRejectedValue({ code: 'WalletFeatureDisabled', statusCode: 403 });
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    expect(mockSaveWalletSettings).not.toHaveBeenCalled();
+    expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
+  });
+
+  it('keeps a failed save for this tab and stops sending once wallet-api reports the feature off', async () => {
+    mockGetWalletSettings.mockRejectedValue(new Error('offline'));
+    mockSaveWalletSettings.mockRejectedValueOnce(new Error('offline'));
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    // A failed read is no report of the feature being off: the next choice is sent again.
+    mockSaveWalletSettings.mockRejectedValueOnce({ code: 'WalletFeatureDisabled' });
+    await click('USD', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+    await click('CHF', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    expect(mockSaveWalletSettings.mock.calls).toEqual([[{ currency: 'EUR' }], [{ currency: 'USD' }]]);
+    expect(localStorage.getItem('dfx.wallet.currency')).toBeNull();
+  });
+
+  it('drops a settings answer or failure of a session that is no longer open', async () => {
+    const first = deferred<unknown>();
+    const failed = deferred<unknown>();
+    mockGetWalletSettings
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(failed.promise)
+      .mockResolvedValue({ currency: 'CHF' });
+    open();
+    await renderDesk();
+    await act(async () => {
+      open(ring(), { token: 'second-token' });
+    });
+    await act(async () => {
+      open(ring(), { token: 'third-token' });
+    });
+    await act(async () => first.resolve({ currency: 'USD' }));
+    await act(async () => failed.reject({ code: 'WalletFeatureDisabled' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // The late failure of the second session does not stop the third from saving.
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenCalledWith({ currency: 'EUR' });
+  });
+
+  it('starts another account from CHF and lets no late answer of the account before change it', async () => {
+    const saving = deferred<unknown>();
+    mockGetWalletSettings.mockResolvedValueOnce({ currency: 'EUR' }).mockRejectedValueOnce(new Error('offline'));
+    mockSaveWalletSettings.mockReturnValueOnce(saving.promise);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('10.50 €'));
+    await click('Settings');
+    await click('USD', settingsDialog());
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+
+    // Account B takes over the same desk; its settings read fails.
+    await act(async () => {
+      open(ring(), { token: 'account-b' });
+    });
+    expect(mockGetWalletSettings).toHaveBeenLastCalledWith('account-b');
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    // The save of account A answers late: B still shows CHF.
+    await act(async () => saving.resolve({ currency: 'USD' }));
+    expect(totalButton()).toHaveTextContent('12.00 CHF');
+  });
+
+  it('lets a late refusal of the account before not stop the next account from saving', async () => {
+    const saving = deferred<unknown>();
+    mockSaveWalletSettings.mockReturnValueOnce(saving.promise);
+    open();
+    await renderDesk();
+    await click('Settings');
+    await click('EUR', settingsDialog());
+    await act(async () => {
+      open(ring(), { token: 'account-b' });
+    });
+    await act(async () => saving.reject({ code: 'WalletFeatureDisabled' }));
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Settings');
+    await click('USD', settingsDialog());
+    expect(mockSaveWalletSettings).toHaveBeenLastCalledWith({ currency: 'USD' });
+    await waitFor(() => expect(totalButton()).toHaveTextContent('13.50 $'));
+  });
+
+  it('drops a save answer that arrives after the desk closed', async () => {
+    const saving = deferred<unknown>();
+    mockSaveWalletSettings.mockReturnValue(saving.promise);
+    open();
+    const view = await renderDesk();
+    await click('Settings');
+    await click('USD', settingsDialog());
+    view.unmount();
+    await act(async () => saving.resolve({ currency: 'EUR' }));
+    expect(mockSaveWalletSettings).toHaveBeenCalledTimes(1);
   });
 });
 

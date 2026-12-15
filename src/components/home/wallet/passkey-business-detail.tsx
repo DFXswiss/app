@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   assetSymbol,
@@ -28,9 +29,29 @@ import {
   type BusinessHistoryClient,
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
-import { fiatKey, readWalletCurrency } from './passkey-price';
+import { useLiveVersion } from './passkey-live';
+import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { getOpenPasskey } from './passkey-session';
+import { createWalletClient } from './wallet-client';
 
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
+
+// The currency of a receipt: the display currency of the account. Switch walletDataCentral off: the choice this device
+// kept (passkey-price.ts). On: as wallet-api stores it (GET /v1/wallet/settings), read when the receipt is asked for;
+// the device keeps none then. Without a session, a failed read (403 WalletFeatureDisabled while wallet-api has
+// walletSettings off, or any other failure) or an unknown currency in the answer the receipt comes in CHF, as the desk
+// shows until that answer.
+async function receiptCurrency(): Promise<WalletCurrency> {
+  if (!FeatureFlags.walletDataCentral) return readWalletCurrency();
+  const session = getOpenPasskey();
+  if (!session) return 'CHF';
+  try {
+    const { currency } = await createWalletClient().walletSettings(session);
+    return isWalletCurrency(currency) ? currency : 'CHF';
+  } catch {
+    return 'CHF';
+  }
+}
 
 // `other`: the id is no entry of the merged history, or wallet-api has it switched off; the page shows `fallback`.
 type View =
@@ -79,12 +100,22 @@ export default function PasskeyBusinessDetail({
   const [copied, setCopied] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
 
+  // A live event of wallet-api (passkey-live.ts) reads the entry again in the background: the shown entry stays until
+  // the answer is in, and a failed read keeps it.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+
   useEffect(() => {
     const api = clientRef.current;
     if (!api) return;
+    const background = liveSeen.current !== live;
+    liveSeen.current = live;
     // A new session, entry or attempt re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    setView({ status: 'loading' });
+    // A background read keeps what is shown: the found entry, and also the fallback (`other`, the Bitcoin page), which
+    // must stay mounted so that a live event or the focus neither flashes its loading state nor drops its open review.
+    const keep = (current: View) => background && (current.status === 'found' || current.status === 'other');
+    setView((current) => (keep(current) ? current : { status: 'loading' }));
     api
       .getHistoryEntry(id)
       .then((entry) => {
@@ -93,14 +124,13 @@ export default function PasskeyBusinessDetail({
       .catch((error: unknown) => {
         if (cancelled) return;
         const refusal = businessRefusal(error);
-        setView({
-          status: refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error',
-        });
+        const status = refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error';
+        setView((current) => (keep(current) && status === 'error' ? current : { status }));
       });
     return () => {
       cancelled = true;
     };
-  }, [token, available, id, attempt]);
+  }, [token, available, id, attempt, live]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {
@@ -114,7 +144,7 @@ export default function PasskeyBusinessDetail({
     setReceiptError(undefined);
     try {
       const file = await api.getHistoryReceipt(entry.id, {
-        currency: fiatKey(readWalletCurrency()),
+        currency: fiatKey(await receiptCurrency()),
         language: receiptLanguage(language?.symbol),
       });
       saveFile(file, fileName(file, `dfx-receipt-${entry.id}.pdf`));
