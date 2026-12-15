@@ -592,6 +592,13 @@ test.describe('Passkey receive and send states', () => {
       { submit: 'confirmation-invalid' },
       'The confirmation of this payment is not valid. Nothing was sent.',
     ],
+    // The tab read the feature as off (the config answers no switch) while wallet-api has it on: no ceremony ran, and
+    // wallet-api refuses the signed submit without a confirmation with its sentence.
+    [
+      'passkey-send-confirmation-required.png',
+      { config: { families: { bitcoin: true, evm: false, spark: false } }, submit: 'confirmation-required' },
+      'Please confirm this payment. Nothing was sent.',
+    ],
   ] as const) {
     test(`shows a payment whose passkey confirmation ended as ${name}`, async ({ page }) => {
       const { cancelPasskey, ...routes } = { cancelPasskey: false, submit: 'ok' as const, ...options };
@@ -1468,6 +1475,26 @@ test.describe('Passkey cancel payment', () => {
     );
     await showCancelCard(page);
     await shot(page, 'passkey-tx-cancel-not-confirmed.png');
+  });
+
+  // The passkey confirmation of the cancellation could not start (wallet-api refused its begin): no replacement was
+  // signed or sent, and the review says so without Try again.
+  test('shows a cancellation the passkey could not confirm', async ({ page }) => {
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()] },
+      cancel: 'ok',
+      submit: 'ok',
+      confirmBegin: { statusCode: 503, code: 'ChallengeLockBusy', message: 'ChallengeLockBusy' },
+    });
+    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByText('New network fee', { exact: true })).toBeVisible();
+    await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment').getByRole('alert')).toHaveText(
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+    );
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-confirmation-failed.png');
   });
 
   test('shows a cancellation whose submit wallet-api refused', async ({ page }) => {

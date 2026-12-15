@@ -726,6 +726,42 @@ describe('imported wallets sheet (M-03 part B)', () => {
     }
   });
 
+  // The passkey gate of the payment (wallet-api transactionPasskeyConfirmation) stopped it after the review: nothing was
+  // signed, and the sheet shows the gate's own sentence, not the general error.
+  it.each([
+    'Not confirmed with your passkey. Nothing was sent.',
+    'Your passkey could not confirm this. Nothing was sent. Please try again.',
+    'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
+  ])('shows "%s" when the passkey gate stops the payment', async (text) => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw new Error(text);
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
+    expect(screen.queryByText('Try again')).toBeNull();
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it('shows the general error for a message no wallet module throws', async () => {
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw new Error('internal detail');
+    });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    expect(screen.getByText('Something went wrong. Please try again.')).toBeTruthy();
+    expect(screen.queryByText('internal detail')).toBeNull();
+  });
+
   it('shows a final refusal with wallet-api words and offers only to drop it', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);

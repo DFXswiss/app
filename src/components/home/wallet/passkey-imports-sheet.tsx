@@ -19,6 +19,7 @@ import {
   passkeyPasswordError,
   PasskeyPasswordUsername,
 } from './passkey-password';
+import { PASSKEY_APP_ERROR_TEXTS } from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
@@ -96,6 +97,13 @@ function userMessageOf(error: unknown): string | undefined {
   const refusal = (error as { refusal?: { userMessage?: unknown } })?.refusal?.userMessage;
   const message = typeof own === 'string' ? own : refusal;
   return typeof message === 'string' && message.trim() !== '' ? message : undefined;
+}
+
+// A text the wallet modules throw as `new Error(text)` themselves (PASSKEY_APP_ERROR_TEXTS), for example the passkey
+// gate's sentences when the confirmation of a payment was cancelled or failed: nothing was sent, and the text says so.
+function appTextOf(error: unknown): string | undefined {
+  const message = error instanceof Error ? error.message : undefined;
+  return message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(message) ? message : undefined;
 }
 
 // The SDK's rule for a kept payment: submit it again only when its outcome is unknown or wallet-api says it may retry.
@@ -196,8 +204,9 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     if (!mounted.current) return;
     const code = codeOf(caught);
     const mapped = MESSAGES[code ?? ''];
-    // A refusal without its own text here shows wallet-api's sentence for the user; anything else the general error.
-    const text = mapped ?? userMessageOf(caught) ?? 'Something went wrong. Please try again.';
+    // A refusal without its own text here shows wallet-api's sentence for the user, a text of the wallet modules itself;
+    // anything else the general error.
+    const text = mapped ?? userMessageOf(caught) ?? appTextOf(caught) ?? 'Something went wrong. Please try again.';
     setError(t(text, { count: MAX_IMPORTED_WALLETS }));
   };
 

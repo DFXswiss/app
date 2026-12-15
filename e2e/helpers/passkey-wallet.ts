@@ -421,8 +421,18 @@ export interface DeskRouteOptions {
   prepare?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
-  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired' | 'confirmation-invalid';
+  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
+  submit?:
+    | 'ok'
+    | 'already'
+    | 'refused'
+    | 'hold'
+    | 'other-txid'
+    | 'retryable'
+    | 'expired'
+    | 'confirmation-invalid'
+    | 'confirmation-required';
   // How `POST prepare/:prepareId/confirm/begin` answers (the passkey confirmation of every transaction, wallet-api's
   // transactionPasskeyConfirmation, on in BITCOIN_ONLY): by default the challenge of the prepared payment, which the desk
   // authenticator confirms; otherwise this refusal of wallet-api (status in `statusCode`).
@@ -597,6 +607,16 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         };
         const userMessage = 'The confirmation of this payment is not valid. Nothing was sent.';
         return fulfillJson(route, { ...body, userMessage, retryable: false }, 400);
+      }
+      // A signed submit without a confirmation while wallet-api has the feature on (the tab read it as off).
+      if (options.submit === 'confirmation-required') {
+        const body = {
+          statusCode: 403,
+          code: 'TransactionConfirmationRequired',
+          message: 'TransactionConfirmationRequired',
+        };
+        const userMessage = 'Please confirm this payment. Nothing was sent.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 403);
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
