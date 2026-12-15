@@ -7,6 +7,7 @@ import {
   BUSINESS_STATES,
   BUSINESS_TITLES,
   businessFailed,
+  businessExplorerTxUrl,
   businessPending,
   businessRefusal,
   dfxStatusTexts,
@@ -23,6 +24,7 @@ import {
   returnedText,
   saveFile,
   signedAmount,
+  type BusinessChainTransaction,
   type BusinessDetail,
   type BusinessHistoryClient,
 } from './passkey-business';
@@ -70,8 +72,9 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 // Without the merged history (switch off here or in wallet-api, or no client yet) it shows `fallback`, and so it does
 // for an id the history does not hold (HistoryEntryNotFound): an old link may carry a Bitcoin txid, which is never a
 // history id (a chain transaction there is `c-<network>-<txid>`). The Bitcoin page then finds the payment, or says that
-// the wallet does not know the id. A payment of Outgoing payments never reaches this page: its hand-off opens the
-// Bitcoin page directly (ConnectPasskey), also when the history resolves its opaque id. No id is parsed or stored.
+// the wallet does not know the id. A payment of Outgoing payments never reaches this page, also not from its pending
+// history row: its hand-off opens the Bitcoin page directly (ConnectPasskey), the only place of Cancel payment, also
+// when the history resolves its opaque id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
   onBack,
@@ -205,6 +208,31 @@ export default function PasskeyBusinessDetail({
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
+// The block-explorer link of a chain transaction, as on the Bitcoin transaction page (passkey-tx-detail.tsx), also while
+// it is not confirmed; none for a chain without a public explorer (businessExplorerTxUrl).
+function ChainExplorerLink({
+  chain,
+  button,
+  t,
+}: {
+  chain: BusinessChainTransaction;
+  button: string;
+  t: Translate;
+}): JSX.Element | null {
+  const explorer = businessExplorerTxUrl(chain.networkId, chain.txId);
+  if (!explorer) return null;
+  return (
+    <a
+      href={explorer}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${button} mt-2 flex w-full items-center justify-center border border-dfxGray-500`}
+    >
+      {t('View in block explorer')}
+    </a>
+  );
+}
+
 function EntryFacts({
   entry,
   locale,
@@ -335,6 +363,7 @@ function EntryFacts({
                     ⧉
                   </button>
                 </div>
+                <ChainExplorerLink chain={chain} button={button} t={t} />
               </li>
             ))}
           </ul>

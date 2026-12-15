@@ -7,7 +7,7 @@ import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyAssetList from './passkey-asset-list';
+import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
   answeredReceiveIndex,
@@ -35,7 +35,7 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import PasskeyOutgoing from './passkey-outgoing';
+import PasskeyOutgoing, { outgoingOfHistoryRow } from './passkey-outgoing';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -98,6 +98,7 @@ import {
 } from './passkey-session';
 import { PasskeyPasswordSheet, passkeyPasswordError } from './passkey-password';
 import PasskeySettingsSheet from './passkey-settings-sheet';
+import { spendableSats } from './passkey-spendable';
 import {
   PasskeyReceivePanel,
   PasskeySendPanel,
@@ -113,7 +114,7 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { linkDfxAccountAtLogin } from './passkey-business';
+import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
@@ -1297,19 +1298,19 @@ export default function PasskeyDesk({
     bitcoin: t(bitcoinLabel(network)),
     spark: t('Lightning (Spark)'),
   };
-  const sessionKeys = expanded && canUseKeys(open) ? open.keys : undefined;
+  const sessionKeys = canUseKeys(open) ? open.keys : undefined;
+  const readAddress = (keys: KeyRing, family: ReceiveFamily): ShownReceive => {
+    const label = receiveLabel[family];
+    try {
+      if (receiveError === family) throw new Error();
+      return { family, label, address: receiveAddress(keys, family, open.receiveIndex) };
+    } catch (caught) {
+      return { family, label, error: t(passkeyMessage(caught)) };
+    }
+  };
+  // The details of the account's own rows list every address; the asset list shows each in the rows of its family.
   const receiveRows: ShownReceive[] =
-    sessionKeys === undefined
-      ? []
-      : shownFamilies.map((family): ShownReceive => {
-          const label = receiveLabel[family];
-          try {
-            if (receiveError === family) throw new Error();
-            return { family, label, address: receiveAddress(sessionKeys, family, open.receiveIndex) };
-          } catch (caught) {
-            return { family, label, error: t(passkeyMessage(caught)) };
-          }
-        });
+    expanded && sessionKeys !== undefined ? shownFamilies.map((family) => readAddress(sessionKeys, family)) : [];
   // The total is the fiat value of the last wallet-api balance point for the shown currency and
   // period; wallet-api marks a test network's value. The state of an older key is not shown.
   const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
@@ -1352,6 +1353,16 @@ export default function PasskeyDesk({
         {t(ADDRESS_REUSE_HINT)}
       </p>
     ) : null;
+  // Each asset row of a family the wallet offers expands to that family's receive address (a Bitcoin row only on the
+  // wallet's own Bitcoin network); there is no address section of its own beside the asset list.
+  const assetAddresses: AssetAddresses | undefined = sessionKeys && {
+    offers: (assetNetwork, family) =>
+      (shownFamilies as string[]).includes(family) &&
+      (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network)),
+    read: (family) => readAddress(sessionKeys, family as ReceiveFamily),
+    note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
+    onCopy: (address) => void copyAddress(address),
+  };
   const toastView = toast && (
     <div
       role="status"
@@ -1475,7 +1486,7 @@ export default function PasskeyDesk({
           sellDisabled={busy || submissionPending}
           sellBusy={dfxPending}
           network={network}
-          availableSats={account ? String(account.balance.total) : undefined}
+          availableSats={account ? String(spendableSats(account)) : undefined}
           dfxUnreachable={noteKind === 'dfx'}
           fiat={
             FeatureFlags.walletFiatValues
@@ -1497,9 +1508,13 @@ export default function PasskeyDesk({
   }
 
   // Offline (the browser, or wallet-api on the last load): the last synced state of this session, read-only, on every
-  // wallet page. A payment in flight keeps its page. Without a synced state the desk shows as before.
+  // wallet page. A payment in flight keeps its page, and so does a send page that shows the outcome of a payment of
+  // this session: after a submission without an answer it is the only place that says the payment may have been sent
+  // and submits the same signed payment again (Try again); the reload after that submission fails while wallet-api is
+  // away. Without a synced state the desk shows as before.
+  const sendOutcomeShown = (page === 'send' || page === 'send-address') && sendProgress !== undefined;
   const offlineDisplay =
-    FeatureFlags.walletOfflineView && (!online || unreachable) && !submissionPending && !tradeBusy
+    FeatureFlags.walletOfflineView && (!online || unreachable) && !submissionPending && !tradeBusy && !sendOutcomeShown
       ? shownDisplay?.token === open.token && shownDisplay.display
       : undefined;
   if (offlineDisplay) {
@@ -1550,6 +1565,27 @@ export default function PasskeyDesk({
     );
   }
 
+  // A payment of this wallet that wallet-api still sends opens its Bitcoin transaction page by its page id: sending
+  // status and, while wallet-api allows it, Cancel payment. The hand-off keeps the merged history's page away from it.
+  const openPayment = (id: string) => navigate(walletTxPath(id), { state: { payment: true } });
+  // A row of the history that is a payment of Outgoing payments (a row of the Bitcoin history, or a pending entry of
+  // the merged history) opens that payment's Bitcoin page like its row there; every other row opens its own page.
+  const openHistoryRow = (id: string, entry?: BusinessEntry) => {
+    const payment =
+      entry === undefined || businessPending(entry.state)
+        ? outgoingOfHistoryRow(
+            account?.unresolvedPayment ?? undefined,
+            account?.outgoing ?? [],
+            (row) => txPageId(row, opaqueIds),
+            id,
+            entry?.chainTxIds?.map((chain) => chain.txId),
+          )
+        : undefined;
+    const page = payment ? txPageId(payment, opaqueIds) : undefined;
+    if (page) openPayment(page);
+    else navigate(walletTxPath(id));
+  };
+
   return (
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
       <PasskeyWalletCard
@@ -1581,6 +1617,8 @@ export default function PasskeyDesk({
         }
         expanded={expanded}
         onExpandedChange={setExpanded}
+        // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
+        collapsible={!assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
@@ -1595,13 +1633,14 @@ export default function PasskeyDesk({
           rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
           failed={shownPortfolio?.failed || registry?.failed}
           currency={currentSymbol}
+          addresses={assetAddresses}
         />
       )}
-      {expanded && (
+      {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-            {(assetListShown ? undefined : shownAssets)?.map((asset, index) => {
+            {shownAssets?.map((asset, index) => {
               const fiat = asset[fiatKey(currentSymbol)];
               return (
                 <div
@@ -1676,19 +1715,18 @@ export default function PasskeyDesk({
           outgoing={account.outgoing ?? []}
           pageId={(row) => txPageId(row, opaqueIds)}
           // The payment's Bitcoin page (sending status, Cancel payment), never the merged history's entry of its id.
-          onOpen={(id) => navigate(walletTxPath(id), { state: { payment: true } })}
-          onCancel={(id) => navigate(walletTxPath(id), { state: { cancel: true } })}
+          onOpen={openPayment}
         />
       ) : null}
       <PasskeyBusinessHistory
-        onOpen={(id) => navigate(walletTxPath(id))}
+        onOpen={openHistoryRow}
         reload={historyReload}
         onShown={setHistoryShown}
         fallback={
           <PasskeyWalletHistory
             history={shownHistory}
             pageId={(tx) => txPageId(tx, opaqueIds)}
-            onOpen={(id) => navigate(walletTxPath(id))}
+            onOpen={(id) => openHistoryRow(id)}
           />
         }
       />
@@ -1707,6 +1745,10 @@ export default function PasskeyDesk({
             if (canUseKeys(open)) openSheet('words');
           }}
           onImports={() => openSheet('imports')}
+          // The CoinTracking exports belong to the merged history: only while the home page shows it for this session.
+          exportClient={
+            historyShown?.list === 'merged' && historyShown.token === open.token ? businessClient : undefined
+          }
           // The switch walletExit decides whether the row exists at all; off, the sheet cannot open.
           onExit={
             FeatureFlags.walletExit
@@ -1782,6 +1824,7 @@ export default function PasskeyDesk({
           busy={busy}
           returnFocus={sheetOrigin.current}
           askPassword={open.password !== undefined}
+          accountId={open.accountId}
           onReveal={(password) => void showWords(password)}
           onClose={requestCloseSheet}
           onDone={closeSheet}
@@ -1809,6 +1852,7 @@ export default function PasskeyDesk({
       {sheet === 'password' && (
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
+          accountId={open.accountId}
           onChange={async (currentPassword, newPassword) => {
             const client = createWalletClient();
             await client.changePassword(open, currentPassword, newPassword);

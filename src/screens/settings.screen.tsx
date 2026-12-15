@@ -141,8 +141,12 @@ export default function SettingsScreen(): JSX.Element {
   const { bankAccounts, updateAccount, isLoading: isLoadingBankAccounts } = useBankAccountContext();
   const { isEmbedded } = useAppHandlingContext();
 
+  // The anchor scroll waits until every section that loads on its own has its final height: the bank accounts
+  // above the anchor and the Emails section below it. A section that grows after the scroll moves the anchor, or,
+  // at the end of a short page, leaves the scroll short of the place it can reach.
+  const [isMailsLoaded, setIsMailsLoaded] = useState(!FeatureFlags.optionalMails);
   const verificationCallRef = useRef<HTMLHeadingElement>(null);
-  useAnchor('call', verificationCallRef, !isUserLoading);
+  useAnchor('call', verificationCallRef, !isUserLoading && !isLoadingBankAccounts && isMailsLoaded);
 
   const [overlayData, setOverlayData] = useState<UserAddress | BankAccount>();
   const [overlayType, setOverlayType] = useState<OverlayType>(OverlayType.NONE);
@@ -441,7 +445,7 @@ export default function SettingsScreen(): JSX.Element {
             )}
 
           {/* off: no section and no request to /v1/mailPreference */}
-          {FeatureFlags.optionalMails && <OptionalMailsSetting />}
+          {FeatureFlags.optionalMails && <OptionalMailsSetting onLoaded={() => setIsMailsLoaded(true)} />}
 
           <StyledVerticalStack full gap={2}>
             <button
