@@ -1,5 +1,6 @@
-const mockCopy = jest.fn();
-let mockIsCopying = false;
+// The browser's clipboard: the passkey wallet writes to it and says whether that worked (passkey-copy.ts).
+const mockWriteText = jest.fn(async (_text: string) => undefined);
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mockWriteText } });
 const mockShownQr: string[] = [];
 // Texts a test wants to see in another language; every other text passes through.
 const mockTranslations = new Map<string, string>();
@@ -10,9 +11,6 @@ jest.mock('../contexts/settings.context', () => ({
       mockTranslations.get(text) ??
       text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
-}));
-jest.mock('../hooks/clipboard.hook', () => ({
-  useClipboard: () => ({ copy: mockCopy, isCopying: mockIsCopying }),
 }));
 jest.mock('@dfx.swiss/react-components', () => ({
   CopyButton: ({ onCopy }: { onCopy: () => void }) => (
@@ -143,13 +141,12 @@ describe('PasskeyReceivePanel', () => {
   const previousShare = Object.getOwnPropertyDescriptor(navigator, 'share');
 
   afterEach(() => {
-    mockCopy.mockClear();
-    mockIsCopying = false;
+    mockWriteText.mockClear();
     if (previousShare) Object.defineProperty(navigator, 'share', previousShare);
     else Reflect.deleteProperty(navigator, 'share');
   });
 
-  it('opens the only family immediately, groups the full address and lets the user copy it', () => {
+  it('opens the only family immediately, groups the full address and lets the user copy it', async () => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
     const address = 'bcrt1qreceive123';
     const onBuy = jest.fn();
@@ -181,11 +178,10 @@ describe('PasskeyReceivePanel', () => {
     const bank = screen.getByRole('button', { name: 'Bank purchase' });
     expect(bank.querySelectorAll('svg')).toHaveLength(1);
     expect(bank.querySelector('path')).toHaveAttribute('d', 'M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18');
-    fireEvent.click(copy);
-    expect(mockCopy).toHaveBeenCalledWith(address);
+    await act(async () => fireEvent.click(copy));
+    expect(mockWriteText).toHaveBeenCalledWith(address);
     fireEvent.click(bank);
     expect(onBuy).toHaveBeenCalledTimes(1);
-    mockIsCopying = true;
     view.rerender(
       <PasskeyReceivePanel
         families={['bitcoin']}
@@ -197,6 +193,7 @@ describe('PasskeyReceivePanel', () => {
       />,
     );
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-receive-copy-status')).toHaveTextContent('Address copied');
     expect(screen.getByRole('button', { name: 'Bank purchase' })).toBeDisabled();
   });
 
@@ -239,7 +236,7 @@ describe('PasskeyReceivePanel', () => {
     expect(readReceive).toHaveBeenCalledTimes(2);
   });
 
-  it('never paints the previous address when the receive index changes', () => {
+  it('never paints the previous address when the receive index changes', async () => {
     let index = 0;
     const addresses = ['bcrt1qpreviousindex', 'bcrt1qcurrentindex'];
     const readReceive = jest.fn(() => addresses[index]);
@@ -269,8 +266,8 @@ describe('PasskeyReceivePanel', () => {
     expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute('aria-label', addresses[1]);
     expect(screen.getByTestId('qr')).toHaveTextContent(addresses[1]);
     expect(screen.queryByText(addresses[0])).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(mockCopy).toHaveBeenCalledWith(addresses[1]);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
+    expect(mockWriteText).toHaveBeenCalledWith(addresses[1]);
   });
 
   it('keeps Bank purchase visible and disabled while no family is loaded', () => {
@@ -2368,9 +2365,8 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByTestId('passkey-send-txid')).toHaveTextContent('ababababab…abababab');
     expect(screen.queryByText(txid)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save address to address book' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' }));
-    expect(mockCopy).toHaveBeenCalledWith(txid);
-    mockIsCopying = true;
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy transaction ID' })));
+    expect(mockWriteText).toHaveBeenCalledWith(txid);
     view.rerender(
       <PasskeySendPanel
         loadFees={async () => FEES}
@@ -2380,8 +2376,7 @@ describe('PasskeySendPanel', () => {
         progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid, alreadySubmitted: true } }}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
-    mockIsCopying = false;
+    expect(screen.getByTestId('passkey-send-copy-status')).toHaveTextContent('Transaction ID copied');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onDone).toHaveBeenCalledTimes(1);
   });
@@ -2405,28 +2400,24 @@ describe('PasskeySendPanel', () => {
     expect(copy).toHaveClass('h-9', 'w-9');
     expect(copy.closest('dl')).toHaveClass('overflow-hidden', 'rounded-[16px]', 'bg-dfxGray-300');
     expect(copy.closest('dl')?.parentElement).toHaveClass('passkey-send-done-content', 'grid-cols-1');
-    const statusSaysCopied = (status: HTMLElement): boolean => status.textContent === 'Copied';
+    const statusSaysCopied = (status: HTMLElement): boolean => status.textContent === 'Transaction ID copied';
     expect(screen.queryAllByRole('status').filter(statusSaysCopied)).toHaveLength(0);
-    fireEvent.click(copy);
-    expect(mockCopy).toHaveBeenCalledWith(txid);
-    mockIsCopying = true;
-    try {
-      view.rerender(
-        <PasskeySendPanel
-          loadFees={async () => FEES}
-          send={jest.fn()}
-          onDone={jest.fn()}
-          network="regtest"
-          progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid } }}
-        />,
-      );
-      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
-      const copied = screen.getAllByRole('status').filter(statusSaysCopied);
-      expect(copied).toHaveLength(1);
-      expect(copied[0]).toHaveClass('sr-only');
-    } finally {
-      mockIsCopying = false;
-    }
+    await act(async () => fireEvent.click(copy));
+    expect(mockWriteText).toHaveBeenCalledWith(txid);
+    view.rerender(
+      <PasskeySendPanel
+        loadFees={async () => FEES}
+        send={jest.fn()}
+        onDone={jest.fn()}
+        network="regtest"
+        progress={{ status: 'done', input: INPUT, review: REVIEW, result: { txid } }}
+      />,
+    );
+    // Visible and announced: one status line under the facts, not only a hidden one.
+    const copied = screen.getAllByRole('status').filter(statusSaysCopied);
+    expect(copied).toHaveLength(1);
+    expect(copied[0]).not.toHaveClass('sr-only');
+    expect(screen.getByRole('button', { name: 'Copy transaction ID' })).toBeInTheDocument();
   });
 
   it.each([

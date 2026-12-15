@@ -2,7 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { useClipboard } from '../../../hooks/clipboard.hook';
+import { ADDRESS_COPIED, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import {
@@ -740,7 +740,7 @@ export function PasskeyReceivePanel({
   dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { copy, isCopying } = useClipboard();
+  const { copy, feedback: copied } = useCopyFeedback();
   const [family, setFamily] = useState<ReceiveFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
@@ -844,7 +844,11 @@ export function PasskeyReceivePanel({
           data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
         >
           {address !== undefined ? (
-            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+            <button
+              type="button"
+              onClick={() => void copy(address, ADDRESS_COPIED)}
+              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            >
               <svg
                 viewBox="0 0 24 24"
                 className={TILE_ICON}
@@ -857,7 +861,7 @@ export function PasskeyReceivePanel({
               >
                 <path d="M9 9h10v10H9zM5 15V5h10" />
               </svg>
-              {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+              {translate('screens/home', copied?.ok ? 'Copied' : 'Copy')}
             </button>
           ) : null}
           {address !== undefined && typeof share === 'function' ? (
@@ -891,8 +895,40 @@ export function PasskeyReceivePanel({
             {translate('screens/home', 'Bank purchase')}
           </button>
         </div>
+        <CopyStatus
+          feedback={copied}
+          text={(key) => translate('screens/home', key)}
+          testId="passkey-receive-copy-status"
+        />
       </div>
     </div>
+  );
+}
+
+// The line under a copy control that says what was copied, or that the clipboard refused it (useCopyFeedback). It is
+// always in the page, so a screen reader announces each new text (role status), and it keeps its height while empty,
+// so the page does not jump.
+export function CopyStatus({
+  feedback,
+  text,
+  testId,
+  className = '',
+}: {
+  feedback: CopyFeedback | undefined;
+  text: (key: string) => string;
+  testId: string;
+  className?: string;
+}): JSX.Element {
+  return (
+    <p
+      role="status"
+      data-testid={testId}
+      className={`min-h-[1.25rem] text-center text-sm leading-[1.43] ${
+        feedback?.ok === false ? 'text-dfxRed-100' : 'text-dfxBlue-800'
+      } ${className}`}
+    >
+      {feedback ? text(feedback.text) : ''}
+    </p>
   );
 }
 
@@ -1511,7 +1547,7 @@ export function PasskeySendPanel({
   fiat?: SendFiat;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
-  const { copy, isCopying } = useClipboard();
+  const { copy, feedback: copied } = useCopyFeedback();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   // The reason of a refused submit is a text of the code table, translated like the rest of the notice.
   const translatedRefusal = (failure: unknown): string | undefined => {
@@ -2118,8 +2154,8 @@ export function PasskeySendPanel({
                     </span>
                     <button
                       type="button"
-                      aria-label={t(isCopying ? 'Copied' : 'Copy transaction ID')}
-                      onClick={() => copy(result.txid)}
+                      aria-label={t('Copy transaction ID')}
+                      onClick={() => void copy(result.txid, TXID_COPIED)}
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
                     >
                       <svg
@@ -2131,15 +2167,12 @@ export function PasskeySendPanel({
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
+                        data-testid={copied?.ok ? 'passkey-send-copied-icon' : undefined}
                       >
-                        <path d="M9 9h10v10H9zM5 15V5h10" />
+                        {/* A check while the copy is confirmed, the copy mark otherwise. */}
+                        <path d={copied?.ok ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
                       </svg>
                     </button>
-                    {isCopying ? (
-                      <span className="sr-only" role="status">
-                        {t('Copied')}
-                      </span>
-                    ) : null}
                   </span>,
                 ],
               ] as [string, JSX.Element][]
@@ -2153,6 +2186,7 @@ export function PasskeySendPanel({
               </div>
             ))}
           </dl>
+          <CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />
         </div>
         <div className={`passkey-send-done-actions ${actions}`}>
           <button type="button" className={primary} onClick={onDone}>
