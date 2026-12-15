@@ -159,7 +159,8 @@ describe('the fiat value helpers', () => {
     ['a point without decimals', { amount: '11.', fee: '0.10' }, { amount: 15000, fee: 141 }],
     ['a point without units', { amount: '10.88', fee: '.10' }, { amount: 15000, fee: 141 }],
     ['a leading zero', { amount: '010.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
-    ['14 digits before the point', { amount: '10000000000000.00', fee: '0.00' }, { amount: 15000, fee: 0 }],
+    // 14 digits can lose the cent in Number: 99999999999999.01 would show 99,999,999,999,999.02.
+    ['14 digits before the point', { amount: '99999999999999.01', fee: '0.00' }, { amount: 15000, fee: 0 }],
     // The probes of the review of #2028: each pair fits the sats within the bound, but shows a pair of 2 decimals that
     // the bound drops (CHF 0.00 | CHF 0.02 for 100 / 141 sats; a fee of 0.11 for 141 sats at CHF 10.88 per 15 000).
     ['the probe 0.0049 / 0.0189', { amount: '0.0049', fee: '0.0189' }, { amount: 100, fee: 141 }],

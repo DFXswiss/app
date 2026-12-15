@@ -89,8 +89,8 @@ function boundToSats(
 // units a bigint without leading zeros, the cents always 2 digits): no sign, no exponent, no hexadecimal, no blank,
 // exactly 2 decimals, and at most 13 digits before the point. The display rounds to 2 decimals (formatFiatValue), so
 // only 2 decimals show what the bound checked; and up to 13 digits the number the display reads (`Number`) lies within
-// 2^-10 of the decimal, so it rounds back to the same cent. A 14th digit can lose the cent (900000000000000.49 shows
-// ...000.50). Anything else is dropped.
+// 2^-10 of the decimal, so it rounds back to the same cent. A 14th digit can lose the cent (99999999999999.01 shows
+// 99,999,999,999,999.02). Anything else is dropped.
 const PLAIN_DECIMAL = /^(0|[1-9]\d{0,12})\.\d{2}$/;
 
 function isPlainDecimal(value: unknown): value is string {
