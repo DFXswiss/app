@@ -148,14 +148,29 @@ async function openPageAndConnectB(): Promise<void> {
   await connectB();
 }
 
-// what the sign-in of B sent next to its credentials, whichever way it went to the API
-function sentByB(): { wallet?: string; refcode?: string; recommendationCode?: string; inviteKey?: string } {
-  const plain = mockAuthenticate.mock.calls.find(([address]) => address === B_ADDRESS);
-  const withChallenge = mockAuthenticateWithChallenge.mock.calls.find(([address]) => address === B_ADDRESS);
+// what the sign-in of B sent next to its credentials, whichever way it went to the API (`attempt` 1 is a retry)
+function sentByB(attempt = 0): { wallet?: string; refcode?: string; recommendationCode?: string; inviteKey?: string } {
+  const plain = mockAuthenticate.mock.calls.filter(([address]) => address === B_ADDRESS)[attempt];
+  const withChallenge = mockAuthenticateWithChallenge.mock.calls.filter(([address]) => address === B_ADDRESS)[attempt];
   const call = plain ?? withChallenge;
   if (!call) throw new Error('B did not sign in');
   const sent = { wallet: call[4], refcode: call[5], recommendationCode: call[7] };
   return plain ? sent : { ...sent, inviteKey: call[10] };
+}
+
+// B's first sign-in fails after ConnectBase logged A out (a refused signature or an API error); the retry signs B in
+function refuseFirstSignIn(): void {
+  let refused = false;
+  const signIn = async () => {
+    if (!refused) {
+      refused = true;
+      throw new Error('signature refused');
+    }
+    mockAuthStore.set({ session: { account: 2, address: B_ADDRESS }, isLoggedIn: true });
+    return 'session-b';
+  };
+  mockAuthenticate.mockImplementation(signIn);
+  mockAuthenticateWithChallenge.mockImplementation(signIn);
 }
 
 describe('the connect flow over a live session of another account (SEC-275)', () => {
@@ -252,6 +267,50 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
       await connectB();
 
       expect(sentByB()).toEqual(NOTHING);
+    },
+  );
+
+  // the second reviewer's probe: the retry finds no session any more, and still replaces A's
+  it.each([false, true])(
+    'sends this page load own link again on the retry after a failed sign-in logged A out (walletPendingInvite %p)',
+    async (pendingInvite) => {
+      FeatureFlags.walletPendingInvite = pendingInvite;
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
+      refuseFirstSignIn();
+      await openPage();
+
+      await connectB();
+      expect(mockLogout).toHaveBeenCalled();
+      expect(mockAuthStore.state.isLoggedIn).toBe(false);
+      await connectB();
+
+      const link = { wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' };
+      const sent = pendingInvite ? { ...link, inviteKey: KEY } : link;
+      expect(sentByB(0)).toEqual(sent);
+      expect(sentByB(1)).toEqual(sent);
+    },
+  );
+
+  // the opposite risk: the kept replacement sends this page load's own values only, never stored ones
+  it.each([false, true])(
+    'sends nothing an earlier visit or A stored on the retry after a failed sign-in logged A out (walletPendingInvite %p)',
+    async (pendingInvite) => {
+      FeatureFlags.walletPendingInvite = pendingInvite;
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      localStorage.setItem(
+        QUERY_PARAMS_KEY,
+        JSON.stringify({ invite: 'Earlier', wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC' }),
+      );
+      refuseFirstSignIn();
+      await openPage();
+
+      await connectB();
+      await connectB();
+
+      expect(sentByB(0)).toEqual(NOTHING);
+      expect(sentByB(1)).toEqual(NOTHING);
+      expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
     },
   );
 });

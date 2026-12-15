@@ -383,13 +383,14 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
   // the same test as loadQueryParams: only parameters it would store count as the address's own
-  const [urlHasStorableParams] = useState(() =>
-    paramsIsNotEmpty(
-      removeBankAccount(
-        removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
-      ),
+  const [urlStoreParams] = useState(() =>
+    removeBankAccount(
+      removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
     ),
   );
+  const urlHasStorableParams = paramsIsNotEmpty(urlStoreParams);
+  // what an earlier visit left in the store, read before this page load stores anything (SEC-275)
+  const [earlierStoredParams] = useState(() => storeQueryParams.get());
   // SEC-275: what this page load's own address or widget attributes brought for a sign-in: the wallet, ref code and
   // recommendation code, the invitation as long as no sign-in carried it and no other identity took over, and the key
   // the DFX API returned for it. A sign-in that replaces a session sends only these: what an earlier visit or another
@@ -537,23 +538,42 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   // SEC-275: the first session seen had already expired, so it is not the one the invitation was kept for. What an
-  // earlier visit stored ends: the key of its pending invite and its stored `invite` here, and, because the dead token
-  // is removed through the SDK, its other stored parameters - `wallet`, `refcode` and `recommendationCode` among them,
-  // which a sign-in sends - with the change of the account (SEC-075, above). What this page load's address brought
-  // stays for the next sign-in, and a reload of this visit then sees no session and keeps what this visit stored. A
-  // widget brings only its own mount's parameters and leaves the host page's storage and session alone (SEC-076).
+  // earlier visit stored ends: the key of its pending invite and its stored `invite`, and, with the dead token removed
+  // through the SDK, its other stored parameters - `wallet`, `refcode` and `recommendationCode` among them, which a
+  // sign-in sends - also where this page load's address keeps the account change (above) from dropping them, as a
+  // trade reset that merges the stored parameters does. What this page load's address brought stays for the next
+  // sign-in, and a reload of this visit then sees no session and keeps what this visit stored. A widget brings only its
+  // own mount's parameters and leaves the host page's storage and session alone (SEC-076).
   function endEarlierInvitation() {
     if (props.params) return;
 
     if (earlierInviteKey.current) forgetInviteKey(earlierInviteKey.current);
     // only the token this page read: a session another tab signed in meanwhile stays
     const token = getAuthToken();
-    if (token && storageGet('localStorage', SESSION_TOKEN_KEY) === token) setAuthToken(undefined);
+    if (token && storageGet('localStorage', SESSION_TOKEN_KEY) === token) {
+      setAuthToken(undefined);
+      endEarlierStoredParams();
+    }
     if (urlInvite !== undefined) return;
 
     removeStoredInviteParam();
     inviteRef.current = undefined;
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
+  }
+
+  // The parameters an earlier visit stored under the expired session, minus those this page load's address brought
+  // with the same value, leave the store and the current parameters, whether init has loaded them already or not.
+  function endEarlierStoredParams() {
+    if (!earlierStoredParams) return;
+
+    const earlier = Object.fromEntries(
+      Object.entries(earlierStoredParams).filter(([key, value]) => urlStoreParams[key as keyof AppParams] !== value),
+    ) as AppParams;
+    const rest = withoutRestoredParams({ ...storeQueryParams.get() }, earlier);
+    if (Object.keys(rest).length) storeQueryParams.set(rest);
+    else storeQueryParams.remove();
+    restoredParams.current = undefined;
+    setParams((p) => withoutRestoredParams(p, earlier));
   }
 
   function setParameters(params: Partial<AppParams>) {

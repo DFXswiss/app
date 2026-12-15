@@ -51,6 +51,9 @@ export function ConnectBase({
   const [connectError, setConnectError] = useState<string>();
 
   const isMounted = useRef(true);
+  // SEC-275: set once a sign-in of this connect step logged out a live session; a retry after a failed sign-in finds no
+  // session any more and still replaces it
+  const replacedSession = useRef(false);
 
   useEffect(() => {
     isMounted.current = true;
@@ -122,8 +125,10 @@ export function ConnectBase({
 
     // SEC-275: a sign-in that logs out a live session and signs in at once carries only what this page load's own link
     // brought, never what an earlier visit or the identity of that session stored. An expired session has ended its
-    // invitation already (app-handling.context.tsx), so a sign-in after it replaces nothing.
-    const replacesSession = !isConnect && isLoggedIn;
+    // invitation already (app-handling.context.tsx), so a sign-in after it replaces nothing. A retry of a sign-in that
+    // logged out a live session still replaces it: it sends this page load's own values, never stored ones.
+    if (!isConnect && isLoggedIn) replacedSession.current = true;
+    const replacesSession = replacedSession.current;
     if (!isConnect) {
       await logout();
     }

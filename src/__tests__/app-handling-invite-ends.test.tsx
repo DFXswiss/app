@@ -383,6 +383,38 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         expect(storedQueryParams()).toBeUndefined();
       });
 
+      // the second reviewer's probe: a trade reset merges the stored parameters, and its own `lang` keeps the account
+      // change from dropping them; the parameters may be loaded before or after the expired session is read
+      it.each([
+        ['after', { isInitialized: true, isLoggedIn: false, session: expired }],
+        ['before', { isInitialized: false, session: undefined }],
+      ])(
+        'sends none of the expired identity stored parameters after a trade reset loaded %s the session',
+        async (_order, start) => {
+          localStorage.setItem(
+            QUERY_PARAMS_KEY,
+            JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC', assetOut: 'BTC' }),
+          );
+          window.history.pushState({}, '', '/buy?dfx-trade-reset=1&lang=de&refcode=REF-LINK');
+          mockAuth = start;
+          const result = await renderProvider();
+          await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+          await sdkFollowsStoredToken(result);
+
+          expect(ctx.signInParams()).toEqual({
+            wallet: undefined,
+            refcode: 'REF-LINK',
+            recommendationCode: undefined,
+            invite: undefined,
+          });
+          expect(ctx.params.assetOut).toBeUndefined();
+          expect(storedQueryParams()).toEqual(expect.objectContaining({ refcode: 'REF-LINK' }));
+          expect(storedQueryParams()).not.toHaveProperty('wallet');
+          expect(storedQueryParams()).not.toHaveProperty('recommendationCode');
+          expect(storedQueryParams()).not.toHaveProperty('assetOut');
+        },
+      );
+
       // only the token this page read is removed: a session another tab opened meanwhile stays
       it.each([
         ['another tab signed in meanwhile', 'fresh-token-of-another-tab', EXPIRED_TOKEN],
@@ -395,6 +427,21 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
 
         expect(mockSetAuthToken).not.toHaveBeenCalled();
         expect(localStorage.getItem(TOKEN_KEY)).toBe(stored);
+      });
+
+      // the invitation of the expired session ends all the same, also once it was loaded
+      it('ends the earlier invite while a session another tab signed in meanwhile stays', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier', assetOut: 'BTC' }));
+        mockAuth = { isInitialized: false, session: undefined };
+        const result = await renderProvider();
+        expect(ctx.params.invite).toBe('Earlier');
+
+        localStorage.setItem(TOKEN_KEY, 'fresh-token-of-another-tab');
+        await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(storedQueryParams()).toEqual({ assetOut: 'BTC' });
+        expect(localStorage.getItem(TOKEN_KEY)).toBe('fresh-token-of-another-tab');
       });
 
       it('keeps the invite of this page load through a failed first sign-in for the retry', async () => {
