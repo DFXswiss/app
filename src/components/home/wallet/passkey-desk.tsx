@@ -1820,6 +1820,7 @@ export default function PasskeyDesk({
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
+          emailAccount={open.email !== undefined}
           onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => chooseCurrency(symbol, open)}
@@ -1939,9 +1940,16 @@ export default function PasskeyDesk({
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
           accountId={open.accountId}
-          onChange={async (currentPassword, newPassword) => {
+          email={open.email}
+          onChange={async (currentPassword, newPassword, address) => {
             const client = createWalletClient();
-            await client.changePassword(open, currentPassword, newPassword);
+            // An e-mail account confirms the change with its current password (wallet-api's e-mail password route);
+            // a password wallet of a passkey with its passkey.
+            if (open.email && address !== undefined) {
+              await client.changeEmailPassword(open, address, currentPassword, newPassword);
+            } else {
+              await client.changePassword(open, currentPassword, newPassword);
+            }
             // The imported seeds are re-wrapped under the new password: the session opens them with the new key.
             attachImports(open, client.renewImports(open));
           }}

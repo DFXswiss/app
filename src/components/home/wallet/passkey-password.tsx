@@ -33,6 +33,28 @@ export const PASSKEY_PASSWORD_WORKING = 'Securing your wallet. This can take a f
 export const PASSKEY_PASSWORD_CHANGE = 'Change password';
 export const PASSKEY_PASSWORD_CHANGE_STEP_UP = 'Your browser then asks for your passkey to confirm the change.';
 export const PASSKEY_PASSWORD_CHANGED = 'The password was changed.';
+// An e-mail account (switch walletEmailLogin) has no passkey: its current password confirms the change.
+export const PASSKEY_EMAIL_CHANGE_STEP_UP = 'Your current password confirms the change.';
+export const PASSKEY_EMAIL_LABEL = 'E-mail address';
+export const PASSKEY_EMAIL_INVALID = 'Please enter a valid e-mail address.';
+export const PASSKEY_EMAIL_REMEMBER = 'Keep the wallet unlocked on this device for {{days}} days.';
+export const PASSKEY_EMAIL_UNLOCK_INTRO = 'Enter the password of your e-mail wallet.';
+
+// The longest address the app accepts (RFC 5321) and the shape it checks on the device: something, an @, a domain with
+// a dot, no white space. Whether an account exists is wallet-api's answer, never a check here.
+export const PASSKEY_EMAIL_MAX = 254;
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// The address as the wallet sends it: trimmed. wallet-api normalises it further (lower case, NFC) before its lookup.
+export function normalizePasskeyEmail(raw: string): string {
+  return raw.trim();
+}
+
+// Translation key of an address the device refuses, or undefined.
+export function passkeyEmailError(raw: string): string | undefined {
+  const address = normalizePasskeyEmail(raw);
+  return address.length <= PASSKEY_EMAIL_MAX && EMAIL_SHAPE.test(address) ? undefined : PASSKEY_EMAIL_INVALID;
+}
 export const PASSKEY_PASSWORD_REMEMBER =
   'Keep the wallet unlocked on this device for {{days}} days. Signing in with your passkey is still required.';
 export const PASSKEY_PASSWORD_DEVICE_UNTIL = 'Unlocked on this device until {{date}}.';
@@ -96,13 +118,14 @@ export function passkeyPasswordUsername(accountId?: string): string {
 // The username field of a wallet password, for the password manager only: present in the page (a field with
 // display:none is skipped by some password managers), visually hidden, read-only and out of the tab order and the
 // accessibility tree. No form element around it: a wallet file renders none (wallet client rule).
-export function PasskeyPasswordUsername({ accountId }: { accountId?: string }): JSX.Element {
+// An e-mail account passes its address (`value`), the username its login form saved the password under.
+export function PasskeyPasswordUsername({ accountId, value }: { accountId?: string; value?: string }): JSX.Element {
   return (
     <input
       type="text"
       name="username"
       autoComplete="username"
-      value={passkeyPasswordUsername(accountId)}
+      value={value ?? passkeyPasswordUsername(accountId)}
       readOnly
       tabIndex={-1}
       aria-hidden="true"
@@ -116,15 +139,19 @@ interface FieldProps {
   id: string;
   label: string;
   value: string;
-  autoComplete: 'current-password' | 'new-password';
+  autoComplete: 'current-password' | 'new-password' | 'username';
   onChange: (value: string) => void;
   onEnter: () => void;
   hint?: string;
   error?: string;
   inputRef?: Ref<HTMLInputElement>;
+  // `email` for the address of an e-mail account (passkey-email.tsx); a password field otherwise.
+  type?: 'password' | 'email';
+  disabled?: boolean;
 }
 
-function PasswordField({
+// One labelled field of the password steps, with its hint and its error; the e-mail steps use it for the address too.
+export function PasskeyPasswordField({
   id,
   label,
   value,
@@ -134,6 +161,8 @@ function PasswordField({
   hint,
   error,
   inputRef,
+  type = 'password',
+  disabled = false,
 }: FieldProps): JSX.Element {
   const describedBy = [hint ? `${id}-hint` : undefined, error ? `${id}-error` : undefined].filter(Boolean).join(' ');
   return (
@@ -144,9 +173,12 @@ function PasswordField({
       <input
         ref={inputRef}
         id={id}
-        type="password"
+        type={type}
+        inputMode={type === 'email' ? 'email' : undefined}
+        autoCapitalize={type === 'email' ? 'none' : undefined}
         autoComplete={autoComplete}
         spellCheck={false}
+        disabled={disabled}
         value={value}
         aria-invalid={error !== undefined}
         aria-describedby={describedBy || undefined}
@@ -191,6 +223,12 @@ export interface PasskeyPasswordFormProps {
   cancelDisabled?: boolean;
   // wallet-api account of the wallet, the username the password manager saves the password under.
   accountId?: string;
+  // Translation key of the sentence how the change is confirmed (mode `change`): the passkey, or for an e-mail account
+  // its current password.
+  stepUp?: string;
+  // An e-mail account names its address as the username (the login form of passkey-email.tsx saves it so); `null`: the
+  // screen shows a field for the address itself; absent: the hidden username of the wallet account.
+  username?: string | null;
 }
 
 // The fields and checks of one password step. Only what the user typed is checked here: the package's length rule
@@ -205,6 +243,8 @@ export function PasskeyPasswordForm({
   cancelLabel,
   cancelDisabled = false,
   accountId,
+  stepUp = PASSKEY_PASSWORD_CHANGE_STEP_UP,
+  username,
 }: PasskeyPasswordFormProps): JSX.Element {
   const { translate } = useSettingsContext();
   const min = String(PASSWORD_MIN_LENGTH);
@@ -248,9 +288,9 @@ export function PasskeyPasswordForm({
 
   return (
     <div className="grid w-full gap-4" data-testid={`passkey-password-${mode}`}>
-      <PasskeyPasswordUsername accountId={accountId} />
+      {username === null ? null : <PasskeyPasswordUsername accountId={accountId} value={username} />}
       {mode === 'change' ? (
-        <PasswordField
+        <PasskeyPasswordField
           id="passkey-password-current"
           label={t(PASSKEY_PASSWORD_CURRENT_LABEL)}
           value={current}
@@ -261,7 +301,7 @@ export function PasskeyPasswordForm({
           inputRef={firstRef}
         />
       ) : null}
-      <PasswordField
+      <PasskeyPasswordField
         id="passkey-password"
         label={t(newLabel)}
         value={password}
@@ -279,7 +319,7 @@ export function PasskeyPasswordForm({
         inputRef={mode === 'change' ? undefined : firstRef}
       />
       {isNew ? (
-        <PasswordField
+        <PasskeyPasswordField
           id="passkey-password-confirm"
           label={t(PASSKEY_PASSWORD_CONFIRM_LABEL)}
           value={confirm}
@@ -289,9 +329,7 @@ export function PasskeyPasswordForm({
           error={touched && lengthError === undefined && mismatch ? t(PASSKEY_PASSWORD_MISMATCH) : undefined}
         />
       ) : null}
-      {mode === 'change' ? (
-        <p className="text-sm leading-[1.43] text-dfxGray-800">{t(PASSKEY_PASSWORD_CHANGE_STEP_UP)}</p>
-      ) : null}
+      {mode === 'change' ? <p className="text-sm leading-[1.43] text-dfxGray-800">{t(stepUp)}</p> : null}
       {busy ? (
         <p role="status" className="text-center text-base leading-[1.5] text-dfxGray-800">
           {t(PASSKEY_PASSWORD_WORKING)}
@@ -326,17 +364,26 @@ export function PasskeyPasswordSheet({
   onClose,
   returnFocus,
   accountId,
+  email,
 }: {
-  onChange: (currentPassword: string, newPassword: string) => Promise<void>;
+  // `address`: the e-mail address of an e-mail account, typed in the sheet when the session holds none.
+  onChange: (currentPassword: string, newPassword: string, address?: string) => Promise<void>;
   loadDeviceUntil: () => Promise<Date | undefined>;
   onForgetDevice: () => Promise<void>;
   onClose: () => void;
   returnFocus?: HTMLElement | null;
   accountId?: string;
+  // An e-mail account (switch walletEmailLogin): its current password confirms the change, and the package needs its
+  // address. A session a reload reopened holds none, so the sheet asks for it.
+  email?: { address?: string };
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const [typedAddress, setTypedAddress] = useState('');
+  const [addressTouched, setAddressTouched] = useState(false);
+  const askAddress = email !== undefined && email.address === undefined;
+  const addressError = askAddress ? passkeyEmailError(typedAddress) : undefined;
   const [done, setDone] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [deviceUntil, setDeviceUntil] = useState<Date>();
@@ -382,11 +429,16 @@ export function PasskeyPasswordSheet({
 
   // The form passes the current password in the mode `change` and takes no second submit while busy.
   function submit(password: string, current?: string): void {
+    if (addressError !== undefined) {
+      setAddressTouched(true);
+      return;
+    }
     changing.current = true;
     setBusy(true);
     setError(undefined);
     setDone(undefined);
-    onChange(current as string, password)
+    const address = email === undefined ? undefined : (email.address ?? normalizePasskeyEmail(typedAddress));
+    onChange(current as string, password, address)
       .then(() => {
         if (!mounted.current) return;
         setDone(PASSKEY_PASSWORD_CHANGED);
@@ -438,6 +490,21 @@ export function PasskeyPasswordSheet({
           {translate('screens/home', deviceNote)}
         </p>
       ) : null}
+      {askAddress ? (
+        <div className="mb-4">
+          <PasskeyPasswordField
+            id="passkey-password-email"
+            type="email"
+            label={translate('screens/home', PASSKEY_EMAIL_LABEL)}
+            value={typedAddress}
+            autoComplete="username"
+            onChange={setTypedAddress}
+            onEnter={() => setAddressTouched(true)}
+            disabled={busy}
+            error={addressTouched && addressError !== undefined ? translate('screens/home', addressError) : undefined}
+          />
+        </div>
+      ) : null}
       <PasskeyPasswordForm
         key={attempt}
         mode="change"
@@ -449,6 +516,8 @@ export function PasskeyPasswordSheet({
         cancelLabel={translate('screens/home', 'Close')}
         cancelDisabled={busy}
         accountId={accountId}
+        stepUp={email === undefined ? undefined : PASSKEY_EMAIL_CHANGE_STEP_UP}
+        username={email === undefined ? undefined : askAddress ? null : email.address}
       />
     </PasskeySheet>
   );
@@ -469,6 +538,7 @@ export default function PasskeyPassword({
   onSubmit,
   onCancel,
   accountId,
+  email = false,
 }: {
   mode: 'set' | 'unlock';
   busy: boolean;
@@ -480,9 +550,13 @@ export default function PasskeyPassword({
   onSubmit: (password: string) => void;
   onCancel: () => void;
   accountId?: string;
+  // The unlock step of an e-mail account a reload reopened (switch walletEmailLogin): no passkey in its sentences.
+  email?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
+  const intro =
+    mode === 'set' ? PASSKEY_PASSWORD_SET_INTRO : email ? PASSKEY_EMAIL_UNLOCK_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO;
 
   return (
     <PasskeyFlowFrame variant={mode === 'set' ? 'signup' : 'start'} actions={null}>
@@ -490,9 +564,7 @@ export default function PasskeyPassword({
       <h2 className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800">
         {t(mode === 'set' ? PASSKEY_PASSWORD_SET_HEADING : PASSKEY_PASSWORD_UNLOCK_HEADING)}
       </h2>
-      <p className="text-left text-base leading-[1.5] text-dfxGray-800">
-        {t(mode === 'set' ? PASSKEY_PASSWORD_SET_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO)}
-      </p>
+      <p className="text-left text-base leading-[1.5] text-dfxGray-800">{t(intro)}</p>
       {mode === 'set' ? <PasskeyFlowNotice tone="info" body={t(PASSKEY_PASSWORD_NO_RECOVERY)} /> : null}
       {notice !== undefined ? <PasskeyFlowNotice tone="info" body={t(notice)} /> : null}
       <label
@@ -507,7 +579,11 @@ export default function PasskeyPassword({
           disabled={busy}
           onChange={(event) => onRememberChange(event.target.checked)}
         />
-        <span>{translate('screens/home', PASSKEY_PASSWORD_REMEMBER, { days: String(rememberDays) })}</span>
+        <span>
+          {translate('screens/home', email ? PASSKEY_EMAIL_REMEMBER : PASSKEY_PASSWORD_REMEMBER, {
+            days: String(rememberDays),
+          })}
+        </span>
       </label>
       <PasskeyPasswordForm
         mode={mode}

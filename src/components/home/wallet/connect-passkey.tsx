@@ -17,6 +17,14 @@ import {
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
+import PasskeyEmailStep, {
+  lastEmailAccountOfTab,
+  passkeyEmailErrorText,
+  passkeyEmailLoginOn,
+  PASSKEY_EMAIL_USE,
+  rememberEmailAccount,
+  type PasskeyEmailErrorText,
+} from './passkey-email';
 import PasskeyPassword, {
   PASSKEY_PASSWORD_RATE_LIMITED,
   PASSKEY_PASSWORD_ALREADY_SET,
@@ -93,9 +101,15 @@ import {
 import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
-type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
+type EmailEntry = 'email-login' | 'email-create';
+type SheetView =
+  'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock' | EmailEntry;
 type WelcomeOrigin = 'choice' | 'unknown' | 'error';
-type CeremonyEntry = 'login' | 'authenticate' | 'register';
+type CeremonyEntry = 'login' | 'authenticate' | 'register' | EmailEntry;
+
+function isEmailEntry(value: string): value is EmailEntry {
+  return value === 'email-login' || value === 'email-create';
+}
 
 // How often, and how far apart, the restore of a reload asks for the tab claim before it shows the other-tab view:
 // about 3 seconds for the page before the reload to give its Web Lock back.
@@ -282,6 +296,12 @@ export default function ConnectPasskey(
   // "Keep the wallet unlocked on this device" of the password steps; kept here, so a switch from the set to the unlock
   // step keeps the customer's choice.
   const [rememberDevice, setRememberDevice] = useState(true);
+  // The e-mail steps (switch walletEmailLogin): the address carried from one step to the other, the wallet name the
+  // create step starts with, the last failure, and whether the visitor left the e-mail step a lock showed.
+  const [emailAddress, setEmailAddress] = useState('');
+  const [emailName, setEmailName] = useState('');
+  const [emailError, setEmailError] = useState<PasskeyEmailErrorText>();
+  const [emailLockLeft, setEmailLockLeft] = useState(false);
   // The signed-in but locked wallet-api session of a password account, until its password opens the wallet. It
   // holds no key; it is dropped on Cancel and never becomes the open passkey without keys.
   const lockedSessionRef = useRef<OpenPasskey | undefined>(undefined);
@@ -320,6 +340,9 @@ export default function ConnectPasskey(
   // still running for it are over; "Use another passkey" later shows the start screen, not that step.
   useEffect(() => {
     if (!open) return;
+    // The lock of an e-mail account shows the e-mail step again (with the address this tab knows); a passkey session
+    // forgets it.
+    rememberEmailAccount(open.email);
     passwordStepRef.current += 1;
     if (lockedSessionRef.current === undefined) return;
     lockedSessionRef.current = undefined;
@@ -327,6 +350,11 @@ export default function ConnectPasskey(
     setPasswordError(undefined);
     setView('idle');
   }, [open]);
+
+  // A new lock shows its e-mail step again, also after the visitor left the one of an earlier lock.
+  useEffect(() => {
+    setEmailLockLeft(false);
+  }, [lockReason]);
 
   // Clears the copied-link timer when this component leaves the page. It does not abandon a ceremony.
   useEffect(() => {
@@ -589,6 +617,13 @@ export default function ConnectPasskey(
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
+    // A failed e-mail step stays on its step with the reason: wrong address or password, too many attempts (with the
+    // time wallet-api names), an address with an account, the feature off at wallet-api, the network.
+    if (isEmailEntry(nextEntry)) {
+      setEmailError(passkeyEmailErrorText(caught));
+      setView(nextEntry);
+      return;
+    }
     // The wallet package refuses an invalid name before the passkey prompt opens; the welcome step shows it
     // on the name field so the customer can change it.
     if (nextEntry === 'register' && passkeyWalletNameRejected(caught)) {
@@ -851,7 +886,56 @@ export default function ConnectPasskey(
     );
   }
 
+  // An e-mail sign-in, or a new e-mail account (switch walletEmailLogin): no passkey prompt. The package derives the
+  // login proof and the seed's password key on this device, which takes a few seconds (Argon2id), meanwhile the step
+  // shows its busy line. The session comes back unlocked and opens like every other one (tab claim, staleness, lock).
+  function startEmail(
+    nextEntry: EmailEntry,
+    signIn: (client: ReturnType<typeof createWalletClient>) => Promise<OpenPasskey>,
+  ): void {
+    setEmailError(undefined);
+    void run(nextEntry, async (initialSession, step) =>
+      remember(await signIn(createWalletClient()), initialSession, step),
+    );
+  }
+
+  function startEmailLogin(address: string, password: string): void {
+    setEmailAddress(address);
+    startEmail('email-login', (client) => client.emailLogin(address, password, rememberDevice));
+  }
+
+  function startEmailCreate(address: string, password: string, name: string): void {
+    setEmailAddress(address);
+    setEmailName(name);
+    startEmail('email-create', (client) => client.emailRegister(address, password, name, rememberDevice));
+  }
+
+  // Opens an e-mail step from the passkey login, the welcome step or the other e-mail step; the address typed so far
+  // goes along, a new create step starts with the default wallet name.
+  function openEmail(next: EmailEntry, address = emailAddress): void {
+    setEmailAddress(address);
+    // From the welcome step the name chosen there goes along.
+    if (next === 'email-create')
+      setEmailName(view === 'welcome' && walletName ? walletName : defaultPasskeyWalletName(new Date()));
+    setEmailError(undefined);
+    setView(next);
+  }
+
+  // "Use a passkey instead": back to the passkey login. A step that is still running is given up: its late session is
+  // wiped and ended (remember()), as after Close.
+  function leaveEmail(): void {
+    abandonedRef.current = true;
+    setEmailLockLeft(true);
+    setEmailError(undefined);
+    setView('idle');
+  }
+
   function retryError(): void {
+    // "Use here" of an e-mail step that another tab interrupted: the step shows again, the password is typed again.
+    if (isEmailEntry(entry)) {
+      setView(entry);
+      return;
+    }
     if (entry === 'register') {
       startRegister(registerNameRef.current);
       return;
@@ -965,6 +1049,43 @@ export default function ConnectPasskey(
     );
   }
 
+  // The e-mail steps (switch walletEmailLogin, together with passwordWallet): opened from the login, the welcome step or
+  // the other e-mail step, and shown by itself after the lock of an e-mail account (idle, another tab, Sign out) until
+  // the visitor chooses the passkey. While a step runs it stays with its busy line; a restore shows preparing() instead.
+  const lockedEmail =
+    view === 'idle' && lockReason !== undefined && !emailLockLeft && passkeyEmailLoginOn()
+      ? lastEmailAccountOfTab()
+      : undefined;
+  const emailView: EmailEntry | undefined = isEmailEntry(view)
+    ? view
+    : lockedEmail !== undefined
+      ? 'email-login'
+      : undefined;
+  if (emailView !== undefined && passkeyEmailLoginOn() && !restoring && (!busy || entry === emailView)) {
+    return (
+      <PasskeyEmailStep
+        key={emailView}
+        mode={emailView === 'email-login' ? 'login' : 'create'}
+        busy={busy}
+        error={emailError}
+        notice={
+          lockedEmail !== undefined && lockReason !== undefined
+            ? { key: LOCK_NOTICE[lockReason], values: { minutes: String(WALLET_IDLE_MINUTES) } }
+            : undefined
+        }
+        initialAddress={lockedEmail?.address ?? emailAddress}
+        initialName={emailName}
+        rememberDays={PASSWORD_DEVICE_UNLOCK_DAYS}
+        remember={rememberDevice}
+        onRememberChange={setRememberDevice}
+        onLogin={startEmailLogin}
+        onCreate={startEmailCreate}
+        onSwitch={(address) => openEmail(emailView === 'email-login' ? 'email-create' : 'email-login', address)}
+        onBack={leaveEmail}
+      />
+    );
+  }
+
   // A new wallet shows the create screen. Login, authenticate and the platform check stay on preparing().
   if (busy && entry === 'register') {
     return <PasskeyCreating name={registerNameRef.current} onCancel={cancel} />;
@@ -987,6 +1108,7 @@ export default function ConnectPasskey(
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
         onCancel={cancelPassword}
         accountId={lockedSessionRef.current?.accountId}
+        email={lockedSessionRef.current?.email !== undefined}
       />
     );
   }
@@ -1122,6 +1244,7 @@ export default function ConnectPasskey(
         }}
         onCreate={startRegister}
         onBack={backFromWelcome}
+        onEmail={passkeyEmailLoginOn() ? () => openEmail('email-create') : undefined}
       />
     );
   }
@@ -1190,12 +1313,23 @@ export default function ConnectPasskey(
     <PasskeyFlowFrame
       variant="start"
       actions={
-        <PasskeyFlowButton
-          tone="primary"
-          icon
-          label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
-          onClick={() => startLogin()}
-        />
+        <>
+          <PasskeyFlowButton
+            tone="primary"
+            icon
+            label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
+            onClick={() => startLogin()}
+          />
+          {/* Switch walletEmailLogin (with passwordWallet): the wallet of an e-mail address and a password, no passkey.
+              Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
+          {passkeyEmailLoginOn() ? (
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_EMAIL_USE)}
+              onClick={() => openEmail('email-login')}
+            />
+          ) : null}
+        </>
       }
     >
       <PasskeyMiniCard

@@ -598,6 +598,8 @@ describe('passkey-reload', () => {
     });
 
     it('opens a kept password wallet locked, without keys', async () => {
+      // A password wallet of a passkey: wallet-api lists that passkey.
+      mockCredentials.mockResolvedValue([{ credentialId: 'cred' }]);
       const session: OpenPasskey = {
         ...prfSession(),
         password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
@@ -611,6 +613,45 @@ describe('passkey-reload', () => {
         bitcoinNetwork: 'regtest',
       });
       expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    // Switch walletEmailLogin: an e-mail account is a password account without a passkey. The entry keeps no mark of it;
+    // wallet-api listing no passkey for the session names it, so its screens name no passkey.
+    describe('an e-mail account (switch walletEmailLogin)', () => {
+      const passwordSession = (): OpenPasskey => ({
+        ...prfSession(),
+        credentialId: undefined,
+        email: { address: 'person@example.com' },
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+
+      afterEach(() => {
+        FeatureFlags.walletEmailLogin = true;
+      });
+
+      it('comes back as an e-mail account without its address while the switch is on', async () => {
+        FeatureFlags.walletEmailLogin = true;
+        await keepOpenPasskey(passwordSession());
+        expect(JSON.stringify(stored())).not.toContain('person@example.com');
+        const restored = await restoreOpenPasskey();
+        expect(restored?.email).toEqual({});
+        expect(restored?.keys).toBeUndefined();
+      });
+
+      it('comes back as a password wallet while the switch is off', async () => {
+        FeatureFlags.walletEmailLogin = false;
+        await keepOpenPasskey(passwordSession());
+        const restored = await restoreOpenPasskey();
+        expect(restored).toBeDefined();
+        expect(restored?.email).toBeUndefined();
+      });
+
+      it('takes an answer that is no list for a passkey account', async () => {
+        FeatureFlags.walletEmailLogin = true;
+        mockCredentials.mockResolvedValue(undefined);
+        await keepOpenPasskey(passwordSession());
+        expect((await restoreOpenPasskey())?.email).toBeUndefined();
+      });
     });
 
     // What a page that ended right after a sign-out leaves behind: the entry, without its marker.

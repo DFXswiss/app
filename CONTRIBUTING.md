@@ -577,6 +577,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletEmailLogin` (the wallet of an e-mail address and a password, without a passkey; only together with
+  `passwordWallet`, DFXswiss/app#2065 on DFXswiss/wallet-api#183 and DFXswiss/packages#356): when it is on, the passkey
+  login of `/wallet` and the welcome step offer "Use e-mail and password", which opens a login step (address, password)
+  and a create step (address, password, repeat, wallet name). The wallet package derives the login proof and the seed's
+  password key on the device and sends only the proof to wallet-api's routes `POST /v1/wallet/email/prelogin`,
+  `/register` and `/login`; the session that opens is a password wallet's session. Lock, idle lock and Sign out show the
+  login step again, a reload keeps the wallet as it keeps a password wallet (the reload entry is unchanged; wallet-api
+  listing no passkey names the account), and the settings of such an account show "Change password" through
+  `POST /v1/wallet/email/password` and Sign out, without the passkey status, "Use another passkey" and Block passkey.
+  The device keeps neither the address nor the password. When it is off, nothing of it shows, the wallet client builds
+  no e-mail account and no request goes to the e-mail routes. When the app has it on and wallet-api has its feature
+  `emailPasswordLogin` (or `passwordWallet`) off, the routes answer 403 `WalletFeatureDisabled` and the step says that the
+  e-mail sign-in is not available. `src/__tests__/passkey-email.test.tsx`, `src/__tests__/connect-passkey-email.test.tsx`,
+  `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-reload.test.ts` and
+  `src/__tests__/passkey-settings-sheet.test.tsx` test both positions, `e2e/passkey-email.spec.ts` the steps with
+  answers of its own, and `e2e-stack/specs/passkey-email.spec.ts` the account against wallet-api with the switch on.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1527,8 +1543,8 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`, `WalletManagement`, and `ImportedWallets` for the imported seeds of M-03 part B on the same
-`WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+`walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
+`EmailPasswordAccount` for the e-mail account of the switch `walletEmailLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), and

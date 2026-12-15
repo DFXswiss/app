@@ -3,6 +3,7 @@ import {
   BitcoinSend,
   createDefaultKeyValueStore,
   CredentialCache,
+  EmailPasswordAccount,
   IMPORT_SEND_SCAN,
   ImportedWallets,
   KeyRing,
@@ -77,6 +78,9 @@ function passwordDeviceStore(): KeyValueStore {
 // package allows (its DEVICE_UNLOCK_MAX_DAYS; rememberOnDevice refuses more). Opening it from the device still needs
 // the passkey sign-in of the account first.
 export const PASSWORD_DEVICE_UNLOCK_DAYS = 7;
+
+// The e-mail sign-in was asked for while its switch is off: a mistake of the caller, never shown on a screen.
+export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
@@ -321,12 +325,13 @@ export function createWalletClient() {
   // wallet stays with the session so the lock can drop its data key. With `remember`, the data key then stays on this
   // device for PASSWORD_DEVICE_UNLOCK_DAYS days; a store that refuses it leaves the wallet open, and the next sign-in
   // asks for the password again.
+  // An e-mail account brings the password wallet its sign-in unlocked (`wallet`); every other caller gets a new one.
   async function openWithPassword(
     session: OpenPasskey,
     remember: boolean,
     action: (wallet: PasswordWallet) => Promise<KeyRing>,
+    wallet: PasswordWallet = passwordWallet(session),
   ): Promise<OpenPasskey> {
-    const wallet = passwordWallet(session);
     const keys = await action(wallet);
     await syncPasswordRing(session, wallet, keys);
     const store = passwordDeviceStore();
@@ -368,6 +373,56 @@ export function createWalletClient() {
       ...further,
       ...(further.wallets && wallet.slotKey() === undefined ? { walletsWithoutKey: true } : {}),
     };
+  }
+
+  // The further wallets of a password session after its password changed: they held the old password key and drop it
+  // (`wipe`), so no key or recovery words stay encrypted under the old password. The package's password wallet keeps the
+  // key of the new password while it is unlocked (`slotKey()` returns it), so the new further wallets take that key. Only
+  // a session whose password wallet holds no key (opened with the key this device kept) gets further wallets without one
+  // (`walletsWithoutKey`). When the session is no longer the open one, the new wallets are wiped as well.
+  function renewWalletsAfterChange(session: OpenPasskey, password: PasswordWallet): void {
+    if (!session.wallets) return;
+    session.wallets.wipe();
+    const { wallets } = walletManagement(session.token, session.accountId, () => password.slotKey());
+    if (!wallets) return;
+    const walletsWithoutKey = password.slotKey() === undefined;
+    if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
+  }
+
+  // The account of an e-mail address and a password (switch walletEmailLogin, wallet-api emailPasswordLogin): no passkey.
+  // The package derives the login proof and the seed's password key from the password on this device (Argon2id, then
+  // HKDF for the proof), sends wallet-api only the proof, and opens or sets up the seed with the existing PasswordWallet.
+  // This app passes the e-mail address and the password through and keeps neither: the address stays in the tab's memory
+  // with the open session (`email`), the password nowhere.
+  // While the switch is off (or the password wallet it builds on) nothing of it is built and no request goes out.
+  function emailAccount(): EmailPasswordAccount {
+    if (!FeatureFlags.walletEmailLogin || !FeatureFlags.passwordWallet) throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
+    return new EmailPasswordAccount({ api, bitcoinNetwork, env });
+  }
+
+  // Opens the session an e-mail sign-in brought, like a password wallet after its password: the addresses of its ring are
+  // registered (a stored address of another seed is a seed mismatch), the data key stays on this device with `remember`,
+  // and the password key opens the imported seeds and the further wallets. A session that does not open (a seed mismatch,
+  // the network) ends on wallet-api at once: the screen never saw it.
+  async function openEmailSession(
+    signedIn: Awaited<ReturnType<EmailPasswordAccount['login']>>,
+    address: string,
+    remember: boolean,
+  ): Promise<OpenPasskey> {
+    const session: OpenPasskey = {
+      token: signedIn.token,
+      accountId: signedIn.accountId,
+      bitcoinNetwork,
+      email: { address },
+    };
+    try {
+      return await openWithPassword(session, remember, () => Promise.resolve(signedIn.keys), signedIn.wallet);
+    } catch (error) {
+      signedIn.keys.wipe();
+      signedIn.wallet.lock();
+      api.logout(signedIn.token).catch(() => undefined);
+      throw error;
+    }
   }
 
   return {
@@ -444,12 +499,35 @@ export function createWalletClient() {
         newPassword,
         assert: (options) => auth.seedPasswordAssertion(options),
       });
-      if (!session.wallets) return;
-      session.wallets.wipe();
-      const { wallets } = walletManagement(session.token, session.accountId, () => password.slotKey());
-      if (!wallets) return;
-      const walletsWithoutKey = password.slotKey() === undefined;
-      if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
+      renewWalletsAfterChange(session, password);
+    },
+    // A new e-mail account (POST wallet/email/register, then the password wallet's seed set-up). wallet-api answers an
+    // address that has an account with 409 EmailTaken.
+    emailRegister: async (
+      address: string,
+      password: string,
+      walletName: string,
+      remember: boolean,
+    ): Promise<OpenPasskey> =>
+      openEmailSession(await emailAccount().register({ email: address, password, walletName }), address, remember),
+    // An e-mail sign-in (prelogin, login, GET wallet/seed, unwrap): a wrong password and an unknown address both answer
+    // 401 EmailLoginFailed, too many attempts 429 EmailLoginRateLimited.
+    emailLogin: async (address: string, password: string, remember: boolean): Promise<OpenPasskey> =>
+      openEmailSession(await emailAccount().login({ email: address, password }), address, remember),
+    // The password change of an e-mail account (POST wallet/email/password): the current password confirms it instead of
+    // a passkey, every passphrase slot is re-wrapped and the login proof replaced in one step. The package needs the
+    // address for the current sign-in parameters; it is the one of the session, or the one typed after a reload (the
+    // device keeps none).
+    changeEmailPassword: async (
+      session: OpenPasskey,
+      address: string,
+      currentPassword: string,
+      newPassword: string,
+    ): Promise<void> => {
+      const password = session.password;
+      if (!password || !session.email) throw new Error('The wallet is not an e-mail wallet');
+      await emailAccount().changePassword({ wallet: password, email: address, currentPassword, newPassword });
+      renewWalletsAfterChange(session, password);
     },
     // The imported seeds of a password session after its password key changed (a password change) or came back (the
     // password entered on the imports screen after a device unlock); undefined while the key is not in memory.

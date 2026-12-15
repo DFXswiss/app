@@ -39,6 +39,11 @@ export interface OpenPasskey {
   // names of keys and recovery words and adding one wait until the password is entered (the wallets sheet asks for it
   // and replaces `wallets`).
   walletsWithoutKey?: boolean;
+  // An account of an e-mail address and a password, without a passkey (switch walletEmailLogin): it is a password
+  // account, so `password` holds its wallet once it is open. `address` is the e-mail address typed into this tab, in
+  // memory only; a session a reload reopened has none (the device keeps no address), wallet-api names it an e-mail account
+  // by listing no passkey.
+  email?: { address?: string };
 }
 
 export function sameSession(a: OpenPasskey | undefined, b: OpenPasskey): boolean {

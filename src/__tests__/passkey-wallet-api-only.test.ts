@@ -259,6 +259,9 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'ImportedWallets',
       // Further wallets of the account (switch walletManagement) on the same WalletApi.
       'WalletManagement',
+      // The account of an e-mail address and a password (switch walletEmailLogin) on the same WalletApi: the login proof
+      // and the password wallet's seed on the device, only wallet-api's e-mail routes and the seed route.
+      'EmailPasswordAccount',
     ]),
   },
   // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,

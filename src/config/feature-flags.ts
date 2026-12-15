@@ -49,6 +49,7 @@ export const FEATURE_FLAG_NAMES = [
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
+  'walletEmailLogin', // passkey wallet: create and open the wallet with an e-mail address and a password, no passkey (wallet-api emailPasswordLogin)
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
