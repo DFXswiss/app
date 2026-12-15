@@ -16,8 +16,7 @@ interface PasskeySettingsSheetProps {
   noteKind?: 'message' | 'refresh' | 'status' | 'diagnostics';
   onWords: () => void;
   onImports: () => void;
-  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04), the entry under Advanced.
-  // Without it Advanced has no entry and is not shown.
+  // Only while the switch walletExit is on: opens "Open your wallet outside DFX" (M-04), an entry of Export.
   onExit?: () => void;
   // Further wallets (switch walletManagement); without it the row is not shown.
   onWallets?: () => void;
@@ -30,8 +29,8 @@ interface PasskeySettingsSheetProps {
   onSignOut: () => void;
   // DFX Ultra; without it (switch `ultra` off) the entry is not shown.
   onUltra?: () => void;
-  // The CoinTracking exports, only while the home page shows the merged history (switch walletBusinessHistory);
-  // without it the Export group is not shown.
+  // The CoinTracking exports in the Export group, only while the home page shows the merged history (switch
+  // walletBusinessHistory).
   exportClient?: BusinessHistoryClient;
   onRevoke: () => void;
   // The way back: the X at the top left, Escape and a click beside the sheet (CONTRIBUTING.md, "Navigation: the way
@@ -117,7 +116,7 @@ const groupHeading = 'mb-2 mt-6 text-sm font-semibold leading-[1.43] text-dfxGra
 const groupToggle =
   'flex min-h-11 w-full items-center justify-between gap-3 border-0 bg-transparent p-0 text-left text-sm font-semibold leading-[1.43] text-dfxGray-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
 
-type SettingsGroupName = 'security' | 'export' | 'help' | 'advanced' | 'danger';
+type SettingsGroupName = 'security' | 'export' | 'help' | 'danger';
 
 interface SettingsGroupProps {
   id: string;
@@ -171,10 +170,15 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   const sub = 'block text-sm font-normal leading-[1.43] text-dfxBlue-400';
   const group = groupHeading;
   const card = 'overflow-hidden rounded-[16px] bg-dfxGray-300';
-  // Switch walletSettingsGroups: Security, Export and Help open in place like Advanced, and a Support row shows.
-  // Without it they are open groups and there is no Support row.
+  // Switch walletSettingsGroups: Security and Help open in place like Export and the danger zone, and a Support row
+  // shows. Without it they are open groups and there is no Support row.
   const grouped = FeatureFlags.walletSettingsGroups;
   const supportUrl = passkeySupportUrl(language?.symbol);
+  const hasSecurityEntry =
+    props.onPassword !== undefined ||
+    props.onUltra !== undefined ||
+    FeatureFlags.walletSeedImport ||
+    FeatureFlags.hardwareWallets;
   // Every group starts closed; the sheet mounts anew each time it opens, so they are closed again on every opening.
   const [openGroups, setOpenGroups] = useState<ReadonlySet<SettingsGroupName>>(new Set());
   const toggleOf = (name: SettingsGroupName) => ({
@@ -279,66 +283,82 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </div>
         </>
       )}
-      <SettingsGroup
-        id="passkey-settings-security"
-        title={t('Security')}
-        toggle={grouped ? toggleOf('security') : undefined}
-        className={card}
-      >
-        <button className={row} disabled={props.busy} onClick={props.onWords}>
-          <Icon path={icons.words} />
-          <span className={text}>{t('Export recovery phrase')}</span>
-          <Chevron />
-        </button>
-        {props.onPassword && (
-          <button className={row} disabled={props.busy} onClick={props.onPassword}>
-            <Icon path={icons.key} />
-            <span className={text}>{t('Change password')}</span>
-            <Chevron />
-          </button>
-        )}
-        {/* Switch walletSeedImport: without it there is no entry, and the sheet cannot open. */}
-        {FeatureFlags.walletSeedImport && (
-          <button className={row} disabled={props.busy} onClick={props.onImports}>
-            <Icon path={icons.imports} />
-            <span className={text}>
-              {t('Imported wallets')}
-              <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
-            </span>
-            <Chevron />
-          </button>
-        )}
-        {props.onUltra && (
-          <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
-            <Icon path={icons.ultra} />
-            <span className={text}>
-              {t('DFX Ultra')}
-              <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
-            </span>
-            <Chevron />
-          </button>
-        )}
-        {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
-        {FeatureFlags.hardwareWallets && (
-          <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
-            <Icon path={icons.hardware} />
-            <span className={text}>
-              {t('Hardware wallets')}
-              <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
-            </span>
-            <Chevron />
-          </button>
-        )}
-      </SettingsGroup>
-      {props.exportClient && (
+      {/* Security exists only while it holds an entry: each of them depends on the wallet or on a switch. */}
+      {hasSecurityEntry && (
         <SettingsGroup
-          id="passkey-settings-export"
-          title={t('Export')}
-          toggle={grouped ? toggleOf('export') : undefined}
+          id="passkey-settings-security"
+          title={t('Security')}
+          toggle={grouped ? toggleOf('security') : undefined}
+          className={card}
         >
-          <PasskeyCoinTrackingExport client={props.exportClient} />
+          {props.onPassword && (
+            <button className={row} disabled={props.busy} onClick={props.onPassword}>
+              <Icon path={icons.key} />
+              <span className={text}>{t('Change password')}</span>
+              <Chevron />
+            </button>
+          )}
+          {/* Switch walletSeedImport: without it there is no entry, and the sheet cannot open. */}
+          {FeatureFlags.walletSeedImport && (
+            <button className={row} disabled={props.busy} onClick={props.onImports}>
+              <Icon path={icons.imports} />
+              <span className={text}>
+                {t('Imported wallets')}
+                <small className={sub}>{t('Add an existing wallet with its recovery words')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+          {props.onUltra && (
+            <button className={row} aria-label={t('DFX Ultra')} disabled={props.busy} onClick={props.onUltra}>
+              <Icon path={icons.ultra} />
+              <span className={text}>
+                {t('DFX Ultra')}
+                <small className={sub}>{t('High-security wallet with 2 of 3 keys')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+          {/* Switch hardwareWallets: without it there is no entry, as there is no route. */}
+          {FeatureFlags.hardwareWallets && (
+            <button className={row} disabled={props.busy} onClick={() => navigate('/wallet/hardware')}>
+              <Icon path={icons.hardware} />
+              <span className={text}>
+                {t('Hardware wallets')}
+                <small className={sub}>{t('Ledger, Trezor and BitBox02')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
         </SettingsGroup>
       )}
+      {/* Owner order of 2026-12-15: everything that takes the wallet's data out sits under Export, which starts closed
+          each time the sheet opens, in both positions of walletSettingsGroups: the recovery phrase, the way out of DFX
+          (switch walletExit) and the CoinTracking exports (merged history, switch walletBusinessHistory). */}
+      <SettingsGroup id="passkey-settings-export" title={t('Export')} toggle={toggleOf('export')}>
+        <div className={card}>
+          <button className={row} disabled={props.busy} onClick={props.onWords}>
+            <Icon path={icons.words} />
+            <span className={text}>{t('Export recovery phrase')}</span>
+            <Chevron />
+          </button>
+          {props.onExit && (
+            <button className={row} disabled={props.busy} onClick={props.onExit}>
+              <Icon path={icons.exit} />
+              <span className={text}>
+                {t('Open your wallet outside DFX')}
+                <small className={sub}>{t('Standard wallets and watch-only')}</small>
+              </span>
+              <Chevron />
+            </button>
+          )}
+        </div>
+        {props.exportClient && (
+          <div className="mt-3">
+            <PasskeyCoinTrackingExport client={props.exportClient} />
+          </div>
+        )}
+      </SettingsGroup>
       <SettingsGroup
         id="passkey-settings-help"
         title={t('Help')}
@@ -399,33 +419,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </span>
           <Chevron />
         </button>
-        <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
-          <Icon path={icons.signOut} />
-          <span className={text}>
-            {t('Sign out')}
-            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
-          </span>
-          <Chevron />
-        </button>
       </SettingsGroup>
-      {/* Advanced exists only while it holds an entry: today the way out of DFX (switch walletExit). */}
-      {props.onExit && (
-        <SettingsGroup
-          id="passkey-settings-advanced"
-          title={t('Advanced')}
-          toggle={toggleOf('advanced')}
-          className={card}
-        >
-          <button className={row} disabled={props.busy} onClick={props.onExit}>
-            <Icon path={icons.exit} />
-            <span className={text}>
-              {t('Open your wallet outside DFX')}
-              <small className={sub}>{t('Standard wallets and watch-only')}</small>
-            </span>
-            <Chevron />
-          </button>
-        </SettingsGroup>
-      )}
       {/* The danger zone stays the last group and is closed each time the sheet opens: blocking needs a second step. */}
       <SettingsGroup id="passkey-settings-danger" title={t('Danger zone')} toggle={toggleOf('danger')} className={card}>
         <button className={`${row} text-dfxRedBlue-400`} disabled={props.busy} onClick={props.onRevoke}>
@@ -434,6 +428,17 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <Chevron />
         </button>
       </SettingsGroup>
+      {/* Owner order of 2026-12-15: Sign out is a tile of its own at the very bottom, outside every group. */}
+      <div className={`${card} mt-6`}>
+        <button className={row} aria-label={t('Sign out')} disabled={props.busy} onClick={props.onSignOut}>
+          <Icon path={icons.signOut} />
+          <span className={text}>
+            {t('Sign out')}
+            <small className={sub}>{t('Locks the wallet. Your passkey opens it again.')}</small>
+          </span>
+          <Chevron />
+        </button>
+      </div>
     </PasskeySheet>
   );
 }
