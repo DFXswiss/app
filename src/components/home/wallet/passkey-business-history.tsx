@@ -15,6 +15,7 @@ import {
   type BusinessHistoryPage,
   type CoinTrackingScope,
 } from './passkey-business';
+import { useLiveVersion } from './passkey-live';
 import { displayBusinessRows, type ShownHistoryList } from './passkey-offline';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeyWalletHistory from './passkey-wallet-history';
@@ -81,10 +82,17 @@ export default function PasskeyBusinessHistory({
   // The session and attempt of the last load: a load for the same ones is a reload, which keeps a shown list.
   const loadedFor = useRef<string | undefined>(undefined);
 
+  // A live event of wallet-api (passkey-live.ts) loads the first page again in the background: the shown list stays
+  // until the answer is in, and a failed load keeps it.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+
   useEffect(() => {
     const current = ++generation.current;
     const api = clientRef.current;
     if (!api) return;
+    const background = liveSeen.current !== live;
+    liveSeen.current = live;
     const key = `${token}|${attempt}`;
     const reloading = loadedFor.current === key;
     loadedFor.current = key;
@@ -101,9 +109,10 @@ export default function PasskeyBusinessHistory({
       .catch((error: unknown) => {
         if (current !== generation.current) return;
         generation.current += 1;
-        setView({ status: businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error' });
+        const status = businessRefusal(error) === 'WalletFeatureDisabled' ? 'unavailable' : 'error';
+        setView((shown) => (background && status === 'error' && shown.status === 'loaded' ? shown : { status }));
       });
-  }, [token, available, attempt, reload]);
+  }, [token, available, attempt, reload, live]);
 
   // A loaded list names the session of its answer, so a list of the session before never counts for the next one.
   useEffect(() => {

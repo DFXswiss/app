@@ -30,6 +30,7 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTxDetail, {
   outgoingRow,
@@ -311,6 +312,52 @@ describe('PasskeyTxDetail', () => {
     await renderDetail('in1');
     expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
     expect(mockGetAccount).not.toHaveBeenCalled();
+  });
+
+  // Live updates (passkey-live.ts): a wallet-api event reads the open transaction again in the background.
+  it('shows the confirmation of the open transaction on a live event, without a loading state', async () => {
+    open({ bitcoinNetwork: 'regtest' });
+    await renderDetail('out1');
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+
+    const later = deferred<unknown>();
+    mockGetAccount.mockReturnValueOnce(later.promise);
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    expect(fact('Status')).toHaveTextContent('Unconfirmed');
+
+    await act(async () => {
+      later.resolve(
+        await answer([{ ...outgoing, confirmed: true, height: 870001, time: TIME, confirmations: 1 }])(
+          'BitcoinRegtest',
+          {
+            receiveAddresses: [],
+          },
+        ),
+      );
+    });
+    expect(fact('Status')).toHaveTextContent('Confirmed (1 confirmation)');
+  });
+
+  it('keeps the open transaction when the read of a live event fails', async () => {
+    open();
+    await renderDetail('in1');
+    mockGetAccount.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
+  });
+
+  it('keeps reporting a failed load when the read of a live event fails too', async () => {
+    mockGetAccount.mockRejectedValue(new Error('offline'));
+    open();
+    await renderDetail('in1');
+    expect(screen.getByRole('alert')).toHaveTextContent(TX_LOAD_ERROR);
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('alert')).toHaveTextContent(TX_LOAD_ERROR);
   });
 
   it('reports a failed load and loads again on retry', async () => {

@@ -14,6 +14,7 @@ import {
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { CANCEL_PAYMENT, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import { useLiveVersion } from './passkey-live';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import {
   CANCELLATION_TX,
@@ -132,10 +133,16 @@ export default function PasskeyTxDetail({
   const keys = open?.keys;
   const onUnknownRef = useRef(onUnknown);
   onUnknownRef.current = onUnknown;
+  // A live event of wallet-api (passkey-live.ts) reads the transaction again in the background: confirmation, a
+  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
 
   useEffect(() => {
     const session = getOpenPasskey();
     if (!session) return;
+    const background = liveSeen.current !== live;
+    liveSeen.current = live;
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
     // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer.
@@ -180,7 +187,8 @@ export default function PasskeyTxDetail({
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
       .catch(() => {
-        if (!cancelled) setView({ status: 'error' });
+        if (!cancelled)
+          setView((current) => (background && current.status === 'found' ? current : { status: 'error' }));
       })
       .finally(() => {
         if (!cancelled) setLoaded(attempt);
@@ -188,7 +196,7 @@ export default function PasskeyTxDetail({
     return () => {
       cancelled = true;
     };
-  }, [token, keys, id, attempt]);
+  }, [token, keys, id, attempt, live]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {

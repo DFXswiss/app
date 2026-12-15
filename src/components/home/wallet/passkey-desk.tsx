@@ -36,6 +36,7 @@ import {
   type WalletDisplayHistory,
 } from './passkey-offline';
 import PasskeyOutgoing, { outgoingOfHistoryRow } from './passkey-outgoing';
+import { useLiveVersion } from './passkey-live';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -391,9 +392,9 @@ export default function PasskeyDesk({
   // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
   const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
   const wasOnline = useRef(online);
-  // A reload (Reload data, also after a send) reads portfolio, history and registry again. The desk never asks again
-  // by itself: wallet-api documents no re-read for these routes yet, so a `syncing` or `stale` answer and a failed
-  // read stay on the screen until the visitor reloads.
+  // A reload (Reload data, also after a send) reads portfolio, history and registry again, and so does a live event
+  // (switch walletLiveUpdates, below). Without live updates the desk never asks again by itself: a `syncing` or `stale`
+  // answer and a failed read stay on the screen until the visitor reloads.
   const [portfolioReload, setPortfolioReload] = useState(0);
   const [expanded, setExpanded] = useState(false);
   // Settings, recovery words, the exit data, the wallet list, the imported wallets, the password change and revoke stay
@@ -748,6 +749,22 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
+  // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
+  // events itself). Unlike a reload it clears nothing, so the desk keeps what it shows until the answers are in;
+  // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown (the next event, the poll
+  // or the next focus loads again).
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  useEffect(() => {
+    if (liveSeen.current === live) return;
+    liveSeen.current = live;
+    const session = getOpenPasskey();
+    if (!session) return;
+    setPortfolioReload((round) => round + 1);
+    loadWallet(session).catch(() => undefined);
+  }, [live]);
 
   // The DFX session is this wallet's own (signed in with its DFX login address): only then does a trade page show its
   // form, so a buy always pays out to this wallet and a sell is always paid by it.

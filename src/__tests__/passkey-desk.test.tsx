@@ -181,6 +181,7 @@ import PasskeyDesk, {
 } from '../components/home/wallet/passkey-desk';
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -492,6 +493,63 @@ describe('PasskeyDesk', () => {
       if (typeof to === 'number') routerNavigate(to);
       else routerNavigate(to, options);
     });
+  });
+
+  // Live updates (switch walletLiveUpdates, passkey-live.ts): an event of wallet-api loads the wallet again in the
+  // background.
+  it('loads nothing on a live event without an open passkey', async () => {
+    await renderDesk();
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).not.toHaveBeenCalled();
+    expect(mockGetConfig).not.toHaveBeenCalled();
+  });
+
+  it('loads the account again on a live event, keeps what it shows until the answer and then shows it', async () => {
+    open();
+    await renderDesk();
+    const total = (await screen.findByRole('button', { name: /^Total balance/ })).textContent;
+    expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
+    const sent = {
+      txid: 'live1',
+      prepareId: 'prep-live1',
+      status: 'broadcast',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:00:01.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+    };
+    let answer: (value: unknown) => void = () => undefined;
+    mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const charts = mockGetBalanceHistory.mock.calls.length;
+
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    // Nothing is cleared while the answer is on its way: no spinner, the same total.
+    expect(totalButton().textContent).toBe(total);
+
+    await act(async () => {
+      answer({ ...(await account(2)({ receiveAddresses: mockReceiveAddresses })), outgoing: [sent] });
+    });
+    expect(await screen.findByTestId('passkey-outgoing')).toBeInTheDocument();
+    await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBeGreaterThan(charts));
+    expect(totalButton().textContent).toBe(total);
+  });
+
+  it('keeps what it shows and says nothing when the load of a live event fails', async () => {
+    open();
+    await renderDesk();
+    const total = (await screen.findByRole('button', { name: /^Total balance/ })).textContent;
+    mockGetAccount.mockRejectedValueOnce(Object.assign(new Error('refused'), { statusCode: 500 }));
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(totalButton().textContent).toBe(total);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
   it('renders an empty stack without an open passkey', async () => {

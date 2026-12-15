@@ -26,6 +26,7 @@ import {
   type BusinessHistoryClient,
 } from './passkey-business';
 import { useBusinessClient } from './passkey-business-history';
+import { useLiveVersion } from './passkey-live';
 import { fiatKey, readWalletCurrency } from './passkey-price';
 
 export const ENTRY_LOAD_ERROR = 'Could not load the transaction.';
@@ -77,12 +78,20 @@ export default function PasskeyBusinessDetail({
   const [copied, setCopied] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
 
+  // A live event of wallet-api (passkey-live.ts) reads the entry again in the background: the shown entry stays until
+  // the answer is in, and a failed read keeps it.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+
   useEffect(() => {
     const api = clientRef.current;
     if (!api) return;
+    const background = liveSeen.current !== live;
+    liveSeen.current = live;
     // A new session, entry or attempt re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    setView({ status: 'loading' });
+    const keep = (current: View) => background && current.status === 'found';
+    setView((current) => (keep(current) ? current : { status: 'loading' }));
     api
       .getHistoryEntry(id)
       .then((entry) => {
@@ -91,14 +100,13 @@ export default function PasskeyBusinessDetail({
       .catch((error: unknown) => {
         if (cancelled) return;
         const refusal = businessRefusal(error);
-        setView({
-          status: refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error',
-        });
+        const status = refusal === 'HistoryEntryNotFound' || refusal === 'WalletFeatureDisabled' ? 'other' : 'error';
+        setView((current) => (keep(current) && status === 'error' ? current : { status }));
       });
     return () => {
       cancelled = true;
     };
-  }, [token, available, id, attempt]);
+  }, [token, available, id, attempt, live]);
 
   // Moves focus to the page heading once the answer is in, so a screen reader starts on the new page.
   useEffect(() => {

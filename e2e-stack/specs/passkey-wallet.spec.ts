@@ -8,7 +8,8 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
+ * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
+ * shown live through wallet-api's event stream without a page reload (switch walletLiveUpdates), Receive (unconfirmed and confirmed, valued at the price
  * source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
@@ -247,6 +248,50 @@ test.describe('Passkey wallet with wallet-api', () => {
     await logo.click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expectDesk(page);
+  });
+
+  // Live updates (switch walletLiveUpdates, on in test.json; wallet-api's liveUpdates, on in its loc environment): the
+  // open wallet follows wallet-api's event stream, so a payment shows up without a page reload, unconfirmed while it is
+  // in the mempool and confirmed once it is in a block. Without the stream the wallet would load only every 60 seconds
+  // (its safety poll), so each step must show within 20 seconds. The time from the send to the screen is recorded.
+  test('a payment shows up live, without a page reload, first unconfirmed, then confirmed', async ({ page }) => {
+    test.setTimeout(300_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    // The open wallet asks for the stream with the session token in the header, never in the URL.
+    const stream = page.waitForRequest((request) => request.url().includes('/v1/wallet/events'), { timeout: 120_000 });
+    await registerWallet(page, 'E2E live wallet');
+    const request = await stream;
+    expect(new URL(request.url()).pathname).toMatch(/\/v1\/wallet\/events$/);
+    expect(new URL(request.url()).search).toBe('');
+    expect(request.headers().authorization).toMatch(/^Bearer \S+$/);
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+
+    let loads = 0;
+    page.on('load', () => (loads += 1));
+    const received = page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button')
+      .filter({ hasText: 'Received Bitcoin' })
+      .filter({ hasText: '+0.0005 BTC' });
+
+    const sent = Date.now();
+    await payTo(address, 50_000);
+    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
+    const unconfirmedMs = Date.now() - sent;
+
+    const mined = Date.now();
+    await mineBlocks(1);
+    await expect(received.filter({ hasNotText: 'Unconfirmed' })).toBeVisible({ timeout: 20_000 });
+    const confirmedMs = Date.now() - mined;
+
+    expect(loads).toBe(0);
+    test.info().annotations.push({
+      type: 'live latency',
+      description: `send -> unconfirmed shown ${unconfirmedMs} ms, block -> confirmed shown ${confirmedMs} ms`,
+    });
+    console.log(`live latency: send -> unconfirmed ${unconfirmedMs} ms, block -> confirmed ${confirmedMs} ms`);
   });
 
   test('a payment to the receive address shows up, first unconfirmed, then confirmed', async ({ page }) => {
