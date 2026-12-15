@@ -263,6 +263,20 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         expect(storedQueryParams()).toBeUndefined();
       });
 
+      // the order of the real app: the parameters are loaded before the auth context has read the expired token
+      it('keeps the invite of this page load when the parameters were loaded before the session was read', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
+        window.history.pushState({}, '', '/buy?invite=Partner');
+        mockAuth = { isInitialized: false, session: undefined };
+        const result = await renderProvider();
+        expect(walletParam(ctx.params)).toBe('Partner');
+
+        await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+
+        expect(walletParam(ctx.params)).toBe('Partner');
+        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      });
+
       it('leaves the parameters alone when there is no invitation', async () => {
         window.history.pushState({}, '', '/buy?wallet=Link');
         mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };

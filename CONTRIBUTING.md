@@ -377,7 +377,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
-  The key outlives a reload and a launch, but no change of the DFX session (SEC-275, see `walletInvitation`); a
+  The key outlives a reload and a launch without any stored session token, but no change of the DFX session and no
+  launch over a stored token, also an expired one (SEC-275, see `walletInvitation`); a
   sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
   `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
   failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
@@ -1713,7 +1714,9 @@ A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
-launch while `walletInvitation` is on, so that the launch's own sign-in carries it and then ends it, SEC-275) and the
+launch while `walletInvitation` is on and no session token is stored at all, so that the launch's own sign-in carries
+it and then ends it; a stored token, also an expired one, or a switch to another account through the gate ends it
+together with the key of a pending invite, SEC-275) and the
 redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
 A load that brings only `redirect-uri` is not a launch: it replaces the stored
