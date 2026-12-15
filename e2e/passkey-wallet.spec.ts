@@ -1084,9 +1084,9 @@ test.describe('Passkey wallet design', () => {
     expect(Math.abs(box.x - 16)).toBeLessThan(2);
     expect(Math.abs(box.y - 8)).toBeLessThan(2);
     expect(Math.abs(box.width - 358)).toBeLessThan(2);
-    // The collapsed card holds the portfolio chart and its periods.
-    expect(box.height).toBeGreaterThan(400);
-    expect(box.height).toBeLessThan(520);
+    // The card holds the portfolio chart and its periods; with the asset list it has no Show wallet strip (48 px).
+    expect(box.height).toBeGreaterThan(352);
+    expect(box.height).toBeLessThan(472);
     const pad = await card.evaluate((node) => {
       const style = getComputedStyle(node);
       return {
@@ -1097,10 +1097,7 @@ test.describe('Passkey wallet design', () => {
       };
     });
     expect(pad).toEqual({ top: '20px', right: '20px', bottom: '20px', left: '20px' });
-    const stripBox = await page.getByRole('button', { name: 'Show wallet' }).first().boundingBox();
-    if (stripBox === null) throw new Error('expand strip is missing');
-    expect(stripBox.height).toBeGreaterThanOrEqual(48);
-    expect(stripBox.height).toBeLessThan(56);
+    await expect(page.getByRole('button', { name: 'Show wallet' })).toHaveCount(0);
     const settings = page.getByRole('button', { name: 'Settings' });
     const settingsBox = await settings.boundingBox();
     if (settingsBox === null) throw new Error('settings button is missing');
@@ -1115,7 +1112,7 @@ test.describe('Passkey wallet design', () => {
         wallet: wallet ? getComputedStyle(wallet).fontWeight : '',
         integer: weight('.text-4xl'),
         fraction: weight('.text-xl'),
-        strip: weight('[aria-expanded]'),
+        assetRow: weight('[data-testid="passkey-asset-row"] button[aria-expanded]'),
         receive: weight('nav[aria-label="Actions"] button'),
         history: weight('section[aria-label="History"] h2'),
       };
@@ -1124,7 +1121,7 @@ test.describe('Passkey wallet design', () => {
       wallet: '600',
       integer: '700',
       fraction: '400',
-      strip: '400',
+      assetRow: '400',
       receive: '400',
       history: '700',
     });
@@ -1151,11 +1148,13 @@ test.describe('Passkey wallet design', () => {
     expect(Math.abs(restored.y - 8)).toBeLessThan(2);
     expect(Math.abs(restored.width - 358)).toBeLessThan(2);
     await expect(page).toHaveScreenshot('passkey-wallet-start.png');
-    await page.getByRole('button', { name: 'Show wallet' }).first().click();
-    await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
-    await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
-    await expect(page.getByText('Addresses', { exact: true })).toBeVisible();
-    await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
+    // No address section of its own: the address is inside the Bitcoin asset row, collapsed at first.
+    await expect(page.getByText('Addresses', { exact: true })).toHaveCount(0);
+    await expect(page.locator('li [title]')).toHaveCount(0);
+    const bitcoin = page.getByTestId('passkey-asset-row').filter({ hasText: '0.0015 BTC' });
+    await bitcoin.getByRole('button', { name: /^Bitcoin/ }).click();
+    await expect(bitcoin.getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'true');
+    await expect(bitcoin.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
     await expectBitcoinOnlyRows(page);
     await expect(page).toHaveScreenshot('passkey-wallet-expanded.png');
     await page.getByRole('button', { name: 'Settings' }).click();
@@ -1169,7 +1168,10 @@ test.describe('Passkey wallet design', () => {
       (window as unknown as HistoryWindow).__dfxHandbookPasskeyReceiveError = 'bitcoin';
     });
     await openWallet(page);
-    await page.getByRole('button', { name: 'Show wallet' }).first().click();
+    await page
+      .getByTestId('passkey-asset-row')
+      .getByRole('button', { name: /^Bitcoin/ })
+      .click();
     await expect(page.locator('li [title]')).toHaveCount(0);
     await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-expanded-receive-error.png');
@@ -1406,9 +1408,16 @@ test.describe('Passkey wallet design', () => {
     await openDesk(page, 'unlocked', true);
     await installPortfolioRoutes(page, 'assets');
     await registerThroughGuidance(page);
-    await page.getByRole('button', { name: 'Show wallet' }).first().click();
     await expect(page.getByText('0.0015 BTC', { exact: true })).toBeVisible();
     await expect(page.getByText('0.25 ETH', { exact: true })).toBeVisible();
+    // Only the row of the wallet's own Bitcoin network expands to its address; Ethereum is off in the fixture.
+    const rows = page.getByTestId('passkey-asset-row');
+    await expect(rows.filter({ hasText: '0.0005 BTC' }).getByRole('button')).toHaveCount(0);
+    await expect(rows.filter({ hasText: '0.25 ETH' }).getByRole('button')).toHaveCount(0);
+    await rows
+      .filter({ hasText: '0.0015 BTC' })
+      .getByRole('button', { name: /^Bitcoin/ })
+      .click();
     await expectBitcoinOnlyRows(page);
     await expect(page).toHaveScreenshot('passkey-wallet-assets.png', { fullPage: true });
   });
@@ -1606,7 +1615,10 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
     );
   });
   await registerThroughGuidance(page);
-  await page.getByRole('button', { name: 'Show wallet' }).first().click();
+  await page
+    .getByTestId('passkey-asset-row')
+    .getByRole('button', { name: /^Bitcoin/ })
+    .click();
   // wallet-api has named no receive index yet (its account answer is held, then fails): the device shows no
   // Bitcoin address of its own guess, only the Bitcoin row with that note.
   await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();

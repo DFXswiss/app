@@ -7,7 +7,7 @@ import { useLocation } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
-import PasskeyAssetList from './passkey-asset-list';
+import PasskeyAssetList, { type AssetAddresses } from './passkey-asset-list';
 import PasskeyBalanceChart from './passkey-balance-chart';
 import {
   answeredReceiveIndex,
@@ -1232,19 +1232,19 @@ export default function PasskeyDesk({
     bitcoin: t(bitcoinLabel(network)),
     spark: t('Lightning (Spark)'),
   };
-  const sessionKeys = expanded && canUseKeys(open) ? open.keys : undefined;
+  const sessionKeys = canUseKeys(open) ? open.keys : undefined;
+  const readAddress = (keys: KeyRing, family: ReceiveFamily): ShownReceive => {
+    const label = receiveLabel[family];
+    try {
+      if (receiveError === family) throw new Error();
+      return { family, label, address: receiveAddress(keys, family, open.receiveIndex) };
+    } catch (caught) {
+      return { family, label, error: t(passkeyMessage(caught)) };
+    }
+  };
+  // The details of the account's own rows list every address; the asset list shows each in the rows of its family.
   const receiveRows: ShownReceive[] =
-    sessionKeys === undefined
-      ? []
-      : shownFamilies.map((family): ShownReceive => {
-          const label = receiveLabel[family];
-          try {
-            if (receiveError === family) throw new Error();
-            return { family, label, address: receiveAddress(sessionKeys, family, open.receiveIndex) };
-          } catch (caught) {
-            return { family, label, error: t(passkeyMessage(caught)) };
-          }
-        });
+    expanded && sessionKeys !== undefined ? shownFamilies.map((family) => readAddress(sessionKeys, family)) : [];
   // The total is the fiat value of the last wallet-api balance point for the shown currency and
   // period; wallet-api marks a test network's value. The state of an older key is not shown.
   const shownKey = chartSource && chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
@@ -1287,6 +1287,16 @@ export default function PasskeyDesk({
         {t(ADDRESS_REUSE_HINT)}
       </p>
     ) : null;
+  // Each asset row of a family the wallet offers expands to that family's receive address (a Bitcoin row only on the
+  // wallet's own Bitcoin network); there is no address section of its own beside the asset list.
+  const assetAddresses: AssetAddresses | undefined = sessionKeys && {
+    offers: (assetNetwork, family) =>
+      (shownFamilies as string[]).includes(family) &&
+      (family !== 'bitcoin' || assetNetwork === bitcoinBlockchain(network)),
+    read: (family) => readAddress(sessionKeys, family as ReceiveFamily),
+    note: (family) => (family === 'bitcoin' ? reuseHint('passkey-address-reuse') : null),
+    onCopy: (address) => void copyAddress(address),
+  };
   const toastView = toast && (
     <div
       role="status"
@@ -1541,6 +1551,8 @@ export default function PasskeyDesk({
         }
         expanded={expanded}
         onExpandedChange={setExpanded}
+        // With the asset list there are no details to show: its rows hold the addresses, the chart shows anyway.
+        collapsible={!assetListShown}
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
@@ -1555,13 +1567,14 @@ export default function PasskeyDesk({
           rows={shownPortfolio?.data && registry?.data ? assetRows(shownPortfolio.data, registry.data) : undefined}
           failed={shownPortfolio?.failed || registry?.failed}
           currency={currentSymbol}
+          addresses={assetAddresses}
         />
       )}
-      {expanded && (
+      {expanded && !assetListShown && (
         <section id="passkey-wallet-details" className="mt-6">
           <h2 className="mb-2 text-[20px] font-bold leading-[1.3]">{t('Your wallet')}</h2>
           <div className="overflow-hidden rounded-[16px] bg-dfxGray-300">
-            {(assetListShown ? undefined : shownAssets)?.map((asset, index) => {
+            {shownAssets?.map((asset, index) => {
               const fiat = asset[fiatKey(currentSymbol)];
               return (
                 <div
