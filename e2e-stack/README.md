@@ -203,7 +203,8 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-fiat-values.spec.ts`,
-`specs/passkey-cancel.spec.ts` and `specs/passkey-tx-links.spec.ts`):
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-business-history.spec.ts` and
+`specs/passkey-business-history-cases.spec.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -215,16 +216,21 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
-**The DFX link of the merged business history** (`specs/passkey-business-history.spec.ts`) runs on the DEV pair, whose
-environment file of wallet-api has the history switches on. `scripts/up.sh` makes an X25519 test key pair per run (in
+**The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
+`specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
+The switches they need are set in the environment files of the services, not in the harness: wallet-api's `dev`
+environment has `dfxHistory`, `businessReceipts` and `chainReceipts` on (DFXswiss/wallet-api
+`src/config/environments/dev.ts`; its `loc` environment has them off, which is why these cases do not use the loc
+pair), and the DFX API's `loc` environment, which the `api` service runs, has `walletHistoryGrant` on, so the
+history-grant routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) are
+served (DFXswiss/backend `src/config/environments/loc.ts`). `scripts/up.sh` makes an X25519 test key pair per run (in
 `.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
 (`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
-and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). The API's
-`loc` environment has its switch `walletHistoryGrant` on, so its history-grant routes are served. One more service
-belongs to it:
+and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). One more
+service belongs to it:
 
-| Service                   | What it is                                                                                                                                                                                       |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Service                   | What it is                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `wallet-api-dev-unlinked` | a second wallet-api process in DEV on `wallet-db-dev` without the link key: it answers the link with 503 `DfxLinkNotConfigured`; `wallet-link-dev` passes requests to it only while a case asks |
 
 `wallet-link` and `wallet-link-dev` take, besides the outage switch, `PUT /wallet-api {"upstream": "alternate"}` on their

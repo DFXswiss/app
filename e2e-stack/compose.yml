@@ -537,7 +537,7 @@ services:
       PASSKEY_RP_ID: dev-app.dfx.swiss
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3003
-      # The DFX link of the merged business history (specs/passkey-business-history.spec.ts): the public X25519 key the
+      # The DFX link of the merged business history (specs/passkey-business-history*.spec.ts): the public X25519 key the
       # DFX history credentials are sealed to. Its private key is SYNC_DFX_CREDENTIAL_KEY of wallet-sync-dev. A test key
       # pair that scripts/up.sh makes per run and never commits (.env.generated).
       WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
@@ -554,7 +554,7 @@ services:
 
   # A second process of wallet-api in DEV on the same database and session secret, without
   # WALLET_DFX_CREDENTIAL_PUBLIC_KEY: a wallet-api whose DFX link is not configured, which answers the link with 503
-  # DfxLinkNotConfigured. Only the case of that refusal in specs/passkey-business-history.spec.ts points wallet-link-dev
+  # DfxLinkNotConfigured. Only the case of that refusal in specs/passkey-business-history-cases.spec.ts points wallet-link-dev
   # here (images/wallet-link, control `upstream`), and back in a `finally`. It starts after wallet-api-dev, so its
   # entrypoint finds every migration applied.
   wallet-api-dev-unlinked:

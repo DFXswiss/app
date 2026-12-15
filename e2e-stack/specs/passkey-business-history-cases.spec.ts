@@ -336,7 +336,9 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       timeout: 60_000,
     });
     expect(new URL(page.url()).pathname).toBe(`/wallet/tx/${id}`);
-    await expect(page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 

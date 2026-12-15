@@ -116,7 +116,9 @@ export async function openEntry(page: Page, row: Locator, title: string, txid?: 
   const id = entryIdOfUrl(page);
   expect(id).toMatch(HISTORY_ID);
   if (txid) {
-    await expect(page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
+    ).toBeVisible();
   }
   return id;
 }
