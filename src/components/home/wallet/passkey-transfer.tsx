@@ -1022,7 +1022,9 @@ export function PasskeySendPanel({
   const prices = useBtcPrices(fiat, fiatAmount && (stage === 'amount' || stage === 'preparing'));
   const priceOf = (currency: WalletCurrency): string | undefined => prices[currency]?.price;
   const entryUnit: EntryUnit = fiatUnit ?? unit;
-  const units = fiatAmount ? entryUnits((fiat as SendFiat).currency, (currency) => priceOf(currency) !== undefined) : [];
+  const units = fiatAmount
+    ? entryUnits((fiat as SendFiat).currency, (currency) => priceOf(currency) !== undefined)
+    : [];
   const liveSats = sendMax
     ? 'max'
     : fiatAmount
@@ -1843,7 +1845,8 @@ export function PasskeySendPanel({
           : t('{{from}}, switch to {{to}}', { from: unitName(entryUnit), to: unitName(nextUnit) });
     // A fiat entry shows the BTC it sends, and the balance in that currency.
     const fiatPrice = fiatUnit ? prices[fiatUnit] : undefined;
-    const enteredBtc = fiatUnit && liveSats !== undefined && liveSats !== 'max' ? btcText(liveSats, separator) : undefined;
+    const enteredBtc =
+      fiatUnit && liveSats !== undefined && liveSats !== 'max' ? btcText(liveSats, separator) : undefined;
     const availableFiat =
       fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit)) : undefined;
     return (
@@ -1945,12 +1948,16 @@ export function PasskeySendPanel({
               {fiatUnit && availableFiat !== undefined
                 ? t('Available {{amount}}', { amount: formatFiatValue(availableFiat, fiatUnit, locale) })
                 : unit === 'btc' && btcText(availableSats, separator) !== undefined
-                ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
-                : t('Available {{amount}} sats', { amount: availableSats })}
+                  ? t('Available {{amount}} BTC', { amount: btcText(availableSats, separator) as string })
+                  : t('Available {{amount}} sats', { amount: availableSats })}
             </p>
           ) : null}
           {overBalance ? (
-            <p role="alert" className="text-sm leading-[1.43] text-dfxRed-100" data-testid="passkey-amount-over-balance">
+            <p
+              role="alert"
+              className="text-sm leading-[1.43] text-dfxRed-100"
+              data-testid="passkey-amount-over-balance"
+            >
               {t(PASSKEY_ERROR_FUNDS)}
             </p>
           ) : null}

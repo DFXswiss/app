@@ -68,12 +68,7 @@ export function satsToFiat(sats: string, price: string | undefined, separator = 
 }
 
 // The whole sats the text names in `unit`; a fiat unit converts at its price.
-export function entrySats(
-  input: string,
-  unit: EntryUnit,
-  price: string | undefined,
-  typed = '.',
-): string | undefined {
+export function entrySats(input: string, unit: EntryUnit, price: string | undefined, typed = '.'): string | undefined {
   return isFiatUnit(unit) ? fiatToSats(input, price, typed) : amountSats(input, unit, typed);
 }
 

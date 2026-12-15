@@ -338,9 +338,7 @@ describe('the send amount in fiat', () => {
     type('Amount (BTC)', '0.00150001');
     const alert = screen.getByTestId('passkey-amount-over-balance');
     expect(alert).toHaveAttribute('role', 'alert');
-    expect(alert).toHaveTextContent(
-      'Your balance is not enough for this (including the network fee).',
-    );
+    expect(alert).toHaveTextContent('Your balance is not enough for this (including the network fee).');
     expect(continueButton()).toBeDisabled();
     fireEvent.click(chip('BTC, switch to sats'));
     fireEvent.click(chip('sats, switch to CHF'));
