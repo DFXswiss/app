@@ -137,30 +137,30 @@ export default function PasskeyWalletCard({
       {(expanded || chartAlways) && chart ? <div className="mt-[20px]">{chart}</div> : null}
       {collapsible && (
         <button
-        aria-expanded={expanded}
-        aria-controls="passkey-wallet-details"
-        className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
-        onClick={() => onExpandedChange(!expanded)}
-      >
-        {t(expanded ? 'Hide wallet' : 'Show wallet')}
-        <span
-          aria-hidden="true"
-          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 motion-safe:transition-transform motion-safe:duration-[240ms] ${
-            expanded ? 'rotate-180' : ''
-          }`}
+          aria-expanded={expanded}
+          aria-controls="passkey-wallet-details"
+          className={`-mx-[20px] -mb-[20px] mt-[20px] flex min-h-[48px] w-[calc(100%+40px)] items-center justify-between gap-3 border-t border-white/20 bg-black/20 px-[20px] text-base font-normal ${focus}`}
+          onClick={() => onExpandedChange(!expanded)}
         >
-          <svg
-            viewBox="0 0 24 24"
-            className="h-5 w-5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+          {t(expanded ? 'Hide wallet' : 'Show wallet')}
+          <span
+            aria-hidden="true"
+            className={`grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white/10 motion-safe:transition-transform motion-safe:duration-[240ms] ${
+              expanded ? 'rotate-180' : ''
+            }`}
           >
-            <path d="M6 9l6 6 6-6" />
-          </svg>
-        </span>
+            <svg
+              viewBox="0 0 24 24"
+              className="h-5 w-5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M6 9l6 6 6-6" />
+            </svg>
+          </span>
         </button>
       )}
     </header>

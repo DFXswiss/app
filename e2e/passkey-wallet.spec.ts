@@ -1144,7 +1144,10 @@ test.describe('Passkey wallet design', () => {
       (window as unknown as HistoryWindow).__dfxHandbookPasskeyReceiveError = 'bitcoin';
     });
     await openWallet(page);
-    await page.getByTestId('passkey-asset-row').getByRole('button', { name: /^Bitcoin/ }).click();
+    await page
+      .getByTestId('passkey-asset-row')
+      .getByRole('button', { name: /^Bitcoin/ })
+      .click();
     await expect(page.locator('li [title]')).toHaveCount(0);
     await expect(page.getByText('Something went wrong. Your bitcoin is safe. Please try again.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-wallet-expanded-receive-error.png');
@@ -1361,7 +1364,10 @@ test.describe('Passkey wallet design', () => {
     const rows = page.getByTestId('passkey-asset-row');
     await expect(rows.filter({ hasText: '0.0005 BTC' }).getByRole('button')).toHaveCount(0);
     await expect(rows.filter({ hasText: '0.25 ETH' }).getByRole('button')).toHaveCount(0);
-    await rows.filter({ hasText: '0.0015 BTC' }).getByRole('button', { name: /^Bitcoin/ }).click();
+    await rows
+      .filter({ hasText: '0.0015 BTC' })
+      .getByRole('button', { name: /^Bitcoin/ })
+      .click();
     await expectBitcoinOnlyRows(page);
     await expect(page).toHaveScreenshot('passkey-wallet-assets.png', { fullPage: true });
   });
@@ -1554,7 +1560,10 @@ test('wallet shows the wallet-api error when the Bitcoin account cannot be loade
     );
   });
   await registerThroughGuidance(page);
-  await page.getByTestId('passkey-asset-row').getByRole('button', { name: /^Bitcoin/ }).click();
+  await page
+    .getByTestId('passkey-asset-row')
+    .getByRole('button', { name: /^Bitcoin/ })
+    .click();
   // wallet-api has named no receive index yet (its account answer is held, then fails): the device shows no
   // Bitcoin address of its own guess, only the Bitcoin row with that note.
   await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();

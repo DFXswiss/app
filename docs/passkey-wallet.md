@@ -78,8 +78,10 @@ das Browsersymbol findest.
 ## Guthaben und Verlauf ansehen
 
 Die Startseite zeigt das Gesamtguthaben mit der Guthabengrafik, deine Vermögenswerte (**Your assets**) und den
-Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Tippst du auf einen Vermögenswert, klappt darunter
-die Adresse seines Netzwerks auf, mit dem Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu.
+Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermögenswert auf einem Netzwerk, auf dem
+die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
+Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
+Vermögenswerte auf anderen Netzwerken klappen nicht auf.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
 Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
@@ -90,7 +92,7 @@ Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwisc
 In der Grafik kannst du zwischen einem Tag, einer Woche, einem Monat, einem Jahr und dem gesamten Zeitraum
 wechseln.
 
-![Aufgeklappter Bitcoin-Vermögenswert mit seiner Adresse und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-darwin.png)
+![Wallet-Startseite mit Bitcoin-Bestand und der Schaltfläche Copy address](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-expanded-chromium-darwin.png)
 
 Wenn die Bitcoin-Kontodaten vorübergehend fehlen, markiert die Wallet die betreffenden Werte als nicht verfügbar
 und zeigt die Fehlermeldung. Die Wallet-Adresse bleibt sichtbar, sofern wallet-api ihren Empfangsindex schon
