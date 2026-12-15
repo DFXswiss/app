@@ -1210,6 +1210,53 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without an address. It does not prove which chains a deployed API closes.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
+- **`src/__tests__/passkey-desk.test.tsx`: fiat balance substitute.**
+  `getFiatBalances` of the replaced wallet-api hook resolves fixed EUR and CHF balances, rejects with an error or with
+  403 `WalletFeatureDisabled`, or stays pending, and the replaced `getConfig` reports wallet-api's switch
+  `fiatBalances` on, off or not at all (the app has no switch of its own for the balances). A green run proves that the
+  desk asks only once the config answer reports the switch on, shows the section, hides it for the switched-off code,
+  keeps a failure in the section, reloads it and opens the order page after the replaced DFX sign-in, each with a PRF
+  session and with a password session; it does not prove what the real wallet-api answers, its sync, or a real DFX login.
+- **`src/__tests__/passkey-fiat-balances.test.tsx`: settings-context substitute and hand-written answers.**
+  `translate` returns the key and `locale` is fixed to `en-US`; the balances are hand-written wallet-api answers. A
+  green run does not prove a real translation, the number format of another locale, or the real shape of
+  `GET /v1/wallet/fiat`.
+- **`src/__tests__/fiat-balance.screen.test.tsx`: DFX API, session, asset, bank-account and payment substitutes.**
+  `useFiatBalance`, `useAuthContext`, `useAssetContext`, `useBankAccountContext`, `useTxHelper`, the navigation, the
+  layout options, the settings context and the component library are replaced. A green run proves which order the page
+  sends for the visitor's input and how it shows each answer and code; it does not prove the real DFX API, a real
+  order, a real session or a real wallet payment (the real orders are in `e2e-stack/specs/fiat-balance.spec.ts`).
+- **`src/__tests__/fiat-balance.hook.test.ts`: SDK client substitute.**
+  `useApi().call` is replaced. A green run proves the route, method and body of each fiat balance call; it does not
+  prove the DFX API's answer.
+- **`e2e/passkey-wallet-states.spec.ts`: fiat balance fixtures.**
+  `GET /v1/wallet/fiat` answers hand-written balances in each state, a 500, or never, and `GET /v1/wallet/config` then
+  reports wallet-api's switch `fiatBalances` on; every other desk baseline (`e2e/helpers/passkey-wallet.ts`,
+  `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers a config without the switch (and 403
+  `WalletFeatureDisabled` should the desk ask anyway), so those baselines show no balance section. A green run does not
+  prove a wallet-api answer.
+- **`e2e/fiat-balance.spec.ts`: offline order fixtures.**
+  The session is an unsigned token and every API answer of `/wallet/fiat-balance` is a fixture. A green run does not prove a
+  login, an order, a refusal of the DFX API or a payment.
+- **`e2e-stack/specs/fiat-balance.spec.ts`: no credited balance.**
+  The stack credits no balance, so the cases open `/wallet/fiat-balance` with a real signed-in session and stop at the API's
+  refusal of a buy and a payout from an empty balance. The harness switches the fiat balance routes on (`!FiatBalance`
+  in `DISABLED_PROCESSES` of the api service in `e2e-stack/compose.yml`), so a case fails on HTTP 503
+  `TRANSACTIONS_PAUSED` instead of passing on it. A green run does not prove the wallet's balance section (see the
+  next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
+  the fiat balance routes.
+- **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: no linked DFX account, skipped while wallet-api does not offer it.**
+  The cases register a new passkey wallet through the screen and plant nothing. wallet-api links a DFX account with
+  `PUT /v1/wallet/dfx-link` (behind its switch `dfxHistory`), and the app calls it only with the merged business
+  history (#1804, switch `walletBusinessHistory`), so the section can only show `notLinked`; each case skips itself,
+  with that reason in the report, while `GET /v1/wallet/config` of the harness's wallet-api does not report
+  `features.fiatBalances` true. The hand-off case ends at the DFX API's verification request for the new, unverified
+  account (`KYC_REQUIRED` on the order page); the deposit details of a verified customer are covered in
+  `fiat-balance.spec.ts`. A green run does not prove synced balances (`ok`, `stale`), `notSynced`, the sync
+  service reading the DFX API, a hand-off that ends at the deposit details, the app's handling of 403
+  `WalletFeatureDisabled`, or a password wallet (no harness spec registers one: `fixtures/passkey-wallet.ts` registers
+  only with the PRF authenticator; Jest runs the section, its DFX sign-in and the sale payment with a PRF and a
+  password session); a skipped run proves nothing.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
   `useSettingsContext` wraps every key in guillemets, and the payments are fixed rows in the shape of wallet-api's
   `outgoing`. A green run proves which payments the history shows as rows, with which status, in which order, which
@@ -2019,8 +2066,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, and the payment-link processes of the "Known
-  gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport`, set for the api service in
+  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
+  and the fiat balance process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -2816,9 +2863,10 @@ All six points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
-  there — every process-gated cron job but the payment address pool — so the processing chain never executes;
+  there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
+  chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
@@ -2833,7 +2881,10 @@ All six points below concern the full-stack harness.
   `Lightning` opens the Lightning request gates and client (its jobs also need `PayInRegistration`, which stays off);
   `PaymentAddressPool` runs one job, every minute, that fills the pool of per-quote EVM payment addresses (the API's
   loc stand-in watches them in place of Alchemy). It is not part of the processing chain: no pay-in, payout or
-  booking runs, so the processing chain stays off; no payment-link payment is settled. A process added to the API
+  booking runs, so the processing chain stays off; no payment-link payment is settled. `FiatBalance` opens the
+  request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
+  DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
+  one, so no fiat balance order is executed. A process added to the API
   later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote
