@@ -289,6 +289,8 @@ export default function PasskeyTxDetail({
       {pair && (
         <CancelTxs
           pair={pair}
+          // The note above already says how much came back once the payment is cancelled: the card does not repeat it.
+          showRefund={payment?.cancellation?.state !== 'cancelled'}
           network={network}
           locale={locale}
           t={t}
@@ -497,6 +499,7 @@ function TxFacts({
 // fact labels of TxFacts (Status, Date), so the page keeps one status line.
 function CancelTxs({
   pair,
+  showRefund,
   network,
   locale,
   t,
@@ -504,6 +507,7 @@ function CancelTxs({
   onCopy,
 }: {
   pair: CancelPair;
+  showRefund: boolean;
   network: Parameters<typeof bitcoinLabel>[0];
   locale: string;
   t: Translate;
@@ -562,7 +566,7 @@ function CancelTxs({
   return (
     <ul className="mt-4 flex flex-col gap-3" data-testid="passkey-cancel-txs">
       {card('passkey-tx-original', ORIGINAL_TX, pair.original)}
-      {card('passkey-tx-replacement', CANCELLATION_TX, pair.replacement, pair.refund)}
+      {card('passkey-tx-replacement', CANCELLATION_TX, pair.replacement, showRefund ? pair.refund : undefined)}
     </ul>
   );
 }

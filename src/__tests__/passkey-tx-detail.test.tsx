@@ -425,7 +425,7 @@ describe('PasskeyTxDetail', () => {
     });
     const card = (id: string) => screen.getByTestId(id);
 
-    function expectCards(originalStatus: string, replacementStatus: string): void {
+    function expectCards(originalStatus: string, replacementStatus: string, refundInCard = true): void {
       const first = card('passkey-tx-original');
       expect(first).toHaveTextContent('Original transaction');
       expect(first).toHaveTextContent(ORIGINAL);
@@ -437,7 +437,8 @@ describe('PasskeyTxDetail', () => {
       expect(second).toHaveTextContent(REPLACEMENT);
       expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementStatus);
       expect(second).toHaveTextContent('Network fee0.00000251 BTC');
-      expect(second).toHaveTextContent('Refund to your wallet0.00038181 BTC');
+      if (refundInCard) expect(second).toHaveTextContent('Refund to your wallet0.00038181 BTC');
+      else expect(second).not.toHaveTextContent('Refund to your wallet');
       expect(second).toHaveTextContent(`Sent${sent('2026-12-08T10:20:02.000Z')}`);
     }
 
@@ -453,7 +454,12 @@ describe('PasskeyTxDetail', () => {
       expect(fact('Total')).toHaveTextContent('0.00002141 BTC');
       expect(fact('Recipient')).toHaveTextContent('0.00002 BTC');
       expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent(DESTINATION);
-      expectCards('Cancelled', 'Confirmed');
+      // The note says once how much came back; the cancellation card does not repeat it.
+      expectCards('Cancelled', 'Confirmed', false);
+      expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(
+        'This payment was cancelled. 0.00038181 BTC came back to your wallet.',
+      );
+      expect(screen.getAllByText(/0\.00038181 BTC/)).toHaveLength(1);
       // Each transaction links its own explorer page.
       const links = screen
         .getAllByRole('link', { name: 'View in block explorer' })
