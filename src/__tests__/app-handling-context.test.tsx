@@ -1028,7 +1028,7 @@ describe('AppHandlingContextProvider', () => {
         expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
       });
 
-      it('initialises without the switches when the DFX API does not answer in time and ignores a later answer', async () => {
+      it('initialises without the switches after the timeout and ignores a later answer', async () => {
         jest.useFakeTimers();
         try {
           let answer: (value: unknown) => void = () => undefined;

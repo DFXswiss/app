@@ -407,7 +407,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // INVITE_SWITCHES_TIMEOUT_MS leaves the switches unknown for this page load, and a later answer is ignored.
   useEffect(() => {
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined = undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const settle = (switches?: InviteSwitches) => {
       if (settled) return;
       settled = true;
