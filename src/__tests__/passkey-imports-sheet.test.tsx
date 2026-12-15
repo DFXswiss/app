@@ -684,7 +684,10 @@ describe('imported wallets sheet (M-03 part B)', () => {
     // wallet-api#176 outcome(): queued, or one of its three answers that nothing was ever queued.
     const notSent: Record<string, [number, string]> = {
       PaymentNotSubmitted: [409, 'This payment was not sent. Nothing left your wallet.'],
-      PrepareExpired: [410, 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.'],
+      PrepareExpired: [
+        410,
+        'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+      ],
       PrepareNotFound: [404, 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
     };
     for (const answer of ['sent', ...Object.keys(notSent)]) {

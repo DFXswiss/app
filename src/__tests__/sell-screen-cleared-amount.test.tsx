@@ -2703,7 +2703,9 @@ describe('SellScreen', () => {
       };
       const runRetry = (outcome: () => Promise<{ txid: string }>) => {
         const sender = { outcome: jest.fn(outcome), submit: jest.fn(async () => Promise.reject(lostThenRefused)) };
-        mockResubmitTransaction.mockImplementation(async (failure: never) => (await retryKeptPayment(sender, failure)).txid);
+        mockResubmitTransaction.mockImplementation(
+          async (failure: never) => (await retryKeptPayment(sender, failure)).txid,
+        );
         return sender;
       };
       const keepAndRetry = async () => {
@@ -2734,18 +2736,25 @@ describe('SellScreen', () => {
 
       it.each([
         [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
-        [410, 'PrepareExpired', 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.'],
+        [
+          410,
+          'PrepareExpired',
+          'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+        ],
         [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
-      ])('drops the sale and shows wallet-api sentence when the outcome answers %s %s', async (statusCode, code, text) => {
-        const sender = runRetry(async () =>
-          Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
-        );
-        await keepAndRetry();
-        expect(sender.submit).not.toHaveBeenCalled();
-        expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
-        expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
-        expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-      });
+      ])(
+        'drops the sale and shows wallet-api sentence when the outcome answers %s %s',
+        async (statusCode, code, text) => {
+          const sender = runRetry(async () =>
+            Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
+          );
+          await keepAndRetry();
+          expect(sender.submit).not.toHaveBeenCalled();
+          expect(screen.queryByTestId('sell-kept-payment')).not.toBeInTheDocument();
+          expect(screen.getByTestId('wallet-sell-error')).toHaveTextContent(text);
+          expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+        },
+      );
 
       it('keeps the sale and its Try again when the outcome cannot be read', async () => {
         const sender = runRetry(async () => Promise.reject(new Error('offline')));

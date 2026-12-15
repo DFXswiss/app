@@ -3581,7 +3581,11 @@ describe('PasskeyDesk', () => {
 
     it.each([
       [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
-      [410, 'PrepareExpired', 'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.'],
+      [
+        410,
+        'PrepareExpired',
+        'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+      ],
       [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
     ])('ends as not sent, with wallet-api sentence, when the outcome answers %s %s', async (statusCode, code, text) => {
       const props = await desk();

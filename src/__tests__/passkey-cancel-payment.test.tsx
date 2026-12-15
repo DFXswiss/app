@@ -402,7 +402,12 @@ describe('Cancel payment on the transaction page', () => {
       const refused = { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false };
       mockSend.mockRejectedValueOnce(submitError('submit-unknown', refused));
       mockOutcome.mockRejectedValueOnce(
-        Object.assign(new Error(code), { statusCode, code, userMessage: 'Nothing left your wallet.', retryable: false }),
+        Object.assign(new Error(code), {
+          statusCode,
+          code,
+          userMessage: 'Nothing left your wallet.',
+          retryable: false,
+        }),
       );
       await renderPage();
       await openReview();
