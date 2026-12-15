@@ -12,7 +12,7 @@
  *
  * The browser of this file has no camera: Add wallet opens the camera at once, and the page answers "No camera was
  * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
- * passkey-wallets.spec.ts. Paste reads the real clipboard of the browser.
+ * passkey-wallets-scan.spec.ts. Paste reads the real clipboard of the browser.
  *
  * The password case runs a passkey without PRF (fixtures/passkey-wallet.ts): it needs wallet-api's `passwordWallet` on
  * in the harness, as the password steps of the app do.
