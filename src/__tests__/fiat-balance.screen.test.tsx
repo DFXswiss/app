@@ -111,7 +111,9 @@ import FiatBalanceScreen, {
   parseFiatCurrency,
   plainTransfer,
   sellRefusalCode,
+  WALLET_SELL_PAYMENT_KEPT,
   walletPaymentText,
+  walletSellPaymentKept,
 } from '../screens/fiat-balance.screen';
 
 const ASSETS = [
@@ -830,13 +832,28 @@ describe('FiatBalanceScreen', () => {
       expect(screen.getByRole('status')).toHaveTextContent('credited to your CHF balance');
     });
 
-    it('does not take the kept payment of the wallet sell page for one of its sales', () => {
+    // One kept payment per wallet session: the wallet sell page's may have been sent, so this page offers no new payment
+    // and leaves that one where it is, for the wallet sell page to submit again.
+    it('offers no new sale while the wallet sell page keeps a payment, and leaves that payment kept', () => {
       setOpenPasskey(WALLET);
-      keepSellPayment(WALLET, { failure: submitError('submit-unknown'), paymentInfo: { amount: 1 } });
+      const walletKept = { failure: submitError('submit-unknown'), paymentInfo: { amount: 1 } };
+      keepSellPayment(WALLET, walletKept);
       expect(keptFiatSale()).toBeUndefined();
+      expect(walletSellPaymentKept()).toBe(true);
 
       renderAt('?action=sell&currency=CHF');
-      expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+      expect(screen.getByTestId('fiat-wallet-sell-kept')).toHaveTextContent(WALLET_SELL_PAYMENT_KEPT);
+      expect(screen.queryByRole('button', { name: 'Continue' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Back to wallet' })).toBeInTheDocument();
+      expect(keptSellPayment(WALLET)).toEqual(walletKept);
+    });
+
+    it('finds no kept payment of the wallet sell page without one or with its own', async () => {
+      setOpenPasskey(WALLET);
+      expect(walletSellPaymentKept()).toBe(false);
+      await failAfterSigning(submitError('submit-unknown'));
+      expect(keptFiatSale()).toBeDefined();
+      expect(walletSellPaymentKept()).toBe(false);
     });
 
     it('asks to open the wallet again for a restored payment while the wallet cannot submit', async () => {

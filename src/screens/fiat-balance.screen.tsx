@@ -596,6 +596,17 @@ export function keptFiatSale(): KeptFiatSale | undefined {
   return kept?.fiatSale ? (kept as KeptFiatSale) : undefined;
 }
 
+// Whether the wallet's sell page keeps a payment for the open wallet session. There is one kept payment per session
+// (passkey-session.ts), and that one may already have been sent: while it is kept, this page offers no new wallet
+// payment and never drops or replaces it, so the wallet's sell page can still submit exactly that payment again.
+export function walletSellPaymentKept(): boolean {
+  const kept = keptSellPayment(getOpenPasskey()) as Partial<KeptFiatSale> | undefined;
+  return kept !== undefined && !kept.fiatSale;
+}
+
+export const WALLET_SELL_PAYMENT_KEPT =
+  'A payment of a sale on the Sell page of your wallet may already have been sent. Finish it there before you start a new sale here.';
+
 function SellPanel({ currency }: PanelProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const { sell } = useFiatBalance();
@@ -652,6 +663,19 @@ function SellPanel({ currency }: PanelProps): JSX.Element {
     } finally {
       setPaying(false);
     }
+  }
+
+  // The wallet's sell page keeps a payment that may have been sent: no new payment here until it is finished there, and
+  // this page, which keeps or drops only its own payment (setKept), never reaches a pay() that would drop or replace it.
+  if (!kept && !paid && walletSellPaymentKept()) {
+    return (
+      <StyledVerticalStack gap={4} full>
+        <p className="text-dfxGray-800" data-testid="fiat-wallet-sell-kept">
+          {translate(SCREEN, WALLET_SELL_PAYMENT_KEPT)}
+        </p>
+        <BackToWallet />
+      </StyledVerticalStack>
+    );
   }
 
   if (paid) {
