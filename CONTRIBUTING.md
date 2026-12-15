@@ -526,6 +526,10 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `partnerDashboard`: when it is off, the route `/partner-dashboard` answers 404 like an unknown path (`featureRoute`
+  in `src/App.tsx`), so the Partner Wallets dashboard never mounts and sends no request to the company sign-in or to
+  `GET /v2/kyc/client/payments/summary`, and the sitemap does not list it; `src/__tests__/app-routes.test.tsx` and
+  `src/__tests__/sitemap-personal-iban.test.tsx` test both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

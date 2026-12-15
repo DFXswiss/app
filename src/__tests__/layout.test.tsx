@@ -102,7 +102,7 @@ jest.mock('src/components/navigation', () => {
 });
 
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react';
-import { MutableRefObject, ReactNode, useLayoutEffect } from 'react';
+import { MutableRefObject, ReactNode, type JSX, useLayoutEffect } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Layout } from 'src/components/layout';
 import { LayoutConfig, LayoutConfigProvider, useLayoutConfigContext } from 'src/contexts/layout-config.context';
@@ -404,6 +404,7 @@ describe('Layout', () => {
     ['/RealUnit/quotes/7', {}],
     ['/partner', {}],
     ['/partner/onboarding-fee', {}],
+    ['/partner-dashboard', {}],
     ['/buy', { mode: 'partner' }],
     ['/buy', { mode: 'bitcoinonly' }],
     ['/buy', { mode: 'kevinsoell' }],
@@ -418,6 +419,16 @@ describe('Layout', () => {
     Object.assign(mockAppParams, params);
     renderLayout({ path });
     expect(appRoot()).not.toHaveAttribute('data-dfx-wallet');
+  });
+
+  it('does not add the wallet page heading to the partner dashboard', () => {
+    renderLayout({ path: '/partner-dashboard', config: { title: 'Partner Wallets' } });
+    expect(document.querySelector('.dfx-wallet-page-heading')).toBeNull();
+  });
+
+  it('keeps the wallet design on a non-partner route with the same prefix', () => {
+    renderLayout({ path: '/partnership' });
+    expect(appRoot()).toHaveAttribute('data-dfx-wallet', 'standalone');
   });
 
   it.each(['/pl', '/pl?merchant=', '/plausible?merchant=SPAR', '/account?merchant=SPAR'])(

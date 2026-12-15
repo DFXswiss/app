@@ -28,5 +28,6 @@
   "staffHardwareKey": true,
   "optionalMails": true,
   "complianceOrganizationEdit": true,
-  "complianceCustomerBankData": true
+  "complianceCustomerBankData": true,
+  "partnerDashboard": true
 }
