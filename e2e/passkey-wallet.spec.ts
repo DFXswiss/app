@@ -44,6 +44,7 @@ import {
   shootReceive,
   walletPage,
 } from './helpers/passkey-spec';
+import { openSettingsGroup } from './helpers/passkey-wallet';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -1111,6 +1112,7 @@ test.describe('Passkey wallet', () => {
   test('shows and hides recovery words from the fixed authenticator output', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     // Six warnings, each confirmed on its own; the passkey is asked for the words only after that.
     const dialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
@@ -1141,6 +1143,7 @@ test.describe('Passkey wallet', () => {
   test('reloads the wallet-api data', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Check addresses/ })).toHaveCount(0);
@@ -1150,6 +1153,7 @@ test.describe('Passkey wallet', () => {
   test('shows the passkeys of this wallet-api account', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 1.', { exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-credential.png', { fullPage: true });
@@ -1158,6 +1162,7 @@ test.describe('Passkey wallet', () => {
   test('records a diagnostic', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Record a diagnostic' }).click();
     await expect(page.getByText('Diagnostic recorded.', { exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-diagnostic.png', { fullPage: true });
@@ -1594,6 +1599,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const wordsDialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
     await expect(page).toHaveScreenshot('passkey-wallet-words-warnings.png');

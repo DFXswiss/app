@@ -707,7 +707,10 @@ test.describe('Buy Info - UI Flow', () => {
     await expect(page).toHaveURL(/\/buy\/info(?:\?|$)/);
     await expect(page.getByRole('button', { name: 'Show available IBAN' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    // without a partner to return to, the way back is the arrow at the top left (CONTRIBUTING.md, "Navigation: the
+    // way back"), no Close at the bottom
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
     await expect(page.getByText('LI91 0881 0000 2324 013A B')).not.toBeVisible();
     await expect(page).toHaveScreenshot('buy-info-provider-unavailable-page.png', {
       fullPage: true,
