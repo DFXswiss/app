@@ -293,9 +293,10 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     const headers = await sample.allHeaders();
 
     // wallet-api's limiter is a sliding window that records only the requests it allows. The page's own portfolio
-    // requests (the desk load, each Reload data above) would sit in it next to the loop's: one of them leaving the
-    // window between the loop's end and the Reload data below would free a slot, and that reload would get 200. So
-    // the loop starts only once the last of them is more than a minute old, and the window holds the loop's alone.
+    // requests (the desk load, each Reload data above, each reload of the live updates) would sit in it next to the
+    // loop's: one of them leaving the window between the loop's end and the Reload data below would free a slot, and
+    // that reload would get 200. So the loop starts only once the last of them is more than a minute old, and the
+    // window holds the loop's alone.
     for (;;) {
       const quietUntil = Math.max(...ownPortfolioRequests) + 61_000;
       if (Date.now() >= quietUntil) break;
