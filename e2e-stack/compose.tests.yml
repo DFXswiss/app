@@ -47,8 +47,9 @@ services:
       # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
       # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
       # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
-      # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts and
-      # specs/passkey-reload-pages.spec.ts):
+      # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
+      # specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts and
+      # specs/passkey-business-history-cases.spec.ts):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
@@ -75,8 +76,9 @@ services:
       # passkey-wallets-recognition.spec.ts, passkey-password-once.spec.ts, passkey-password-manager.spec.ts,
       # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
       # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
-      # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts and
-      # passkey-reload-pages.spec.ts; fixtures/wallet-api.ts,
+      # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts,
+      # passkey-reload-pages.spec.ts, passkey-business-history.spec.ts and passkey-business-history-cases.spec.ts;
+      # fixtures/wallet-api.ts,
       # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}

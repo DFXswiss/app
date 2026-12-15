@@ -205,8 +205,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
-`specs/passkey-password-functions.spec.ts` and `specs/passkey-reload-pages.spec.ts`; the password wallet's helpers
-are in `specs/fixtures/password-wallet.ts`):
+`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+`specs/passkey-business-history.spec.ts` and `specs/passkey-business-history-cases.spec.ts`; the password wallet's
+helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -217,6 +218,36 @@ are in `specs/fixtures/password-wallet.ts`):
 | `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
 | `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the test switch set `src/config/features/test.json` |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
+
+**The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
+`specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
+Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the
+wallet-api features it needs, as wallet-api reports them; it runs the function while they are on and proves it
+unreachable otherwise, and never skips. The cases that pass through other switches follow those too: the buy page of the
+DFX login (`walletTradePages`, `followTradePages`), the reload (`walletReload` and wallet-api's `sessionReloadSecret`,
+`reloadOpenWallet`), the password account (`passwordWallet` of the app and of wallet-api, `passwordWalletOn`) and
+the unit of the send amount (`walletBtcAmount`). The switches are set where the services keep them, not in the
+harness: the app switches in `src/config/features/test.json` (the set of the harness builds); the wallet-api features
+`dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet` in
+DFXswiss/wallet-api `src/config/environments/<env>.ts`, read by the cases from `GET /v1/wallet/config`; and the DFX
+API's switch `walletHistoryGrant` of the history-grant
+routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
+`src/config/environments/<env>.ts`, of the environment the `api` service runs. The cases that make the link need
+`walletHistoryGrant` on and do not follow it: the harness can neither read its position nor run an API process with it
+off, so such a case fails at `POST /v1/historyGrant` against an API with the switch off (DFXswiss/app#2107).
+`scripts/up.sh` makes an X25519 test key pair per run (in
+`.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
+(`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
+and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). One more
+service belongs to it:
+
+| Service                   | What it is                                                                                                                                                                                      |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `wallet-api-dev-unlinked` | a second wallet-api process in DEV on `wallet-db-dev` without the link key: it answers the link with 503 `DfxLinkNotConfigured`; `wallet-link-dev` passes requests to it only while a case asks |
+
+`wallet-link` and `wallet-link-dev` take, besides the outage switch, `PUT /wallet-api {"upstream": "alternate"}` on their
+control port, which passes the requests to `WALLET_LINK_ALTERNATE` until `{"upstream": "primary"}`
+(`whileWalletApiDevUnlinked` of `specs/fixtures/wallet-api.ts`).
 
 The tests container trusts that authority (`images/playwright/entrypoint.sh`), and the hosted spec maps only
 the four names onto `tls-edge` (`--host-resolver-rules`, `specs/fixtures/hosted-wallet.ts`): WebAuthn runs
