@@ -400,7 +400,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
-  `src/__tests__/app-shell-worker.test.ts` test both positions.
+  `src/__tests__/app-shell-worker.test.ts` test both positions; `e2e-stack/specs/pwa-update.spec.ts` tests in a browser
+  how a build with the switch off removes the worker of a build with it on (`e2e-stack/images/frontend-pages`).
 - `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
   request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
   renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
@@ -1930,6 +1931,14 @@ rule.
 The browser offers the installation itself (the install button of Chrome and Edge, the menu of Safari and Firefox);
 the app shows no install button of its own. The safe areas of a phone with a notch stay with the browser: the viewport
 does not use `viewport-fit=cover`, so the page does not extend into them and the browser lays it out as before.
+
+The full-stack harness tests this in a browser: `e2e-stack/specs/pwa-shell.spec.ts` (install, offline start and
+viewport, on the harness's nginx), `e2e-stack/specs/pwa-update.spec.ts` (the update from one build to the next, a
+next build whose worker cannot keep its shell, and the removal of the worker by a build with the switch off) and
+`e2e-stack/specs/pwa-main-app.spec.ts` (the main app, its sign-in and sign-out, a frame and the installed wallet app
+under the worker). The last two run on `frontend-pages`, which serves the builds with `public/_headers`,
+`public/_redirects`, `public/_routes.json` and `functions/` (`e2e-stack/README.md`; what that runtime does not prove is
+in `docs/test-architecture.md`).
 
 ## Compliance AML UI
 
