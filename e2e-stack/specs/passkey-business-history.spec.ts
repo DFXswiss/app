@@ -17,8 +17,8 @@
  * Every case follows the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and
  * chainReceipts it needs and never skips (followBusinessHistory of fixtures/business-history.ts). While all are on it
  * runs the function; otherwise it proves the function unreachable and ends there. The harness builds only test.json, so
- * the off branch of walletBusinessHistory does not run, and while a wallet-api feature is off the cases prove only its
- * 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows wallet-api's
+ * a run proves only the branch of walletBusinessHistory that this set selects, never the other, and while a wallet-api
+ * feature is off the cases prove only its 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows wallet-api's
  * opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link
  * case needs it on to get the grant, because the harness can neither read nor vary its position
  * (fixtures/business-history.ts, DFXswiss/app#2107).
@@ -66,7 +66,7 @@ import {
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
-import { setPriceMockMode, setWalletApiReachable, waitForSyncJobSuccess } from './fixtures/wallet-api';
+import { resetWalletLink, setPriceMockMode, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -83,7 +83,9 @@ async function walletWithPayment(page: Page, name: string) {
 
 test.describe('Passkey wallet: merged history with wallet-api', () => {
   test.beforeEach(async () => {
-    await setWalletApiReachable(true, ENV);
+    // Reachable and on wallet-api-dev, also after a case of passkey-business-history-cases.spec.ts that ended inside
+    // whileWalletApiDevUnlinked.
+    await resetWalletLink(ENV);
     await setPriceMockMode('ok');
   });
 

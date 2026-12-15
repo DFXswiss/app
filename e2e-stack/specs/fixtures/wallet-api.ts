@@ -232,6 +232,16 @@ export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promi
   }
 }
 
+/**
+ * Puts the link of `env` back into its normal state: wallet-api reachable and the requests passed to its own wallet-api
+ * (upstream `primary`). For the beforeEach of a case, so that a case that was ended before its own clean-up (a timeout
+ * inside whileWalletApiUnreachable or whileWalletApiDevUnlinked) leaves no later case on an unreachable or the
+ * unlinked wallet-api.
+ */
+export async function resetWalletLink(env: WalletApiEnv = 'loc'): Promise<void> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { reachable: true, upstream: 'primary' });
+}
+
 export type PriceMockMode = 'ok' | 'malformed' | 'error' | 'rate-limited';
 
 /** Sets the answer of the price mock: a valid price, a malformed answer, HTTP 500 or CoinGecko's 429. */

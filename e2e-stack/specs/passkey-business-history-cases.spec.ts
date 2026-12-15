@@ -15,7 +15,8 @@
  * - A DFX business entry: the visitor's buy order on the wallet's own buy page (Payment Information, then "Click here
  *   once you have issued the transfer") is a waiting transaction of the DFX account; after the link, wallet-api's sync
  *   service reads it with the grant and the merged history shows it as «Bought», with its entry page and its receipt.
- * - Another account's entry answers 404 HistoryEntryNotFound and opens the wallet home, not the entry.
+ * - Another account's entry answers 404 HistoryEntryNotFound; the page shows «Transaction not found» under the kept
+ *   address and nothing of that entry, and «Back to wallet» opens the desk.
  * - A reload on an entry page opens the same entry again. Like the reload of the buy-order case it follows the app
  *   switch walletReload and wallet-api's sessionReloadSecret (reloadOpenWallet of fixtures/business-history.ts): with
  *   both on the reload keeps the wallet without a passkey sign-in, otherwise the login form shows and «Log in» opens it.
@@ -88,8 +89,8 @@ import { blockCount, mineBlocks, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
 import {
   outgoingTransactions,
+  resetWalletLink,
   setPriceMockMode,
-  setWalletApiReachable,
   waitFor,
   waitForAccountSynced,
   waitForChainTip,
@@ -115,7 +116,8 @@ async function overflowsHorizontally(page: Page): Promise<boolean> {
 
 test.describe('Passkey wallet: merged history and DFX link cases with wallet-api', () => {
   test.beforeEach(async () => {
-    await setWalletApiReachable(true, ENV);
+    // Reachable and on wallet-api-dev, also after a case that ended inside whileWalletApiDevUnlinked.
+    await resetWalletLink(ENV);
     await setPriceMockMode('ok');
   });
 
@@ -332,7 +334,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     expect(pdfText(pdf)).toContain('Receipt of a DFX transaction');
   });
 
-  test("another account's entry answers not found and opens the wallet home", async ({ page }) => {
+  test("another account's entry answers not found and shows no entry of that account", async ({ page }) => {
     test.setTimeout(480_000);
     if (!(await followBusinessHistory(page, HISTORY))) return;
     const { device } = await newDevWallet(page, 'E2E business first account');
@@ -349,19 +351,31 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     await registerDevWallet(page, device, 'E2E business second account');
 
     const answered = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname === foreignPath,
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === foreignPath,
       { timeout: 30_000 },
     );
     await openInApp(page, `/wallet/tx/${encodeURIComponent(foreignId)}`);
     const answer = await answered;
     expect(answer.status()).toBe(404);
     expect(await answer.json()).toMatchObject({ code: 'HistoryEntryNotFound' });
-    // The page shows no entry of the other account: the wallet home replaces the link.
-    await expect(page).toHaveURL(/\/wallet\/?(\?.*)?$/, { timeout: 30_000 });
-    await expectDesk(page);
+    // On HistoryEntryNotFound the entry page shows the Bitcoin page of the id (PasskeyBusinessDetail's fallback). That
+    // page finds no transaction of this wallet under the other account's id, in either form of the id (h- while
+    // opaqueHistoryIds is on, c-<network>-<txid> while it is off): «Transaction not found», the address bar keeps the id.
+    await expect(page.getByRole('heading', { level: 1, name: 'Transaction not found', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(
+      page.getByText('This transaction is not in the history of this wallet.', { exact: true }),
+    ).toBeVisible();
+    expect(entryIdOfUrl(page)).toBe(foreignId);
+    // Nothing of the other account's entry: no title, txid, chain transactions or receipt.
     await expect(page.getByRole('heading', { level: 1, name: 'Received' })).toHaveCount(0);
     await expect(page.getByText(txid, { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Download receipt (PDF)', exact: true })).toHaveCount(0);
+    // «Back to wallet» opens this wallet's desk.
+    await page.getByRole('button', { name: 'Back to wallet', exact: true }).click();
+    await expectDesk(page);
   });
 
   test('a reload on the entry page opens the same entry again', async ({ page }) => {
@@ -412,7 +426,8 @@ test.describe('Passkey wallet: merged history on a phone-width screen', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test.beforeEach(async () => {
-    await setWalletApiReachable(true, ENV);
+    // Reachable and on wallet-api-dev, also after a case that ended inside whileWalletApiDevUnlinked.
+    await resetWalletLink(ENV);
     await setPriceMockMode('ok');
   });
 
