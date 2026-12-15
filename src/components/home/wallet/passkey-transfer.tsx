@@ -1965,13 +1965,14 @@ export function PasskeySendPanel({
       }
       // The preselected fee cannot pay this amount: the next lower option is prepared instead, and the review says so.
       // Only while the person has not chosen a fee, and only before anything was confirmed.
+      const preset = typeof choice === 'string' ? choice : undefined;
       const lower =
-        !confirmedRef.current && !keepReview && !feeChosenRef.current && typeof choice === 'string'
-          ? lowerFeeChoice(choice, presets, fees?.rates)
+        !confirmedRef.current && !keepReview && !feeChosenRef.current && preset !== undefined
+          ? lowerFeeChoice(preset, presets, fees?.rates)
           : undefined;
-      if (lower !== undefined && isLowerFeeRefusal(caught)) {
+      if (lower !== undefined && preset !== undefined && isLowerFeeRefusal(caught)) {
         setFeeRate(lower);
-        void prepareSend(lower, requested, false, undefined, fallbackFrom ?? choice);
+        void prepareSend(lower, requested, false, undefined, fallbackFrom ?? preset);
         return;
       }
       setSendError(paymentErrorText(caught));
