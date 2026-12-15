@@ -57,7 +57,7 @@ function ProofGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: s
 
 function GateLayout(): null {
   const { translate } = useSettingsContext();
-  useLayoutOptions({ title: translate(NS, 'Staff sign-in'), backButton: false });
+  useLayoutOptions({ title: translate(NS, 'Staff sign-in') });
   return null;
 }
 

@@ -1,9 +1,10 @@
 /**
  * More cases of the merged business history of the passkey wallet and of the link of the DFX account, next to
  * passkey-business-history.spec.ts, on the same stack: the DEV build of the app on http://localhost:3003, wallet-api in
- * DEV with its sync service (switches dfxHistory, businessReceipts and chainReceipts on in its dev environment), the DFX
- * API of the harness (switch walletHistoryGrant on in its loc environment) and the regtest chain
- * (fixtures/business-history.ts). Each case opens its own wallets and depends on no other case.
+ * DEV with its sync service (wallet-api features dfxHistory, businessReceipts, chainReceipts and opaqueHistoryIds,
+ * DFXswiss/wallet-api src/config/environments/<env>.ts), the DFX API of the harness (switch walletHistoryGrant,
+ * DFXswiss/backend src/config/environments/<env>.ts) and the regtest chain (fixtures/business-history.ts names where each
+ * switch is set and how the cases read it). Each case opens its own wallets and depends on no other case.
  *
  * - The link is made once: a later DFX login of the same wallet finds the link active and asks the DFX API for no
  *   second grant.
@@ -40,6 +41,7 @@ import {
   DFX_LINK,
   dfxLinkRow,
   downloadReceipt,
+  entryIdOfUrl,
   ENV,
   expectLinked,
   followBusinessHistory,
@@ -310,7 +312,9 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (!(await followBusinessHistory(page, HISTORY))) return;
     const { device } = await newDevWallet(page, 'E2E business first account');
     const { txid, row } = await receivePayment(page, 40_000);
+    // The entry's id in the form opaqueHistoryIds gives it (openEntry follows and checks it).
     const foreignId = await openEntry(page, row, 'Received', txid);
+    const foreignPath = `/v1/wallet/history/${encodeURIComponent(foreignId)}`;
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
 
@@ -321,10 +325,10 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
     const answered = page.waitForResponse(
       (response) =>
-        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v1/wallet/history/${foreignId}`,
+        response.request().method() === 'GET' && new URL(response.url()).pathname === foreignPath,
       { timeout: 30_000 },
     );
-    await openInApp(page, `/wallet/tx/${foreignId}`);
+    await openInApp(page, `/wallet/tx/${encodeURIComponent(foreignId)}`);
     const answer = await answered;
     expect(answer.status()).toBe(404);
     expect(await answer.json()).toMatchObject({ code: 'HistoryEntryNotFound' });
@@ -348,7 +352,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
       timeout: 60_000,
     });
-    expect(new URL(page.url()).pathname).toBe(`/wallet/tx/${id}`);
+    expect(entryIdOfUrl(page)).toBe(id);
     await expect(
       page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
     ).toBeVisible();

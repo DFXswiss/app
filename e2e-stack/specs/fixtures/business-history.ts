@@ -19,11 +19,13 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
 /**
  * The merged business history of the passkey wallet in the harness (specs/passkey-business-history.spec.ts and
  * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
- * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev):
- * wallet-api's `dev` environment has the switches `dfxHistory`, `businessReceipts` and `chainReceipts` on
- * (src/config/environments/dev.ts of DFXswiss/wallet-api), its `loc` environment has them off, and only the DEV pair
- * holds the link key pair of the run (compose.yml, scripts/up.sh). The DFX API serves the history-grant routes with its
- * switch `walletHistoryGrant`, on in its `loc` environment (src/config/environments/loc.ts of DFXswiss/backend).
+ * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
+ * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh). The switches they depend on: the
+ * app switch `walletBusinessHistory` (src/config/features/test.json, the set of the harness builds), the wallet-api
+ * features `dfxHistory`, `businessReceipts`, `chainReceipts` and `opaqueHistoryIds` (src/config/environments/<env>.ts
+ * of DFXswiss/wallet-api) and the DFX API's switch `walletHistoryGrant` of the history-grant routes
+ * (src/config/environments/<env>.ts of DFXswiss/backend). No helper assumes a position: followBusinessHistory reads the
+ * app switch from the set and the wallet-api features from GET /v1/wallet/config, and each case follows what it finds.
  *
  * These helpers drive the screens as a visitor does and read where the function left its outcome (wallet-api's
  * `dfx_link`, the DFX API's `history_grant`); they answer no request.
@@ -32,7 +34,7 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
 /** The wallet-api of the DEV build. */
 export const ENV = 'dev' as const;
 
-/** wallet-api's opaque id of a history entry (its feature `opaqueHistoryIds`, on in DEV): h- and 22 base64url characters. */
+/** wallet-api's opaque id of a history entry while its feature `opaqueHistoryIds` is on: h- and 22 base64url characters. */
 export const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
 
 /** The hints about the link of the DFX account the history once showed; the app shows none in any link state. */
@@ -208,15 +210,46 @@ export function btc(sats: number): string {
 }
 
 /**
- * Opens the history entry `row` and waits for its page titled `title`, under wallet-api's opaque id; with `txid`, also
- * for that chain transaction under «Chain transactions». Returns the entry's id.
+ * Follows wallet-api's feature `opaqueHistoryIds`, which decides the form of a history entry's id: the position wallet-api
+ * of ENV runs with, from `features` of its GET /v1/wallet/config (a wallet-api that names no such feature runs without
+ * it), recorded on the case as `wallet-api:opaqueHistoryIds=on|off`.
+ */
+export async function followOpaqueHistoryIds(): Promise<boolean> {
+  const config = await walletApiGet('/v1/wallet/config', ENV);
+  expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
+  const value = (config.body as { features?: Record<string, unknown> }).features?.opaqueHistoryIds ?? false;
+  if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} answers opaqueHistoryIds with no boolean`);
+  recordPosition('wallet-api:opaqueHistoryIds', value);
+  return value;
+}
+
+/** A GET of one history entry at wallet-api (GET /v1/wallet/history/:id), not its receipt and not the export. */
+function isEntryRead(method: string, pathname: string): boolean {
+  return method === 'GET' && /^\/v1\/wallet\/history\/[^/]+$/.test(pathname);
+}
+
+/**
+ * Opens the history entry `row` and waits for its page titled `title`, under the id wallet-api gave the entry: its
+ * opaque id (h- and 22 base64url characters) while `opaqueHistoryIds` is on, its other id form while it is off
+ * (followOpaqueHistoryIds). The page reads exactly that entry from wallet-api. With `txid`, also waits for that chain
+ * transaction under «Chain transactions». Returns the entry's id.
  */
 export async function openEntry(page: Page, row: Locator, title: string, txid?: string): Promise<string> {
+  const opaque = await followOpaqueHistoryIds();
+  const read = page.waitForResponse(
+    (response) => isEntryRead(response.request().method(), new URL(response.url()).pathname),
+    { timeout: 30_000 },
+  );
   await row.click();
+  const answer = await read;
   await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page).toHaveURL(/\/wallet\/tx\/h-/);
+  await expect(page).toHaveURL(/\/wallet\/tx\/[^/?#]+/);
   const id = entryIdOfUrl(page);
-  expect(id).toMatch(HISTORY_ID);
+  expect(answer.status(), `GET /v1/wallet/history/${id}`).toBe(200);
+  const readPath = new URL(answer.url()).pathname;
+  expect(decodeURIComponent(readPath.slice(readPath.lastIndexOf('/') + 1))).toBe(id);
+  if (opaque) expect(id).toMatch(HISTORY_ID);
+  else expect(id).not.toMatch(HISTORY_ID);
   if (txid) {
     await expect(
       page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),

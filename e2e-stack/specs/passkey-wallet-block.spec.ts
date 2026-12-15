@@ -29,7 +29,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 const ONLY_ONE =
@@ -165,6 +165,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     );
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
 

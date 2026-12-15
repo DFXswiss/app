@@ -221,13 +221,12 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
 Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the
 wallet-api features it needs, as wallet-api reports them; it runs the function while they are on and proves it
-unreachable otherwise, and never skips.
-The switches they need are set in the environment files of the services, not in the harness: wallet-api's `dev`
-environment has `dfxHistory`, `businessReceipts` and `chainReceipts` on (DFXswiss/wallet-api
-`src/config/environments/dev.ts`; its `loc` environment has them off, which is why these cases do not use the loc
-pair), and the DFX API's `loc` environment, which the `api` service runs, has `walletHistoryGrant` on, so the
-history-grant routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) are
-served (DFXswiss/backend `src/config/environments/loc.ts`). `scripts/up.sh` makes an X25519 test key pair per run (in
+unreachable otherwise, and never skips. The switches are set where the services keep them, not in the harness: the app
+switch in `src/config/features/test.json` (the set of the harness builds); the wallet-api features `dfxHistory`,
+`businessReceipts`, `chainReceipts` and `opaqueHistoryIds` in DFXswiss/wallet-api `src/config/environments/<env>.ts`,
+read by the cases from `GET /v1/wallet/config`; and the DFX API's switch `walletHistoryGrant` of the history-grant
+routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
+`src/config/environments/<env>.ts`, of the environment the `api` service runs. `scripts/up.sh` makes an X25519 test key pair per run (in
 `.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
 (`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
 and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). One more

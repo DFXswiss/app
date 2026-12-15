@@ -1,22 +1,23 @@
 /**
- * The merged business history of the passkey wallet against the real wallet-api (app switch walletBusinessHistory, on
- * in test.json): the real frontend, wallet-api with its own Postgres and its sync service, the DFX API of the harness
+ * The merged business history of the passkey wallet against the real wallet-api (app switch walletBusinessHistory of
+ * src/config/features/test.json, the set of the harness builds): the real frontend, wallet-api with its own Postgres and its sync service, the DFX API of the harness
  * and the Bitcoin regtest chain (fixtures/business-history.ts, fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts). The visitor opens /wallet, sees the history wallet-api answers (GET /v1/wallet/history),
  * opens an entry (GET /v1/wallet/history/:id), downloads its PDF receipt (GET /v1/wallet/history/:id/receipt) and both
  * CoinTracking exports (GET /v1/wallet/history/export/cointracking, scope all and withoutDfxExport). The DFX login of a
  * buy links the DFX account (GET /v1/wallet/dfx-link, POST /v1/historyGrant of the DFX API, PUT /v1/wallet/dfx-link).
  *
- * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV, whose environment has
- * the switches dfxHistory, businessReceipts and chainReceipts on (DFXswiss/wallet-api src/config/environments/dev.ts)
- * and which holds the link key pair of the run (compose.yml, scripts/up.sh); wallet-api's loc environment keeps them
- * off. More cases of the same function (the single link, the refusal of a wallet-api without the link key, the chain
+ * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV, which holds the link key
+ * pair of the run (compose.yml, scripts/up.sh). They depend on the wallet-api features dfxHistory, businessReceipts,
+ * chainReceipts and opaqueHistoryIds, set in DFXswiss/wallet-api src/config/environments/<env>.ts, and read the
+ * positions that wallet-api runs with from GET /v1/wallet/config (fixtures/business-history.ts). More cases of the same function (the single link, the refusal of a wallet-api without the link key, the chain
  * receipt of a send, a DFX business entry, another account's entry, a reload, a password account, a narrow screen) are
  * in passkey-business-history-cases.spec.ts.
  *
  * Every case follows the switches it depends on and never skips (followBusinessHistory of fixtures/business-history.ts):
  * the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and chainReceipts it
- * needs. While all are on it runs the function; otherwise it proves the function unreachable and ends there.
+ * needs. While all are on it runs the function; otherwise it proves the function unreachable and ends there. The form
+ * of an entry's id follows opaqueHistoryIds (openEntry).
  *
  * Owns no route: /wallet and /wallet/tx/:txid are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -57,7 +58,7 @@ import {
 } from './fixtures/business-history';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { pdfText, pdfTexts } from './fixtures/pdf-text';
-import { reloadUntilShown } from './fixtures/passkey-wallet';
+import { openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable, waitForSyncJobSuccess } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -145,6 +146,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
     await expect(historyRegion(page)).toBeVisible();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await openSettingsGroup(page, 'Export');
 
     // The payment is a deposit of the wallet, which the export of the DFX account never holds, so both carry it.
     for (const name of ['Export for CoinTracking (CSV)', 'Export without the DFX account (CSV)']) {
