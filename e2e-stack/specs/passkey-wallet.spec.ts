@@ -28,7 +28,8 @@
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account, and the wallet's own pages /wallet/buy and /wallet/sell (the tiles
  * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, a failed sign-in
- * of the page is tried again, the IBAN is chosen in the sell page's dialog, a sell is paid by the wallet itself to the
+ * of the page is tried again, the IBAN is chosen in the sell page's dialog, the sell page shows its form with the
+ * wallet account's IBAN when a DFX session of another account was open before, a sell is paid by the wallet itself to the
  * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
  * again once with Try again), and an address of another network. The texts are those of
  * M-14: the entry wording of the choice, and for wallet-api's answers without a sentence of its own the
@@ -394,7 +395,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
     await expect(amount.getByText('Available 200000 sats', { exact: true })).toBeVisible();
-    await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+    // walletFiatAmount (test.json): where wallet-api answers a price of one bitcoin, the chip offers the currencies
+    // before BTC again; the way back gives the same sats.
+    const chip = amount.locator('.passkey-amount-unit');
+    for (let step = 0; step < 4 && !(await chip.getAttribute('aria-label'))?.startsWith('BTC,'); step += 1) {
+      await chip.click();
+    }
     await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
@@ -480,8 +486,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // The app does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds), and
-    // «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // The send panel does not compare the amount with the balance: wallet-api refuses the payment (InsufficientFunds),
+    // and «Check the payment» shows its sentence for the visitor; the code never shows and nothing can be confirmed.
+    // (The wallet's sell page checks the amount against the balance without the fee, a declared deviation of app#2017;
+    // see "a sell above the wallet balance" below.)
     // In sats, after the unit button of walletBtcAmount; the BTC text the button converts is exact.
     const amount = await openSendAmount(page, await receiverAddress());
     await amount.getByLabel('Amount (BTC)').fill('0.009');
@@ -496,17 +504,15 @@ test.describe('Passkey wallet with wallet-api', () => {
     // wallet-api calls the refusal final, so the page offers no Try again.
     await expect(page.getByTestId('passkey-send-review').getByRole('button', { name: 'Try again' })).toHaveCount(0);
 
-    // An amount of 0 is no amount the app refuses by itself either: it goes to wallet-api, which refuses it
-    // (AmountInvalid) in its words.
+    // An amount of 0 is below the dust limit of the P2WPKH receiver (294 sats): the app refuses it at the amount field
+    // and nothing goes to wallet-api.
     await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back' }).click();
     await expect(amount).toBeVisible();
     await amount.getByLabel('Amount (sats)').fill('0');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(refused).toContainText(
-      'This amount is not valid. Please enter an amount of at least 1 sat and at most 21 million BTC.',
-      { timeout: 30_000 },
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+      'This amount is too small to send. The minimum is 294 sats.',
     );
-    await expect(refused).not.toContainText('AmountInvalid');
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
 
     expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
@@ -700,13 +706,47 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await openReceiveAddress(page)).toBe(address);
   });
 
-  // M-14: wallet-api answers a destination of another Bitcoin network with 400 DestinationWrongNetwork; the app shows
-  // the sentence of that code (never the code or wallet-api's message) and nothing is prepared or sent.
+  // M-14: an address of another Bitcoin network is refused where it is entered, with the sentence wallet-api uses for
+  // DestinationWrongNetwork; the amount step does not open, and nothing is prepared or sent. wallet-api's own refusal
+  // stays behind it as the last safety net.
   test('an address of another Bitcoin network is refused with its own sentence', async ({ page }) => {
     test.setTimeout(240_000);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E network wallet');
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+
+    // A mainnet address (BIP-173 test vector) on the regtest wallet, bare and as a BIP21 URI.
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    const send = walletPage(page, 'Send');
+    await send.getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    const field = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+    for (const entered of [
+      'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',
+      'bitcoin:bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4?amount=0.0001',
+    ]) {
+      await field.fill(entered);
+      await expect(dialog.getByTestId('passkey-send-address-error')).toHaveText(
+        'This address belongs to another Bitcoin network.',
+      );
+      await expect(field).toHaveAttribute('aria-invalid', 'true');
+      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    }
+    await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
+    await expect(page.getByText(/DestinationWrongNetwork|statusCode/)).toHaveCount(0);
+
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+  });
+
+  // A BIP21 URI entered as the recipient (app#2013): the amount step shows only its bare address and takes its amount;
+  // the owner's example amount of 0.000001 BTC (100 sats) is below the 294-sat dust limit of a P2WPKH receiver and is
+  // refused at the amount field; with a larger amount, wallet-api prepares the payment to the bare address.
+  test('a BIP21 URI pays its bare address, takes its amount and refuses dust at the amount field', async ({ page }) => {
+    test.setTimeout(240_000);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E BIP21 wallet');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     await payTo(address, 50_000);
@@ -716,18 +756,41 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await waitForAccountSynced(account!.wallet_account_id);
 
-    // A mainnet address (BIP-173 test vector) on the regtest wallet.
-    const amount = await openSendAmount(page, 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
-    await amount.getByLabel('Amount (BTC)').fill('0.0001');
-    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
-    await expect(page.getByText('This address belongs to another Bitcoin network.', { exact: true })).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(page.getByText('The payment could not be prepared', { exact: true })).toBeVisible();
-    await expect(page.getByText(/DestinationWrongNetwork|statusCode/)).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
+    const destination = await receiverAddress();
+    const shown = `${destination.slice(0, 10)}…${destination.slice(-8)}`;
+    const amount = await openSendAmount(page, `bitcoin:${destination}?amount=0.000001&label=E2E%20shop`);
+    await expect(amount.getByText(shown, { exact: true })).toBeVisible();
+    await expect(amount.getByText(/bitcoin:/)).toHaveCount(0);
+    await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.000001');
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+      'This amount is too small to send. The minimum is 0.00000294 BTC.',
+    );
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+    await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('100');
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+      'This amount is too small to send. The minimum is 294 sats.',
+    );
+    await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
 
-    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+    // The same receiver as a URI without an amount, in the capitals of a QR code: the amount the user types is sent.
+    await amount.getByRole('button', { name: 'Change', exact: true }).click();
+    const send = walletPage(page, 'Send');
+    await send.getByRole('button', { name: 'Enter', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Enter address' });
+    await dialog.getByRole('textbox', { name: 'Bitcoin address' }).fill(`BITCOIN:${destination.toUpperCase()}`);
+    await dialog.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(amount.getByText(shown, { exact: true })).toBeVisible();
+    await amount.getByLabel('Amount (sats)').fill('15000');
+    await expect(amount.getByTestId('passkey-send-dust')).toHaveCount(0);
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+
+    const review = page.getByTestId('passkey-send-review');
+    await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+    await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled({ timeout: 30_000 });
+    await expect(review.getByLabel(destination)).toBeVisible();
+    await expect(page.getByText('The payment could not be prepared', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('This is not a valid Bitcoin address.', { exact: true })).toHaveCount(0);
   });
 
   test('login while wallet-api is unreachable shows an error and works once it is back', async ({ page }) => {
@@ -1046,6 +1109,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Advanced' }).click();
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
@@ -1219,6 +1283,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const credentialId = await device.onlyCredentialId();
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await page.getByLabel('I understand that this cannot be undone.').check();
     await page.getByRole('button', { name: 'Block', exact: true }).click();
@@ -1630,6 +1695,82 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(await shownAddresses(page)).toEqual([]);
   });
 
+  test("/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before", async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+
+    // The wallet's first visit to the sell page signs it in to DFX; its account then gets an IBAN of its own.
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell over another session');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address]);
+    const walletUser = await waitForRow<{ userDataId: number }>(
+      `SELECT "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [address],
+      30000,
+    );
+    trackRow('user_data', walletUser.userDataId);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [
+      walletUser.userDataId,
+    ]);
+    await ensurePersonalDataComplete(walletUser.userDataId, {});
+    const walletJwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    expect(walletJwt).toBeTruthy();
+    await createBankAccount(walletJwt as string, { iban: TEST_IBAN, label: 'Wallet own BA' });
+
+    // Another DFX account, with an IBAN of its own, signs in by mail in this browser before the wallet opens again.
+    const email = testEmail('passkey-sell-other-session');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [mailAccount.id]);
+    await ensurePersonalDataComplete(mailAccount.id, {});
+    await createBankAccount(mailSession, { iban: TEST_COUNTERPARTY_IBAN, label: 'Other account BA' });
+
+    // The page starts with the mail account's session, which loads that account's IBANs; then the wallet opens.
+    const accountLists: string[] = [];
+    page.on('response', async (response) => {
+      if (new URL(response.url()).pathname !== '/v1/bankAccount' || response.request().method() !== 'GET') return;
+      accountLists.push(await response.text().catch(() => ''));
+    });
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect
+      .poll(() => accountLists.some((list) => list.includes('Other account BA')), { timeout: 30_000 })
+      .toBe(true);
+    await loginWallet(page);
+
+    // The sell tile signs the wallet in over that session; the page shows the form with the wallet account's IBAN.
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address, address]);
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
+    await expect(sell.getByTestId('sell-form-load-failed')).toHaveCount(0);
+    const ibanButton = sell.getByRole('button').filter({ hasText: 'Wallet own BA' });
+    await expect(ibanButton).toBeVisible({ timeout: 30_000 });
+    await expect(sell.getByText('Other account BA')).toHaveCount(0);
+    await ibanButton.click();
+    const ibanDialog = page.getByRole('dialog', { name: 'Select payment account' });
+    await expect(ibanDialog.getByText('Wallet own BA')).toBeVisible();
+    await expect(ibanDialog.getByText('Other account BA')).toHaveCount(0);
+    expect(await shownAddresses(page)).toEqual([]);
+  });
+
   test('a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address', async ({ page }) => {
     test.setTimeout(420_000);
     await setWalletApiReachable(true);
@@ -1675,6 +1816,66 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expectDesk(page);
+  });
+
+  test('a sell above the wallet balance is blocked on the page, one without room for the fee is refused by wallet-api', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await setWalletApiReachable(true);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E sell balance wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    // Exactly the page's default amount of 0.001 BTC: it fits the balance, but not together with the network fee.
+    await payTo(address, 100_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const deposit = await seedRegtestDeposit();
+    const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await makeTradeReady(page, address);
+
+    const sell = walletPage(page, 'Sell');
+    const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
+    const amountField = sell.getByRole('spinbutton').first();
+    await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
+    // No MAX on the wallet's page: the whole balance can never be paid with the fee on top.
+    await expect(sell.getByRole('button', { name: 'MAX' })).toHaveCount(0);
+
+    // More than the balance: the page names the balance and confirm stays blocked.
+    await amountField.fill('0.002');
+    await expect(sell.getByText('Entered amount is higher than available balance of 0.001 BTC')).toBeVisible({
+      timeout: 60_000,
+    });
+    await expect(confirm).toBeDisabled();
+
+    // The whole balance: the page lets it through, and wallet-api refuses to prepare it because the fee does not fit.
+    // Its sentence shows, the quote keeps its rate (no "Exchange rate —"), and nothing leaves the wallet.
+    await amountField.fill('0.001');
+    await expect(sell.getByText(/Entered amount is higher than available balance/)).toHaveCount(0, { timeout: 60_000 });
+    await expect(confirm).toBeEnabled({ timeout: 60_000 });
+    await confirm.click();
+    const refused = sell.getByTestId('wallet-sell-error');
+    await expect(refused).toHaveText(
+      /^Your balance is not enough for this (amount and the network fee|\(including the network fee\))\.$/,
+      { timeout: 90_000 },
+    );
+    await expect(refused).not.toContainText('InsufficientFunds');
+    await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
+    const rate = sell.locator('.dfx-wallet-rate-metric strong');
+    await expect(rate).toHaveText(/\d.*\/BTC$/);
+    await expect(sell.locator('.dfx-wallet-rate-summary-unavailable')).toHaveCount(0);
+    await expect(confirm).toBeVisible();
+    expect(await outgoingTransactions(account!.wallet_account_id)).toEqual([]);
+    expect(await shownAddresses(page)).toEqual([]);
   });
 
   test('a sell whose submission got no answer is kept, survives leaving the page and is submitted again once', async ({

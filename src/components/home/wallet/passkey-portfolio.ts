@@ -142,13 +142,13 @@ export interface FiatHoldingRow {
 export type PortfolioRow = AssetRow | FiatHoldingRow;
 
 // What the asset list (passkey-asset-list.tsx) reads of a row, and all the offline display copy keeps of one: the
-// asset's name, network id, symbol and decimals, the network's name, and the holding's asset id, source, balance, value
-// and state.
+// asset's name, network id, symbol and decimals, the network's name (and, in the open wallet, its family, whose address
+// the row shows), and the holding's asset id, source, balance, value and state.
 export type ShownHolding = Pick<WalletPortfolioAsset, 'assetId' | 'source' | 'balance' | 'value' | 'state'>;
 
 export interface ShownAssetRow {
   asset: Pick<WalletRegistryAsset, 'name' | 'network' | 'symbol' | 'decimals'>;
-  network?: Pick<WalletRegistryNetwork, 'name'>;
+  network?: Pick<WalletRegistryNetwork, 'name'> & Partial<Pick<WalletRegistryNetwork, 'family'>>;
   holding: ShownHolding;
 }
 
