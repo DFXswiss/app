@@ -5,7 +5,8 @@ const mockReadBalances = jest.fn();
 const mockSendMessage = jest.fn();
 const mockRouterNavigate = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
-let mockAuth: { isInitialized: boolean; session?: { account: number } };
+// a session without isLoggedIn counts as one that had already expired at the start (SEC-275)
+let mockAuth: { isInitialized: boolean; isLoggedIn?: boolean; session?: { account: number } };
 let mockIsUsedByIframe = false;
 const mockCall = jest.fn();
 
@@ -1071,12 +1072,12 @@ describe('AppHandlingContextProvider', () => {
         answerConfig(() => Promise.reject({ statusCode: 503 }));
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
         localStorage.setItem(INVITE_KEY_KEY, KEY);
-        mockAuth = { isInitialized: true, session: { account: 1 } };
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
         const result = await renderProvider();
         expect(storedQueryParams()).toEqual({ invite: 'Partner', wallet: 'Stored' });
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
 
-        mockAuth = { isInitialized: true, session: { account: 2 } };
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 2 } };
         await act(async () => {
           result.rerender(provider());
         });

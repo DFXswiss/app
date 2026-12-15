@@ -510,22 +510,21 @@ describe('safe-storage', () => {
     ['pendingInvite on', { invitation: true, pendingInvite: true }],
     ['switches unknown', undefined],
   ])('clearLoginSessionStorage ends the invite and the key when a session token is stored (%s)', (_case, switches) => {
-      const { local } = installWorkingStorage();
-      local.setItem('dfx.authenticationToken', 'tok');
-      local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other' }));
-      local.setItem('dfx.srv.inviteKey', 'Z'.repeat(43));
-      mockInviteSwitches = switches;
+    const { local } = installWorkingStorage();
+    local.setItem('dfx.authenticationToken', 'tok');
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other' }));
+    local.setItem('dfx.srv.inviteKey', 'Z'.repeat(43));
+    mockInviteSwitches = switches;
 
-      try {
-        loadSafeStorage().clearLoginSessionStorage();
-      } finally {
-        mockInviteSwitches = { invitation: true, pendingInvite: false };
-      }
+    try {
+      loadSafeStorage().clearLoginSessionStorage();
+    } finally {
+      mockInviteSwitches = { invitation: true, pendingInvite: false };
+    }
 
-      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
-      expect(local.getItem('dfx.srv.inviteKey')).toBeNull();
-    },
-  );
+    expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+    expect(local.getItem('dfx.srv.inviteKey')).toBeNull();
+  });
 
   it('resetDfxStorageAndReload removes dfx. keys, leaves others, and reloads', () => {
     const { local, session } = installWorkingStorage();

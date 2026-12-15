@@ -474,19 +474,16 @@ describe('the invitation at a launch (SEC-275)', () => {
     ['pendingInvite off', { invitation: true, pendingInvite: false }],
     ['pendingInvite on', { invitation: true, pendingInvite: true }],
     ['switches unknown', undefined],
-  ])(
-    'ends the invite and key an earlier visit left over an expired session (%s)',
-    (_case, switches) => {
-      setInviteSwitches(switches);
-      localStorage.setItem(SESSION_KEY, EXPIRED);
-      storeInvitation();
-      openUrl('?address=0x1&signature=sig');
+  ])('ends the invite and key an earlier visit left over an expired session (%s)', (_case, switches) => {
+    setInviteSwitches(switches);
+    localStorage.setItem(SESSION_KEY, EXPIRED);
+    storeInvitation();
+    openUrl('?address=0x1&signature=sig');
 
-      expect(prepareUrlLogin(NOW)).toBe('login');
-      expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
-      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
-    },
-  );
+    expect(prepareUrlLogin(NOW)).toBe('login');
+    expect(localStorage.getItem(QUERY_PARAMS_KEY)).toBeNull();
+    expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+  });
 
   it('ends the invite and key at a switch to another account through the gate', () => {
     signIn();
@@ -503,15 +500,18 @@ describe('the invitation at a launch (SEC-275)', () => {
   it.each([
     ['pendingInvite off', { invitation: true, pendingInvite: false }],
     ['switches unknown', undefined],
-  ])('keeps the invite and key of this visit for the launch when no session token is stored at all (%s)', (_case, switches) => {
-    setInviteSwitches(switches);
-    storeInvitation();
-    openUrl('?address=0x1&signature=sig');
+  ])(
+    'keeps the invite and key of this visit for the launch when no session token is stored at all (%s)',
+    (_case, switches) => {
+      setInviteSwitches(switches);
+      storeInvitation();
+      openUrl('?address=0x1&signature=sig');
 
-    expect(prepareUrlLogin(NOW)).toBe('login');
-    expect(JSON.parse(localStorage.getItem(QUERY_PARAMS_KEY) ?? 'null')).toEqual({ invite: 'Earlier' });
-    expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
-  });
+      expect(prepareUrlLogin(NOW)).toBe('login');
+      expect(JSON.parse(localStorage.getItem(QUERY_PARAMS_KEY) ?? 'null')).toEqual({ invite: 'Earlier' });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+    },
+  );
 
   it('keeps the invite the launch link brings itself, over an expired session and through the gate', () => {
     localStorage.setItem(SESSION_KEY, EXPIRED);

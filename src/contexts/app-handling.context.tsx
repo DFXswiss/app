@@ -497,7 +497,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // INVITE_SWITCHES_TIMEOUT_MS leaves the switches unknown for this page load, and a later answer is ignored.
   useEffect(() => {
     let settled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // settle runs only after this effect, once the timer below exists
     const settle = (switches?: InviteSwitches) => {
       if (settled) return;
       settled = true;
@@ -506,7 +506,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       applyInviteSwitches();
       setInviteSwitchesSettled(true);
     };
-    timer = setTimeout(() => settle(), INVITE_SWITCHES_TIMEOUT_MS);
+    const timer = setTimeout(() => settle(), INVITE_SWITCHES_TIMEOUT_MS);
     Promise.resolve()
       .then(() => (inviteSwitchesKnown() ? undefined : getInviteSwitches()))
       .then(settle, () => settle());
@@ -670,7 +670,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     if (!earlierStoredParams) return;
 
     const earlier = Object.fromEntries(
-      Object.entries(earlierStoredParams).filter(([key, value]) => urlStoreParams.current[key as keyof AppParams] !== value),
+      Object.entries(earlierStoredParams).filter(
+        ([key, value]) => urlStoreParams.current[key as keyof AppParams] !== value,
+      ),
     ) as AppParams;
     const rest = withoutRestoredParams({ ...storeQueryParams.get() }, earlier);
     if (Object.keys(rest).length) storeQueryParams.set(rest);
@@ -845,8 +847,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // replaces a stored one nor hides `wallet`. Nor is a stored value that is no text, as a damaged store can hold.
   function withoutSwitchedOffParams(params: AppParams): AppParams {
     const invite: unknown = params.invite;
-    if (isInvitationOn() && (invite === undefined || (typeof invite === 'string' && invite.trim())))
-      return params;
+    if (isInvitationOn() && (invite === undefined || (typeof invite === 'string' && invite.trim()))) return params;
     const copy = { ...params };
     delete copy.invite;
     return copy;

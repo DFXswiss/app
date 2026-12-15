@@ -238,19 +238,16 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     },
   );
 
-  it.each([false, true])(
-    'sends B what this page load own link brought (pendingInvite%p)',
-    async (pendingInvite) => {
-      setInviteSwitches({ invitation: true, pendingInvite });
-      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
-      window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
+  it.each([false, true])('sends B what this page load own link brought (pendingInvite%p)', async (pendingInvite) => {
+    setInviteSwitches({ invitation: true, pendingInvite });
+    localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+    window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
 
-      await openPageAndConnectB();
+    await openPageAndConnectB();
 
-      const link = { wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' };
-      expect(sentByB()).toEqual(pendingInvite ? { ...link, inviteKey: KEY } : link);
-    },
-  );
+    const link = { wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' };
+    expect(sentByB()).toEqual(pendingInvite ? { ...link, inviteKey: KEY } : link);
+  });
 
   // the first reviewer's probe: A opens the link, A's session expires, B connects
   it.each([false, true])(
