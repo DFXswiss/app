@@ -5,7 +5,6 @@ import { useLocation, useParams } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
-import { useBackNavigation } from '../../../hooks/back-navigation.hook';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
 import {
@@ -238,7 +237,6 @@ export default function ConnectPasskey(
   const { txid } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
-  const leave = useBackNavigation();
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -889,13 +887,15 @@ export default function ConnectPasskey(
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
-  // The way back at the top left of a sign-in screen after its first step (CONTRIBUTING.md, "Navigation: the way back").
-  // Only on a wallet page: it shows no app header, while elsewhere (/login) the arrow of the header is the way back. A
-  // failed or refused step returns to the wallet's login card (the wallet starts over); a platform the wallet cannot
-  // use would only show the same screen again there, so it leaves to the page before, or the parent page.
-  function signInBack(to: 'start' | 'leave'): { label: string; onClick: () => void } | undefined {
+  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back"):
+  // a dismissed, failed or refused step returns to the wallet's login card (the wallet starts over). Only on a wallet
+  // page: it shows no app header, while elsewhere (/login) the arrow of the header is the way back. A platform the
+  // wallet cannot use (system too old, wrong host, blocked, in-app browser) has none: it shows on every wallet page,
+  // so the login card or a parent wallet page would show it again, and a way out of the wallet into the main app needs
+  // the owner's decision ("The wallet is a product of its own"); it is a listed exception.
+  function signInBack(): { label: string; onClick: () => void } | undefined {
     if (!onWalletPage) return undefined;
-    return { label: translate('general/actions', 'Back'), onClick: to === 'start' ? cancel : leave };
+    return { label: translate('general/actions', 'Back'), onClick: cancel };
   }
 
   function preparing(ceremony = true): JSX.Element {
@@ -1017,7 +1017,6 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={signInBack('leave')}
         actions={
           <>
             <PasskeyFlowButton
@@ -1045,7 +1044,7 @@ export default function ConnectPasskey(
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={signInBack('leave')}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -1059,7 +1058,7 @@ export default function ConnectPasskey(
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={signInBack('leave')}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
@@ -1075,7 +1074,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={signInBack('start')}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1099,6 +1098,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1144,7 +1144,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={signInBack('start')}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1175,7 +1175,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={signInBack('start')}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton

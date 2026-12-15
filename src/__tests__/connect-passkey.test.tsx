@@ -719,11 +719,21 @@ describe('ConnectPasskey', () => {
       ['a blocked platform', { available: false, prf: 'unknown' }],
       ['a wrong host', { available: false, reason: 'wrong-origin', prf: 'unknown' }],
       ['an in-app browser', { available: false, reason: 'in-app-browser', prf: 'unknown' }],
-    ])('leaves the screen for %s to the parent page when the wallet was opened directly', async (_name, report) => {
+    ])('shows no way back on the screen for %s (listed exception: the wallet cannot run here)', async (_name, report) => {
       await renderReady(report);
+      // the login card or a parent wallet page would show the same screen, and an exit into the main app needs the
+      // owner's decision ("The wallet is a product of its own")
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('returns from the choice after a dismissed passkey prompt to the login card', async () => {
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
       pressBack();
-      expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
-      expect(mockOnCancel).not.toHaveBeenCalled();
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
     });
 
     it('returns from the error card of a failed login to the login card (the wallet starts over)', async () => {
