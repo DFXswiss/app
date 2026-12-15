@@ -2719,6 +2719,29 @@ until then what "What remains" above says applies to it unchanged (a script on t
 data key of "Keep the wallet unlocked on this device" stays for its 7 days, as without the switch; it opens no wallet
 without a session of a passkey sign-in. The app-shell cache holds no wallet data.
 
+E-mail accounts (owner decision of 2026-12-15): an e-mail and password wallet account has no passkey; wherever a
+passkey confirmation is required, also on opening, such an account confirms with its wallet password. While
+`walletPasskeyOnOpen` is on, every opening of the app or the website therefore demands the account's own factor: the
+passkey ceremony for a passkey account, the e-mail login with the password for an e-mail account. Nothing kept on the
+device may open an e-mail account's wallet at an opening without the password: not the reload entry, not its display
+copy, not the data key of "Keep the wallet unlocked on this device", nothing else the e-mail login keeps. The removal of
+an opening does not look at the kind of account: it removes whatever reload entry is kept and ends its session, so an
+e-mail session falls to the sign-in and its password like any other, and a kept data key opens nothing without a
+session. A reload of the still open tab keeps an e-mail session like any other, by the same reload proof. The e-mail
+login (DFXswiss/app#2065) is not on `develop` while this section is written; the pull request of the two that merges
+second adds these lines and tests:
+
+- `src/__tests__/passkey-reload.test.ts`, "switch walletPasskeyOnOpen": an opening removes the entry of an e-mail session
+  (a password entry whose token check lists no passkey) and ends its session, and the restore of an opening returns no
+  session for it; the reload of the tab that held it returns it with `email` set, as for every other reload.
+- `src/__tests__/connect-passkey.test.tsx` (or `connect-passkey-email.test.tsx`): after an opening of an e-mail account
+  kept unlocked on this device, the sign-in shows and the wallet opens only after the e-mail login with the password;
+  the kept data key alone opens nothing.
+- `e2e-stack/specs/passkey-open.spec.ts`: an e-mail account kept unlocked, a closed and reopened tab asks for the e-mail
+  login with the password (the entry gone from IndexedDB, its session ended on wallet-api), and a reload of the open tab
+  keeps the wallet without the password.
+- This section: the e-mail login named as merged, and the sentence about the pull request that merges second removed.
+
 ## Handbook
 
 The handbook assembles the committed Playwright baselines, the design tokens and
