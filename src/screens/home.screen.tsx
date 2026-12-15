@@ -15,6 +15,7 @@ import { useLocation } from 'react-router-dom';
 import { CustodyAssets } from 'src/components/home/wallet/connect-address';
 import PasskeyFrameNote from 'src/components/home/passkey-frame-note';
 import { getOpenPasskey, subscribeOpenPasskey } from 'src/components/home/wallet/passkey-session';
+import { WalletChoice } from 'src/components/home/wallet/passkey-wallet-choice';
 import { isWalletPath } from 'src/components/home/wallet/passkey-wallet-routes';
 import { useLayoutContext } from 'src/contexts/layout.context';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -457,26 +458,15 @@ function AuthChoices({ tiles, onSelect }: { tiles: Tile[]; onSelect: (tile: Tile
   return (
     <div className="dfx-wallet-auth-choices">
       {tiles.map((tile) => (
-        <button
+        <WalletChoice
           key={tile.id}
-          type="button"
           data-dfx-tile={tile.id}
           disabled={tile.disabled}
           onClick={() => onSelect(tile)}
-        >
-          <span className="dfx-wallet-auth-choice-icon" aria-hidden="true">
-            <AuthChoiceIcon key={tile.img} tile={tile} />
-          </span>
-          <span className="dfx-wallet-auth-choice-label">
-            <strong>{translate('screens/home', authTileLabel(tile))}</strong>
-            {tile.disabled && <small>{translate('screens/home', 'Coming Soon')}</small>}
-          </span>
-          {!tile.disabled && (
-            <span className="dfx-wallet-auth-choice-arrow" aria-hidden="true">
-              ›
-            </span>
-          )}
-        </button>
+          icon={<AuthChoiceIcon key={tile.img} tile={tile} />}
+          label={translate('screens/home', authTileLabel(tile))}
+          note={tile.disabled ? translate('screens/home', 'Coming Soon') : undefined}
+        />
       ))}
     </div>
   );

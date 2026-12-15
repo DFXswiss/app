@@ -243,9 +243,9 @@ export default function ConnectPasskey(
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
   const handOff = location.state as { payment?: unknown } | null;
-  // A tap on a payment that wallet-api still sends (its row in Outgoing payments, or its pending row in the history)
-  // opens its Bitcoin transaction page (sending status, Cancel payment), also when the merged history resolves its id
-  // (wallet-api resolves the opaque id of a Bitcoin row, mempool rows too). That page is the only place of Cancel payment.
+  // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
+  // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
+  // resolves the opaque id of a Bitcoin row, mempool rows too). That page is the only place of Cancel payment.
   const payment = handOff?.payment === true;
   // The hand-off names a Bitcoin payment, so its page is the Bitcoin transaction page from the first render on, also
   // with the merged history. This tab keeps that id in memory only, so the page stays the same after the hand-off is

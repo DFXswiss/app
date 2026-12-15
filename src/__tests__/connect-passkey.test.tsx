@@ -20,7 +20,7 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 let mockParams: { txid?: string } = {};
 // The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
 let mockPathname = '/login';
-// The history state of the page: a tap on a payment of Outgoing payments (or its pending history row) hands
+// The history state of the page: a tap on the history row of a payment wallet-api still sends or could not send hands
 // `{ payment: true }` to the transaction page.
 let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
@@ -384,7 +384,8 @@ describe('ConnectPasskey', () => {
   });
 
   // walletBusinessHistory and walletBitcoinCancel on, with wallet-api serving the merged history: the
-  // payment page of Outgoing payments (with Cancel payment) stays reachable, and a history entry keeps its own page.
+  // payment page a payment's history row hands off to (with Cancel payment) stays reachable, and a history entry keeps
+  // its own page.
   describe('the transaction page with the merged history served', () => {
     const TXID = 'a'.repeat(64);
     const NOT_FOUND = { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
@@ -488,7 +489,7 @@ describe('ConnectPasskey', () => {
       expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     });
 
-    it('shows the history entry of the same opaque id without the hand-off of Outgoing payments', async () => {
+    it("shows the history entry of the same opaque id without the hand-off of a payment's history row", async () => {
       mockParams = { txid: OPAQUE };
       mockPathname = `/wallet/tx/${OPAQUE}`;
       renderPasskey();
