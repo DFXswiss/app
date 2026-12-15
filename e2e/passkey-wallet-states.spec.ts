@@ -590,7 +590,7 @@ test.describe('Passkey receive and send states', () => {
     [
       'passkey-send-confirmation-refused.png',
       { submit: 'confirmation-invalid' },
-      'The passkey confirmation of this payment is not valid. Nothing was sent.',
+      'The confirmation of this payment is not valid. Nothing was sent.',
     ],
   ] as const) {
     test(`shows a payment whose passkey confirmation ended as ${name}`, async ({ page }) => {

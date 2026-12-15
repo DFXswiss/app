@@ -595,7 +595,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
           code: 'TransactionConfirmationInvalid',
           message: 'TransactionConfirmationInvalid',
         };
-        const userMessage = 'The passkey confirmation of this payment is not valid. Nothing was sent.';
+        const userMessage = 'The confirmation of this payment is not valid. Nothing was sent.';
         return fulfillJson(route, { ...body, userMessage, retryable: false }, 400);
       }
       if (options.submit === 'expired') {
