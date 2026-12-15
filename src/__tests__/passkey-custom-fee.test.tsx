@@ -113,11 +113,16 @@ afterEach(() => {
 // These cases type the amount in sats, the position of the switch walletBtcAmount off; the review of an amount in BTC
 // is covered by passkey-send-amount-unit.test.tsx and the visual spec.
 const btcAmountDefault = FeatureFlags.walletBtcAmount;
+// They also cover the fee choice with the switch walletUltraFee off (Fast, Normal, Slow, Normal preselected); its on
+// position is covered by passkey-ultra-fee.test.tsx.
+const ultraFeeDefault = FeatureFlags.walletUltraFee;
 beforeAll(() => {
   FeatureFlags.walletBtcAmount = false;
+  FeatureFlags.walletUltraFee = false;
 });
 afterAll(() => {
   FeatureFlags.walletBtcAmount = btcAmountDefault;
+  FeatureFlags.walletUltraFee = ultraFeeDefault;
 });
 
 describe('the custom fee rate on "Check the payment"', () => {

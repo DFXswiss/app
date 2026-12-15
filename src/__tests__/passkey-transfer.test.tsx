@@ -66,13 +66,17 @@ import {
 } from '../components/home/wallet/passkey-transfer';
 
 // These cases are the send amount in sats only, the position of the switch walletBtcAmount off;
-// passkey-send-amount-unit.test.tsx covers the panel with it on.
+// passkey-send-amount-unit.test.tsx covers the panel with it on. The fee choice is the one of the switch walletUltraFee
+// off (Normal preselected); passkey-ultra-fee.test.tsx covers it on.
 const btcAmountDefault = FeatureFlags.walletBtcAmount;
+const ultraFeeDefault = FeatureFlags.walletUltraFee;
 beforeAll(() => {
   FeatureFlags.walletBtcAmount = false;
+  FeatureFlags.walletUltraFee = false;
 });
 afterAll(() => {
   FeatureFlags.walletBtcAmount = btcAmountDefault;
+  FeatureFlags.walletUltraFee = ultraFeeDefault;
 });
 
 // wallet-api's answer as @dfx.swiss/core raises it: the code, and the message repeating it (M-14 shows the text

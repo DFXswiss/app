@@ -83,17 +83,20 @@ describe('the fiat value helpers', () => {
 
 describe('fiat values in the send flow', () => {
   // The cases type the amount in sats, the position of the switch walletBtcAmount off, and see three fee options; the
-  // last cases switch walletBtcAmount and walletCustomFee on themselves. walletFiatAmount stays off here: the fiat
-  // entry has its own cases (passkey-fiat-amount.test.tsx).
+  // last cases switch walletBtcAmount and walletCustomFee on themselves. The fee choice is the one of the switch
+  // walletUltraFee off (Normal preselected). walletFiatAmount stays off here: the fiat entry has its own cases
+  // (passkey-fiat-amount.test.tsx).
   const switches = {
     btc: FeatureFlags.walletBtcAmount,
     custom: FeatureFlags.walletCustomFee,
+    ultra: FeatureFlags.walletUltraFee,
     fiatAmount: FeatureFlags.walletFiatAmount,
   };
   beforeEach(() => {
     jest.useFakeTimers();
     FeatureFlags.walletBtcAmount = false;
     FeatureFlags.walletCustomFee = false;
+    FeatureFlags.walletUltraFee = false;
     FeatureFlags.walletFiatAmount = false;
   });
 
@@ -101,6 +104,7 @@ describe('fiat values in the send flow', () => {
     jest.useRealTimers();
     FeatureFlags.walletBtcAmount = switches.btc;
     FeatureFlags.walletCustomFee = switches.custom;
+    FeatureFlags.walletUltraFee = switches.ultra;
     FeatureFlags.walletFiatAmount = switches.fiatAmount;
   });
 

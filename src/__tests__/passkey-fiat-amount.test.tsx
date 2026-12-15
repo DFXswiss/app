@@ -235,11 +235,14 @@ describe('the prices of one bitcoin', () => {
 });
 
 describe('the send amount in fiat', () => {
+  // The fee choice is the one of the switch walletUltraFee off (Normal preselected); its own cases are in
+  // passkey-ultra-fee.test.tsx.
   const switches = {
     btc: FeatureFlags.walletBtcAmount,
     fiatValues: FeatureFlags.walletFiatValues,
     fiatAmount: FeatureFlags.walletFiatAmount,
     custom: FeatureFlags.walletCustomFee,
+    ultra: FeatureFlags.walletUltraFee,
   };
 
   beforeEach(() => {
@@ -247,6 +250,7 @@ describe('the send amount in fiat', () => {
     FeatureFlags.walletFiatValues = true;
     FeatureFlags.walletFiatAmount = true;
     FeatureFlags.walletCustomFee = false;
+    FeatureFlags.walletUltraFee = false;
   });
 
   afterEach(() => {
@@ -254,6 +258,7 @@ describe('the send amount in fiat', () => {
     FeatureFlags.walletFiatValues = switches.fiatValues;
     FeatureFlags.walletFiatAmount = switches.fiatAmount;
     FeatureFlags.walletCustomFee = switches.custom;
+    FeatureFlags.walletUltraFee = switches.ultra;
   });
 
   const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };

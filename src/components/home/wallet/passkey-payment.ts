@@ -106,7 +106,8 @@ export function sendAmount(amount: string): bigint | 'max' {
 // addresses are the ones wallet-api watches now (its receive scan); the change goes to the receive
 // address at the index it answered, which this device derives and checks.
 // A custom fee rate (switch walletCustomFee) goes to wallet-api as `feeRateSatPerVb`, unchecked here: wallet-api
-// decides its bounds. A sell always sends `normal`.
+// decides its bounds. The Ultra rate (switch walletUltraFee) is wallet-api's own next-block rate and goes the same way.
+// A sell always sends `normal`.
 export async function passkeySend(
   input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'>,
   confirm: PasskeySendConfirm,
@@ -125,7 +126,9 @@ export async function passkeySend(
     destination: input.destination,
     amount: sendAmount(input.amount),
     // A type-only import of passkey-transfer keeps the send panel out of this module (a sell loads it).
-    ...(typeof input.feeRate === 'object' ? { feeRateSatPerVb: input.feeRate.custom } : { feeRate: input.feeRate }),
+    ...(typeof input.feeRate !== 'object'
+      ? { feeRate: input.feeRate }
+      : { feeRateSatPerVb: 'custom' in input.feeRate ? input.feeRate.custom : input.feeRate.ultra }),
   };
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;
