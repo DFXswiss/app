@@ -49,6 +49,7 @@ export const FEATURE_FLAG_NAMES = [
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
+  'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   // EUR and CHF balances in the passkey wallet. Switching it on in stg and prd needs the regulatory and contractual
   // check of the fiat balance function first.
   'fiatBalances',

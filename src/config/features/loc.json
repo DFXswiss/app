@@ -33,5 +33,6 @@
   "complianceCustomerBankData": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
+  "walletAssetIcons": true,
   "fiatBalances": true
 }
