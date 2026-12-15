@@ -596,7 +596,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
   of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
   it is off, the rows show as before. It has no route, menu entry or backend request of its own;
-  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions, and the full-stack case "a paid wallet shows its
+  total balance chart and its assets" of `e2e-stack/specs/passkey-portfolio.spec.ts` follows it in the switch set of the
+  run.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

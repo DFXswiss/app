@@ -1,6 +1,7 @@
 /**
  * Passkey wallet portfolio against the real wallet-api: the total balance chart and the asset list of the desk
- * (switch `walletPortfolio`, on in test.json), end to end. The real frontend, wallet-api with its own
+ * (switch `walletPortfolio`, with the icons of its rows behind the switch `walletAssetIcons`; both followed in the switch
+ * set of the run), end to end. The real frontend, wallet-api with its own
  * Postgres, its sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
@@ -188,7 +189,13 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   }) => {
     test.setTimeout(600_000);
     const { accountId, address, on } = await paidWallet(page, 'E2E portfolio wallet', 100_000);
-    if (!on) return;
+    if (!on) {
+      // Without the asset list there is no row to carry an icon (switch walletAssetIcons).
+      followSwitch('walletAssetIcons');
+      await expect(page.getByTestId('passkey-asset-icon')).toHaveCount(0);
+      await expect(page.getByTestId('passkey-asset-icon-placeholder')).toHaveCount(0);
+      return;
+    }
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
 
     // The asset list names the coin with the balance and value the sync service computed: 100 000 sats at the
@@ -197,6 +204,19 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await reloadUntilShown(page, row.filter({ hasText: /CHF\s?72\.51/ }), 180_000);
     await expect(row).toHaveAttribute('data-state', 'synced');
     await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(1);
+
+    // Switch walletAssetIcons: while it is on the row starts with the Bitcoin icon (decorative, the name stands next
+    // to it); while it is off the row shows no icon and no placeholder, as before.
+    const icons = followSwitch('walletAssetIcons');
+    const rowIcon = row.getByTestId('passkey-asset-icon');
+    if (icons) {
+      await expect(rowIcon).toHaveCount(1);
+      await expect(rowIcon).toHaveAttribute('data-icon', 'BTC');
+      await expect(rowIcon).toHaveAttribute('aria-hidden', 'true');
+    } else {
+      await expect(rowIcon).toHaveCount(0);
+    }
+    await expect(row.getByTestId('passkey-asset-icon-placeholder')).toHaveCount(0);
 
     // The chart draws the account's value history of the default period and ends at the total on the card.
     const chart = portfolioChart(page, '1W', /CHF 72\.51/);
@@ -216,6 +236,18 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(row.getByTitle(address)).toBeVisible();
+    // Over the address: with walletAssetIcons on, the Bitcoin icon stands in for the label of the Bitcoin address and
+    // carries it as its name; off, the label shows as text and there is no icon.
+    const panel = row.getByTestId('passkey-asset-address');
+    const panelIcon = panel.getByTestId('passkey-asset-icon');
+    if (icons) {
+      await expect(panelIcon).toHaveAttribute('role', 'img');
+      await expect(panelIcon).toHaveAttribute('data-icon', 'BTC');
+      await expect(panelIcon).toHaveAttribute('aria-label', /Bitcoin/);
+    } else {
+      await expect(panelIcon).toHaveCount(0);
+      await expect(panel.locator('b').first()).toHaveText(/Bitcoin/);
+    }
     // Copy puts that address on the clipboard.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await row.getByRole('button', { name: /^Copy address / }).click();
