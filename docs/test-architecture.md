@@ -2805,9 +2805,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   and touch of an iPhone. A green run does not prove how Safari on iOS or iPadOS installs the wallet, keeps its worker
   or treats `maximum-scale=1`.
 - **`e2e-stack/specs/pwa-shell.spec.ts` is served by the harness's nginx, not Cloudflare Pages.**
-  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run does not prove the headers of
-  `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
-  Pages rewrite of `/wallet`.
+  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run of this spec does not prove
+  the headers of `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing
+  worker, or the Pages rewrite of `/wallet`; `pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on `frontend-pages`,
+  which applies them (below).
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
@@ -2819,9 +2820,40 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`. Of these
   only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
   until the DEV build's worker controls the page and reloads offline under it, and neither checks an update of the
-  worker or its removal. A green run does not prove the update from one build to the next or
-  the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
-  browser.
+  worker or its removal. The update from one build to the next and the removal of the worker by a build with
+  `pwaAppShell` off are the cases of `pwa-update.spec.ts` (below).
+- **`e2e-stack/specs/pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on wrangler's local Pages runtime, not on
+  Cloudflare's edge.** `frontend-pages` (`e2e-stack/images/frontend-pages`) serves the builds with `wrangler pages dev`
+  and this repository's `public/_headers`, `public/_redirects`, `public/_routes.json` and `functions/`. A green run
+  does not prove what only the edge does: its cache (the four-hour floor of `public/_headers`, a stale copy at the
+  edge, a purge), HTTP/2 or HTTP/3, the certificate, or how long a deploy takes to reach every edge location. A deploy
+  here is one switch of the live build, at once for every request.
+- **The next deploy of `pwa-update.spec.ts` is the same commit with one change.** Build `b` is the commit under test
+  with one statement added to the buy screen (`next-deploy.mjs`) and its own build ID; `b-broken` is `b` without one
+  file of the shell, `off` is `a` with `pwaAppShell` off in the test switch set. A green run proves the update between
+  two builds of one commit that differ in the main script, the worker and one split chunk; it does not prove the update
+  between two real releases, whose code differs in more places, or what a rollback to a deployment from before the
+  worker does to an installed worker; the way back the cases prove is a build with the switch off.
+- **The offline cases of `pwa-update.spec.ts` and `pwa-main-app.spec.ts` take the network away twice.** Chromium's
+  offline mode (`context.setOffline`) does not reach the browser's own update check of the worker script, so
+  `whileOffline` (`e2e-stack/specs/fixtures/pages-host.ts`) also has `frontend-pages` end every connection unanswered.
+  A green run does not prove how a phone that loses its network, or a network that answers slowly, behaves.
+- **The browser of `pwa-update.spec.ts` and `pwa-main-app.spec.ts` checks for a new worker only when a page starts.**
+  The cases start a page after each deploy; they do not wait for the browser's own periodic check or its 24-hour limit
+  on the HTTP cache of the worker script.
+- **The installed-app case of `pwa-main-app.spec.ts` installs through the DevTools protocol.** It installs and launches
+  the wallet with `PWA.install` and `PWA.launch` in a headless Chromium with a profile on disk (a Playwright context is
+  incognito, where Chromium installs no app). A green run does not prove the install prompt a person sees, an install
+  on Android, or Safari's Add to Home Screen on iOS and iPadOS.
+- **The frame case of `pwa-main-app.spec.ts` frames the app from a page on the loopback.** The partner page is served
+  by the test process at `http://127.0.0.1:3005`, another site than `http://localhost:3004`, so Chromium partitions the
+  frame's storage as for a partner site; a public partner page could not frame a loopback host in Chromium. A green
+  run does not prove other browsers' rules for a worker in a frame.
+- **The main-app pages of `pwa-main-app.spec.ts` are opened, not used.** The case opens `/`, `/login`, `/buy`, `/sell`,
+  `/swap`, `/kyc`, `/support`, a deep link and a path the app does not have under the worker, checks that each document
+  comes from the network and renders without a page error, and signs in and out under the worker. The functions of
+  those screens are tested by their own suites on `frontend`, without the worker; a green run does not prove each of
+  them under the worker.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
   harness builds only the test switch set `test.json`, where the switch is on; the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
