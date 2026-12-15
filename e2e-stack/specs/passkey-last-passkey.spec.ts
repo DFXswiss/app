@@ -1,7 +1,7 @@
 /**
  * The warning before the last passkey is blocked leads to the recovery words of this wallet (measure M-05, switch
- * `lastPasskeyWarning`, its value in `src/config/features/`; wallet-api's switch `lastPasskeyConfirmation`; catalogue
- * rows PW-LP-005 and PW-LP-006 of docs/passkey-wallet-scenarios.md). passkey-wallet-block.spec.ts covers the warning,
+ * `lastPasskeyWarning`, its value in `src/config/features/`; wallet-api's switch `lastPasskeyConfirmation`; scenario
+ * IDs PW-LP-005 and PW-LP-006 of the passkey wallet catalogue, #1964). passkey-wallet-block.spec.ts covers the warning,
  * the refusal without the confirmation and a second passkey; this file covers where the warning's button leads.
  *
  * Covered:
@@ -13,8 +13,8 @@
  *   password of the wallet instead of the passkey; a wrong password shows no word, the right one shows this wallet's
  *   words; the block then sends the confirmation and wallet-api revokes the passkey. It runs on the DEV build
  *   (test.json) on http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted
- *   relying parties"), the environment of the harness with wallet-api's `passwordWallet` on (and
- *   `lastPasskeyConfirmation`, like loc).
+ *   relying parties"), because a password wallet needs wallet-api's feature `passwordWallet`, which wallet-api in DEV
+ *   runs with (its values are in wallet-api's configuration).
  *
  * Both cases follow the switch `lastPasskeyWarning` (the password case also `passwordWallet`) of the switch set the
  * harness builds with (fixtures/switch-positions.ts): while it is off they prove that the block sheet shows no warning,

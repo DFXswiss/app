@@ -1,6 +1,6 @@
 /**
- * "Open your wallet outside DFX" (measure M-04, switch `walletExit`, its value in `src/config/features/`; catalogue rows
- * PW-EX-002, PW-EX-003 and PW-EX-004 of docs/passkey-wallet-scenarios.md). passkey-wallet.spec.ts opens the data of
+ * "Open your wallet outside DFX" (measure M-04, switch `walletExit`, its value in `src/config/features/`; scenario IDs
+ * PW-EX-002, PW-EX-003 and PW-EX-004 of the passkey wallet catalogue, #1964). passkey-wallet.spec.ts opens the data of
  * the sheet of a PRF wallet as a watch-only wallet in Bitcoin Core (PW-EX-001); this file covers the guide link,
  * closing the sheet and the sheet of a password wallet.
  *
@@ -12,8 +12,9 @@
  * - PW-EX-004: a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its first address is the
  *   receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet watch-only from the
  *   descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV behind
- *   front-api-dev (compose.yml, "The hosted relying parties"), the environment of the harness with wallet-api's
- *   `passwordWallet` on; both wallet-apis read the same regtest chain.
+ *   front-api-dev (compose.yml, "The hosted relying parties"), because a password wallet needs wallet-api's feature
+ *   `passwordWallet`, which wallet-api in DEV runs with (its value is in wallet-api's configuration); both wallet-apis
+ *   read the same regtest chain.
  *
  * Every case follows the switch `walletExit` (the password case also `passwordWallet`) of the switch set the harness
  * builds with (fixtures/switch-positions.ts): while it is off it proves that the settings offer no way to the sheet (or

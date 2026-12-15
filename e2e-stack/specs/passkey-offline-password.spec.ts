@@ -1,14 +1,15 @@
 /**
  * The offline view of a password wallet (switches `walletOfflineView`, `walletReload` and `passwordWallet`, their values
- * in `src/config/features/`; catalogue row PW-OF-007 of docs/passkey-wallet-scenarios.md; CONTRIBUTING.md, "Password
+ * in `src/config/features/`; scenario ID PW-OF-007 of the passkey wallet catalogue, #1964; CONTRIBUTING.md, "Password
  * wallets are equal to PRF wallets"): a password wallet keeps and shows its display copy like a PRF wallet while "Keep
  * the wallet unlocked on this device" is kept; without it nothing is written to the device and no copy shows after a
  * reload, while the open wallet still shows its last state from memory when the browser goes offline.
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
  * opens the wallet as a password account. The cases run on the DEV build of the app (test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the
- * environment of the harness with wallet-api's switches `passwordWallet` and `sessionReloadSecret` on.
+ * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"),
+ * because they need wallet-api's features `passwordWallet` and `sessionReloadSecret`, which wallet-api in DEV runs with
+ * (their values are in wallet-api's configuration).
  *
  * Covered:
  * - kept: the copy lies beside the reload entry; a reload while wallet-api cannot be reached shows it read-only; once

@@ -1529,8 +1529,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e-stack/specs/passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`: the way to the words, the exit sheet
   and the password wallet, with a page of the test for the guide.**
   The words the warning's button shows are checked against the wallet by the first receive address the test derives
-  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api in DEV, the
-  environment of the harness with `passwordWallet` on. The guide link opens a new tab whose address is the guide on
+  from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api in DEV, because a
+  password wallet needs wallet-api's feature `passwordWallet` (its values are in wallet-api's configuration). The guide
+  link opens a new tab whose address is the guide on
   docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
   the test. A green run does not prove that the guide on docs.dfx.swiss exists or what it says.
 - **`e2e-stack/specs/passkey-invitation.spec.ts`: the pending invite with a planted unknown key, a planted end of
@@ -1539,11 +1540,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   itself. The unknown key is 32 random bytes in the API's key format that the API never issued; the expired invite is a
   real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
   referrer by SQL, as in `auth.spec.ts`. Every case follows `walletInvitation` and `walletPendingInvite` of the switch
-  set the harness builds with, so a run with the switch set of Production checks the invite the device keeps itself. A
-  green run does not prove a pending invite that ran out by itself. The invitation of a password wallet (PW-IN-007) has
-  no full-stack case: wallet-api's `loc` environment keeps `passwordWallet` off, and the DEV build signs its DFX login
-  with the login text of `dev`, which the one DFX API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses
-  it and no sign-in goes out. The gap is issue #2091; until it is closed, only the unit tests of the invitation and of
+  set the harness builds with and checks the position it finds: `walletInvitation` off (no invite is read), on without
+  `walletPendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX
+  API keeps the invite and the sign-in sends its key). A green run does not prove a pending invite that ran out by
+  itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: the wallet-api of the loc build runs
+  without its feature `passwordWallet`, and the DEV build signs its DFX login with the login text of `dev`, which the
+  one DFX API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses it and no sign-in goes out. The gap is issue #2091; until it is closed, only the unit tests of the invitation and of
   the password wallet cover it.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
@@ -1807,9 +1809,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-reload.spec.ts`. The idle lock of the offline view runs on Playwright's clock, as in
   `passkey-wallet-lock.spec.ts`; the other tab that ends the view is a second page of the same browser context that
   signs out of DFX, whose removal of the reload marker reaches the first page as the browser's storage event; the
-  installed app is the page started again under the app-shell worker it registered, as in `pwa-shell.spec.ts`. A green
-  run does not prove a real quarter of an hour, a background tab whose timers the browser throttles, two windows of a
-  real browser profile, or an app installed to a real home screen.
+  installed app is the page started again under the app-shell worker it registered, as in `pwa-shell.spec.ts`. That
+  case (PW-XI-003) is red until the fix #2084 is merged: the known app defect #2085 shows the login form instead of the
+  offline view on such a start, and the case asserts the intended view. A green run does not prove a real quarter of
+  an hour, a background tab whose timers the browser throttles, two windows of a real browser profile, or an app
+  installed to a real home screen.
 - **The CSP report function test calls the Pages Function by hand.**
   `src/__tests__/csp-report-function.test.ts` calls `onRequest` with a hand-built `{ request }` context
   instead of the Cloudflare runtime, captures `console.log` (the Workers Logs sink) with a spy and spies on

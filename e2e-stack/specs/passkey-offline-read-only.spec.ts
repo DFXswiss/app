@@ -1,6 +1,6 @@
 /**
  * The offline view of the passkey wallet sends nothing (switch `walletOfflineView`, its value in `src/config/features/`;
- * catalogue row PW-OF-006 of docs/passkey-wallet-scenarios.md): the real frontend (switches of test.json), wallet-api
+ * scenario ID PW-OF-006 of the passkey wallet catalogue, #1964): the real frontend (switches of test.json), wallet-api
  * with its own Postgres and sync service behind front-api, the Bitcoin regtest chain, and a Chromium virtual
  * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
  *

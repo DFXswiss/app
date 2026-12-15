@@ -1,13 +1,13 @@
 /**
  * The offline view of a kept passkey wallet (switches `walletOfflineView`, `walletReload` and `pwaAppShell`, their values
- * in `src/config/features/`; catalogue rows PW-OF-004, PW-OF-005 and PW-XI-003 of docs/passkey-wallet-scenarios.md): a
+ * in `src/config/features/`; scenario IDs PW-OF-004, PW-OF-005 and PW-XI-003 of the passkey wallet catalogue, #1964): a
  * reload or a new start while wallet-api cannot be reached shows the display copy kept beside the reload entry,
  * read-only, without an open session.
  *
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
- * passkey-reload.spec.ts does: wallet-api's `loc` environment keeps `sessionReloadSecret` off, so the loc app keeps no
- * reload entry for a PRF wallet and so no display copy on the device.
+ * passkey-reload.spec.ts does: a reload entry of a PRF wallet needs wallet-api's feature `sessionReloadSecret`, which
+ * wallet-api in DEV runs with and the wallet-api of the loc app does not (their values are in wallet-api's configuration).
  *
  * Covered:
  * - PW-OF-004: the offline view of a kept wallet locks after 15 minutes without activity like an open wallet (the page
@@ -18,7 +18,9 @@
  *   a reload of this tab;
  * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document,
  *   the app starts, the restore cannot reach wallet-api and the offline view shows the kept state; back online Try
- *   again opens the wallet with the same address.
+ *   again opens the wallet with the same address. Known app defect: today such a start shows the login form instead of
+ *   the offline view (#2085, fixed by #2084); the case asserts the intended behaviour and stays red until that fix is
+ *   merged.
  *
  * Every case follows the switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell`) of the switch
  * set the harness builds with (fixtures/switch-positions.ts): while one is off it proves that nothing is kept for the
@@ -56,7 +58,7 @@ import { setWalletApiReachable } from './fixtures/wallet-api';
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `sessionReloadSecret` on. */
+/** The wallet-api of the DEV build, which these cases run against (header). */
 const ENV = 'dev';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 
@@ -238,6 +240,8 @@ test.describe('Offline view of a kept passkey wallet', () => {
     expect(started?.status()).toBe(200);
     expect(started?.fromServiceWorker()).toBe(true);
     const notice = page.getByTestId('passkey-offline');
+    // Known app defect #2085 (fix: #2084): this start shows the login form instead of the offline view, so the case is
+    // red here until that fix is merged. The assertion states the intended behaviour and is not weakened for it.
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     // Read-only: Receive opens nothing.

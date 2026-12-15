@@ -1,7 +1,7 @@
 /**
  * Invitation links on the passkey wallet (switches `walletInvitation` and `walletPendingInvite`, their values in
- * `src/config/features/`; the DFX API's switch `pendingInvite`; catalogue rows PW-IN-005 to PW-IN-008 of
- * docs/passkey-wallet-scenarios.md). passkey-wallet.spec.ts covers the first sign-in of a new wallet through a link, a
+ * `src/config/features/`; the DFX API's switch `pendingInvite`; scenario IDs PW-IN-005 to PW-IN-008 of the passkey
+ * wallet catalogue, #1964). passkey-wallet.spec.ts covers the first sign-in of a new wallet through a link, a
  * redeemed invitation, an open DFX session of another account and the in-app browser (PW-IN-001 to PW-IN-004); this
  * file covers how the invitation reaches the wallet's own sign-in, a stale key and a launch after the link.
  *
@@ -31,8 +31,9 @@
  *   the launch signs in to DFX on its own no more.
  *
  * Not covered here: PW-IN-007, the invitation of a password wallet (a passkey without PRF). No build of the harness can
- * run it: wallet-api's `loc` environment, which the loc build uses, keeps `passwordWallet` off, and the DEV build
- * (wallet-api in DEV, `passwordWallet` on) signs its DFX login with the login text of the `dev` environment
+ * run it: the wallet-api of the loc build runs without wallet-api's feature `passwordWallet`, and the DEV build (whose
+ * wallet-api runs with it; the values are in wallet-api's configuration) signs its DFX login with the login text of the
+ * `dev` environment
  * (`LoginAutoSigner` of `@dfx.swiss/wallet`, environment from `walletEnvForHost`), while the one DFX API of the harness
  * answers with the text of `loc`: the signer refuses it (`LoginMessageMismatchError`) and no sign-in is sent. The gap of
  * the harness is DFXswiss/app#2091; until it is closed, the unit tests of the invitation and the password wallet cover it
