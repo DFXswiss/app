@@ -137,7 +137,8 @@ describe('PasskeyBusinessHistory', () => {
     expect(screen.getByText('Swapped')).toBeInTheDocument();
     expect(screen.getByText('−1 BTC / +22 ETH')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Swapped/ }));
-    expect(onOpen).toHaveBeenCalledWith('h1');
+    // With its entry, so the desk can open a pending payment of this wallet on its Bitcoin page.
+    expect(onOpen).toHaveBeenCalledWith('h1', expect.objectContaining({ id: 'h1' }));
     // The wallet opens no DFX screen beyond the DFX login of buy and sell: no link to the DFX transaction page.
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
@@ -511,7 +512,8 @@ describe('PasskeyBusinessHistory', () => {
     expect(mockUseWalletApi).toHaveBeenCalledWith('password-token');
     expect(api.getHistory).toHaveBeenCalledWith({ limit: 20 });
     fireEvent.click(screen.getByRole('button', { name: /Swapped/ }));
-    expect(onOpen).toHaveBeenCalledWith('h1');
+    // With its entry, so the desk can open a pending payment of this wallet on its Bitcoin page.
+    expect(onOpen).toHaveBeenCalledWith('h1', expect.objectContaining({ id: 'h1' }));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })));
     expect(api.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'all' });
     expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-all.csv');
