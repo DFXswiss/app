@@ -347,18 +347,35 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     expect(mockReceiveFor).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the price of the account quote with its rate and fees when the API answers a limit error', async () => {
+  it('shows the standard price, never the account quote with its own fee, when the API answers a limit error', async () => {
     mockReceiveFor.mockResolvedValue(accountQuote());
+    mockApiCall.mockResolvedValue(standardQuote());
 
     render(<BuyScreen />);
 
-    await waitFor(() =>
-      expect(screen.getByTestId('exchange-rate')).toHaveTextContent('300 CHF -> 0.003 BTC at 96000 (97000), fee 4'),
-    );
+    await waitFor(() => expect(screen.getByTestId('exchange-rate')).toHaveTextContent(ESTIMATE));
+    expect(targetAmountField().value).toBe('0.0031');
     expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('LimitExceeded');
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CONFIRM })).not.toBeInTheDocument();
-    expect(mockApiCall).not.toHaveBeenCalled();
+    expect(mockApiCall).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'buy/quote', token: false, data: expect.objectContaining({ amount: 300 }) }),
+    );
+    // the refused account quote asks no exact price
+    expect(mockReceiveFor).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows no price for an account quote with a limit error when the estimate cannot be loaded', async () => {
+    mockReceiveFor.mockResolvedValue(accountQuote());
+    mockApiCall.mockRejectedValue({ statusCode: 503, message: 'Price temporarily unavailable' });
+
+    render(<BuyScreen />);
+
+    await waitFor(() => expect(mockApiCall).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+    expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('LimitExceeded');
+    expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
+    expect(targetAmountField().value).toBe('');
   });
 
   it('shows the estimate for the personal-IBAN KYC refusal as well', async () => {
@@ -414,7 +431,10 @@ describe('buy page price estimate (switch buyPriceEstimate)', () => {
     mockReceiveFor.mockResolvedValue(accountQuote());
     render(<BuyScreen />);
     await waitFor(() => expect(screen.getByTestId('quote-error-hint')).toHaveTextContent('LimitExceeded'));
+    // as before: the exact price of the account quote fills the amount, without rate and fees
+    await waitFor(() => expect(targetAmountField().value).toBe('0.003'));
     expect(screen.queryByTestId('exchange-rate')).not.toBeInTheDocument();
+    expect(mockApiCall).not.toHaveBeenCalled();
   });
 
   it('keeps the notice alone when the estimate cannot be loaded', async () => {

@@ -287,8 +287,8 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   const sentPersonalIbanProvider = activePaymentInfoState?.sentProvider;
   const isQuoteFinal = activePaymentInfoState?.isFinalQuote === true;
   const activeEstimate = estimateState !== undefined && estimateState.identity === customerIdentity ? estimateState.info : undefined;
-  // The price the form shows: the account's quote, else the estimate of a refused one.
-  const shownQuote: Buy | BuyEstimate | undefined = paymentInfo ?? activeEstimate;
+  // The price the form shows: the standard estimate of a quote refused until verification, else the account's quote.
+  const shownQuote: Buy | BuyEstimate | undefined = activeEstimate ?? paymentInfo;
 
   // Live-input generation: bumps immediately when form inputs or selector change so stale
   // debounced responses and confirm actions never commit against a newer form state (B4).
@@ -793,6 +793,12 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
           identity: loadingCustomerIdentity,
           isFinalQuote: false,
         });
+        // An answer refused until verification is never confirmed, so it needs no exact price: its price shows
+        // as the standard estimate, never with the account's own (possibly special) fee.
+        if (FeatureFlags.buyPriceEstimate && !isProvisionalApproval(buy) && isEstimateQuoteError(buy.error)) {
+          loadEstimate();
+          return;
+        }
         return receiveFor({ ...data, exactPrice: true });
       })
       .then((info) => {
@@ -1156,12 +1162,12 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   // A quote refused until verification still shows its price next to the notice (switch buyPriceEstimate).
   const showsPriceEstimate =
     FeatureFlags.buyPriceEstimate &&
-    shownQuote != null &&
+    activeEstimate != null &&
     isEstimateQuoteError(kycError) &&
     !errorMessage &&
     !customAmountError &&
     !isHiddenPrivateAsset;
-  const disclosedQuote = hasVisibleQuoteDisclosure ? paymentInfo : showsPriceEstimate ? shownQuote : undefined;
+  const disclosedQuote = hasVisibleQuoteDisclosure ? paymentInfo : showsPriceEstimate ? activeEstimate : undefined;
 
   const quoteDisclosure = disclosedQuote ? (
     <ExchangeRate

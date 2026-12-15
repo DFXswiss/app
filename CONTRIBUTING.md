@@ -580,12 +580,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
   refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
   (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
-  the fee details next to the unchanged notice and its button. An answer of the account's quote with such an error
-  shows its own values; a refusal (HTTP 400, for example `KycRequired` of a bank transfer below KYC 50) shows the
-  answer of the public quote `PUT /v1/buy/quote` for the same pair and amount, asked without a token, so with the
-  standard fee and no special fee. The price is display only: no payment details show and nothing can be confirmed.
-  When it is off, the page shows only the notice, without amount and rate, and sends no request to the public quote.
-  It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both positions.
+  the fee details next to the unchanged notice and its button. Both a refusal (HTTP 400, for example `KycRequired` of a
+  bank transfer below KYC 50) and an answer of the account's quote with such an error show the answer of the public
+  quote `PUT /v1/buy/quote` for the same pair and amount, asked without a token, so with the standard fee and never
+  the account's own or a special fee; the account's quote then asks no exact price. The price is display only: no
+  payment details show and nothing can be confirmed. When it is off, no request goes to the public quote: a refusal
+  shows the notice without amount and rate, and an answer with such an error shows its own amount in "You get about"
+  without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
+  positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
