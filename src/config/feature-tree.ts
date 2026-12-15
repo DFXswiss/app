@@ -1647,7 +1647,8 @@ export const FeatureTree: Page[] = [
     id: 'wallets',
     tiles: [
       {
-        // The passkey wallet: on DEV/STG/localhost always, on PRD only with ?feature=Passkey.
+        // The passkey wallet: with the switch walletEntryPoints on for every visitor; with it off on DEV/STG/localhost
+        // always and on PRD only with ?feature=Passkey.
         id: 'dfx-passkey-wallet',
         img: '/images/wallet.jpg',
         title: 'DFX Wallet',
