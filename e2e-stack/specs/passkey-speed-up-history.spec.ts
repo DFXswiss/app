@@ -39,6 +39,7 @@ import {
   openSpeedUpReview,
   outbox,
   outboxRow,
+  paceForPrepares,
   paymentRow,
   receiveAddress,
   reopenIncoming,
@@ -282,6 +283,8 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
           throw error;
         }
       }).toPass({ timeout: 120_000 });
+      // The cancellation prepares, and once more for its confirmation (wallet-api's prepare window, fixtures/speed-up.ts).
+      await paceForPrepares(page);
       await cancel.click();
       await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Cancel payment' }).click();
       const cancellation = await outboxRow(
@@ -443,8 +446,9 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up inputs history ${kind}`);
       const address = await fundConfirmed(page, accountId, [30_000]);
-      // 28 000 of 30 000 at 1 sat/vB: the change cannot pay 20 sat/vB, so the speed-up adds the coin that arrives.
-      const { txid } = await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.00028', rate: 1 });
+      // 25 000 of 30 000 at 1 sat/vB: the change cannot pay 60 sat/vB, so the speed-up adds the coin that arrives. The send
+      // review's first prepare at the suggested fast rate (in the harness up to the node's 20 sat/vB) fits in 5 000 sats.
+      const { txid } = await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.00025', rate: 1 });
       let coin = '';
       const release = await keepOutOfBlocks(txid);
       try {
@@ -457,7 +461,7 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await waitForAccountSynced(accountId, 90_000, ENV);
       const original = await spentOutpoints(txid);
       await openOutgoing(page);
-      const replacement = await speedUpAt(page, accountId, txid, 20);
+      const replacement = await speedUpAt(page, accountId, txid, 60);
       expect((await spentOutpoints(replacement.txid)).length).toBe(original.length + 1);
       await mineBlocks(1);
       await outboxRow(
@@ -470,8 +474,8 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
         accountId,
         replacement,
         [txid, replacement.txid],
-        28_000,
-        130_000 - 28_000 - Number(replacement.fee),
+        25_000,
+        130_000 - 25_000 - Number(replacement.fee),
       );
     });
   }

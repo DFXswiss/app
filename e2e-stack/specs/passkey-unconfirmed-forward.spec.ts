@@ -161,7 +161,13 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled();
       const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-      const shownFee = Number(/^(\d+) sats$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1]);
+      // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+      // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
+      const shownFee = Number(
+        /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(
+          ((await feeRow.locator('dd').textContent()) ?? '').trim(),
+        )?.[1],
+      );
       expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
       await confirm.click();
       const done = page.getByTestId('passkey-send-done');

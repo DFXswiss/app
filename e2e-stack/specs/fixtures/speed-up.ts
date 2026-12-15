@@ -54,6 +54,7 @@ export const TEXT = {
   sent: 'The speed-up was sent. Its status is shown on this page.',
   mayBeSent: 'The speed-up may have been sent. Try again submits this same speed-up again.',
   notSent: 'The speed-up was not sent. Nothing changed for this transaction.',
+  syncing: 'The data is being updated. Please try again in a minute.',
   offline: 'You are offline. Sending, receiving and changes need a connection.',
   speedingUp: 'Speeding up…',
   pending: 'A faster version of this payment is being sent. It waits for confirmation.',
@@ -112,8 +113,43 @@ export async function speedUpFeatureOn(): Promise<boolean> {
   return (config.body as { features?: Record<string, boolean> }).features?.bitcoinSpeedUp === true;
 }
 
+/**
+ * wallet-api allows 10 prepares per account and minute (`PREPARE_REQUESTS_PER_WINDOW`, a sliding window shared by
+ * `prepare`, the speed-up of an outgoing or incoming transaction and the cancellation); one more answers 429
+ * PrepareRateLimited, and the review ends with «Too many attempts in a short time». A case that sends, refuses a rate,
+ * reviews again and confirms can reach it within a minute, so the page's prepares are counted here and the steps that
+ * prepare wait, as a visitor would, until the window has room.
+ */
+const PREPARE_PATH =
+  /\/v1\/wallet\/bitcoin\/[^/]+\/(prepare|(outgoing|incoming)\/[^/]+\/speed-up|outgoing\/[^/]+\/cancel)$/;
+const PREPARES_PER_WINDOW = 10;
+const PREPARE_WINDOW_MS = 60_000;
+const prepareTimes = new WeakMap<Page, number[]>();
+
+function trackPrepares(page: Page): void {
+  if (prepareTimes.has(page)) return;
+  const times: number[] = [];
+  prepareTimes.set(page, times);
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && PREPARE_PATH.test(new URL(request.url()).pathname)) times.push(Date.now());
+  });
+}
+
+/** Waits until wallet-api's prepare window of the page's account has room for `needed` more prepares. */
+export async function paceForPrepares(page: Page, needed = 2): Promise<void> {
+  const times = prepareTimes.get(page);
+  if (!times) return;
+  for (;;) {
+    const now = Date.now();
+    const recent = times.filter((time) => now - time < PREPARE_WINDOW_MS);
+    if (recent.length + needed <= PREPARES_PER_WINDOW) return;
+    await page.waitForTimeout(PREPARE_WINDOW_MS - (now - recent[0]) + 1_000);
+  }
+}
+
 /** Creates a wallet of `kind` on the DEV build and returns its wallet-api account. */
 export async function createWallet(page: Page, kind: WalletKind, name: string): Promise<string> {
+  trackPrepares(page);
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
   await openWalletAt(page, await ensureLocalBuildPage(ENV));
@@ -236,6 +272,8 @@ export async function sendAtRate(
   destination: string,
   options: { btc?: string; everything?: boolean; rate: number },
 ): Promise<{ txid: string; fee: number }> {
+  // The review prepares at the suggested rate, again at the custom rate, and once more for the confirmation.
+  await paceForPrepares(page, 4);
   const amount = await openSendAmount(page, destination);
   if (options.everything) {
     await amount.getByRole('button', { name: 'Send everything' }).click();
@@ -266,7 +304,11 @@ export async function sendAtRate(
   });
   await expect(confirm).toBeEnabled();
   const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-  const fee = Number(/^(\d+) sats$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1]);
+  // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+  // after the sats, "≈ CHF 0.10" (as passkey-custom-fee.spec.ts reads it).
+  const fee = Number(
+    /^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1],
+  );
   expect(Number.isInteger(fee) && fee > 0, `network fee ${fee}`).toBe(true);
   const known = new Set((await outbox(accountId)).map((row) => row.txid));
   await confirm.click();
@@ -407,14 +449,32 @@ export async function openSpeedUpReview(page: Page, reopen: (page: Page) => Prom
       throw error;
     }
   }).toPass({ timeout: 120_000 });
-  await button.click();
   const review = page.getByTestId('passkey-speed-up');
   // The rate field shows once a prepare answered (with its figures, or without them when the incoming payment already
   // pays the rate); a refusal shows an alert instead.
-  await expect(review.getByLabel('Fee rate (sat/vB)').or(review.getByRole('alert'))).toBeVisible({
-    timeout: 30_000,
-  });
+  await clickSpeedUp(page, review.getByLabel('Fee rate (sat/vB)').or(review.getByRole('alert')));
   return review;
+}
+
+/**
+ * Clicks Speed up on the transaction page until `shown` is visible. The prepare sends the account's addresses, and
+ * wallet-api starts watching an address on that request: until its sync service read them (a pass every 2 s in the
+ * harness) it answers 409 AccountSyncPending, the review ends with TEXT.syncing in its place and Speed up is offered
+ * again, so the visitor tries again, as sendAtRate does for Send.
+ */
+export async function clickSpeedUp(page: Page, shown: Locator): Promise<void> {
+  const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
+  const end = page.getByTestId('passkey-speed-up-end');
+  for (let attempt = 0; ; attempt += 1) {
+    // A prepare at the suggested rate, and once more at the lowest rate wallet-api names (FeeRateTooLow).
+    await paceForPrepares(page);
+    await button.click();
+    await expect(shown.or(end)).toBeVisible({ timeout: 30_000 });
+    if (!(await end.isVisible()) || (await end.textContent()) !== TEXT.syncing) return;
+    expect(attempt, 'the speed-up still waits for the sync of the account').toBeLessThan(10);
+    await page.waitForTimeout(3_000);
+    await expect(button).toBeVisible({ timeout: 30_000 });
+  }
 }
 
 /** The value of a row of the review (`dt` label, `dd` value). */
@@ -472,6 +532,7 @@ export async function expectPreparedAt(review: Locator, rate: number): Promise<v
  * high-fee box when the review asks for it.
  */
 export async function applyReviewRate(review: Locator, rate: number): Promise<void> {
+  await paceForPrepares(review.page());
   await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
   await expectPreparedAt(review, rate);
@@ -481,6 +542,8 @@ export async function applyReviewRate(review: Locator, rate: number): Promise<vo
 
 /** Confirms the shown speed-up and waits for the page's note that it was sent. */
 export async function confirmSpeedUp(page: Page, review: Locator): Promise<void> {
+  // The confirmation prepares again (and once more when the figures changed) before it signs.
+  await paceForPrepares(page);
   await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
   await expect(page.getByText(TEXT.sent)).toBeVisible({ timeout: 60_000 });
 }

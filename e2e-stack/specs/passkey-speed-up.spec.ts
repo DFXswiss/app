@@ -43,6 +43,7 @@ import {
   openSpeedUpReview,
   outbox,
   outboxRow,
+  paceForPrepares,
   paymentRow,
   rateOfShown,
   reopenOutgoing,
@@ -271,15 +272,17 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       const accountId = await createWallet(page, kind, `E2E speed-up inputs ${kind}`);
       const address = await fundConfirmed(page, accountId, [30_000]);
       const destination = await receiverAddress();
-      // 28 000 of 30 000 at 1 sat/vB: about 1 850 sats of change stay, too little for a high rate.
-      const { txid } = await sendAtRate(page, accountId, destination, { btc: '0.00028', rate: SLOW });
+      // 25 000 of 30 000 at 1 sat/vB: about 4 850 sats of change stay, too little for a high rate. The send review prepares
+      // at the suggested fast rate first: in the harness the node's estimate is the 20 sat/vB of the funding wallet's own
+      // payments (`-fallbackfee=0.0002`) once it has blocks to estimate from, and 5 000 sats pay that, 2 000 would not.
+      const { txid } = await sendAtRate(page, accountId, destination, { btc: '0.00025', rate: SLOW });
       await openOutgoing(page);
 
       // Without other coins a rate whose fee the change cannot pay is refused before anything is signed. wallet-api's
-      // `planSpeedUp` pays the fee from the 2 000 sats beyond the amount (change and old fee); the replacement (one
-      // input, the destination and a change output) has at least 140 vB, so from 15 sat/vB on that does not cover it.
+      // `planSpeedUp` pays the fee from the 5 000 sats beyond the amount (change and old fee); the replacement (one
+      // input, the destination and a change output) has at least 140 vB, so from 36 sat/vB on that does not cover it.
       // The payment has change, so it answers InsufficientFunds, not SpeedUpSendsEverything (that is only without one).
-      const unpayable = Math.ceil(2_000 / 140) + 10;
+      const unpayable = Math.ceil(5_000 / 140) + 10;
       let review = await openSpeedUpReview(page, reopenOutgoing);
       const { max } = await reviewBounds(review);
       expect(unpayable).toBeLessThanOrEqual(max);
@@ -307,7 +310,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // Read before the speed-up: the node evicts the payment then and answers it no more (spentOutpoints).
       const original = await spentOutpoints(txid);
       review = await openSpeedUpReview(page, reopenOutgoing);
-      await applyReviewRate(review, 20);
+      await applyReviewRate(review, 60);
       await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
       const known = new Set((await outbox(accountId)).map((row) => row.txid));
       await confirmSpeedUp(page, review);
@@ -320,7 +323,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // It spends every input of the payment and the new coin.
       for (const input of original) expect(faster).toContainEqual(input);
       expect(faster.length).toBe(original.length + 1);
-      expect(replacement.amount).toBe('28000');
+      expect(replacement.amount).toBe('25000');
     });
 
     test(`${kindName(kind)} wallet: twice in a row, then cancelled; and a cancelled payment is never sped up`, async ({
@@ -347,6 +350,8 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
           throw error;
         }
       }).toPass({ timeout: 120_000 });
+      // The cancellation prepares, and once more for its confirmation (wallet-api's prepare window, fixtures/speed-up.ts).
+      await paceForPrepares(page);
       await cancel.click();
       const cancelReview = page.getByTestId('passkey-cancel-payment');
       await cancelReview.getByRole('button', { name: TEXT.cancelPayment }).click();
@@ -381,6 +386,8 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await openOutgoing(page);
       const cancel = page.getByRole('button', { name: TEXT.cancelPayment });
       await expect(cancel).toBeVisible({ timeout: 60_000 });
+      // The cancellation prepares, and once more for its confirmation (wallet-api's prepare window, fixtures/speed-up.ts).
+      await paceForPrepares(page);
       await cancel.click();
       await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: TEXT.cancelPayment }).click();
       await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({

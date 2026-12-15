@@ -32,6 +32,7 @@ import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   anyOf,
   applyReviewRate,
+  clickSpeedUp,
   confirmSpeedUp,
   createWallet,
   ENV,
@@ -88,17 +89,18 @@ async function expectNotPossible(page: Page, text: string | RegExp, rate?: numbe
     await expect(reason).toHaveText(text);
     return;
   }
-  await button.click();
   const review = page.getByTestId('passkey-speed-up');
   const end = page.getByTestId('passkey-speed-up-end');
   const refusal = review.getByText(text);
-  const figures = review.getByText('New fee rate', { exact: true });
-  if (rate !== undefined) {
-    await expect(figures.or(end).or(refusal)).toBeVisible({ timeout: 30_000 });
-    if (await figures.isVisible()) {
-      await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
-      await review.getByRole('button', { name: 'Apply' }).click();
-    }
+  const field = review.getByLabel('Fee rate (sat/vB)');
+  // A refusal that ends the review shows in `end` as well; clickSpeedUp clicks again only while it is the sync note. The
+  // review may also open with the rate field alone: with figures at the suggested rate, or without them when the parent
+  // already pays that rate (ParentFeeSufficient; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
+  // harness). Then the rate asked for is applied.
+  await clickSpeedUp(page, field.or(refusal).or(review.getByRole('alert')));
+  if (rate !== undefined && !(await end.isVisible()) && !(await refusal.isVisible())) {
+    await field.fill(String(rate));
+    await review.getByRole('button', { name: 'Apply' }).click();
   }
   await expect(end.or(refusal)).toHaveText(text, { timeout: 30_000 });
 }
@@ -129,9 +131,12 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
 
       const review = await openSpeedUpReview(page, reopenIncoming);
       await expect(review.getByRole('heading', { name: TEXT.titleIncoming })).toBeVisible();
+      // The suggested fast rate follows the node's estimate, which in the harness moves between 1 and 20 sat/vB; at 1 the
+      // parent already pays it (ParentFeeSufficient: the rate field without figures). The hint belongs to the figures, so
+      // it is checked once the chosen rate is prepared.
+      await applyReviewRate(review, 6);
       await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
       await expect(reviewValue(review, 'Recipient')).toHaveCount(0);
-      await applyReviewRate(review, 6);
       const fee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
       expect(satsOfShown(await reviewValue(review, 'Stays in your wallet').textContent())).toBe(INCOMING - fee);
       await confirmSpeedUp(page, review);
@@ -187,8 +192,9 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
     test(`${kindName(kind)} wallet: an amount already sent on offers no speed-up`, async ({ page }) => {
       test.setTimeout(480_000);
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child spent ${kind}`);
-      // The owner sends the unconfirmed amount on (it need not wait): every output of the parent is spent.
-      await sendAtRate(page, accountId, await receiverAddress(), { everything: true, rate: 3 });
+      // The owner sends from the unconfirmed amount (it need not wait): the parent's one output to the wallet is spent, its
+      // rest goes to a change output of the new payment, which is no output of the parent.
+      await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.001', rate: 3 });
       await openIncoming(page);
       await expectNotPossible(page, TEXT.alreadySpent, 6);
       expect((await outbox(accountId)).filter((row) => row.parent_txid === parent)).toHaveLength(0);

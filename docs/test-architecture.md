@@ -1414,13 +1414,22 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the blocks of every other spec). Further limits of these specs: a reload and going offline are covered only while the review is open; no
   rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
   full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
-  covers it); the speed-up specs have never run (the harness needs the DFX API image), so only their first run
-  confirms: the fast rate wallet-api uses on regtest (its fallback of 3/2/1 sat/vB or the node's estimates, which the
-  cases are written to hold for); that `prioritisetransaction` makes Bitcoin Core 31.3 refuse a replacement and keep a
-  transaction out of a block and that `getmempoolentry` reports the fee with that delta; that front-api's 503 for a
-  submit is classed `submit-unknown` by the SDK; that a cancellation after a speed-up by `currentTxid` is accepted with
-  the fee proof of the cancelled payment; and that the merged-history entries and the CoinTracking export rows are the
-  ones asserted. A reload that keeps the wallet (switch
+  covers it). The speed-up specs and `passkey-unconfirmed-forward.spec.ts` have run outside CI, in a work VM of
+  DFXswiss/app#2030 with every service of the harness they use (wallet-api `develop` in DEV with its sync service,
+  bitcoind, electrs, front-api, the DEV build, tls-edge) and a stand-in for the DFX API that answered only what
+  front-api's health and the app's start need (`/version`, the public lists, the languages and currencies); they have
+  not run in the harness with the DFX API. Those runs showed what the cases now hold for: the suggested fast rate in the
+  harness follows the node's estimate, which moves between the 1 sat/vB of the cases' own payments and the 20 sat/vB of
+  the funding wallet's payments (`-fallbackfee=0.0002`), so a send that must leave little change keeps room for 20
+  sat/vB, and an incoming review may open without figures when the parent already pays the suggested rate (the cases
+  then apply their own rate); the first prepare of a speed-up after
+  the page opened can answer 409 AccountSyncPending (wallet-api starts watching the addresses the app sends on that
+  request), and the visitor clicks again (`clickSpeedUp`); wallet-api allows 10 prepares per account and minute
+  (`PREPARE_REQUESTS_PER_WINDOW`, shared by send, cancel and both speed-up routes), so the steps wait for room in that
+  window (`paceForPrepares`); and the send review's fee carries its value in CHF next to the sats. It also confirmed
+  `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed
+  `submit-unknown` (Try again submits the same speed-up once), the cancellation after a speed-up by `currentTxid`, and
+  the merged-history entries, receipts and CoinTracking export rows as asserted. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
