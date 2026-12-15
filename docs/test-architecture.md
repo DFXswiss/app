@@ -1210,6 +1210,53 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without an address. It does not prove which chains a deployed API closes.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
+- **`src/__tests__/passkey-desk.test.tsx`: fiat balance substitute.**
+  `getFiatBalances` of the replaced wallet-api hook resolves fixed EUR and CHF balances, rejects with an error or with
+  403 `WalletFeatureDisabled`, or stays pending, and the replaced `getConfig` reports wallet-api's switch
+  `fiatBalances` on, off or not at all (the app has no switch of its own for the balances). A green run proves that the
+  desk asks only once the config answer reports the switch on, shows the section, hides it for the switched-off code,
+  keeps a failure in the section, reloads it and opens the order page after the replaced DFX sign-in, each with a PRF
+  session and with a password session; it does not prove what the real wallet-api answers, its sync, or a real DFX login.
+- **`src/__tests__/passkey-fiat-balances.test.tsx`: settings-context substitute and hand-written answers.**
+  `translate` returns the key and `locale` is fixed to `en-US`; the balances are hand-written wallet-api answers. A
+  green run does not prove a real translation, the number format of another locale, or the real shape of
+  `GET /v1/wallet/fiat`.
+- **`src/__tests__/fiat-balance.screen.test.tsx`: DFX API, session, asset, bank-account and payment substitutes.**
+  `useFiatBalance`, `useAuthContext`, `useAssetContext`, `useBankAccountContext`, `useTxHelper`, the navigation, the
+  layout options, the settings context and the component library are replaced. A green run proves which order the page
+  sends for the visitor's input and how it shows each answer and code; it does not prove the real DFX API, a real
+  order, a real session or a real wallet payment (the real orders are in `e2e-stack/specs/fiat-balance.spec.ts`).
+- **`src/__tests__/fiat-balance.hook.test.ts`: SDK client substitute.**
+  `useApi().call` is replaced. A green run proves the route, method and body of each fiat balance call; it does not
+  prove the DFX API's answer.
+- **`e2e/passkey-wallet-states.spec.ts`: fiat balance fixtures.**
+  `GET /v1/wallet/fiat` answers hand-written balances in each state, a 500, or never, and `GET /v1/wallet/config` then
+  reports wallet-api's switch `fiatBalances` on; every other desk baseline (`e2e/helpers/passkey-wallet.ts`,
+  `e2e/helpers/passkey-spec.ts`, `e2e/wallet-entry.spec.ts`) answers a config without the switch (and 403
+  `WalletFeatureDisabled` should the desk ask anyway), so those baselines show no balance section. A green run does not
+  prove a wallet-api answer.
+- **`e2e/fiat-balance.spec.ts`: offline order fixtures.**
+  The session is an unsigned token and every API answer of `/wallet/fiat-balance` is a fixture. A green run does not prove a
+  login, an order, a refusal of the DFX API or a payment.
+- **`e2e-stack/specs/fiat-balance.spec.ts`: no credited balance.**
+  The stack credits no balance, so the cases open `/wallet/fiat-balance` with a real signed-in session and stop at the API's
+  refusal of a buy and a payout from an empty balance. The harness switches the fiat balance routes on (`!FiatBalance`
+  in `DISABLED_PROCESSES` of the api service in `e2e-stack/compose.yml`), so a case fails on HTTP 503
+  `TRANSACTIONS_PAUSED` instead of passing on it. A green run does not prove the wallet's balance section (see the
+  next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
+  the fiat balance routes.
+- **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: no linked DFX account, skipped while wallet-api does not offer it.**
+  The cases register a new passkey wallet through the screen and plant nothing. wallet-api links a DFX account with
+  `PUT /v1/wallet/dfx-link` (behind its switch `dfxHistory`), and the app calls it only with the merged business
+  history (#1804, switch `walletBusinessHistory`), so the section can only show `notLinked`; each case skips itself,
+  with that reason in the report, while `GET /v1/wallet/config` of the harness's wallet-api does not report
+  `features.fiatBalances` true. The hand-off case ends at the DFX API's verification request for the new, unverified
+  account (`KYC_REQUIRED` on the order page); the deposit details of a verified customer are covered in
+  `fiat-balance.spec.ts`. A green run does not prove synced balances (`ok`, `stale`), `notSynced`, the sync
+  service reading the DFX API, a hand-off that ends at the deposit details, the app's handling of 403
+  `WalletFeatureDisabled`, or a password wallet (no harness spec registers one: `fixtures/passkey-wallet.ts` registers
+  only with the PRF authenticator; Jest runs the section, its DFX sign-in and the sale payment with a PRF and a
+  password session); a skipped run proves nothing.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
   `useSettingsContext` wraps every key in guillemets, and the payments are fixed rows in the shape of wallet-api's
   `outgoing`. A green run proves which payments the history shows as rows, with which status, in which order, which
@@ -2085,8 +2132,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   form follows that stub, including which address label it shows. It does not prove a live quote,
   a live balance lookup, or a real payment-info request.
 - **The full-stack harness answers Scorechain through the API's loc mock.** The harness enables the Scorechain,
-  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, and the payment-link processes of the "Known
-  gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport`, set for the api service in
+  risk-status, buy-gate, sell-gate, debug-endpoint and RealUnit-customer-export processes, the payment-link processes
+  and the fiat balance process of the "Known gaps" entry below (`DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance`, set for the api service in
   `e2e-stack/compose.yml`, which overrides the same value in `e2e-stack/env/api.env`), and `e2e-stack/env/api.env`
   maps the address of
   `testWallet(7700001)` to the mock form `SanctionList` and the address of `testWallet(7700002)` to the
@@ -2614,15 +2661,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
-  The app's feature switch `staffHardwareKey` (its value per environment is in `src/config/features/`) is
-  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
-  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key`,
-  `/hardware-key/add` and `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys", no "Staff
-  sign-in" and no "Add a further YubiKey"), `sitemap-personal-iban.test.tsx` (off: none of the pages listed) and
-  `pending-hardware-key-redirect.hook.test.tsx` (off: a pending staff session is not sent to `/hardware-key`). The
-  handbook spec and the full-stack cases build with
-  the test switch set `test.json`, where every switch is on, so a green run of them proves nothing about the other
-  position.
+  The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
+  answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
+  covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
+  with and without the pending claim; a green run proves what the app does with those answers, not that the API gives
+  them.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
@@ -2655,7 +2698,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
   That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
   database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
-  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  process. Its staff login gives the role token itself, and `useSwitchOffApi`
   (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
   `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
   - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
@@ -2795,7 +2838,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
   them need an API that serves the hardware-key routes. A green run does not prove:
-  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+  - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
@@ -2828,9 +2871,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   and touch of an iPhone. A green run does not prove how Safari on iOS or iPadOS installs the wallet, keeps its worker
   or treats `maximum-scale=1`.
 - **`e2e-stack/specs/pwa-shell.spec.ts` is served by the harness's nginx, not Cloudflare Pages.**
-  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run does not prove the headers of
-  `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing worker, or the
-  Pages rewrite of `/wallet`.
+  `e2e-stack/images/frontend/nginx.conf` serves the build in place of Pages. A green run of this spec does not prove
+  the headers of `public/_headers` (`no-cache` on `/service-worker.js`), the 404 of `public/_routes.json` for a missing
+  worker, or the Pages rewrite of `/wallet`; `pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on `frontend-pages`,
+  which applies them (below).
 - **`e2e-stack/specs/pwa-shell.spec.ts` runs one build with the switch on.** The spec opens only the `loc` build
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
@@ -2839,11 +2883,43 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
-  `passkey-business-history.spec.ts` and `passkey-business-history-cases.spec.ts`; of these only
-  `passkey-reload-pages.spec.ts` uses the worker (a reload while the browser is offline under it) and checks nothing
-  about the worker itself. A green run does not prove the update from one build to the next or
-  the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
-  browser.
+  `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`. Of these
+  only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
+  until the DEV build's worker controls the page and reloads offline under it, and neither checks an update of the
+  worker or its removal. The update from one build to the next and the removal of the worker by a build with
+  `pwaAppShell` off are the cases of `pwa-update.spec.ts` (below).
+- **`e2e-stack/specs/pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on wrangler's local Pages runtime, not on
+  Cloudflare's edge.** `frontend-pages` (`e2e-stack/images/frontend-pages`) serves the builds with `wrangler pages dev`
+  and this repository's `public/_headers`, `public/_redirects`, `public/_routes.json` and `functions/`. A green run
+  does not prove what only the edge does: its cache (the four-hour floor of `public/_headers`, a stale copy at the
+  edge, a purge), HTTP/2 or HTTP/3, the certificate, or how long a deploy takes to reach every edge location. A deploy
+  here is one switch of the live build, at once for every request.
+- **The next deploy of `pwa-update.spec.ts` is the same commit with one change.** Build `b` is the commit under test
+  with one statement added to the buy screen (`next-deploy.mjs`) and its own build ID; `b-broken` is `b` without one
+  file of the shell, `off` is `a` with `pwaAppShell` off in the test switch set. A green run proves the update between
+  two builds of one commit that differ in the main script, the worker and one split chunk; it does not prove the update
+  between two real releases, whose code differs in more places, or what a rollback to a deployment from before the
+  worker does to an installed worker; the way back the cases prove is a build with the switch off.
+- **The offline cases of `pwa-update.spec.ts` and `pwa-main-app.spec.ts` take the network away twice.** Chromium's
+  offline mode (`context.setOffline`) does not reach the browser's own update check of the worker script, so
+  `whileOffline` (`e2e-stack/specs/fixtures/pages-host.ts`) also has `frontend-pages` end every connection unanswered.
+  A green run does not prove how a phone that loses its network, or a network that answers slowly, behaves.
+- **The browser of `pwa-update.spec.ts` and `pwa-main-app.spec.ts` checks for a new worker only when a page starts.**
+  The cases start a page after each deploy; they do not wait for the browser's own periodic check or its 24-hour limit
+  on the HTTP cache of the worker script.
+- **The installed-app case of `pwa-main-app.spec.ts` installs through the DevTools protocol.** It installs and launches
+  the wallet with `PWA.install` and `PWA.launch` in a headless Chromium with a profile on disk (a Playwright context is
+  incognito, where Chromium installs no app). A green run does not prove the install prompt a person sees, an install
+  on Android, or Safari's Add to Home Screen on iOS and iPadOS.
+- **The frame case of `pwa-main-app.spec.ts` frames the app from a page on the loopback.** The partner page is served
+  by the test process at `http://127.0.0.1:3005`, another site than `http://localhost:3004`, so Chromium partitions the
+  frame's storage as for a partner site; a public partner page could not frame a loopback host in Chromium. A green
+  run does not prove other browsers' rules for a worker in a frame.
+- **The main-app pages of `pwa-main-app.spec.ts` are opened, not used.** The case opens `/`, `/login`, `/buy`, `/sell`,
+  `/swap`, `/kyc`, `/support`, a deep link and a path the app does not have under the worker, checks that each document
+  comes from the network and renders without a page error, and signs in and out under the worker. The functions of
+  those screens are tested by their own suites on `frontend`, without the worker; a green run does not prove each of
+  them under the worker.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
   harness builds only the test switch set `test.json`, where the switch is on; the cases with the switch off set
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
@@ -2885,9 +2961,10 @@ All six points below concern the full-stack harness.
   prove it. The account merge is driven: `e2e-stack/specs/sell-swap.spec.ts` ("an invitation link before a partner launch whose
   account is merged…") merges an invited launch account into a verified one through the merge mail.
 - **No layer here verifies a payment end to end.** The harness sets
-  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport` (`e2e-stack/compose.yml`, which
+  `DISABLED_PROCESSES=*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance` (`e2e-stack/compose.yml`, which
   overrides `e2e-stack/env/api.env`); what that switches off in the API is described in the companion document
-  there — every process-gated cron job but the payment address pool — so the processing chain never executes;
+  there — every process-gated cron job but the payment address pool and the fiat balance jobs — so the processing
+  chain never executes;
   transaction states are inserted with SQL instead. What is verified is the synchronous path:
   interaction, HTTP, validation, authorisation, persistence, display. (A cron without a `process` field
   is not covered by that switch and keeps running — see the companion document in `DFXswiss/backend`.)
@@ -2902,7 +2979,10 @@ All six points below concern the full-stack harness.
   `Lightning` opens the Lightning request gates and client (its jobs also need `PayInRegistration`, which stays off);
   `PaymentAddressPool` runs one job, every minute, that fills the pool of per-quote EVM payment addresses (the API's
   loc stand-in watches them in place of Alchemy). It is not part of the processing chain: no pay-in, payout or
-  booking runs, so the processing chain stays off; no payment-link payment is settled. A process added to the API
+  booking runs, so the processing chain stays off; no payment-link payment is settled. `FiatBalance` opens the
+  request gate of the fiat balance routes under `/v1/fiatBalance` (`e2e-stack/specs/fiat-balance.spec.ts`; it needs the
+  DFX API's feature `fiatBalance`) and runs their minute jobs, which find no funded balance, because no spec credits
+  one, so no fiat balance order is executed. A process added to the API
   later is off under the star unless it is exempted here.
 - **No swap quote or swap payment information is served.** The API's `loc` environment keeps swap off through its
   feature flag `swap: false`, whatever `DISABLED_PROCESSES` says, and does not mount the swap routes; the swap quote

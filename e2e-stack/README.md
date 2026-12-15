@@ -153,8 +153,8 @@ certificate and key of that chain. Only the WebAuthn cases send their page's API
 
 ## api-switch-off
 
-The `api` service runs the API's `loc` file, where the API switch `hardwareKeyLogin` is on; DEV, STG and PRD run with
-it off. `api-switch-off` is a third process of the same image on the same database (`CRON_ROLE=api`,
+The `api` service runs the API's `loc` file with the API switch `hardwareKeyLogin` as that file sets it; its value per
+environment is in the API's `src/config/environments/`. `api-switch-off` is a third process of the same image on the same database (`CRON_ROLE=api`,
 `SQL_SYNCHRONIZE=false`) with `LOC_HARDWARE_KEY_LOGIN=off`, which turns that switch off for this process only (the API
 honours the variable in `loc` only and refuses any value other than `off`). It trusts the PIV test chain root like
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
@@ -206,7 +206,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
+`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`, `specs/offline-start.spec.ts`,
 `specs/passkey-unconfirmed-forward.spec.ts` and the speed-up specs `specs/passkey-speed-up.spec.ts`, `-races`,
 `-incoming`, `-history` and `-switch`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
@@ -310,6 +310,34 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 Because the widget uses a closed shadow root (`shadow: 'closed'`), inspection from tests is limited to the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. Shadow DOM internals are not reachable from outside the component by design.
 
+## frontend-pages: the app as production serves it, with a deploy
+
+The `frontend` service is nginx: it serves the files of the build and answers every other path with `index.html`. It
+does not apply `public/_headers`, `public/_routes.json` or `functions/[[path]].js`, so a missing script is answered
+with the app shell and status 200 there, where production answers 404, and no response carries the cache rules of
+production. The installable app (`pwaAppShell`, CONTRIBUTING.md "Installable app") depends on exactly these rules, so
+its update cases run on `frontend-pages` instead (`images/frontend-pages`):
+
+- It serves the app with `wrangler pages dev`, the local Cloudflare Pages runtime of the wrangler the deploy workflows
+  use, with this repository's `functions/` next to each build, so `_headers`, `_redirects`, `_routes.json` and the
+  function answer as in production.
+- It holds four builds of this checkout, made one after the other by `images/frontend-pages/build-all.sh` with the
+  settings and the test switch set of the `frontend` image: `a`, the commit under test; `b`, the next deploy (one change
+  in the buy chunk, `next-deploy.mjs`, and its own build ID, which the menu shows); `b-broken`, `b` without
+  `/icons/icon-512.png`, a file of the shell; and `off`, `a` with the switch `pwaAppShell` off (`switch-off.mjs`).
+  `check-builds.mjs` fails the image build when `a` and `b` do not differ in the main script, the worker and the buy
+  chunk as a deploy of that change does. The four builds always take the test switch set: the update cases need the
+  switch on in `a` and `b`, and `off` switches it off itself, whatever an environment's file says.
+- Port 80 serves the live build; the control port 8099 switches it (`PUT /build/<name>`), which is a deploy for every
+  browser of the stack, and lists the files of a build (`GET /files/<name>`). `specs/fixtures/pages-host.ts` wraps
+  both and opens the service at `http://localhost:3004` (a socat forwarder in the tests container), a secure context
+  where browsers allow a service worker.
+
+`specs/pwa-update.spec.ts` (the update path) and `specs/pwa-main-app.spec.ts` (the main app under the worker) run
+there. Each case deploys the build it starts from itself and uses a browser profile of its own. `scripts/up.sh` builds
+the image on every run from the checkout, like the STG and DEV builds; its four app builds add their build time to
+the start of the stack.
+
 ## Writing tests
 
 Specs live under `e2e-stack/specs/`.
@@ -377,8 +405,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links and `RealUnitCustomerExport` for the RealUnit customer export (the comment
-  there names each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
+  each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
