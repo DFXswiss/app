@@ -34,6 +34,7 @@ import {
   lowerFeeChoice,
   PasskeySendPanel,
   PREPARE_FAILED_CHOICE_HINT,
+  PREPARE_FAILED_RATE_HINT,
   refusalRemedy,
   type SendFees,
   type SendInput,
@@ -123,8 +124,11 @@ afterEach(() => {
 
 describe('the helpers', () => {
   it('names the refusals another fee or amount can resolve, and those a lower fee can', () => {
-    for (const code of ['FeeExceedsAmount', 'InsufficientFunds', 'FeeRateOutOfRange', 'invalid-fee-rate']) {
+    for (const code of ['FeeExceedsAmount', 'InsufficientFunds', 'insufficient-funds']) {
       expect(refusalRemedy(refusal(code, 'x'))).toBe('fee');
+    }
+    for (const code of ['FeeRateOutOfRange', 'invalid-fee-rate']) {
+      expect(refusalRemedy(refusal(code, 'x'))).toBe('rate');
     }
     for (const code of ['AmountBelowDust', 'TooManyInputs', 'PsbtTooLarge']) {
       expect(refusalRemedy(refusal(code, 'x'))).toBe('amount');
@@ -192,6 +196,24 @@ describe('the preselected fee falls back to the highest option that can pay the 
     );
   });
 
+  it('starts the next amount from the preselected fee again, so a fallback never sticks', async () => {
+    const send = walletApi();
+    await renderSend(send);
+    enterAmount('1000');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('button', { name: 'Confirm and send' });
+    expect(pressed(/^Normal/)).toBe('true');
+    // A larger amount that Fast can pay is prepared at Fast, without the note.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[1]);
+    fireEvent.change(screen.getByLabelText('Amount (sats)'), { target: { value: '20000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+    await screen.findByRole('button', { name: 'Confirm and send' });
+    expect(send).toHaveBeenLastCalledWith({ destination: ADDR, amount: '20000', feeRate: 'fast' }, expect.any(Function));
+    expect(pressed(/^Fast/)).toBe('true');
+    expect(screen.queryByTestId('passkey-send-fee-fallback')).not.toBeInTheDocument();
+  });
+
   it('does not fall back for a refusal a lower fee cannot resolve', async () => {
     const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
       throw refusal('TooManyUnconfirmedAncestors', 'Wait for a confirmation.', true);
@@ -225,8 +247,10 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
     expect(notice).toHaveTextContent(PREPARE_FAILED_CHOICE_HINT);
     expect(notice).toHaveTextContent(UNCONFIRMED);
     // Every option stays selectable; the selected one is the last that was tried.
-    const options = within(feeGroup()).getAllByRole('button');
-    expect(options.map((button) => button.textContent)).toEqual(['Ultra5 sat/vB', 'Fast4 sat/vB', 'Normal1 sat/vB', 'Custom']);
+    const options = within(feeGroup())
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(options).toEqual(['Ultra5 sat/vB', 'Fast4 sat/vB', 'Normal1 sat/vB', 'Custom']);
     expect(feeGroup()).toBeEnabled();
     expect(pressed(/^Normal/)).toBe('true');
     expect(screen.getByRole('button', { name: CHANGE_AMOUNT })).toBeEnabled();
@@ -309,6 +333,19 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
     expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: CHANGE_AMOUNT }));
     expect(screen.getByLabelText('Amount (sats)')).toHaveValue('1000');
+  });
+
+  it('offers the fee choice, but not Change amount, for a refused fee rate', async () => {
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
+      throw refusal('FeeRateOutOfRange', 'This fee rate is not possible right now.');
+    });
+    await renderSend(send);
+    enterAmount('1000');
+    await continueTo('passkey-send-review-error');
+    expect(screen.getByTestId('passkey-send-review-error')).toHaveTextContent(PREPARE_FAILED_RATE_HINT);
+    expect(screen.getByTestId('passkey-send-review-error')).not.toHaveTextContent(PREPARE_FAILED_CHOICE_HINT);
+    expect(feeGroup()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: CHANGE_AMOUNT })).not.toBeInTheDocument();
   });
 
   it('keeps the screen of a refusal no fee or amount resolves as it was', async () => {

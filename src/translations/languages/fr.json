@@ -1158,6 +1158,7 @@
     "The network fee would be higher than the amount.": "Les frais de réseau seraient supérieurs au montant.",
     "The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.": "Les frais de réseau seraient supérieurs au montant, car ils paient aussi pour un paiement entrant qui n’est pas encore confirmé. Choisissez des frais plus bas, attendez la confirmation ou envoyez un montant plus élevé.",
     "Nothing was sent. Choose another network fee below or change the amount.": "Rien n’a été envoyé. Choisissez d’autres frais de réseau ci-dessous ou modifiez le montant.",
+    "Nothing was sent. Choose another network fee below.": "Rien n’a été envoyé. Choisissez d’autres frais de réseau ci-dessous.",
     "{{from}} is not possible for this amount, so {{to}} is selected.": "{{from}} n’est pas possible pour ce montant, {{to}} est donc sélectionné.",
     "Change amount": "Modifier le montant",
     "This amount needs too many coins for one payment. Please send a smaller amount.": "Ce montant nécessite trop de coins pour un seul paiement. Veuillez envoyer un montant plus faible.",

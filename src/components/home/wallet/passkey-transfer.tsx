@@ -86,25 +86,24 @@ export function defaultFeeChoice(ultraFee: boolean): FeeChoice {
 
 // Refusals of a prepare that another fee or another amount can resolve: the review then keeps a way to change the
 // amount, and for those that depend on the fee also the fee choice, never only Back (DFXswiss/app#2110).
-// FeeExceedsAmount and InsufficientFunds depend on the fee as much as on the amount, a refused rate on the rate; dust and
-// too many coins on the amount only.
-const FEE_REFUSALS: readonly string[] = [
-  'FeeExceedsAmount',
-  'InsufficientFunds',
-  'insufficient-funds',
-  'FeeRateOutOfRange',
-  'invalid-fee-rate',
-];
+// FeeExceedsAmount and InsufficientFunds depend on the fee as much as on the amount, a refused rate on the rate only;
+// dust and too many coins on the amount only.
+const FEE_REFUSALS: readonly string[] = ['FeeExceedsAmount', 'InsufficientFunds', 'insufficient-funds'];
+const RATE_REFUSALS: readonly string[] = ['FeeRateOutOfRange', 'invalid-fee-rate'];
 const AMOUNT_REFUSALS: readonly string[] = ['AmountBelowDust', 'amount-below-dust', 'TooManyInputs', 'PsbtTooLarge'];
 
 // The refusals a lower fee can resolve: the preselected fee falls back from them (lowerFeeChoice).
-const LOWER_FEE_REFUSALS: readonly string[] = ['FeeExceedsAmount', 'InsufficientFunds', 'insufficient-funds'];
+const LOWER_FEE_REFUSALS = FEE_REFUSALS;
 
-// What can resolve a refused prepare: another fee or the amount ('fee'), the amount only ('amount'), or neither.
-export function refusalRemedy(error: unknown): 'fee' | 'amount' | undefined {
+export type RefusalRemedy = 'fee' | 'rate' | 'amount';
+
+// What can resolve a refused prepare: another fee or the amount ('fee'), another fee only ('rate'), the amount only
+// ('amount'), or neither (undefined).
+export function refusalRemedy(error: unknown): RefusalRemedy | undefined {
   const code = passkeyErrorCode(error);
   if (code === undefined) return undefined;
   if (FEE_REFUSALS.includes(code)) return 'fee';
+  if (RATE_REFUSALS.includes(code)) return 'rate';
   return AMOUNT_REFUSALS.includes(code) ? 'amount' : undefined;
 }
 
@@ -360,9 +359,10 @@ const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
-// Under the title of a refusal another fee or amount can resolve (isFeeOrAmountRefusal): the fee choice and Change
-// amount are on the same screen.
+// Under the title of a refusal another fee or amount can resolve (refusalRemedy 'fee'): the fee choice and Change
+// amount are on the same screen; for a refused rate (refusalRemedy 'rate') the fee choice only.
 export const PREPARE_FAILED_CHOICE_HINT = 'Nothing was sent. Choose another network fee below or change the amount.';
+export const PREPARE_FAILED_RATE_HINT = 'Nothing was sent. Choose another network fee below.';
 // The preselected fee could not pay the amount and a lower option could (lowerFeeChoice): said on the review, so the
 // fallback is never silent.
 export const FEE_FALLBACK_NOTE = '{{from}} is not possible for this amount, so {{to}} is selected.';
@@ -1654,7 +1654,7 @@ export function PasskeySendPanel({
   const [prepareFinal, setPrepareFinal] = useState(false);
   // What can resolve a refused prepare (refusalRemedy): the review keeps Change amount and, for 'fee', the fee choice,
   // so the screen is never a dead end.
-  const [prepareRemedy, setPrepareRemedy] = useState<'fee' | 'amount'>();
+  const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
   // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
   const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
   // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
@@ -1987,6 +1987,15 @@ export function PasskeySendPanel({
     }
   }
 
+  // The fee a new prepare starts from (Continue, Try again): the person's own choice, else the preselected one again, so
+  // a fallback for an earlier amount never sticks to the next one (lowerFeeChoice falls back anew where needed).
+  function startFeeRate(): SendFeeRate {
+    if (feeChosenRef.current) return feeRate;
+    const preset = defaultFeeChoice(ultraFeeOn);
+    setFeeRate(preset);
+    return preset;
+  }
+
   function decide(accepted: boolean): void {
     const resolve = decideRef.current;
     decideRef.current = undefined;
@@ -2253,8 +2262,8 @@ export function PasskeySendPanel({
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
     // A refusal another fee or amount can resolve keeps the fee choice too, and every refusal the amount can resolve
     // keeps Change amount at the amount: the screen is never a dead end (DFXswiss/app#2110).
-    const feeRetry = stage === 'review-error' && prepareRemedy === 'fee';
-    const amountRetry = stage === 'review-error' && prepareRemedy !== undefined;
+    const feeRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'rate');
+    const amountRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'amount');
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
     // confirmed until Apply prepares it with the rate in the field. After wallet-api refused a rate (reviewStale) the
@@ -2324,7 +2333,13 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}
-            hint={feeRetry ? t(PREPARE_FAILED_CHOICE_HINT) : prepareFinal ? undefined : t(PREPARE_FAILED_HINT)}
+            hint={
+              feeRetry
+                ? t(amountRetry ? PREPARE_FAILED_CHOICE_HINT : PREPARE_FAILED_RATE_HINT)
+                : prepareFinal
+                  ? undefined
+                  : t(PREPARE_FAILED_HINT)
+            }
             extra={checkMessage}
           />
         ) : null}
@@ -2569,7 +2584,11 @@ export function PasskeySendPanel({
         <div className={`passkey-review-actions ${actions}`}>
           {stage === 'review-error' ? (
             prepareFinal ? null : (
-              <button type="button" className={primary} onClick={() => void prepareSend(feeRate, satsAmount as string)}>
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void prepareSend(startFeeRate(), satsAmount as string)}
+              >
                 {t('Try again')}
               </button>
             )
@@ -2774,7 +2793,7 @@ export function PasskeySendPanel({
             aria-busy={stage === 'preparing' || undefined}
             onClick={() => {
               if (fiatAmount) setFrozenSats(satsAmount as string);
-              void prepareSend(feeRate, satsAmount as string);
+              void prepareSend(startFeeRate(), satsAmount as string);
             }}
           >
             {t('Continue')}
