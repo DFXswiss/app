@@ -1091,7 +1091,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
     await expect(warnings).toHaveCount(6);
@@ -1159,7 +1159,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     page.on('requestfailed', ended);
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();
@@ -1254,7 +1254,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(

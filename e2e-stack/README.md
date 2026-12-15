@@ -207,9 +207,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
-`specs/passkey-offline-kept.spec.ts` and `specs/passkey-offline-password.spec.ts`, and the password wallet cases of
-`specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`; the password wallet's helpers are in
-`specs/fixtures/password-wallet.ts`):
+`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts` and `specs/offline-start.spec.ts`, and the
+password wallet cases of `specs/passkey-last-passkey.spec.ts` and `specs/passkey-exit.spec.ts`; the password wallet's
+helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -378,8 +378,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links and `RealUnitCustomerExport` for the RealUnit customer export (the comment
-  there names each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
+  each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for

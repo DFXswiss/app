@@ -120,6 +120,7 @@ const RealunitReferralScreen = lazyScreen(() => import('./screens/realunit-refer
 const RealunitPromoScreen = lazyScreen(() => import('./screens/realunit-promo.screen'));
 const RealunitReferralDetailScreen = lazyScreen(() => import('./screens/realunit-referral-detail.screen'));
 const PersonalIbanScreen = lazyScreen(() => import('./screens/personal-iban.screen'));
+const FiatBalanceScreen = lazyScreen(() => import('./screens/fiat-balance.screen'));
 const BuyCryptoUpdateScreen = lazyScreen(() => import('./screens/buy-crypto-update.screen'));
 const DashboardScreen = lazyScreen(() => import('./screens/dashboard.screen'));
 const DashboardFinancialScreen = lazyScreen(() => import('./screens/dashboard-financial.screen'));
@@ -235,6 +236,13 @@ export const Routes = [
         path: 'wallet/hardware',
         loader: () => featureRoute('hardwareWallets'),
         element: withSuspense(<HardwareWalletScreen />),
+      },
+      {
+        // Orders of the EUR and CHF balances of the passkey wallet (WALLET_FIAT_BALANCE), a wallet page with its own
+        // screen. The app has no switch for it: the DFX API decides with its own switch and refuses its fiat balance
+        // routes while that is off, which the page shows as not available.
+        path: 'wallet/fiat-balance',
+        element: withSuspense(<FiatBalanceScreen />),
       },
       {
         path: 'connect',
