@@ -645,15 +645,14 @@ describe('PasskeyDesk', () => {
     });
 
     it('asks for no credential while the link is active, removed or refused', async () => {
-      const { saveDfxLink, getDfxLink, getHistory } = withLink('revoked');
+      const { saveDfxLink, getDfxLink } = withLink('revoked');
       open();
       await renderDesk();
 
       await click('Send');
       await click('Bank account', page('Send'));
-      // Every load of the history reads the link once next to its first page, also the reload when the login changes
-      // the session; the one read beyond those is the read of the grant at the login.
-      await waitFor(() => expect(getDfxLink).toHaveBeenCalledTimes(getHistory.mock.calls.length + 1));
+      // The history never reads the link; the one read is the read of the grant at the login.
+      await waitFor(() => expect(getDfxLink).toHaveBeenCalledTimes(1));
       await waitFor(() => expect(pathname()).toBe('/wallet/sell'));
 
       expect(mockGrantHistory).not.toHaveBeenCalled();
@@ -678,7 +677,7 @@ describe('PasskeyDesk', () => {
 
     it('asks for no grant and reads no link for it when the login leaves no DFX session token', async () => {
       mockNoDfxSession = true;
-      const { saveDfxLink, getDfxLink, getHistory } = withLink('none');
+      const { saveDfxLink, getDfxLink } = withLink('none');
       open();
       await renderDesk();
 
@@ -686,8 +685,8 @@ describe('PasskeyDesk', () => {
       await click('Bank purchase', page('Receive'));
       await waitFor(() => expect(pathname()).toBe('/wallet/buy'));
 
-      // Only the history loads read the link; no link of the grant runs.
-      expect(getDfxLink).toHaveBeenCalledTimes(getHistory.mock.calls.length);
+      // No link of the grant runs, and the history never reads the link.
+      expect(getDfxLink).not.toHaveBeenCalled();
       expect(mockGrantHistory).not.toHaveBeenCalled();
       expect(saveDfxLink).not.toHaveBeenCalled();
     });
@@ -698,11 +697,10 @@ describe('PasskeyDesk', () => {
       open();
       await renderDesk();
 
-      const historyReads = getDfxLink.mock.calls.length;
       await click('Receive');
       await click('Bank purchase', page('Receive'));
 
-      expect(getDfxLink).toHaveBeenCalledTimes(historyReads);
+      expect(getDfxLink).not.toHaveBeenCalled();
       expect(mockGrantHistory).not.toHaveBeenCalled();
       expect(pathname()).toBe('/wallet/receive');
     });

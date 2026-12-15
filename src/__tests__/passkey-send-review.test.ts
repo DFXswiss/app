@@ -38,7 +38,12 @@ function prepared(inputs: number[], fee: number, outputs: Output[], feeRate = 3)
     prepare: { feeRate },
     summary: {
       network: 'regtest',
-      inputs: inputs.map((amount, vout) => ({ txid: 'tx', vout, amount: BigInt(amount), path: `m/84'/1'/0'/0/${vout}` })),
+      inputs: inputs.map((amount, vout) => ({
+        txid: 'tx',
+        vout,
+        amount: BigInt(amount),
+        path: `m/84'/1'/0'/0/${vout}`,
+      })),
       outputs: outputs.map(({ address, amount }) => ({ address, amount: BigInt(amount) })),
       fee: BigInt(fee),
     },
@@ -163,14 +168,24 @@ describe('sendReview', () => {
       change: '14859',
     });
     const selfMax = prepared([20000], 110, [{ address: CHANGE, amount: 19890 }]);
-    expect(sendReview(selfMax, request('max', CHANGE))).toMatchObject({ destination: CHANGE, amount: '19890', change: '0' });
+    expect(sendReview(selfMax, request('max', CHANGE))).toMatchObject({
+      destination: CHANGE,
+      amount: '19890',
+      change: '0',
+    });
     expect(() => sendReview(self, request('6000', CHANGE))).toThrow(PAYMENT_MISMATCH);
   });
 
   describe('refuses a manipulated summary before anything is shown', () => {
     const inputs = [10000, 5000];
     const cases: [string, Output[], string?][] = [
-      ['another destination', [{ address: OTHER, amount: 12000 }, { address: CHANGE, amount: 2859 }]],
+      [
+        'another destination',
+        [
+          { address: OTHER, amount: 12000 },
+          { address: CHANGE, amount: 2859 },
+        ],
+      ],
       [
         'an extra output to a third party',
         [
@@ -179,8 +194,20 @@ describe('sendReview', () => {
           { address: OTHER, amount: 500 },
         ],
       ],
-      ['a smaller amount', [{ address: DEST, amount: 11000 }, { address: CHANGE, amount: 3859 }]],
-      ['a larger amount', [{ address: DEST, amount: 13000 }, { address: CHANGE, amount: 1859 }]],
+      [
+        'a smaller amount',
+        [
+          { address: DEST, amount: 11000 },
+          { address: CHANGE, amount: 3859 },
+        ],
+      ],
+      [
+        'a larger amount',
+        [
+          { address: DEST, amount: 13000 },
+          { address: CHANGE, amount: 1859 },
+        ],
+      ],
       [
         'the amount split over two outputs',
         [
@@ -197,7 +224,14 @@ describe('sendReview', () => {
         ],
       ],
       ['an output without an address', [{ address: DEST, amount: 12000 }, { amount: 2859 }]],
-      ['change next to max', [{ address: DEST, amount: 14000 }, { address: CHANGE, amount: 859 }], 'max'],
+      [
+        'change next to max',
+        [
+          { address: DEST, amount: 14000 },
+          { address: CHANGE, amount: 859 },
+        ],
+        'max',
+      ],
       ['max paid to the change address', [{ address: CHANGE, amount: 14859 }], 'max'],
       ['no output', [], 'max'],
     ];
@@ -248,10 +282,23 @@ describe('checkPaymentFee', () => {
   it('accepts a fee exactly at fast × transactionVsize and refuses one sat more', () => {
     expect(() => checkPaymentFee(payment([20000], fastFee, 10000), input, fees)).not.toThrow();
     expect(() => checkPaymentFee(payment([20000], fastFee + 1, 10000), input, fees)).toThrow(FEE_RATE_TOO_HIGH);
-    // A fractional fast rate: 1.5 × 141 = 211.5 sats, so 211 passes and 212 does not.
+    // A fractional fast rate: 1.5 × 141 = 211.5 sats, which wallet-api charges as ceil(211.5) = 212 whole sats, so 212
+    // passes and 213 does not.
     const fractional = { rates: { fast: 1.5, normal: 1, slow: 1 } };
-    expect(() => checkPaymentFee(payment([20000], 211, 10000), input, fractional)).not.toThrow();
-    expect(() => checkPaymentFee(payment([20000], 212, 10000), input, fractional)).toThrow(FEE_RATE_TOO_HIGH);
+    expect(() => checkPaymentFee(payment([20000], 212, 10000), input, fractional)).not.toThrow();
+    expect(() => checkPaymentFee(payment([20000], 213, 10000), input, fractional)).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('accepts the fee of a fast rate below 1 sat/vB, which wallet-api rounds up to whole sats', () => {
+    // A quiet network: fast 0.2 sat/vB, 0.2 × 141 = 28.2 sats, paid as 29.
+    const quiet = { rates: { fast: 0.2, normal: 0.2, slow: 0.1 } };
+    const review = checkPaymentFee(payment([20000], 29, 10000), input, quiet);
+    expect(review).toMatchObject({ fee: '29', feeRate: '0.2' });
+    expect(() => checkPaymentFee(payment([20000], 30, 10000), input, quiet)).toThrow(FEE_RATE_TOO_HIGH);
+    // The relay minimum: 0.1 × 141 = 14.1 sats, paid as 15.
+    const minimum = { rates: { fast: 0.1, normal: 0.1, slow: 0.1 } };
+    expect(checkPaymentFee(payment([20000], 15, 10000), input, minimum).feeRate).toBe('0.1');
+    expect(() => checkPaymentFee(payment([20000], 16, 10000), input, minimum)).toThrow(FEE_RATE_TOO_HIGH);
   });
 
   it('accepts a sell at normal × transactionVsize when the normal rate equals the fast rate', () => {
@@ -277,7 +324,9 @@ describe('checkPaymentFee', () => {
   });
 
   it('refuses a PSBT whose own fee rate is above the fast rate while wallet-api reports a low rate', () => {
-    expect(() => checkPaymentFee(payment([20000], fastFee + 1, 10000, DEST, 3), input, fees)).toThrow(FEE_RATE_TOO_HIGH);
+    expect(() => checkPaymentFee(payment([20000], fastFee + 1, 10000, DEST, 3), input, fees)).toThrow(
+      FEE_RATE_TOO_HIGH,
+    );
     // 1 BTC sell with a 0.01 BTC fee: inside MAX_FEE_SHARE, but far above the fast rate.
     expect(() => checkPaymentFee(payment([110000000], 1000000, 100000000), request('100000000'), fees)).toThrow(
       FEE_RATE_TOO_HIGH,

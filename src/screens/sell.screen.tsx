@@ -56,7 +56,7 @@ import { SellAddressCheckHint } from '../components/sell-address-check-hint';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
+import { WalletType, useWalletContext } from '../contexts/wallet.context';
 import { TradeForm } from '../components/trade-form';
 import type { WalletTradeMode } from '../components/home/wallet-trade';
 import { useWalletDesign } from '../contexts/wallet-design.context';
@@ -72,7 +72,13 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
+import {
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  paymentRefusal,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { getKycErrorFromMessage } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
 
@@ -257,6 +263,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   }
   // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
   const [keptError, setKeptError] = useState<string>();
+  // On the wallet's page: why the wallet sent nothing, when the cause is known (wallet-api's sentence or the text of
+  // its code). It shows under the form without the general error headline; the quote and its rate stay.
+  const [walletError, setWalletError] = useState<string>();
   const resubmitting = useRef(false);
 
   // On the wallet's page the wallet holds its Back while the form runs a payment, from the click on, and while a
@@ -292,6 +301,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   if (!selectedTargetAmount && previousTargetAmountRef.current) targetClearedByUserRef.current = true;
 
   const availableBalance = selectedAsset && findBalance(selectedAsset);
+  // On the wallet's page the wallet pays the amount itself, so an amount above its balance is not sent. The check leaves
+  // out the network fee, which only wallet-api knows when it prepares the payment: an amount that fits the balance but
+  // not with the fee is refused by wallet-api (InsufficientFunds, shown as walletError). Declared deviation from
+  // "Where the logic lives" (owner's order for app#2017), until wallet-api answers the amount a payment can send.
+  const walletAmountBlocked = wallet !== undefined && customAmountError !== undefined;
 
   useEffect(() => {
     availableAssets && getBalances(availableAssets, selectedAddress?.address, selectedAddress?.chain).then(setBalances);
@@ -505,6 +519,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     let isRunning = true;
 
     setErrorMessage(undefined);
+    setWalletError(undefined);
     setKycError(undefined);
     setPaymentInfo(undefined);
     setIsQuoteFinal(false);
@@ -573,6 +588,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       isRunning = false;
     };
   }, [useDebounce(validatedData, 500), retryToken]);
+
+  // The balances can arrive after the quote (the passkey wallet asks wallet-api for its own): check the shown quote
+  // against them again, so an amount above the balance is caught whichever answer came first.
+  useEffect(() => {
+    if (paymentInfo) validateSell(paymentInfo);
+  }, [balances]);
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
@@ -723,6 +744,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       kycError ||
       errorMessage ||
       customAmountError?.hideInfos ||
+      walletAmountBlocked ||
       isProcessing ||
       isHandingOff
     )
@@ -753,11 +775,21 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   // be on its way. It is dropped once it went through, or when wallet-api refused it for good: then nothing was sent and
   // the form comes back with wallet-api's sentence. One run at a time; a second click before the first renders busy
   // does nothing.
-  // A payment wallet-api refused for good: its sentence on the wallet's page, the manual transfer on the app's /sell.
-  function finalFailureText(error: unknown): string {
-    return wallet
-      ? translate('screens/home', paymentFailure(error).text)
-      : translate('screens/sell', SELL_FAILED_MANUAL);
+  // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
+  // app's /sell.
+  function showFinalFailure(error: unknown): void {
+    if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
+    else setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
+  }
+
+  // A payment that failed before signing (wallet-api refused the prepare, for example for too little balance, or the
+  // wallet refused it itself): nothing was sent. The wallet's page names the cause, wallet-api's sentence or else the
+  // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
+  // payment again. The app's /sell offers the manual transfer.
+  function showPaymentFailure(error: unknown): void {
+    const cause = wallet ? (paymentRefusal(error)?.userMessage ?? passkeyErrorText(error)) : undefined;
+    if (cause) setWalletError(translate('screens/home', cause));
+    else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
   }
 
   async function resubmitKept(kept: KeptSellPayment): Promise<void> {
@@ -780,7 +812,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       } else {
         // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
         setKeptPayment(undefined);
-        setErrorMessage(finalFailureText(error));
+        showFinalFailure(error);
       }
     } finally {
       resubmitting.current = false;
@@ -791,6 +823,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   async function handleNext(paymentInfo: Sell): Promise<void> {
     setIsProcessing(true);
     setErrorMessage(undefined);
+    setWalletError(undefined);
 
     try {
       await updateBankAccount();
@@ -821,13 +854,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (paymentFailure(error).retry) {
           setKeptPayment({ failure: error, paymentInfo, iban: selectedBankAccount?.iban });
         } else {
-          setErrorMessage(finalFailureText(error));
+          showFinalFailure(error);
         }
         return;
       }
-      // Other errors - show message, user can click Retry to see deposit address for manual transfer (on the
-      // wallet's page: to try the payment again)
-      setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
+      showPaymentFailure(error);
     } finally {
       setIsProcessing(false);
     }
@@ -957,7 +988,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                         placeholder="0.00"
                         prefix={selectedAsset && selectedAsset.name}
                         name="amount"
-                        buttonLabel={availableBalance ? 'MAX' : undefined}
+                        // No MAX while the passkey wallet pays (its page, or the app's /sell with it active): a sell
+                        // pays exactly the quoted amount with the network fee on top, so the whole balance can never
+                        // be paid, and no fee-aware maximum exists yet.
+                        buttonLabel={
+                          availableBalance && !wallet && activeWallet !== WalletType.PASSKEY ? 'MAX' : undefined
+                        }
                         buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
                         forceError={
                           (kycError &&
@@ -1087,6 +1123,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                     <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
                   )}
 
+                  {walletError && (
+                    <p role="alert" className="w-full text-left text-dfxRed-150" data-testid="wallet-sell-error">
+                      {walletError}
+                    </p>
+                  )}
+
                   {paymentInfo &&
                     !kycError &&
                     !errorMessage &&
@@ -1129,7 +1171,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                                 : 'Click here once you have issued the transaction',
                             )}
                             onClick={() => onSubmit()}
-                            disabled={!isQuoteFinal}
+                            disabled={!isQuoteFinal || walletAmountBlocked}
                             caps={false}
                             className="mt-4 dfx-wallet-primary-action"
                             isLoading={isProcessing || isHandingOff}
