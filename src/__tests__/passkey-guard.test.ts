@@ -447,7 +447,13 @@ describe('passkey wallet guards', () => {
   // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
   // cache locks the open wallet and the offline view first (pagehide with `persisted`).
   describe('the back/forward cache', () => {
-    const display = { v: 2 as const, accountId: 'account-1', syncedAt: 1, currency: 'CHF' as const, network: 'regtest' as const };
+    const display = {
+      v: 2 as const,
+      accountId: 'account-1',
+      syncedAt: 1,
+      currency: 'CHF' as const,
+      network: 'regtest' as const,
+    };
     const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
 
     // As loadWithOffline(), with the switch walletPasskeyOnOpen as `on` in that module state.
