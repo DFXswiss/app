@@ -2769,9 +2769,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
-  `passkey-business-history.spec.ts` and `passkey-business-history-cases.spec.ts`; of these only
-  `passkey-reload-pages.spec.ts` uses the worker (a reload while the browser is offline under it) and checks nothing
-  about the worker itself. A green run does not prove the update from one build to the next or
+  `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`. Of these
+  only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
+  until the DEV build's worker controls the page and reloads offline under it, and neither checks an update of the
+  worker or its removal. A green run does not prove the update from one build to the next or
   the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
   browser.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
