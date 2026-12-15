@@ -158,21 +158,19 @@ export default function PasskeyBusinessHistory({
 
   const cursor = view.nextCursor;
   return (
-    <>
-      <PasskeyWalletHistory
-        history={{
-          items: view.entries.map((entry) => businessRow(entry, t, locale)),
-          hasMore: Boolean(cursor),
-          loadMore: cursor ? () => loadMore(cursor) : undefined,
-        }}
-        onOpen={(id) =>
-          onOpen(
-            id,
-            view.entries.find((entry) => entry.id === id),
-          )
-        }
-      />
-    </>
+    <PasskeyWalletHistory
+      history={{
+        items: view.entries.map((entry) => businessRow(entry, t, locale)),
+        hasMore: Boolean(cursor),
+        loadMore: cursor ? () => loadMore(cursor) : undefined,
+      }}
+      onOpen={(id) =>
+        onOpen(
+          id,
+          view.entries.find((entry) => entry.id === id),
+        )
+      }
+    />
   );
 }
 
