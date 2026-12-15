@@ -372,6 +372,14 @@ describe('ComplianceMrosCreateScreen', () => {
     await act(async () => undefined);
   }
 
+  // Create MROS stays disabled until the profile's case manager is set. The screen sets it in getProfile().then(...),
+  // which can run outside act; React then renders it on a later task, after the act of renderCreate. A click on the
+  // still disabled button does nothing, so a case that submits waits for the enabled button first.
+  async function renderReadyCreate(): Promise<void> {
+    await renderCreate();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create MROS' })).toBeEnabled());
+  }
+
   it('keeps the way back of the header on and checks the user data id', async () => {
     await renderCreate();
     expect(mockLayoutOptions).toHaveBeenCalledWith({ title: 'MROS erfassen', backButton: true });
@@ -382,7 +390,7 @@ describe('ComplianceMrosCreateScreen', () => {
   });
 
   it('creates the report with the case manager of the profile and shows only the success, no Back', async () => {
-    await renderCreate();
+    await renderReadyCreate();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create MROS' })));
     expect(mockCreateMros).toHaveBeenCalledWith({
       userDataId: 77,
@@ -398,7 +406,7 @@ describe('ComplianceMrosCreateScreen', () => {
 
   it('sends empty optional fields as absent', async () => {
     mockFormData = { userDataId: '77', status: 'Draft', submissionDate: '', authorityReference: '' };
-    await renderCreate();
+    await renderReadyCreate();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create MROS' })));
     expect(mockCreateMros).toHaveBeenCalledWith(
       expect.objectContaining({ submissionDate: undefined, authorityReference: undefined }),
@@ -424,7 +432,7 @@ describe('ComplianceMrosCreateScreen', () => {
   });
 
   it('shows an Error and a non-Error failure of the creation', async () => {
-    await renderCreate();
+    await renderReadyCreate();
     mockCreateMros.mockRejectedValueOnce(new Error('rejected'));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create MROS' })));
     expect(screen.getByTestId('error-hint')).toHaveTextContent('rejected');
