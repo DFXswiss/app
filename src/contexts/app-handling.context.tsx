@@ -313,7 +313,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { isUsedByIframe, sendMessage } = useIframe();
   const { readBalances } = useBalanceContext();
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
-  const { isInitialized: isAuthInitialized, session } = useAuthContext();
+  const { isInitialized: isAuthInitialized, isLoggedIn: isAuthLoggedIn, session } = useAuthContext();
   const { createPendingInvite, getPendingInviteStatus } = usePendingInviteApi();
   const sessionAccount = useRef<{ account?: number } | undefined>(undefined);
   const restoredParams = useRef<AppParams | undefined>(undefined);
@@ -332,6 +332,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // still running when its invitation ends keeps no key
   const inviteSession = useRef<{ identity?: string } | undefined>(undefined);
   const invitationsEnded = useRef(0);
+  // what an earlier visit left on the device: the key of its pending invite (SEC-275)
+  const earlierInviteKey = useRef(pendingInvite.key);
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -357,6 +359,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
         removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
       ),
     ),
+  );
+  // this page load's address brings an invitation of its own (SEC-275)
+  const [urlBringsInvite] = useState(
+    () => withoutSwitchedOffParams(extractUrlParams(props.params)).invite !== undefined,
   );
 
   useChange((newVal, oldVal) => {
@@ -388,8 +394,17 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // SEC-275: an invitation belongs to the browser before the sign-in that carries it, never to an account. Every change
   // of the DFX session after the start - the sign-in that carried it (it is used once), a switch to another account or
   // address, a logout - ends it, also one this page load's address brought, so it never reaches another account.
+  // A session that has already expired at the start is no session the invitation was kept for: the SDK keeps it set
+  // with isLoggedIn false and ends it with no change the app sees. What an earlier visit stored ends at once, and the
+  // invitation of this page load's own address waits for the first sign-in that opens a session.
   useEffect(() => {
     if (!isAuthInitialized) return;
+
+    if (!inviteSession.current && session && !isAuthLoggedIn) {
+      endEarlierInvitation();
+      inviteSession.current = { identity: undefined };
+      return;
+    }
 
     const identity = session && JSON.stringify([session.account, session.address]);
     if (inviteSession.current && inviteSession.current.identity !== identity) endInvitation();
@@ -468,6 +483,20 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
     inviteKeyRef.current = undefined;
     setPendingInvite({ pending: false });
+    setParams((p) => ('invite' in p ? withoutInvite(p) : p));
+  }
+
+  // SEC-275: the first session seen had already expired, so it is not the one the invitation was kept for. What an
+  // earlier visit stored ends - the key of its pending invite and its stored `invite` - and an invitation this page
+  // load's address brought stays for the next sign-in. A widget brings only its own mount's invitation and leaves the
+  // host page's storage alone (SEC-076).
+  function endEarlierInvitation() {
+    if (props.params) return;
+
+    if (earlierInviteKey.current) forgetInviteKey(earlierInviteKey.current);
+    if (urlBringsInvite) return;
+
+    removeStoredInviteParam();
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
   }
 

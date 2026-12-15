@@ -11,7 +11,8 @@ const mockCall = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
-  useAuthContext: () => mockAuth,
+  // a session these cases set is a live one (SEC-275 treats an expired session at the start apart)
+  useAuthContext: () => ({ isLoggedIn: Boolean(mockAuth.session), ...mockAuth }),
   useApi: () => ({ call: mockCall }),
 }));
 

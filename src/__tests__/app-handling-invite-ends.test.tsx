@@ -1,17 +1,21 @@
 // SEC-275: an invitation (the stored `invite`, the key of a pending invite and the invite of the visit) belongs to the
 // browser before the sign-in that carries it. It ends at every change of the DFX session after the start: the sign-in
-// that carried it (it is used once), a switch to another account or address, and the end of the session. On develop
-// before the fix, the cases "ends", "deletes" and "keeps no key" fail.
+// that carried it (it is used once), a switch to another account or address, and the end of the session. A session
+// that had already expired at the start counts as none: what an earlier visit stored ends at once, and this page load's
+// invitation survives a failed first sign-in. On develop before the fix, the cases "ends", "deletes" and "keeps no key"
+// fail.
 
 const mockReadBalances = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
-let mockAuth: { isInitialized: boolean; session?: { account: number; address?: string } };
+// The SDK keeps an expired session set with isLoggedIn false; it drops the session only at a logout or a 401. A case
+// that sets a session without isLoggedIn means a live one.
+let mockAuth: { isInitialized: boolean; isLoggedIn?: boolean; session?: { account: number; address?: string } };
 const mockCall = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
-  useAuthContext: () => mockAuth,
+  useAuthContext: () => ({ isLoggedIn: Boolean(mockAuth.session), ...mockAuth }),
   useApi: () => ({ call: mockCall }),
 }));
 
@@ -37,6 +41,7 @@ const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
 // keys of pending invites as the DFX API returns them: 43 characters of base64url
 const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
 const HOST_KEY = 'Z'.repeat(43);
+const EARLIER_KEY = 'Y'.repeat(43);
 const EXPIRES = '2026-12-19T00:00:00.000Z';
 
 let ctx: Context;
@@ -148,12 +153,27 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
     });
 
-    it('ends it when the session ends without a logout of the app (an expired session)', async () => {
+    it('ends it when the SDK drops the session (a logout or a 401)', async () => {
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
       mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
       const result = await renderProvider();
 
       await setAuth(result, { isInitialized: true, session: undefined });
+
+      expect(ctx.params.invite).toBeUndefined();
+      expect(storedQueryParams()).toBeUndefined();
+    });
+
+    it('ends it when the session expires during the visit: the SDK keeps it set, no longer logged in', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+      const session = { account: 1, address: '0xa' };
+      mockSession = { ...mockSession, isLoggedIn: true };
+      mockAuth = { isInitialized: true, isLoggedIn: true, session };
+      const result = await renderProvider();
+      expect(ctx.params.invite).toBe('Partner');
+
+      mockSession = { ...mockSession, isLoggedIn: false };
+      await setAuth(result, { isInitialized: true, isLoggedIn: false, session });
 
       expect(ctx.params.invite).toBeUndefined();
       expect(storedQueryParams()).toBeUndefined();
@@ -205,6 +225,63 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       expect(ctx.params).toEqual({ wallet: 'Widget' });
       expect(storedQueryParams()).toEqual({ invite: 'HostPage' });
       expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(HOST_KEY);
+    });
+
+    describe('a session that had already expired at the start', () => {
+      const expired = { account: 1, address: '0xa' };
+
+      // A's session expired while the app was closed; B signs up on the same device
+      it('ends the invite an earlier visit stored, so the next account signs up without it', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        mockAuth = { isInitialized: false, session: undefined };
+        const result = await renderProvider();
+        expect(walletParam(ctx.params)).toBe('Partner');
+
+        await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(walletParam(ctx.params)).toBe('Stored');
+        expect(storedQueryParams()).toEqual({ wallet: 'Stored' });
+      });
+
+      it('keeps the invite of this page load through a failed first sign-in for the retry', async () => {
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
+        window.history.pushState({}, '', '/buy?invite=Partner');
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        const result = await renderProvider();
+        expect(walletParam(ctx.params)).toBe('Partner');
+
+        // the failed sign-in logs out (wallet.context.tsx), which drops the expired session
+        await setAuth(result, { isInitialized: true, session: undefined });
+
+        expect(walletParam(ctx.params)).toBe('Partner');
+        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+
+        // the retry signs up with it, and that sign-in ends it
+        await setAuth(result, { isInitialized: true, session: { account: 2, address: '0xb' } });
+        expect(ctx.params.invite).toBeUndefined();
+        expect(storedQueryParams()).toBeUndefined();
+      });
+
+      it('leaves the parameters alone when there is no invitation', async () => {
+        window.history.pushState({}, '', '/buy?wallet=Link');
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        await renderProvider();
+
+        expect(ctx.params.wallet).toBe('Link');
+        expect(storedQueryParams()).toEqual({ wallet: 'Link' });
+      });
+
+      // SEC-076: the widget's invite is its own mount's, and the host page's storage stays as it is
+      it('keeps the invite of a widget and leaves the host page storage alone', async () => {
+        const attributes = { invite: 'Partner', wallet: 'Widget' };
+        localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'HostPage' }));
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        await renderProvider(attributes);
+
+        expect(ctx.params).toEqual(attributes);
+        expect(storedQueryParams()).toEqual({ invite: 'HostPage' });
+      });
     });
   });
 
@@ -281,6 +358,45 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       expect(ctx.inviteKey).toBeUndefined();
       expect(ctx.params).toEqual({ wallet: 'Widget' });
       expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(HOST_KEY);
+    });
+
+    describe('a session that had already expired at the start', () => {
+      const expired = { account: 1, address: '0xa' };
+
+      // A's session expired while the app was closed; B signs in right after the start on the same device
+      it('deletes the key an earlier visit left, so the next account signs in without it', async () => {
+        localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        await renderProvider();
+        await settle();
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
+      });
+
+      it('keeps the key of this page load through a failed first sign-in for the retry', async () => {
+        localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+        window.history.pushState({}, '', '/buy?invite=Partner');
+        mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
+        const result = await renderProvider();
+        await settle();
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBe(KEY);
+
+        // the failed sign-in logs out (wallet.context.tsx), which drops the expired session
+        await setAuth(result, { isInitialized: true, session: undefined });
+
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(ctx.invitePending).toBe(true);
+        expect(walletParam(ctx.params)).toBe('Partner');
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBe(KEY);
+
+        // the retry signs up with it, and that sign-in ends it
+        await setAuth(result, { isInitialized: true, session: { account: 2, address: '0xb' } });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
+      });
     });
   });
 });
