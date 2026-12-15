@@ -397,7 +397,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
-  `src/__tests__/app-shell-worker.test.ts` test both positions.
+  `src/__tests__/app-shell-worker.test.ts` test both positions; `e2e-stack/specs/pwa-update.spec.ts` tests in a browser
+  how a build with the switch off removes the worker of a build with it on (`e2e-stack/images/frontend-pages`).
 - `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
   request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
   renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
@@ -1936,6 +1937,14 @@ The browser offers the installation itself (the install button of Chrome and Edg
 the app shows no install button of its own. The safe areas of a phone with a notch stay with the browser: the viewport
 does not use `viewport-fit=cover`, so the page does not extend into them and the browser lays it out as before.
 
+The full-stack harness tests this in a browser: `e2e-stack/specs/pwa-shell.spec.ts` (install, offline start and
+viewport, on the harness's nginx), `e2e-stack/specs/pwa-update.spec.ts` (the update from one build to the next, a
+next build whose worker cannot keep its shell, and the removal of the worker by a build with the switch off) and
+`e2e-stack/specs/pwa-main-app.spec.ts` (the main app, its sign-in and sign-out, a frame and the installed wallet app
+under the worker). The last two run on `frontend-pages`, which serves the builds with `public/_headers`,
+`public/_redirects`, `public/_routes.json` and `functions/` (`e2e-stack/README.md`; what that runtime does not prove is
+in `docs/test-architecture.md`).
+
 ## Compliance AML UI
 
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
@@ -2830,8 +2839,10 @@ Enforced by tests:
   button whose label or text is the translation key `Close`) outside the listed
   files with their reasons, on a screen that switches the way back of the header
   off (`backButton` other than `true`, or `noHeader`) outside the listed
-  screens, and when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
-  longer puts its way back first.
+  screens, when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
+  longer puts its way back first, and on a screen that clears its URL
+  parameters by a push instead of replacing its history entry (the pushed copy
+  of the page would make its way back lead to the page itself).
 - `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
   back arrow goes back with history and to the parent page without, and the X
   of `Modal` comes before its title.
