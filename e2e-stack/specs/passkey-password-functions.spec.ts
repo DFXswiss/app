@@ -28,7 +28,7 @@
  * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text and refuses before `POST /v1/auth`. The
  * PRF cases of both run on the loc app (passkey-wallet.spec.ts); their password twins need a password account on the loc
  * app's pair, whose positions those cases would then follow, or an API process with the `dev` login text behind
- * front-api-dev.
+ * front-api-dev. Tracked in DFXswiss/app#2091 (PW-IN-007) and DFXswiss/app#2108 (PW-TR-006, PW-XI-006).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *

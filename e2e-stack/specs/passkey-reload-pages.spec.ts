@@ -35,10 +35,18 @@
  * What the tests plant: in wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its 12
  * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine.
  *
- * Not covered here: a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007; wallet-link of the harness
- * can only cut the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it), a reload
- * secret wallet-api refuses for a live session while its feature is on (PW-RL-002: passkey-wallet.spec.ts › without a
- * reload secret from wallet-api a reload asks for the passkey again), and a DFX logout on another page (PW-RL-011).
+ * Not covered here:
+ * - a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007): wallet-link of the harness can only cut
+ *   the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it meanwhile
+ *   (DFXswiss/app#2108);
+ * - a reload secret wallet-api refuses for a live session while its feature is on (PW-RL-002): passkey-wallet.spec.ts ›
+ *   without a reload secret from wallet-api a reload asks for the passkey again;
+ * - a DFX logout on another page (PW-RL-011): it needs a kept reload entry and a DFX session in one browser. The STG and
+ *   DEV builds cannot sign in to DFX in the harness (their signer refuses the loc API's login text, DFXswiss/app#2091),
+ *   and the loc app keeps no entry (its wallet-api refuses the reload secret and has no password wallet); tracked in
+ *   DFXswiss/app#2108;
+ * - the wallet's own buy and sell pages after the DFX sign-in (walletTradePages on: the form; off: the hand-off to /buy
+ *   and /sell), for the same reason (DFXswiss/app#2108); tradePageShows proves the page before the sign-in.
  */
 
 import type { Page } from '@playwright/test';
@@ -186,7 +194,7 @@ const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
  * cannot sign in to the harness's loc API (passkey-password-functions.spec.ts), so the page stays at its sign-in in
  * either position. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
  * /sell only after that sign-in, which therefore does not come here; the case proves that no form and no trade screen
- * of the wallet's own shows.
+ * of the wallet's own shows. The pages after the sign-in, in either position, are tracked in DFXswiss/app#2108.
  */
 async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> {
   const region = walletPage(page, title);
@@ -211,7 +219,6 @@ async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Pro
   expect(new URL(page.url()).pathname).toBe(path);
 }
 
-/** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
 /**
  * Every row of the wallet's IndexedDB store (database `dfx-wallet`): its key as text (`<namespace>/<name>`) and its
  * value's fields, with what a structured clone cannot carry out of the page (a `CryptoKey`, bytes) named by its type.
@@ -264,6 +271,7 @@ async function walletStore(page: Page): Promise<{ key: string; fields: Record<st
   );
 }
 
+/** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
 async function keptEntry(page: Page): Promise<string | undefined> {
   return page.evaluate(
     () =>

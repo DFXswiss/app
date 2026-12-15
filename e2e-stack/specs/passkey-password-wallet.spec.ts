@@ -39,7 +39,7 @@
  * passkey without PRF is refused at the registration with the sentence of such a passkey and wallet-api keeps no account
  * of it; where both are on, the same registration reaches the password step. Its login variant ("This passkey did not
  * unlock the wallet") needs a password account in a wallet-api that has the feature off, which no wallet-api of the
- * harness can hold; the unit tests of connect-passkey.tsx cover it.
+ * harness can hold; the unit tests of connect-passkey.tsx cover it meanwhile (DFXswiss/app#2108).
  */
 
 import type { Browser, Page } from '@playwright/test';
