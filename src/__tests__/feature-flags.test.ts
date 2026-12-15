@@ -371,7 +371,7 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletExit to true or false',
     ],
     [
-      'a missing twelfth switch',
+      'a missing tenth switch',
       {
         serviceNotice: true,
         passwordWallet: true,
@@ -524,7 +524,7 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set pwaAppShell to true or false',
     ],
     [
-      'a null tenth switch',
+      'a null ninth switch',
       {
         serviceNotice: true,
         passwordWallet: true,
@@ -542,7 +542,7 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletExit to true or false',
     ],
     [
-      'a null twelfth switch',
+      'a null eleventh switch',
       {
         serviceNotice: true,
         passwordWallet: true,
