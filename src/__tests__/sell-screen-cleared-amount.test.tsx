@@ -470,7 +470,11 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
-import SellScreen, { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED, WALLET_SELL_UNAVAILABLE } from 'src/screens/sell.screen';
+import SellScreen, {
+  SELL_FORM_LOAD_FAILED,
+  WALLET_SELL_FAILED,
+  WALLET_SELL_UNAVAILABLE,
+} from 'src/screens/sell.screen';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 
