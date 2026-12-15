@@ -108,13 +108,15 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     const options = review.getByRole('group', { name: 'Network fee' });
     // Fast and Normal with wallet-api's rates (test.json has walletUltraFee on: no Slow, and Ultra only while wallet-api
     // sends its next-block rate), then Custom.
+    // wallet-api's rates are sat/vB in steps of 0.1, at least the relay minimum of 0.1 (DFXswiss/wallet-api#168): the
+    // pattern reads at most one decimal, a rate it cannot read is NaN and fails.
     const rates: number[] = [];
     for (const name of [/^Fast/, /^Normal/]) {
       const text = (await options.getByRole('button', { name }).textContent()) ?? '';
-      rates.push(Number(/(\d+) sat\/vB/.exec(text)?.[1]));
+      rates.push(Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(text)?.[1]));
     }
     expect(
-      rates.every((rate) => Number.isInteger(rate) && rate > 0),
+      rates.every((rate) => rate >= 0.1),
       `rates ${rates.join(', ')}`,
     ).toBe(true);
 
@@ -127,32 +129,34 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
 
     // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, which
     // its dev environment has on: a missing line is a failure, not a reason to skip.
-    const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
+    const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
     await expect(
       bounds,
       'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
     ).toBeVisible({ timeout: 10_000 });
-    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
-    // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB; with its
-    // feature nextBlockFee on (the Ultra option shows its rate) 1000 whatever Fast is.
-    expect(min).toBe(1);
+    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+    // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
+    // most 1000 sat/vB; with its feature nextBlockFee on (the Ultra option shows its rate) 1000 whatever Fast is.
+    expect(min).toBe(0.1);
     const ultraShown = (await options.getByRole('button', { name: /^Ultra/ }).count()) > 0;
-    expect(max).toBe(ultraShown ? 1000 : Math.min(1000, Math.max(10, 5 * rates[0])));
+    expect(max).toBe(ultraShown ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
 
     // Above the shown bounds: refused at the field with those bounds, before wallet-api is asked; the payment at
-    // Fast stays on the review and cannot be confirmed until a rate is applied.
-    await field.fill(String(max + 1));
+    // Fast stays on the review and cannot be confirmed until a rate is applied. The rate typed is whole: the next
+    // whole number above the maximum.
+    const above = Math.floor(max) + 1;
+    await field.fill(String(above));
     await review.getByRole('button', { name: 'Apply' }).click();
     const notice = review.getByTestId('passkey-custom-fee-error');
     await expect(notice).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`);
     await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
     await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
     await expect(confirm).toBeDisabled();
-    await expect(field).toHaveValue(String(max + 1));
+    await expect(field).toHaveValue(String(above));
 
-    // Inside the bounds, a rate none of the three choices has: Apply prepares the payment at that rate.
-    const rate = Array.from({ length: max - min + 1 }, (_, index) => min + index).find(
-      (candidate) => candidate > 1 && !rates.includes(candidate),
+    // Inside the bounds, a whole rate none of the choices has: Apply prepares the payment at that rate.
+    const rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
+      (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
     )!;
     expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
     await field.fill(String(rate));
@@ -162,7 +166,10 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(confirm).toBeEnabled();
     // The network fee wallet-api prepared for that rate.
     const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-    const shownFee = Number(/^(\d+) sats$/.exec(((await feeRow.locator('dd').textContent()) ?? '').trim())?.[1]);
+    // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
+    // after the sats, "≈ CHF 0.41".
+    const feeText = ((await feeRow.locator('dd').textContent()) ?? '').trim();
+    const shownFee = Number(/^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(feeText)?.[1]);
     expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);
     await confirm.click();
 

@@ -27,6 +27,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { type JSX, useEffect } from 'react';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   RECEIPT_ERRORS,
@@ -34,6 +35,7 @@ import {
   type BusinessHistoryClient,
 } from '../components/home/wallet/passkey-business';
 import PasskeyBusinessDetail, { ENTRY_LOAD_ERROR } from '../components/home/wallet/passkey-business-detail';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -530,6 +532,100 @@ describe('PasskeyBusinessDetail', () => {
     expect(api.getHistoryEntry).toHaveBeenCalledWith(txid);
     expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
+  });
+
+  // Live updates (passkey-live.ts): a wallet-api event reads the open entry again in the background.
+  it('reads the open entry again on a live event and keeps it shown until the answer is in', async () => {
+    const later = deferred<BusinessDetail>();
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockResolvedValueOnce({ ...swap, state: 'pending' })
+        .mockReturnValueOnce(later.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistoryEntry).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+
+    await act(async () => later.resolve(swap));
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the open entry when the read of a live event fails, and hands over an entry that is gone', async () => {
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockResolvedValueOnce(swap)
+        .mockRejectedValueOnce(new Error('down'))
+        .mockRejectedValueOnce({ statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' }),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistoryEntry).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
+
+    await act(async () => publishLiveVersion());
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+  });
+
+  it('keeps the shown Bitcoin page mounted while a live event or the focus reads the id again', async () => {
+    const later = deferred<never>();
+    const notFound = { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
+    const api = client({
+      getHistoryEntry: jest
+        .fn()
+        .mockRejectedValueOnce(notFound)
+        .mockReturnValueOnce(later.promise)
+        .mockRejectedValueOnce(new Error('down')),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    let mounts = 0;
+    function Fallback(): JSX.Element {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <p>Bitcoin transaction</p>;
+    }
+    render(<PasskeyBusinessDetail id="t1" onBack={onBack} fallback={<Fallback />} />);
+    await act(async () => undefined);
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(mounts).toBe(1);
+
+    await act(async () => publishLiveVersion());
+    expect(api.getHistoryEntry).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    await act(async () => later.reject(notFound));
+
+    // A failed background read keeps the Bitcoin page as well.
+    await act(async () => publishLiveVersion());
+    expect(screen.getByText('Bitcoin transaction')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(mounts).toBe(1);
+  });
+
+  it('shows the loading state and a failure again on a live event after a failed load', async () => {
+    const later = deferred<never>();
+    const api = client({
+      getHistoryEntry: jest.fn().mockRejectedValueOnce(new Error('down')).mockReturnValueOnce(later.promise),
+    });
+    mockUseWalletApi.mockReturnValue(api);
+    await show();
+    expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
+
+    await act(async () => publishLiveVersion());
+    expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
+    await act(async () => later.reject(new Error('down')));
+    expect(screen.getByRole('alert')).toHaveTextContent(ENTRY_LOAD_ERROR);
   });
 
   it('leads back from an entry', async () => {
