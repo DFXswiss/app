@@ -7,8 +7,8 @@ import { openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
 // (passkey-pull-refresh.ts, passkey-pull-indicator.tsx). A browser tab has a reload of its own and shows neither. Both
 // run the reload of «Reload data», which asks wallet-api for the Bitcoin account again; the spec holds that request to
 // see the reload running. The installed app is emulated: `(display-mode: standalone)` matches and
-// `navigator.standalone` is true, as on an iPhone's home screen; the pull is a real touch of the browser
-// (Input.dispatchTouchEvent). The page scrolls in the layout's scroll box `.dfx-wallet-scroll`. Live updates
+// `navigator.standalone` is true, as on an iPhone's home screen; the pull is a sequence of touch events at the
+// finger's point, dispatched in the page (see touch below). The page scrolls in the layout's scroll box `.dfx-wallet-scroll`. Live updates
 // (walletLiveUpdates) may load the account in the background as well, so the spec never counts the account requests
 // exactly: a reload is seen as a running reload (the held request, the spinning button), and "nothing reloaded" as a
 // button that never turned busy. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts). Every state is
@@ -91,19 +91,49 @@ async function openHome(page: Page): Promise<AccountRequests> {
   return account;
 }
 
-async function touch(page: Page, type: 'touchStart' | 'touchMove' | 'touchEnd', y = FINGER.y): Promise<void> {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent', {
-    type,
-    touchPoints: type === 'touchEnd' ? [] : [{ x: FINGER.x, y }],
-  });
-  await cdp.detach();
+// One touch event of the finger at (FINGER.x, y), as the browser sends it: to the element the finger first touched, with
+// the finger in `touches` while it is on the screen and in `changedTouches`. Dispatched in the page: the browser's input
+// emulation (Input.dispatchTouchEvent, one session per event) dropped the start of a sequence in CI where the wallet did
+// not stop the touch (a pull while reloading, a scrolled box), and the next move failed with "Must send a TouchStart
+// first". Events of the page reach the wallet's listeners the same way and keep the spec deterministic.
+async function touch(page: Page, type: 'touchstart' | 'touchmove' | 'touchend', y = FINGER.y): Promise<void> {
+  await page.evaluate(
+    ({ kind, x, clientY }) => {
+      const state = window as unknown as { __pullTarget?: Element };
+      if (kind === 'touchstart') state.__pullTarget = document.elementFromPoint(x, clientY) ?? document.body;
+      const target = state.__pullTarget ?? document.body;
+      const finger = new Touch({ identifier: 1, target, clientX: x, clientY, screenX: x, screenY: clientY });
+      const touches = kind === 'touchend' ? [] : [finger];
+      target.dispatchEvent(
+        new TouchEvent(kind, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          touches,
+          targetTouches: touches,
+          changedTouches: [finger],
+        }),
+      );
+      if (kind === 'touchend') state.__pullTarget = undefined;
+    },
+    { kind: type, x: FINGER.x, clientY: y },
+  );
 }
 
-// Pulls the finger down `distance` pixels in steps, as a person does, and keeps it on the screen.
+// Pulls the finger down `distance` pixels in steps, as a person does, and keeps it on the screen; release() lifts it
+// where it is.
+let fingerY = FINGER.y;
 async function pullDown(page: Page, distance: number): Promise<void> {
-  await touch(page, 'touchStart');
-  for (let step = 1; step <= 8; step++) await touch(page, 'touchMove', FINGER.y + (distance * step) / 8);
+  fingerY = FINGER.y;
+  await touch(page, 'touchstart');
+  for (let step = 1; step <= 8; step++) {
+    fingerY = FINGER.y + (distance * step) / 8;
+    await touch(page, 'touchmove', fingerY);
+  }
+}
+
+async function release(page: Page): Promise<void> {
+  await touch(page, 'touchend', fingerY);
 }
 
 test.describe('Passkey wallet reload of the home', () => {
@@ -113,7 +143,7 @@ test.describe('Passkey wallet reload of the home', () => {
     await expect(page.getByRole('button', { name: 'Reload wallet' })).toHaveCount(0);
     await pullDown(page, 240);
     await expect(page.getByTestId('passkey-pull-indicator')).toHaveCount(0);
-    await touch(page, 'touchEnd');
+    await release(page);
   });
 
   test('the reload button reloads balance and history and spins while the reload runs', async ({ page }) => {
@@ -158,7 +188,7 @@ test.describe('Passkey wallet reload of the home', () => {
     await expect(page).toHaveScreenshot('passkey-pull-pulling.png', {
       clip: { x: 0, y: 0, width: 390, height: 300 },
     });
-    await touch(page, 'touchEnd');
+    await release(page);
     await expect(indicator).toHaveCount(0);
     expect(await wasBusy(page)).toBe(false);
 
@@ -170,7 +200,7 @@ test.describe('Passkey wallet reload of the home', () => {
     await expect(page).toHaveScreenshot('passkey-pull-armed.png');
 
     const request = account.hold();
-    await touch(page, 'touchEnd');
+    await release(page);
     await expect.poll(request.held).toBe(true);
     await expect(indicator).toHaveAttribute('data-state', 'reloading');
     await expect(indicator.getByRole('status')).toHaveText('Reloading…');
@@ -182,7 +212,7 @@ test.describe('Passkey wallet reload of the home', () => {
     // A pull while the reload runs is ignored: the indicator stays the reload's and moves with no finger.
     await pullDown(page, 240);
     await expect(indicator).toHaveAttribute('data-state', 'reloading');
-    await touch(page, 'touchEnd');
+    await release(page);
     request.release();
     await expect(indicator).toHaveCount(0);
     await expect(button).toHaveAttribute('aria-busy', 'false');
@@ -192,7 +222,7 @@ test.describe('Passkey wallet reload of the home', () => {
     expect(await wasBusy(page)).toBe(false);
   });
 
-  test('a pull while the scroll box is not at its top scrolls and reloads nothing', async ({ page }) => {
+  test('a pull while the scroll box is not at its top reloads nothing', async ({ page }) => {
     await emulateInstalledApp(page);
     // A low screen, so the home scrolls.
     await page.setViewportSize({ width: 390, height: 480 });
@@ -204,7 +234,7 @@ test.describe('Passkey wallet reload of the home', () => {
     await watchBusy(page);
     await pullDown(page, 240);
     await expect(page.getByTestId('passkey-pull-indicator')).toHaveCount(0);
-    await touch(page, 'touchEnd');
+    await release(page);
     await page.waitForTimeout(500);
     expect(await wasBusy(page)).toBe(false);
   });
