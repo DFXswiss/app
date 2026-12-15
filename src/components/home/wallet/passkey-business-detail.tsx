@@ -92,7 +92,9 @@ export default function PasskeyBusinessDetail({
     liveSeen.current = live;
     // A new session, entry or attempt re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    const keep = (current: View) => background && current.status === 'found';
+    // A background read keeps what is shown: the found entry, and also the fallback (`other`, the Bitcoin page), which
+    // must stay mounted so that a live event or the focus neither flashes its loading state nor drops its open review.
+    const keep = (current: View) => background && (current.status === 'found' || current.status === 'other');
     setView((current) => (keep(current) ? current : { status: 'loading' }));
     api
       .getHistoryEntry(id)

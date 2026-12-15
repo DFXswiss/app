@@ -553,6 +553,30 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('keeps total and chart while the balance chart of a live event loads, and when that read fails', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    const total = totalButton().textContent;
+    await click('Show wallet');
+    const chartBefore = screen.getByTestId('passkey-chart').getAttribute('aria-label');
+    const charts = mockGetBalanceHistory.mock.calls.length;
+    mockGetBalanceHistory.mockImplementationOnce(() => new Promise(() => undefined));
+
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBe(charts + 1));
+    // The new account answer set a new chart source: its chart is on the way, and the shown one stays.
+    expect(totalButton().textContent).toBe(total);
+    expect(screen.getByTestId('passkey-chart')).toHaveAttribute('aria-label', chartBefore);
+
+    mockGetBalanceHistory.mockRejectedValueOnce(new Error('down'));
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBe(charts + 2));
+    await act(async () => undefined);
+    expect(totalButton().textContent).toBe(total);
+    expect(screen.getByTestId('passkey-chart')).toHaveAttribute('aria-label', chartBefore);
+  });
+
   it('renders an empty stack without an open passkey', async () => {
     await renderDesk();
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
@@ -5158,6 +5182,20 @@ describe('PasskeyDesk with the portfolio', () => {
     expect(screen.queryByRole('heading', { name: 'Your wallet' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Addresses' })).not.toBeInTheDocument();
     expect(screen.queryByTitle('bcrt1qreceiveaddress2')).not.toBeInTheDocument();
+  });
+
+  it('keeps the shown asset list when the registry read of a live event fails', async () => {
+    open();
+    await renderDesk();
+    const region = () => screen.getByRole('region', { name: 'Your assets' });
+    expect(within(region()).getAllByTestId('passkey-asset-row')).toHaveLength(1);
+    mockGetAssets.mockRejectedValueOnce(Object.assign(new Error('down'), { statusCode: 500 }));
+
+    await act(async () => publishLiveVersion());
+    await waitFor(() => expect(mockGetAssets).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(screen.queryByText('Assets not available')).not.toBeInTheDocument();
+    expect(within(region()).getAllByTestId('passkey-asset-row')).toHaveLength(1);
   });
 
   it('shows the address of an asset only inside its expanded row, with a copy button', async () => {

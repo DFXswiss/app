@@ -226,6 +226,18 @@ interface ChartSource {
   session: OpenPasskey;
 }
 
+// A source of the same open session and wallet as the one before (a background load of a live event or the poll while
+// wallet-api syncs): its chart is read again, but total and chart keep what they show until the new answer is in.
+function renewedChartSource(previous: ChartSource | undefined, next: ChartSource): boolean {
+  return (
+    previous !== undefined &&
+    previous !== next &&
+    previous.blockchain === next.blockchain &&
+    previous.addresses[0] === next.addresses[0] &&
+    sameSession(previous.session, next.session)
+  );
+}
+
 // The chart answer for one cache key. A key of undefined belongs to a wallet that failed to load.
 interface ChartState {
   key?: string;
@@ -820,12 +832,17 @@ export default function PasskeyDesk({
   const balanceChartRead = !portfolioOn || registry?.disabled === true;
   useEffect(() => {
     if (!chartSource || !balanceChartRead) return;
+    // Every account load sets a new source; one of the same session and wallet (a live event, the poll while wallet-api
+    // syncs) keeps the cache and the shown chart until its answer is in, and a failed read of it keeps them too. A reload
+    // clears the source first (reloadWallet), so it still starts empty.
+    const renewed = renewedChartSource(cachedSource.current, chartSource);
     if (cachedSource.current !== chartSource) {
       cachedSource.current = chartSource;
-      clearChartCache();
+      if (!renewed) clearChartCache();
     }
     const key = chartCacheKey(chartSource.blockchain, chartSource.addresses, currentSymbol, period);
-    setChart({ key, data: readChartCache(key) });
+    const keep = (shown: ChartState | undefined) => renewed && shown?.key === key && shown.data !== undefined;
+    setChart((shown) => (keep(shown) ? shown : { key, data: readChartCache(key) }));
     let current = true;
     loadWalletChart(walletApiRef.current, chartSource.blockchain, chartSource.addresses, currentSymbol, period)
       .then((data) => {
@@ -833,7 +850,7 @@ export default function PasskeyDesk({
         if (current) setChart({ key, data });
       })
       .catch(() => {
-        if (current) setChart({ key, failed: true });
+        if (current) setChart((shown) => (keep(shown) ? shown : { key, failed: true }));
       });
     return () => {
       current = false;
@@ -855,7 +872,13 @@ export default function PasskeyDesk({
       walletApiRef.current.getAssets(),
       token,
       (data) => setRegistry({ data }),
-      (error) => setRegistry(portfolioErrorCode(error) === FEATURE_DISABLED ? { disabled: true } : { failed: true }),
+      // A failed read keeps a shown registry (a live event reads it again in the background); a reload and a new session
+      // clear it first, so their failure still shows. wallet-api switching it off (403) always counts.
+      (error) =>
+        setRegistry((shown) => {
+          if (portfolioErrorCode(error) === FEATURE_DISABLED) return { disabled: true };
+          return shown?.data ? shown : { failed: true };
+        }),
     );
   }, [token, portfolioOn, portfolioReload]);
 

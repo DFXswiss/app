@@ -350,6 +350,23 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
   });
 
+  it('keeps a page that found nothing on a live event: no loading state, and no error when the read fails', async () => {
+    open();
+    await renderDetail('nope');
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+
+    const later = deferred<unknown>();
+    mockGetAccount.mockReturnValueOnce(later.promise);
+    await act(async () => publishLiveVersion());
+    expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText('Loading transaction…')).not.toBeInTheDocument();
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+
+    await act(async () => later.reject(new Error('offline')));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText(TX_NOT_FOUND_BODY)).toBeInTheDocument();
+  });
+
   it('keeps reporting a failed load when the read of a live event fails too', async () => {
     mockGetAccount.mockRejectedValue(new Error('offline'));
     open();

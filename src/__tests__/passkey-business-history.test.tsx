@@ -402,6 +402,35 @@ describe('PasskeyBusinessHistory', () => {
       expect(screen.getByText('That is all your transactions.')).toBeInTheDocument();
     });
 
+    it('keeps the pages added with Show more when a live event loads the first page again', async () => {
+      const api = client({
+        getHistory: jest
+          .fn()
+          .mockResolvedValueOnce({ entries: [entry('h1')], nextCursor: 'c2' })
+          .mockResolvedValueOnce({ entries: [entry('h2', { kind: 'deposit' })], nextCursor: 'c3' })
+          .mockResolvedValueOnce({ entries: [entry('h0', { kind: 'buy' }), entry('h1')], nextCursor: 'c2b' })
+          .mockResolvedValueOnce({ entries: [entry('h3', { kind: 'sell' })], nextCursor: null }),
+      });
+      mockUseWalletApi.mockReturnValue(api);
+
+      await show();
+      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+
+      await act(async () => publishLiveVersion());
+      expect(api.getHistory).toHaveBeenCalledTimes(3);
+      expect(screen.getByText('Bought')).toBeInTheDocument();
+      expect(screen.getByText('Swapped')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+
+      // The next page continues after the added pages, with their cursor.
+      await act(async () => observe([{ isIntersecting: true }]));
+      expect(api.getHistory).toHaveBeenLastCalledWith({ limit: 20, cursor: 'c3' });
+      expect(screen.getByText('Sold')).toBeInTheDocument();
+      expect(screen.getByText('Bank deposit')).toBeInTheDocument();
+    });
+
     it('keeps the shown entries and names a failed page when the next page has no list', async () => {
       const api = client({
         getHistory: jest

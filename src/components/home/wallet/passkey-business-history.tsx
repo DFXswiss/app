@@ -35,13 +35,30 @@ export function useBusinessClient(): { client?: BusinessHistoryClient; token?: s
   return { client: businessHistoryClient(walletApi), token: open?.token };
 }
 
-// `token`: the session whose first page this list is.
+// `token`: the session whose first page this list is. `more`: the list holds pages added with «Show more».
 type Loaded = {
   status: 'loaded';
   token?: string;
   entries: BusinessEntry[];
   nextCursor?: string | null;
+  more?: boolean;
 };
+
+// A background load of the first page (a live event) keeps the pages the list added with «Show more»: the new first page
+// replaces the entries up to the last one it also holds, and the shown entries after it follow with the shown cursor.
+// A first page that shares no entry with the shown list may leave a gap before the added pages; then it replaces them.
+export function keepLoadedPages(shown: Loaded, page: BusinessHistoryPage): Loaded {
+  const first: Loaded = { status: 'loaded', token: shown.token, entries: page.entries, nextCursor: page.nextCursor };
+  const ids = new Set(page.entries.map((entry) => entry.id));
+  let last = -1;
+  shown.entries.forEach((entry, index) => {
+    if (ids.has(entry.id)) last = index;
+  });
+  if (last < 0) return first;
+  const tail = shown.entries.slice(last + 1).filter((entry) => !ids.has(entry.id));
+  if (tail.length === 0) return first;
+  return { ...first, entries: [...page.entries, ...tail], nextCursor: shown.nextCursor, more: true };
+}
 
 // A page whose entries are no list (an answer that is not wallet-api's history) is a failed load, never a broken screen.
 function checkedPage(page: BusinessHistoryPage): BusinessHistoryPage {
@@ -83,7 +100,7 @@ export default function PasskeyBusinessHistory({
   const loadedFor = useRef<string | undefined>(undefined);
 
   // A live event of wallet-api (passkey-live.ts) loads the first page again in the background: the shown list stays
-  // until the answer is in, and a failed load keeps it.
+  // until the answer is in, a failed load keeps it, and the pages added with «Show more» stay (keepLoadedPages).
   const live = useLiveVersion();
   const liveSeen = useRef(live);
 
@@ -104,7 +121,11 @@ export default function PasskeyBusinessHistory({
         if (current !== generation.current) return;
         // A next page asked for while this reload ran belongs to the list this answer replaces: drop it.
         generation.current += 1;
-        setView({ status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor });
+        setView((shown) =>
+          background && shown.status === 'loaded' && shown.more && shown.token === token
+            ? keepLoadedPages(shown, page)
+            : { status: 'loaded', token, entries: page.entries, nextCursor: page.nextCursor },
+        );
       })
       .catch((error: unknown) => {
         if (current !== generation.current) return;
@@ -140,6 +161,7 @@ export default function PasskeyBusinessHistory({
       ...(shown as Loaded),
       entries: [...(shown as Loaded).entries, ...page.entries],
       nextCursor: page.nextCursor,
+      more: true,
     }));
   }
 

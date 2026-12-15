@@ -189,6 +189,8 @@ export default function PasskeyTxDetail({
   // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
+  // The id of the last run: a background read keeps only a page shown for the same id.
+  const viewId = useRef<string>();
 
   useEffect(() => {
     const session = getOpenPasskey();
@@ -198,11 +200,15 @@ export default function PasskeyTxDetail({
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
     // The poll while the transaction waits for a block and a live event read in the background.
-    const quiet = background.current || liveRun;
+    const sameId = viewId.current === id;
+    viewId.current = id;
+    const quiet = (background.current || liveRun) && sameId;
     background.current = false;
-    // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer.
+    // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer, and
+    // so does a background read of any shown page of this id (also «not found» or a failed load): no loading state.
     setView((current) =>
-      current.status === 'found' && (current.row.txid === id || current.row.historyId === id)
+      (current.status === 'found' && (current.row.txid === id || current.row.historyId === id)) ||
+      (quiet && current.status !== 'loading')
         ? current
         : { status: 'loading' },
     );
@@ -244,7 +250,11 @@ export default function PasskeyTxDetail({
       .catch(() => {
         // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
         // transaction reports the failure.
-        if (!cancelled) setView((current) => (quiet && current.status === 'found' ? current : { status: 'error' }));
+        if (!cancelled) {
+          setView((current) =>
+            quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoaded(attempt);
