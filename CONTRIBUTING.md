@@ -416,8 +416,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   its session at the start of the app unless a tab of this browser holds the wallet, opens nothing of it and shows the
   passkey sign-in, and a page that goes into the back/forward cache locks the open wallet first. The tab keeps the time
   of its `pagehide` in its sessionStorage for that (`dfx.wallet.reload.tab.v1`). When it is off, nothing of this runs
-  and `walletReload` behaves as described there; with `walletReload` off it has nothing to act on, because nothing is
-  kept. It has no route, menu entry or backend request of its own (the session it ends is ended with
+  and `walletReload` behaves as described there. With `walletReload` off nothing is kept, so there is no entry to remove
+  or reopen, but a page that goes into the back/forward cache still locks the open wallet and leaves the password step
+  (`installWalletGuards` in `passkey-guard.ts` and `connect-passkey.tsx` depend only on this switch), so Back from
+  another site asks for the passkey as well. It has no route, menu entry or backend request of its own (the session it ends is ended with
   `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
@@ -2600,15 +2602,25 @@ opened the entry the tab does not hold it, so its `pagehide` writes no mark (the
 before), and the second reload is an opening that removes the entry and ends its session. A page that goes into the back/forward cache locks the open wallet, the
 offline view and the password step before the browser keeps it, removes the entry it kept and ends its session, and
 counts as an opening from then on, so Back from another site shows the passkey sign-in whether the browser restores the
-page from its cache or loads it again.
+page from its cache or loads it again. A restore of the reload that still waits for wallet-api then (the token check,
+the reload secret, or the password part of a password wallet) opens nothing either: that `pagehide` removes the entry
+of the reload and ends its session, counts a removal in every case, and the screen gives the restore up and its tab
+claim back at once, so after Back neither the wallet, nor the offline view, nor the password step shows. A tab the
+browser freezes and resumes is the same open page, not an opening: a restore that resumes there goes on as in an open
+tab. A tab the browser discards fires no `pagehide` and writes no mark, so its next load is an opening. At an opening,
+the browser may still report the Web Lock of a document that was just closed as held for a moment: the start asks for
+the lock again `LOCK_RECHECKS` times, `LOCK_RECHECK_MS` apart (150 ms in all), and removes the entry once no tab holds
+it; a lock still held after that leaves the entry to its tab, and a reload marker that changes meanwhile (a sign-in
+or a lock in a tab) ends the wait and leaves the store alone.
 
 The ways of opening, each with the passkey: a closed and reopened tab (also with its sessionStorage restored), a new tab,
 a closed and reopened browser with its session restore, the installed app started again (also swiped away on a phone),
 a link into the wallet in the same or a new tab, and Back from another site. The cases where the browser sets a limit:
 a reload that takes longer than 15 seconds from the `pagehide` of the tab to the start of the app (a very slow network
 before the app's script runs) asks for the passkey; a browser without Web Locks counts no tab as holding the wallet, so
-an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses. In
-both cases the customer sees the passkey sign-in.
+an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses; and
+a reload whose restore could not reach wallet-api and shows no offline view does not hold the entry, so its `pagehide`
+writes no mark and the next reload of that tab is an opening. In each case the customer sees the passkey sign-in.
 
 An opening while wallet-api cannot be reached (an offline start, the installed app opened offline from the app-shell
 worker, or wallet-api down) asks for the passkey in the same way: the entry, its display copy and its reload marker are

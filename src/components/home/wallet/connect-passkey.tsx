@@ -306,6 +306,9 @@ export default function ConnectPasskey(
   const passwordClaimRef = useRef(false);
   // A password answer is still out: the session it runs on ends when the answer is in, not before.
   const passwordPendingRef = useRef(false);
+  // The tab claim of the restore that runs (startRestore), until it ends (switch walletPasskeyOnOpen: see the pagehide
+  // effect below).
+  const restoreClaimRef = useRef<{ held: boolean } | undefined>(undefined);
 
   useEffect(() => {
     let cancelled = false;
@@ -679,19 +682,21 @@ export default function ConnectPasskey(
     setNotice(undefined);
     setSheetError(undefined);
     tabLostRef.current = false;
-    let claimedHere = false;
+    // The claim of this ceremony; a restore's claim goes back at once when the page goes into the back/forward cache.
+    const claim = { held: false };
+    if (restore) restoreClaimRef.current = claim;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
       if ((await claimTab(restore)) === 'busy') {
         if (!abandonedRef.current) setView('elsewhere');
         return;
       }
-      claimedHere = true;
+      claim.held = true;
       const next = await action(initialSession, step);
       // The password step of a password account keeps the claim until its session opens the wallet or ends.
       if (lockedSessionRef.current) {
         passwordClaimRef.current = true;
-        claimedHere = false;
+        claim.held = false;
       }
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
       // on to the password step of a password account.
@@ -711,7 +716,8 @@ export default function ConnectPasskey(
       applyCeremonyError(nextEntry, caught);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
-      if (claimedHere) releaseWalletTab();
+      if (claim.held) releaseWalletTab();
+      if (restoreClaimRef.current === claim) restoreClaimRef.current = undefined;
       busyRef.current = false;
       if (!unmountedRef.current) setBusy(false);
     }
@@ -736,7 +742,7 @@ export default function ConnectPasskey(
         // meanwhile, nor once a wallet opened.
         const showKept = async (): Promise<boolean> => {
           const found = await restoreWalletDisplay();
-          if (!found || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          if (!found || abandonedRef.current || reloadRemovals() !== removals || getOpenPasskey()) return false;
           showWalletDisplay(found);
           return true;
         };
@@ -802,11 +808,22 @@ export default function ConnectPasskey(
 
   // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
   // cache leaves its password step (as Cancel does): back, the passkey is asked first, never the password alone. The
-  // open wallet and the offline view are locked by passkey-guard.ts.
+  // open wallet and the offline view are locked by passkey-guard.ts. A restore that still runs (it waits for wallet-api)
+  // is given up: whatever it gets after the return opens neither the wallet nor the offline view (passkey-reload.ts
+  // counts a removal and removes the entry of this document's reload), and its tab claim goes back now, so the page in
+  // the cache holds no claim of the wallet.
   useEffect(() => {
     if (!passkeyOnOpen()) return;
     const leave = (event: PageTransitionEvent) => {
-      if (event.persisted && lockedSessionRef.current) cancelPassword();
+      if (!event.persisted) return;
+      if (lockedSessionRef.current) cancelPassword();
+      const claim = restoreClaimRef.current;
+      if (!claim) return;
+      abandonedRef.current = true;
+      if (claim.held) {
+        claim.held = false;
+        releaseWalletTab();
+      }
     };
     window.addEventListener('pagehide', leave);
     return () => window.removeEventListener('pagehide', leave);

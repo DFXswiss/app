@@ -728,10 +728,22 @@ function followEnd(end: number): void {
 // with its display copy and its session ends, so nothing of the wallet that was closed opens without the passkey. While
 // a tab of this browser holds the wallet (its Web Lock), the entry is that tab's: it stays and is followed as at any
 // other start, and it opens nothing in this tab (restoreOpenPasskey). A session this page opened meanwhile stays.
+// The browser may still report the Web Lock of a document that was just closed as held for a moment: the lock is asked
+// for again LOCK_RECHECKS times, LOCK_RECHECK_MS apart, before the entry is left to a tab, so a lock that lingers does not
+// leave the entry and its live session until the next opening. A marker that changed meanwhile (a sign-in or a lock in a
+// tab, also in this one) ends the wait and leaves the store alone: that tab decides about its own entry. Bounded: a tab
+// that really holds the wallet keeps its lock, and the entry stays for it as before.
+export const LOCK_RECHECKS = 3;
+export const LOCK_RECHECK_MS = 50;
+
 async function forgetAtOpening(end: number): Promise<void> {
-  if (await walletHeldByATab()) {
-    followEnd(end);
-    return;
+  for (let check = 0; await walletHeldByATab(); check += 1) {
+    if (check >= LOCK_RECHECKS) {
+      followEnd(end);
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, LOCK_RECHECK_MS));
+    if (readMarker() !== end) return;
   }
   if (keptToken === undefined) await forgetOpenPasskey();
 }
@@ -741,11 +753,18 @@ async function forgetAtOpening(end: number): Promise<void> {
 // its reload opens that entry again (passkey-opening.ts); any other tab removes it. A page that goes into the
 // back/forward cache comes back as an opening: its mark goes, this document no longer counts as a reload, and the
 // entry this page kept goes with its session (passkey-guard.ts locks the open wallet and the offline view).
+// A restore of this document that is still running (it waits for wallet-api, up to 2 × RESTORE_CHECK_MS) has passed its
+// opening check already and has not set `keptToken` yet: the entry of this document's reload goes with its session as
+// well, and a removal is counted in every case, so that restore opens nothing when the page comes back from the cache
+// (connect-passkey.tsx gives its tab claim back and shows neither the wallet nor the offline view).
 function markOnPageHide(event: PageTransitionEvent): void {
   if (event.persisted) {
+    const reloaded = reloadedEntry();
     clearOpenTabMark();
     forgetReloadedEntry();
     if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
+    else if (reloaded !== undefined && readMarker() === reloaded) void forgetOpenPasskey();
+    else removals += 1;
     return;
   }
   const end = keptToken !== undefined ? keptEnd : getWalletDisplay()?.end;

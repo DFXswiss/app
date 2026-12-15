@@ -456,13 +456,15 @@ describe('passkey wallet guards', () => {
     };
     const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
 
-    // As loadWithOffline(), with the switch walletPasskeyOnOpen as `on` in that module state.
-    function loadWith(on: boolean): ReturnType<typeof loadWithOffline> {
+    // As loadWithOffline(), with the switch walletPasskeyOnOpen as `on` (and walletReload as `reload`) in that module
+    // state.
+    function loadWith(on: boolean, reload = true): ReturnType<typeof loadWithOffline> {
       let loaded: ReturnType<typeof loadWithOffline> | undefined;
       jest.isolateModules(() => {
         const flags = jest.requireActual<FeatureFlagsModule>('../config/feature-flags').FeatureFlags;
         flags.walletOfflineView = true;
         flags.walletPasskeyOnOpen = on;
+        flags.walletReload = reload;
         loaded = {
           guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
           session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),
@@ -497,6 +499,18 @@ describe('passkey wallet guards', () => {
       hide(true);
       expect(offline.getWalletDisplay()).toBeUndefined();
       expect(lock.getWalletLockReason()).toBeUndefined();
+      uninstall();
+    });
+
+    // walletReload off keeps nothing, but the lock at the back/forward cache depends only on walletPasskeyOnOpen.
+    it('locks the open wallet also while the switch walletReload is off', () => {
+      const { guard, session: store } = loadWith(true, false);
+      const uninstall = guard.installWalletGuards();
+      const open = session();
+      store.setOpenPasskey(open);
+      hide(true);
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(store.getOpenPasskey()).toBeUndefined();
       uninstall();
     });
 

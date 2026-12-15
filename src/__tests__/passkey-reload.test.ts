@@ -75,6 +75,8 @@ import { FeatureFlags } from '../config/feature-flags';
 import {
   DISPLAY_ENTRY,
   DISPLAY_NAMESPACE,
+  LOCK_RECHECKS,
+  LOCK_RECHECK_MS,
   RELOAD_ENTRY,
   RELOAD_MARKER,
   RELOAD_MAX_MS,
@@ -1748,10 +1750,174 @@ describe('passkey-reload', () => {
         plant('other-tab');
         onOpen.walletHeldByATab.mockResolvedValue(true);
         start();
+        const removals = reloadRemovals();
         hide(true);
+        // A removal is counted all the same, so a restore of this page that may still run opens nothing.
+        expect(reloadRemovals()).toBe(removals + 1);
         await settle();
         expect(stored()?.token).toBe('other-tab');
         expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
+    // The reload of the tab that held the wallet restores its entry; the restore waits for wallet-api (up to
+    // 2 × RESTORE_CHECK_MS). A page that goes into the back/forward cache meanwhile comes back as an opening: the restore
+    // opens nothing, the entry goes and its session ends, whatever step the restore was in.
+    describe('a restore that still runs when the page goes into the back/forward cache', () => {
+      function waiting<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+        let resolve: (value: T) => void = () => undefined;
+        const promise = new Promise<T>((next) => (resolve = next));
+        return { promise, resolve };
+      }
+
+      // What the page before the reload left: the entry with its marker, kept by another document (this page has not
+      // kept or restored it: `keptToken` is unset), and the proof that this load is the reload of its tab.
+      async function leftByReload(kind: 'PRF' | 'password'): Promise<string> {
+        let token: string;
+        let end: number;
+        if (kind === 'password') {
+          token = 'reloaded-password';
+          end = plant(token);
+        } else {
+          const session = prfSession();
+          await keepOpenPasskey(session);
+          const record = stored();
+          end = Number(window.localStorage.getItem(RELOAD_MARKER));
+          await forgetOpenPasskey(session.token);
+          await settle(() => stored() === undefined);
+          mockStoreData.set(ENTRY, record);
+          window.localStorage.setItem(RELOAD_MARKER, String(end));
+          token = session.token;
+        }
+        jest.clearAllMocks();
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        onOpen.reloadedEntry.mockReturnValue(end);
+        start();
+        await settle();
+        expect(stored()?.token).toBe(token);
+        expect(mockLogout).not.toHaveBeenCalled();
+        return token;
+      }
+
+      async function endedAfterTheReturn(token: string): Promise<void> {
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(stored()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        expect(mockLogout).toHaveBeenCalledWith(token);
+        expect(mockKeysFromWords).not.toHaveBeenCalled();
+      }
+
+      it.each(['PRF', 'password'] as const)('a %s wallet: during the token check', async (kind) => {
+        const token = await leftByReload(kind);
+        const check = waiting<unknown>();
+        mockCredentials.mockReturnValue(check.promise);
+        const restoring = restoreOpenPasskey();
+        await settle(() => mockCredentials.mock.calls.length > 0);
+        const removals = reloadRemovals();
+        hide(true);
+        expect(reloadRemovals()).toBeGreaterThan(removals);
+        // Back from the cache: wallet-api answers only now.
+        check.resolve([]);
+        expect(await restoring).toBeUndefined();
+        await endedAfterTheReturn(token);
+      });
+
+      it('a PRF wallet: during the reload secret', async () => {
+        const token = await leftByReload('PRF');
+        const secret = waiting<unknown>();
+        mockReloadSecret.mockReturnValue(secret.promise);
+        const restoring = restoreOpenPasskey();
+        await settle(() => mockReloadSecret.mock.calls.length > 0);
+        hide(true);
+        secret.resolve({ secret: SECRET });
+        expect(await restoring).toBeUndefined();
+        await endedAfterTheReturn(token);
+      });
+
+      it('a PRF wallet: while wallet-api does not answer, no offline view either', async () => {
+        const token = await leftByReload('PRF');
+        mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
+        const check = waiting<unknown>();
+        mockCredentials.mockReturnValue(check.promise);
+        const restoring = restoreOpenPasskey();
+        await settle(() => mockCredentials.mock.calls.length > 0);
+        hide(true);
+        check.resolve(Promise.reject(new TypeError('Failed to fetch')));
+        expect(await restoring).toBeUndefined();
+        await endedAfterTheReturn(token);
+        expect(await restoreWalletDisplay()).toBeUndefined();
+      });
+
+      // The password part of a password wallet (seed state, device unlock) runs after restoreOpenPasskey returned: the
+      // session counts as restored by this page then, and the screen compares reloadRemovals() (connect-passkey.tsx).
+      it('a password wallet: during its password part (seed state and device unlock)', async () => {
+        const token = await leftByReload('password');
+        const restored = await restoreOpenPasskey();
+        expect(restored?.token).toBe(token);
+        const removals = reloadRemovals();
+        hide(true);
+        expect(reloadRemovals()).toBeGreaterThan(removals);
+        await endedAfterTheReturn(token);
+      });
+
+      it('an entry another tab kept since stays, and the restore opens nothing all the same', async () => {
+        await leftByReload('password');
+        const check = waiting<unknown>();
+        mockCredentials.mockReturnValue(check.promise);
+        const restoring = restoreOpenPasskey();
+        await settle(() => mockCredentials.mock.calls.length > 0);
+        // Another tab signed in meanwhile: its entry has another end.
+        const other = plant('other-tab', Date.now() + 7_200_000);
+        const removals = reloadRemovals();
+        hide(true);
+        expect(reloadRemovals()).toBe(removals + 1);
+        check.resolve([]);
+        expect(await restoring).toBeUndefined();
+        await settle();
+        expect(stored()?.token).toBe('other-tab');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(other));
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
+    // The Web Lock of a document that was just closed may still be reported as held for a moment.
+    describe('a lock that lingers at an opening', () => {
+      it('is asked for again, and the entry goes once the lock is free', async () => {
+        onOpen.walletHeldByATab.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValue(false);
+        plant('closed-tab');
+        start();
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(stored()).toBeUndefined();
+        expect(mockLogout).toHaveBeenCalledWith('closed-tab');
+        expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(3);
+      });
+
+      it('a lock held through every check leaves the entry to its tab', async () => {
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        plant('open-in-other-tab');
+        start();
+        await settle(() => onOpen.walletHeldByATab.mock.calls.length > LOCK_RECHECKS);
+        await settle();
+        expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(LOCK_RECHECKS + 1);
+        expect(stored()?.token).toBe('open-in-other-tab');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('a marker that changes during the wait ends it and leaves the store alone', async () => {
+        onOpen.walletHeldByATab.mockResolvedValueOnce(true).mockResolvedValue(false);
+        const end = plant('closed-tab');
+        start();
+        // A sign-in in a tab replaced the entry meanwhile.
+        window.localStorage.setItem(RELOAD_MARKER, String(end + 1));
+        await settle(() => false);
+        expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(1);
+        expect(stored()?.token).toBe('closed-tab');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('waits LOCK_RECHECK_MS between the checks', () => {
+        expect(LOCK_RECHECK_MS).toBeGreaterThan(0);
+        expect(LOCK_RECHECKS * LOCK_RECHECK_MS).toBeLessThan(1000);
       });
     });
 
