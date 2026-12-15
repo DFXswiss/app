@@ -5,9 +5,10 @@
  * and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator with PRF
  * (fixtures/passkey-wallet.ts).
  *
- * The case runs on the build and wallet-api pair of passkey-wallets.spec.ts (fixtures/further-wallets.ts: the DEV pair
- * with the switch set test, the STG pair with prd): wallet-api's `loc` environment keeps `walletManagement` off. While
- * the switch is off, newWallet proves the further wallets unreachable and the case ends there.
+ * The case runs on the build and wallet-api pair of passkey-wallets.spec.ts (fixtures/further-wallets.ts, which
+ * featurePair() picks from the switch set of the run); it needs wallet-api's feature `walletManagement`, whose position
+ * in that pair is read at runtime (walletApiFeatures()). While the app switch is off, newWallet proves the further
+ * wallets unreachable and the case ends there.
  *
  * The camera is Chromium's own fake camera (fixtures/qr-camera.ts): the browser of this file starts with a camera that
  * shows the QR code of an account key made here, and the page reads it from the real MediaStream. This case has a file

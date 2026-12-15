@@ -23,9 +23,10 @@
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
  * welcome step and the voluntary self-check of the recovery words (M-22), the public data of "Open your wallet
  * outside DFX" opened as a watch-only wallet in Bitcoin Core (M-04), the DFX Ultra explanation and setup choice
- * opened from Settings (the stack builds with test.json, where the switches `ultra` and `walletReload` are on), a
- * reload asking for the passkey again while wallet-api hands out no reload secret (its `loc` environment keeps
- * `sessionReloadSecret` off; a reload that keeps the wallet is passkey-reload.spec.ts on the DEV build), blocking the
+ * opened from Settings (the stack builds with the switch set of the run, and the cases follow the switches `ultra` and
+ * `walletReload` in it), a reload asking for the passkey again while wallet-api hands out no reload secret (the case
+ * reads wallet-api's feature `sessionReloadSecret` at runtime; a reload that keeps the wallet is passkey-reload.spec.ts
+ * on the build of the feature pair), blocking the
  * passkey, wallet-api unreachable at login, a
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
@@ -84,6 +85,7 @@ import {
   loginWallet,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   openWallet,
   recoveryWords,
   registerWallet,
@@ -182,10 +184,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(await device.passkeys()).toHaveLength(1);
   });
 
-  // wallet-api's loc environment keeps its switch sessionReloadSecret off: the words of a wallet whose seed comes from
-  // the passkey cannot be kept under the session's reload secret, so they are not kept at all, and a reload asks for
-  // the passkey again (CONTRIBUTING.md, "Reload of the passkey wallet"). passkey-reload.spec.ts runs the reload that
-  // keeps the wallet on the DEV build.
+  // While wallet-api of the loc app has its feature sessionReloadSecret off (read at runtime, walletApiFeatures()), the
+  // words of a wallet whose seed comes from the passkey cannot be kept under the session's reload secret, so they are
+  // not kept at all, and a reload asks for the passkey again (CONTRIBUTING.md, "Reload of the passkey wallet"); while it
+  // is on, a reload keeps the wallet. passkey-reload.spec.ts runs that reload in detail on the build of the feature pair.
   test('without a reload secret from wallet-api a reload asks for the passkey again, and nothing of the words is kept', async ({
     page,
   }) => {
@@ -217,6 +219,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     } else {
       // An idle moment of the desk (Reload data) after which a request for the secret would have been sent.
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
       await page.getByRole('button', { name: 'Reload data' }).click();
       await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
       await page.keyboard.press('Escape');
@@ -832,6 +835,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       { timeout: 30_000 },
     );
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     const sample = await accountRequest;
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
@@ -863,6 +867,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('AccountRateLimited')).toHaveCount(0);
     // Reload data while wallet-api still refuses: the settings show the same sentence, never the code.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     const alert = settings.getByRole('alert');
@@ -885,6 +890,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
     await page.waitForTimeout(61_000);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
@@ -1066,6 +1072,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 1.')).toBeVisible({ timeout: 30_000 });
 
@@ -1076,6 +1083,57 @@ test.describe('Passkey wallet with wallet-api', () => {
       [account!.wallet_account_id],
     );
     expect(diagnostics[0].n).toBe(1);
+  });
+
+  // Switch walletSettingsGroups (src/components/home/wallet/passkey-settings-sheet.tsx): while it is on, Help (and
+  // Security, where the wallet has an entry of it) opens in place and starts closed on every opening of the sheet, and a
+  // Support row links the DFX FAQ in a new tab; while it is off, they are open groups with a plain heading and there is
+  // no Support row. Export and the danger zone open in place in both positions.
+  test('settings: the groups and the support row follow the switch walletSettingsGroups', async ({ page }) => {
+    test.setTimeout(180_000);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E settings groups wallet');
+
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Settings' });
+    await expect(sheet).toBeVisible({ timeout: 30_000 });
+    const helpToggle = sheet.getByRole('button', { name: 'Help', exact: true });
+    const securityToggle = sheet.getByRole('button', { name: 'Security', exact: true });
+    const reload = sheet.getByRole('button', { name: 'Reload data' });
+    const support = sheet.getByRole('link', { name: /^Support for your questions/ });
+    // Export and the danger zone: closed groups in both positions.
+    await expect(sheet.getByRole('button', { name: 'Export', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(sheet.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Danger zone', exact: true })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+
+    if (followSwitch('walletSettingsGroups')) {
+      await expect(helpToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(reload).toHaveCount(0);
+      await helpToggle.click();
+      await expect(helpToggle).toHaveAttribute('aria-expanded', 'true');
+      await expect(reload).toBeVisible();
+      if ((await securityToggle.count()) > 0) await expect(securityToggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(support).toBeVisible();
+      await expect(support).toHaveAttribute('target', '_blank');
+      await expect(support).toHaveAttribute('href', /docs\.dfx\.swiss/);
+      // The sheet mounts anew on every opening: Help is closed again.
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await expect(helpToggle).toHaveAttribute('aria-expanded', 'false');
+    } else {
+      // Off: Help and Security are plain headings of open groups, their rows show at once, and there is no Support row.
+      await expect(helpToggle).toHaveCount(0);
+      await expect(securityToggle).toHaveCount(0);
+      await expect(sheet.getByRole('heading', { name: 'Help', exact: true })).toBeVisible();
+      await expect(reload).toBeVisible();
+      await expect(support).toHaveCount(0);
+      await expect(sheet.getByText('Support', { exact: true })).toHaveCount(0);
+    }
   });
 
   // M-14: a failure whose code has no sentence of its own shows the general sentence, never the code; the next
@@ -1089,6 +1147,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await registerWallet(page, 'E2E failure record wallet');
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
 
     // For a moment wallet-api cannot store a diagnostic: a constraint that every new row breaks makes its insert fail,
     // and wallet-api answers 500 InternalServerError, a code without a sentence of its own.
@@ -1148,6 +1207,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
     await expect(warnings).toHaveCount(6);
@@ -1215,6 +1275,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     page.on('requestfailed', ended);
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();
@@ -1316,7 +1377,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(
@@ -1415,6 +1476,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     }
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
     await expect(page).toHaveURL(/\/wallet\/ultra(\?|$)/);
     const ultra = walletPage(page, 'DFX Ultra');
@@ -1573,6 +1635,7 @@ async function expectNoOwnSignIn(
   walletName: string,
 ): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Reload data' }).click();
   await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('Escape');
@@ -1678,6 +1741,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
     // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');

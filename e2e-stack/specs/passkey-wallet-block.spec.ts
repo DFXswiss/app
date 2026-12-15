@@ -30,7 +30,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
-import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
 import { recordRequests } from './fixtures/switch-off';
 import {
   setPriceMockMode,
@@ -112,6 +112,7 @@ async function blockWithoutWarning(page: Page, credentialId: string, confirmatio
     await route.fulfill({ response });
   });
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Danger zone');
   await page.getByRole('button', { name: 'Block passkey' }).click();
   await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
     timeout: 30_000,
@@ -239,6 +240,7 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     );
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 2.')).toBeVisible({ timeout: 30_000 });
 

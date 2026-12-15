@@ -152,11 +152,34 @@ export async function loginWallet(page: Page): Promise<void> {
 }
 
 /**
- * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
- * would open is removed), and the login form shows.
+ * A group of the passkey wallet settings that opens in place: Security and Help while the switch walletSettingsGroups
+ * is on, Export and the danger zone in both of its positions.
+ */
+export type SettingsGroup = 'Security' | 'Export' | 'Help' | 'Danger zone';
+
+/** Every group of the settings, for a check that must see every entry (expectNoSettingsEntry). */
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ['Security', 'Export', 'Help', 'Danger zone'];
+
+/**
+ * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
+ * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ */
+export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible({ timeout: 30_000 });
+  const toggle = sheet.getByRole('button', { name: group, exact: true });
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * Settings › Help › Use another passkey: ends the open wallet in this browser, also for the next load (the session a
+ * reload would open is removed), and the login form shows.
  */
 export async function signOutWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Use another passkey' }).click();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
@@ -185,10 +208,11 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
   const started = Date.now();
   for (;;) {
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
     if (await shown.isVisible()) return;
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
@@ -199,12 +223,15 @@ export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 9
 }
 
 /**
- * Opens Settings of the open wallet, checks that it shows none of the `absent` entries (each a name of a row of a
- * switched-off feature, src/components/home/wallet/passkey-settings-sheet.tsx) while its rows that need no switch show,
- * and closes it again. The proof for a feature without a route of its own that it has no entry.
+ * Opens Settings of the open wallet with every group open, checks that it shows none of the `absent` entries (each a
+ * name of a row of a switched-off feature, src/components/home/wallet/passkey-settings-sheet.tsx) while its rows that
+ * need no switch show, and closes it again. The proof for a feature without a route of its own that it has no entry.
+ * A closed group keeps its rows hidden, so an entry inside it would be absent for any switch: every group is opened
+ * first (a group the sheet does not have, such as Security without any of its entries, is left out).
  */
 export async function expectNoSettingsEntry(page: Page, absent: readonly (string | RegExp)[]): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  for (const group of SETTINGS_GROUPS) await openSettingsGroup(page, group);
   await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible();
   for (const name of absent) {
@@ -225,6 +252,7 @@ export function walletPage(page: Page, title: string): Locator {
  */
 export async function recoveryWords(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Export');
   await page.getByRole('button', { name: 'Export recovery phrase' }).click();
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   await expect(warnings).toHaveCount(6);
@@ -235,7 +263,7 @@ export async function recoveryWords(page: Page): Promise<string> {
   const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   return mnemonic;
 }
 

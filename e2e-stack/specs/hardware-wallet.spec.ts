@@ -46,6 +46,7 @@ import {
   expectDesk,
   expectNoSettingsEntry,
   installPrfAuthenticator,
+  openSettingsGroup,
   openWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
@@ -74,6 +75,7 @@ function recordWalletRequests(page: Page): { sent: string[]; requests: Request[]
 /** Settings › Hardware wallets of the open wallet, with the list load error of wallet-api's local environment. */
 async function openHardwareWallets(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: /^Hardware wallets/ }).click();
   await expect(page).toHaveURL(/\/wallet\/hardware(\?|$)/);
   await expect(page.getByRole('heading', { level: 1, name: 'Hardware wallets' })).toBeVisible({ timeout: 30_000 });

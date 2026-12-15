@@ -1321,7 +1321,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   hand-off; the unlocked desk, Receive, Send and DFX Ultra (explanation, setup choice and summary, opened
   from Settings) against the real wallet-api are in `e2e-stack/specs/passkey-wallet.spec.ts`. That `/wallet/ultra`
   shows what the app shows for a path it does not know and Settings shows no DFX Ultra entry with the switch `ultra`
-  off is proven only by a run of the switch set in which it is off (for example `prd`; see "The switch set `prd`").
+  off is proven only by a run of a switch set in which it is off (see "The switch set `prd`").
 - **`e2e/passkey-login.spec.ts`: fixed clock on the welcome and creating shots.**
   The welcome and creating shots fix Playwright's clock at 2026-11-28 08:05 UTC, which the gate's time zone `Europe/Zurich` shows as 09:05, so the prefilled name is stable whatever the runner's time zone; a green run does not prove the name at another time or time zone.
 - **`e2e/passkey-login.spec.ts`: create screen.**
@@ -2542,7 +2542,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `pending-hardware-key-redirect.hook.test.tsx` (off: a pending staff session is not sent to `/hardware-key`). The
   handbook spec builds with the test switch set `test.json`, where every switch is on, so a green run of it proves
   nothing about the other position. The full-stack cases of `e2e-stack/specs/hardware-key.spec.ts` follow the switch
-  set of the run: in a set where the switch is off (for example `prd`) they prove against api-switch-off that the
+  set of the run: in a set where the switch is off they prove against api-switch-off that the
   three routes show what the app shows for an unknown path, that a staff area opens without the gate and without a
   hardware-key request, and that neither the sitemap nor the menu names these pages; the function itself then does not
   run.

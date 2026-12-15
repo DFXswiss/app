@@ -38,7 +38,7 @@ import {
   walletRow,
 } from './fixtures/further-wallets';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
-import { expectNoSettingsEntry, loginWallet } from './fixtures/passkey-wallet';
+import { expectNoSettingsEntry, loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { expectWalletApiSideOff } from './fixtures/switch-off';
 import {
   setPriceMockMode,
@@ -57,6 +57,7 @@ const NAME_WAITS = 'Enter the password to show its name';
 /** Sign out, then the passkey sign-in: the wallet opens with the key this device kept, without the password. */
 async function signInWithKeptKey(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
   await loginWallet(page);
@@ -85,6 +86,7 @@ async function closeWallets(page: Page): Promise<void> {
 /** Settings › Imported wallets. */
 async function openImports(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: /^Imported wallets/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Imported wallets' });
   await expect(sheet).toBeVisible();

@@ -61,9 +61,9 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of this case (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
- * DEV pair, whose wallet-api has `customFeeRate` on; with the switch set `prd` the STG pair, whose wallet-api runs the
- * switches of Production.
+ * The build and wallet-api pair of this case: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set of
+ * the run, and the case reads the position of wallet-api's feature `customFeeRate` in that pair at runtime
+ * (walletApiFeatures()), never from a copy.
  */
 const ENV = featurePair();
 

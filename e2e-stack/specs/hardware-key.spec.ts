@@ -271,8 +271,8 @@ test.describe.configure({ mode: 'serial' });
  * The app switch staffHardwareKey in the set of the run (fixtures/feature-switches.ts). Every case of this file is a
  * function of that switch: while it is on the cases below run it (each records the position); while it is off the
  * cases of 'Staff hardware-key login while the switch staffHardwareKey is off' prove it unreachable instead, against
- * api-switch-off, the position of the API's own switch that DEV, STG and PRD run. The two lists are the two positions
- * of one switch, never a skip.
+ * api-switch-off, the API process with its own hardware-key switch off. The two lists are the two positions of one
+ * switch, never a skip.
  */
 const STAFF_HARDWARE_KEY = appSwitch('staffHardwareKey');
 
@@ -1486,7 +1486,7 @@ if (STAFF_HARDWARE_KEY)
       });
     });
 
-    // the position DEV, STG and PRD run: the page talks to api-switch-off, whose login gives the role token itself
+    // the API's switch hardwareKeyLogin off: the page talks to api-switch-off, whose login gives the role token itself
     test.describe('API switch hardwareKeyLogin off', () => {
       test('a staff area opens without the gate while the API does not require the proof', async ({ page }) => {
         const { jwt, account } = await loginStaffSwitchOff(88);

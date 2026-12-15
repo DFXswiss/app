@@ -73,9 +73,9 @@ import {
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
- * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
- * DEV pair, whose wallet-api has `bitcoinCancel` on; with the switch set `prd` the STG pair, whose wallet-api runs the
- * switches of Production.
+ * The build and wallet-api pair of these cases: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * of the run, and the cases read the position of wallet-api's feature `bitcoinCancel` in that pair at runtime
+ * (walletApiFeatures()), never from a copy.
  */
 const ENV = featurePair();
 

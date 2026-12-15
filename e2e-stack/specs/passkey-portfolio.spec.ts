@@ -58,6 +58,7 @@ import {
   backToDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSettingsGroup,
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
@@ -324,6 +325,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
           { timeout: 30_000 },
         );
         await page.getByRole('button', { name: 'Settings' }).click();
+        await openSettingsGroup(page, 'Help');
         await page.getByRole('button', { name: 'Reload data' }).click();
         await refused;
         await page.waitForTimeout(2_000);
@@ -337,6 +339,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       // The visitor reloads the data: wallet-api cannot be reached, so the desk shows the state of the last sync,
       // read-only and marked as such, and no value it does not have: no chart, the asset and the total of that sync.
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
       await page.getByRole('button', { name: 'Reload data' }).click();
       await expect(offline).toBeVisible({ timeout: 30_000 });
       await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
@@ -423,6 +426,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     // The visitor reloads the data: the account answers, the portfolio does not, so the screen says so instead of
     // showing a value it does not have.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await closeSettings(page);
     await expect(page.getByTestId('passkey-offline-desk')).toHaveCount(0);
@@ -435,6 +439,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     // A minute later wallet-api answers again: the visitor reloads the data and the desk draws the same values.
     await page.waitForTimeout(61_000);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await closeSettings(page);

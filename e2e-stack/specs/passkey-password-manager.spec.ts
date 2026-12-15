@@ -9,9 +9,9 @@
  * sets the password, signs out and unlocks the wallet again; both steps carry the same read-only username field
  * "DFX Wallet <wallet-api account>" before the password field, hidden from the eye but present in the page.
  *
- * The case runs on the DEV build of the app (scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in DEV, as passkey-password-once.spec.ts does (fixtures/further-wallets.ts):
- * only wallet-api's `dev` environment has `passwordWallet` on. It follows the app switch passwordWallet in the switch
+ * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run, as
+ * passkey-password-once.spec.ts does (fixtures/further-wallets.ts); it needs wallet-api's feature `passwordWallet`, whose
+ * position in that pair is read at runtime (walletApiFeatures()). It follows the app switch passwordWallet in the switch
  * set of the run.
  *
  * Owns no route: the password steps belong to the /wallet login, whose routes auth.spec.ts claims
@@ -25,7 +25,7 @@ import { expect, test } from './fixtures';
 import { followSwitch } from './fixtures/feature-switches';
 import { FURTHER_WALLETS_BROWSER_ARGS, FURTHER_WALLETS_ENV as ENV } from './fixtures/further-wallets';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup } from './fixtures/passkey-wallet';
 import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 
@@ -110,6 +110,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
 
     // Sign out and in again: this device kept no key, so the unlock step asks for the password of the same wallet.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();

@@ -22,16 +22,16 @@ import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
  * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
  * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Every spec that imports this file runs on the DEV build of the app (scripts/build.sh dev; with the switch set prd the STG pair, featurePair)
- * on http://localhost:3003 against wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's
- * `loc` environment keeps `walletManagement` off and has no way to switch it on. The DEV build calls dev.api.dfx.swiss,
- * which only a browser started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
+ * Every spec that imports this file runs on a hosted build of the app and its wallet-api (the pair featurePair() picks,
+ * below), as passkey-portfolio.spec.ts does, not on the loc app: the further wallets need wallet-api's feature
+ * `walletManagement`, and the specs read its position in the pair at runtime (walletApiFeatures()). The hosted builds
+ * call their API host, which only a browser started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
  */
 
 /**
- * The build and wallet-api pair of these specs (fixtures/hosted-wallet.ts, featurePair): with the switch set `test` the
- * DEV pair, whose wallet-api has `walletManagement` on; with the switch set `prd` the STG pair, whose wallet-api runs
- * the switches of Production.
+ * The build and wallet-api pair of these specs: featurePair() (fixtures/hosted-wallet.ts) picks it from the switch set
+ * of the run, and the specs read the position of wallet-api's feature `walletManagement` in that pair at runtime
+ * (walletApiFeatures()), never from a copy.
  */
 export const FURTHER_WALLETS_ENV = featurePair();
 
