@@ -624,6 +624,25 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(screen.queryByText('The payment was not sent.')).toBeNull();
   });
 
+  it('submits a kept payment again with the passkey confirmation it was signed after (no second ceremony)', async () => {
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+    mockSend.mockImplementation(async (_params, confirm) => {
+      await confirm(PREPARED);
+      throw Object.assign(submitFailure('submit-unknown'), { confirmation });
+    });
+    mockSubmit.mockResolvedValueOnce({ txid: 'd'.repeat(64) });
+    await openSavings(fakeImports());
+    await reviewPayment();
+    await act(async () => {
+      fireEvent.click(screen.getByText('Confirm and send'));
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByText('Try again'));
+    });
+    expect(mockSubmit).toHaveBeenLastCalledWith(PREPARED, { hex: 'signed' }, { outcomeUnknown: true, confirmation });
+    expect(mockSend).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps a payment whose outcome is unknown and submits that same payment again, never a new one', async () => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
