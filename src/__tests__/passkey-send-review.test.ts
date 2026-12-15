@@ -1,10 +1,13 @@
 import {
   FEE_RATE_TOO_HIGH,
   FEE_TOO_HIGH,
+  HIGHEST_FEE_RATE,
+  LARGEST_OUTPUT_BYTES,
   MAX_FEE_SHARE,
   MAX_SIGNATURE_LENGTH,
   OUTPUT_TYPE_UNKNOWN,
   PAYMENT_MISMATCH,
+  checkCancelFee,
   checkPaymentFee,
   compactSizeLength,
   outputScriptLength,
@@ -356,5 +359,49 @@ describe('checkPaymentFee', () => {
       { address: CHANGE, amount: 9859 },
     ]);
     expect(() => checkPaymentFee(foreign, input, fees)).toThrow(PAYMENT_MISMATCH);
+  });
+});
+
+// SEC-276: the device's own limit of the fee of a cancellation's replacement.
+describe('checkCancelFee', () => {
+  // A replacement as BitcoinSend decodes it: `inputs` own P2WPKH inputs, one output back to the wallet.
+  const cancel = (inputs: number, fee: number | bigint, refund: string | undefined = P2WPKH) => ({
+    summary: { inputs: Array.from({ length: inputs }, () => ({})), outputs: [{ address: refund }], fee },
+  });
+  const rates = (fast: number) => ({ rates: { fast } });
+
+  it('allows a replacement of a payment sent at the fast rate, and refuses one sat more', () => {
+    // 1 input, 1 P2WPKH output: 110 vB. The payment it replaces had at most 43 bytes more: 153 vB at 3 sat/vB is
+    // 459 sats, and the replacement pays 1 sat/vB of its 110 vB more: 569 sats.
+    expect(transactionVsize(1, [22])).toBe(110);
+    expect(LARGEST_OUTPUT_BYTES).toBe(43);
+    expect(() => checkCancelFee(cancel(1, 392), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, 569), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, BigInt(570)), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('counts every input of the replacement and rounds a fractional rate up', () => {
+    // 3 inputs: 246 vB. 0.5 × (246 + 43) = 144.5, paid as 145, + 246 = 391.
+    expect(transactionVsize(3, [22])).toBe(246);
+    expect(() => checkCancelFee(cancel(3, 391), rates(0.5))).not.toThrow();
+    expect(() => checkCancelFee(cancel(3, 392), rates(0.5))).toThrow(FEE_RATE_TOO_HIGH);
+    // 0.3 × 153 = 45.9, paid as 46, + 110 = 156.
+    expect(() => checkCancelFee(cancel(1, 156), rates(0.3))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, 157), rates(0.3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('counts the fast rate at most at the highest rate the wallet signs', () => {
+    expect(HIGHEST_FEE_RATE).toBe(1000);
+    // 1000 × 153 + 110 = 153110, whatever higher rate wallet-api reports.
+    expect(() => checkCancelFee(cancel(1, 153_110), rates(5000))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, 153_111), rates(5000))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it.each([Number.NaN, 0, -1, undefined as unknown as number])('refuses without a usable fast rate (%p)', (fast) => {
+    expect(() => checkCancelFee(cancel(1, 1), rates(fast))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('refuses a refund to an address it cannot size', () => {
+    expect(() => checkCancelFee(cancel(1, 392, 'not-an-address'), rates(3))).toThrow(OUTPUT_TYPE_UNKNOWN);
   });
 });

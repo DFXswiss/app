@@ -1372,7 +1372,6 @@
     "Sending the cancellation…": "Invio dell’annullamento…",
     "The cancellation was sent. Its status is shown on this page.": "L’annullamento è stato inviato. Il suo stato è indicato in questa pagina.",
     "New network fee": "Nuova commissione di rete",
-    "Network fee paid so far": "Commissione di rete pagata finora",
     "A cancellation of this payment is being sent. It waits for confirmation.": "È in corso l’invio di un annullamento di questo pagamento. Attende la conferma.",
     "This payment was cancelled. {{amount}} came back to your wallet.": "Questo pagamento è stato annullato. {{amount}} sono tornati nel tuo wallet.",
     "This payment was confirmed before its cancellation. It was not cancelled.": "Questo pagamento è stato confermato prima del suo annullamento. Non è stato annullato.",

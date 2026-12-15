@@ -192,3 +192,37 @@ export function checkPaymentFee(prepared: PreparedBitcoinSend, request: SendRequ
   if (new BigNumber(review.fee).gt(new BigNumber(review.amount).times(MAX_FEE_SHARE))) throw new Error(FEE_TOO_HIGH);
   return review;
 }
+
+// The most bytes one more output adds: value (8), script length (1) and the longest script outputScriptLength
+// accepts (34, P2WSH or P2TR).
+export const LARGEST_OUTPUT_BYTES = 8 + 1 + 34;
+// The highest fee rate in sat/vB this wallet signs a payment at: CUSTOM_FEE_RATE_MAX of the send page and
+// MAX_PREPARE_FEE_RATE of @dfx.swiss/wallet.
+export const HIGHEST_FEE_RATE = 1000;
+
+// The parts of a cancellation BitcoinSend verified (PreparedBitcoinCancel) that the fee check reads: its PSBT summary.
+export interface CancelFeeSummary {
+  summary: { inputs: unknown[]; outputs: { address?: string }[]; fee: bigint | number };
+}
+
+// Cancel payment (SEC-276): the highest fee this device signs for the replacement wallet-api prepared, from the PSBT
+// summary BitcoinSend decoded and the current `fast` rate of `fees()`, the rate the send flow bounds its fee by. The
+// replacement spends the inputs of the payment and pays one output back to the wallet; the payment it replaces paid
+// at most one more output (its destination next to the change), so it was at most LARGEST_OUTPUT_BYTES larger. A
+// payment sent at a rate up to `fast` therefore paid at most `fast` × (vsize + LARGEST_OUTPUT_BYTES), and the
+// replacement rules ask the replacement to pay that plus 1 sat/vB of its own vsize. Above that the fee is refused
+// with the send flow's text, and fails closed when the fast rate is not a usable number. The rate counts at most
+// HIGHEST_FEE_RATE, the highest rate this wallet signs a payment at, whatever `fees()` reports.
+export function checkCancelFee(prepared: CancelFeeSummary, fees: { rates: { fast: number } }): void {
+  const fast = BigNumber.min(fees.rates.fast, HIGHEST_FEE_RATE);
+  const { inputs, outputs, fee } = prepared.summary;
+  const vsize = transactionVsize(
+    inputs.length,
+    outputs.map((output) => outputScriptLength(output.address)),
+  );
+  const limit = fast
+    .times(vsize + LARGEST_OUTPUT_BYTES)
+    .integerValue(BigNumber.ROUND_CEIL)
+    .plus(vsize);
+  if (!fast.isFinite() || fast.lte(0) || new BigNumber(sats(fee)).gt(limit)) throw new Error(FEE_RATE_TOO_HIGH);
+}

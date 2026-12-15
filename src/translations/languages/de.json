@@ -1372,7 +1372,6 @@
     "Sending the cancellation…": "Stornierung wird gesendet…",
     "The cancellation was sent. Its status is shown on this page.": "Die Stornierung wurde gesendet. Ihr Status steht auf dieser Seite.",
     "New network fee": "Neue Netzwerkgebühr",
-    "Network fee paid so far": "Bisher bezahlte Netzwerkgebühr",
     "A cancellation of this payment is being sent. It waits for confirmation.": "Eine Stornierung dieser Zahlung wird gesendet. Sie wartet auf Bestätigung.",
     "This payment was cancelled. {{amount}} came back to your wallet.": "Diese Zahlung wurde storniert. {{amount}} sind zurück in deiner Wallet.",
     "This payment was confirmed before its cancellation. It was not cancelled.": "Diese Zahlung wurde vor ihrer Stornierung bestätigt. Sie wurde nicht storniert.",

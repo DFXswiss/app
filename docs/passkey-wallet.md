@@ -128,7 +128,10 @@ Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht au
 payments** oder auf ihre ausstehende Zeile im Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
 Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurückzahlt, und signiert sie.
 **Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
-zurückkommt), **New network fee** und **Network fee paid so far**. **Cancel payment** signiert und sendet (**Sending the
+zurückkommt) und **New network fee**. Die Gebühr der ursprünglichen Zahlung zeigt die Prüfung nicht, weil das Gerät
+sie nicht nachprüfen kann. Ist die neue Gebühr höher, als eine Ersatz-Transaktion zum aktuellen schnellen Satz braucht,
+lehnt das Gerät die Stornierung ab, bevor sie angezeigt wird (**The network fee rate of this payment is above the
+current fast rate.**). **Cancel payment** signiert und sendet (**Sending the
 cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
 **Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen

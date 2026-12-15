@@ -2,6 +2,7 @@ import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { checkCancelFee } from './passkey-send-review';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
@@ -18,7 +19,8 @@ export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
 export const CANCEL_REFUND_LABEL = 'Refund to your wallet';
 export const CANCEL_NEW_FEE_LABEL = 'New network fee';
-export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
+// The fee of the payment it cancels is not shown: wallet-api reports it (`originalFee`), and nothing in the prepared
+// cancellation proves it on this device (SEC-276).
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -112,15 +114,16 @@ export default function PasskeyCancelPayment({
   useEffect(() => {
     let alive = true;
     sendRef.current
-      .cancelPayment(
-        txid,
-        (prepared) =>
-          new Promise<boolean>((resolve) => {
-            if (!alive) return resolve(false);
-            decision.current = resolve;
-            setStep({ status: 'review', prepared });
-          }),
-      )
+      .cancelPayment(txid, async (prepared) => {
+        // The device's own limit of the replacement's fee (checkCancelFee); a refusal here throws out of confirm, so
+        // the SDK releases the prepared cancellation and nothing is shown or signed.
+        checkCancelFee(prepared, await sendRef.current.fees());
+        return new Promise<boolean>((resolve) => {
+          if (!alive) return resolve(false);
+          decision.current = resolve;
+          setStep({ status: 'review', prepared });
+        });
+      })
       .then(() => {
         if (alive) onSentRef.current();
       })
@@ -216,7 +219,6 @@ export default function PasskeyCancelPayment({
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
               [CANCEL_NEW_FEE_LABEL, formatBtc(prepared.prepare.fee)],
-              [CANCEL_PAID_FEE_LABEL, formatBtc(prepared.prepare.originalFee)],
             ].map(([label, value]) => (
               <div
                 key={label}
