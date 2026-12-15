@@ -82,6 +82,7 @@ import {
   RELOAD_MAX_MS,
   RELOAD_NAMESPACE,
   RELOAD_VERSION,
+  REPLACED_SESSION_DELAY_MS,
   RESTORE_CHECK_MS,
   endReloadOfDocument,
   forgetOpenPasskey,
@@ -1195,6 +1196,17 @@ describe('passkey-reload', () => {
       expect(mockKeysFromWords).not.toHaveBeenCalled();
     });
 
+    it('a restore at an opening removes only the entry whose marker it saw, as the start does', async () => {
+      const end = plant('closed-tab');
+      mockStoreData.set(ENTRY, { ...stored(), token: 'other-entry', expiresAt: end + 5 });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      await settle();
+      expect(stored()?.token).toBe('other-entry');
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(mockCredentials).not.toHaveBeenCalled();
+    });
+
     it('the reload of the tab that held the entry opens it without the passkey, also on the next reload', async () => {
       const session = prfSession();
       await keepOpenPasskey(session);
@@ -1263,28 +1275,55 @@ describe('passkey-reload', () => {
         await settle();
       });
 
-      it("ends the replaced session of a PRF wallet's sign-in, never its own", async () => {
+      // The delayed end of a replaced session (REPLACED_SESSION_DELAY_MS): its timer is captured, so a case sees the
+      // state before the delay ends and then lets it end. Every other timer runs as usual.
+      function holdReplacedEnd(): { pending: () => number; end: () => void } {
+        const realSetTimeout = global.setTimeout;
+        const ends: (() => void)[] = [];
+        jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+          if (ms !== REPLACED_SESSION_DELAY_MS) return realSetTimeout(handler, ms);
+          ends.push(handler);
+          return 0 as unknown as ReturnType<typeof setTimeout>;
+        }) as typeof setTimeout);
+        return { pending: () => ends.length, end: () => ends.splice(0).forEach((handler) => handler()) };
+      }
+
+      it('keeps the replaced session while its tab may still pay, then ends it, never its own', async () => {
         await openedBesideAHoldingTab('closed-tab-a');
+        const delay = holdReplacedEnd();
         const session = prfSession();
         setOpenPasskey(session);
-        await settle(() => stored()?.token === session.token && mockLogout.mock.calls.length > 0);
+        await settle(() => stored()?.token === session.token && delay.pending() > 0);
+        // A payment of the tab that held it (holdWalletLock) may still run: its session stays live.
+        expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).not.toHaveBeenCalled();
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
       });
 
-      it("ends the replaced session of a password wallet's sign-in", async () => {
+      it("ends the replaced session of a password wallet's sign-in after the delay", async () => {
         await openedBesideAHoldingTab('closed-tab-a');
+        const delay = holdReplacedEnd();
         const password = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
         const session: OpenPasskey = { ...prfSession(), keys: undefined, password };
         setOpenPasskey(session);
-        await settle(() => stored()?.token === session.token && mockLogout.mock.calls.length > 0);
+        await settle(() => stored()?.token === session.token && delay.pending() > 0);
+        expect(mockLogout).not.toHaveBeenCalled();
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
       });
 
       it('ends it also when the new session cannot be kept and the entry is only removed', async () => {
         await openedBesideAHoldingTab('closed-tab-a');
+        const delay = holdReplacedEnd();
         mockReloadSecret.mockRejectedValue(Object.assign(new Error('Forbidden'), { statusCode: 403 }));
         setOpenPasskey(prfSession());
-        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        await settle(() => stored() === undefined && delay.pending() > 0);
+        expect(mockLogout).not.toHaveBeenCalled();
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['closed-tab-a']]);
       });
 

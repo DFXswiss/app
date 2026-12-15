@@ -565,4 +565,13 @@ describe('passkey wallet guards', () => {
       }
     });
   });
+
+  // A sign-in that replaces another session's entry ends that session only once the longest payment hold is over
+  // (passkey-reload.ts, switch walletPasskeyOnOpen): the two delays stay equal.
+  it('waits as long before ending a replaced session as a payment may hold the lock off', () => {
+    const reload = jest.requireActual<typeof import('../components/home/wallet/passkey-reload')>(
+      '../components/home/wallet/passkey-reload',
+    );
+    expect(reload.REPLACED_SESSION_DELAY_MS).toBe(load().guard.MAX_LOCK_DELAY_MS);
+  });
 });

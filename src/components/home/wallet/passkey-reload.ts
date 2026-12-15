@@ -311,10 +311,12 @@ function removeAt(expiresAt: number, token?: string): void {
 // Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, no
 // reload secret for the words, a store that fails) leaves no entry: the next load asks for the passkey, as before.
 // Switch walletPasskeyOnOpen: the entry of another session that this one replaces (a tab that held the wallet and was
-// closed while this tab showed "open in another tab", then Use here here) has its session ended; this tab holds the
-// wallet's Web Lock now, so no other tab uses that session any more. A browser without Web Locks counts no tab as
-// holding the wallet: the opening already removed such an entry, and one found here is ended as well, also while a tab
-// may still use it (the stricter rule wins). While the switch is off it is replaced as before.
+// closed while this tab showed "open in another tab", then Use here here) has its session ended, but only
+// REPLACED_SESSION_DELAY_MS later (endReplacedLater): the tab that held the wallet may still be open and in a payment
+// that holds every lock off (holdWalletLock, passkey-guard.ts) for up to MAX_LOCK_DELAY_MS, and it ends its own session
+// at its deferred lock. A browser without Web Locks counts no tab as holding the wallet: the opening already removed such
+// an entry, and one found here is ended as well after the same delay, also while a tab may still use it. While the switch
+// is off it is replaced as before.
 export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   keptToken = session.token;
   // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
@@ -331,8 +333,8 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     // A sign-out (or a newer session) came while the secret was fetched: nothing of this session is written, so a page
     // that ends before the queued removal runs leaves no entry behind.
     if (keptToken !== session.token) return;
-    // The entry before is overwritten or removed below: its session ends.
-    if (replaced !== undefined && replaced !== session.token) endSession(device, replaced);
+    // The entry before is overwritten or removed below: its session ends once a payment of the tab that held it is over.
+    if (replaced !== undefined && replaced !== session.token) endReplacedLater(device, replaced);
     if (record) {
       await store.set(RELOAD_NAMESPACE, RELOAD_ENTRY, record);
       // A sign-out during the write: what was just written goes again, and no marker or timer is set for it.
@@ -474,6 +476,21 @@ function endSession(device: ReloadDevice, token: string): void {
       else unended.delete(token);
     },
   );
+}
+
+// How long a sign-in waits before it ends the session of the entry it replaced: MAX_LOCK_DELAY_MS of passkey-guard.ts,
+// the longest a payment of the tab that held that session holds its lock off (a unit test keeps the two equal). Not
+// imported from there: passkey-guard.ts loads passkey-lock.ts, which loads this module.
+export const REPLACED_SESSION_DELAY_MS = 2 * 60_000;
+
+// Ends the session of an entry a sign-in of this page replaced, REPLACED_SESSION_DELAY_MS later; the token waits in this
+// page's memory only (switch walletPasskeyOnOpen, keepOpenPasskey). A tab that still holds that session ends it itself at
+// its lock, which waits for its payment; the late sign-out then gets a refusal, which changes nothing. The case it is
+// there for is a tab that was closed, whose session nothing else ends. A page that is closed before the delay ends sends
+// nothing: that session stays live on wallet-api until it ends there (at most RELOAD_MAX_MS after its sign-in), with its
+// token nowhere on the device any more.
+function endReplacedLater(device: ReloadDevice, token: string): void {
+  setTimeout(() => endSession(device, token), REPLACED_SESSION_DELAY_MS);
 }
 
 // Runs a failed removal again (removeAgain) and sends the sign-outs again that wallet-api did not take; never that of the
@@ -618,7 +635,8 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (passkeyOnOpen()) {
     const end = readMarker();
     if (end !== undefined && end !== reloadedEntry()) {
-      await forgetOpenPasskey();
+      // As at the start (forgetAtOpening): only the entry whose marker this restore saw.
+      await forgetEntryAt(end);
       return undefined;
     }
   }
