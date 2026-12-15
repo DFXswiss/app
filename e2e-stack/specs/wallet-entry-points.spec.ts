@@ -150,7 +150,7 @@ test.describe('Passkey wallet entry points', () => {
         await createWalletHere(page, device);
       });
 
-      test('an integrator sign-in with a redirect-uri offers no passkey login tile on /login', async ({ page }) => {
+      test('an integrator visit with a redirect-uri offers no entry into the passkey wallet', async ({ page }) => {
         await setPosition(page, position);
         // A return target the app accepts (a local page; an https target must be a known partner page).
         const redirect = encodeURIComponent('http://localhost:4000/return');
@@ -158,8 +158,17 @@ test.describe('Passkey wallet entry points', () => {
         await page.goto(`${PASSKEY_PAGE_ORIGIN}/login${entryQuery(position)}&redirect-uri=${redirect}`);
         await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible({ timeout: 20000 });
         await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
-        // The wallet never returns to the integrator, so the sign-in does not lead into it.
+        // The wallet never returns to the integrator, so no entry of the visit leads into it.
         await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+        await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+        await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible({ timeout: 15000 });
+        await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
+
+        await page.goto(`${PASSKEY_PAGE_ORIGIN}/${entryQuery(position)}&redirect-uri=${redirect}`);
+        await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 20000 });
+        await expect(page.getByAltText('Wallet', { exact: true })).toHaveCount(0);
+        const menu = await openMenu(page);
+        await expect(menu.getByText('Wallet', { exact: true })).toHaveCount(0);
       });
 
       test('the DFX Wallet tile of the wallet selection opens /wallet and a wallet is created there', async ({

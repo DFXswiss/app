@@ -70,9 +70,9 @@ test.describe('Passkey login', () => {
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
-    // On /wallet the check is the start of the wallet: no Close and no way back (the start of a product of its own).
+    // On /wallet no Close at the bottom; nothing runs yet, so the way back at the top left leads to DFX.
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     const originalViewport = page.viewportSize();
@@ -225,6 +225,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-signed-out.png', { fullPage: true });
   });
 
@@ -237,8 +238,9 @@ test.describe('Passkey login', () => {
     await openDesk(second, 'unlocked');
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Log in' })).toHaveCount(0);
-    // no Close of its own: leaving the wallet to the other tab is the way back of the page
+    // no Close of its own: "Back to DFX" at the top left leaves the wallet to the other tab
     await expect(second.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(second.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(second).toHaveScreenshot('passkey-login-elsewhere.png', { fullPage: true });
     await second.getByRole('button', { name: 'Use here' }).click();
     await expect(second.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -432,6 +434,8 @@ test.describe('Passkey login', () => {
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('Open this page in your browser')).toBeVisible();
+    // Inside Telegram or Instagram the customer may not open a browser: "Back to DFX" at the top left leads back.
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-inapp.png', { fullPage: true });
   });
@@ -597,7 +601,8 @@ test.describe('Passkey login', () => {
     // are random and not photographed.
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await openSettings(page);
-    await openSettingsGroup(page, 'Security');
+    // The recovery words are in the Export group of the settings (switch walletSettingsGroups).
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const words = page.getByRole('dialog', { name: 'Export recovery phrase' });
     for (const box of await words.getByRole('checkbox').all()) await box.check();

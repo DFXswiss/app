@@ -221,7 +221,9 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   // The wallet is a product of its own (owner decision of 2026-12-10): neither the unlock form nor the open wallet
-  // offers a link or a menu into the main app, and the logo of the wallet card stays in the wallet.
+  // offers a link or a menu into the main app, and the logo of the wallet card stays in the wallet. The one way out of
+  // the unlock form is its "Back to DFX" at the top left (owner order of 2026-12-15: no page the customer cannot get out
+  // of); the open wallet has none.
   test('the wallet shows no way into the main app, before and after the unlock', async ({ page }) => {
     test.setTimeout(180_000);
     // Every link of the page into the app (this origin or an app host, which the header builds links on) that
@@ -243,11 +245,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     await openWallet(page);
     expect(await mainAppLinks()).toEqual([]);
     await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Back' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
 
     await registerWallet(page, 'E2E own product');
     expect(await mainAppLinks()).toEqual([]);
     await expect(page.getByRole('button', { name: 'Open menu' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
     const logo = page.getByRole('link', { name: 'Wallet home' });
     await expect(logo).toHaveAttribute('href', '/wallet');
     await logo.click();
@@ -1078,7 +1082,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
     await expect(warnings).toHaveCount(6);
@@ -1146,7 +1150,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     page.on('requestfailed', ended);
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();

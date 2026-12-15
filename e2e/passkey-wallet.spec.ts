@@ -1112,7 +1112,7 @@ test.describe('Passkey wallet', () => {
   test('shows and hides recovery words from the fixed authenticator output', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     // Six warnings, each confirmed on its own; the passkey is asked for the words only after that.
     const dialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
@@ -1599,7 +1599,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const wordsDialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
     await expect(page).toHaveScreenshot('passkey-wallet-words-warnings.png');

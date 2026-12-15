@@ -720,6 +720,31 @@ describe('HomeScreen', () => {
     expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
   });
 
+  it('offers no entry into the passkey wallet at all with a redirect-uri: home Wallet tile, DFX Wallet of the selection', () => {
+    const home = FeatureTree.find((candidate) => candidate.id === 'home');
+    const wallets = FeatureTree.find((candidate) => candidate.id === 'wallets');
+    const hardwareWallets = FeatureTree.find((candidate) => candidate.id === 'hw-wallets');
+    if (home == null || wallets == null || hardwareWallets == null) throw new Error('real pages missing');
+    mockState.pages.home = home as unknown as TestPage;
+    mockState.pages.wallets = wallets as unknown as TestPage;
+    mockState.pages['hw-wallets'] = hardwareWallets as unknown as TestPage;
+
+    for (const canClose of [false, true]) {
+      mockState.canClose = canClose;
+      mockState.appParams = { mode: 'home' };
+      const grid = setup('/');
+      expect(grid.container.querySelector('img[data-dfx-tile="wallet"]') != null).toBe(!canClose);
+      expect(grid.container.querySelector('img[data-dfx-tile="buy"]')).not.toBeNull();
+      grid.unmount();
+
+      mockState.appParams = { mode: 'wallets' };
+      const selection = setup('/', true);
+      expect(screen.queryByRole('button', { name: 'DFX Bitcoin Wallet' }) != null).toBe(!canClose);
+      expect(screen.getByRole('button', { name: 'MetaMask or Rabby' })).toBeInTheDocument();
+      selection.unmount();
+    }
+  });
+
   it('maps every wallet choice to its local brand mark and gives the CLI its terminal glyph', () => {
     mockState.pages.wallets = page('wallets', {
       tiles: [

@@ -318,9 +318,9 @@ function HomeScreenContent(): JSX.Element {
     .filter((tile) => tile.link !== pathname)
     // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
     .filter((tile) => !framed || tile.feature !== PASSKEY_FLAG)
-    // The passkey login tile links to the wallet, which never returns to an integrator's redirect-uri: an integrator's
-    // sign-in does not offer it.
-    .filter((tile) => !canClose || tile.id !== PASSKEY_LOGIN_TILE)
+    // The passkey wallet never returns to an integrator's redirect-uri: with one, no entry into it is offered (Wallet,
+    // DFX Wallet of the wallet selection, passkey login).
+    .filter((tile) => !canClose || tile.feature !== PASSKEY_FLAG)
     .filter(
       (tile) =>
         !isWallet(tile) ||

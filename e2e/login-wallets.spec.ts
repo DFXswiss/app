@@ -239,7 +239,7 @@ test.describe('Login wallet selection', () => {
     // No screenshot: /wallet with its sign-in is the baseline of wallet-entry.spec.ts.
   });
 
-  test('offers no DFX Wallet tile on /login to an integrator sign-in with a redirect-uri', async ({ page }) => {
+  test('offers no entry into the passkey wallet to an integrator sign-in with a redirect-uri', async ({ page }) => {
     await installRoutes(page);
     // A return target the app accepts (a local page; an https target must be a known partner page).
     const redirect = encodeURIComponent('http://localhost:4000/return');
@@ -249,5 +249,10 @@ test.describe('Login wallet selection', () => {
     await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
     await expect(page.locator('[data-dfx-tile="login-with-passkey"]')).toHaveCount(0);
+
+    // "Crypto wallet" of the same sign-in leads to the wallet selection, which offers no DFX Bitcoin Wallet either.
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
+    await expect(page.locator('[data-dfx-tile="metamask"]')).toBeVisible();
+    await expect(page.locator('[data-dfx-tile="dfx-passkey-wallet"]')).toHaveCount(0);
   });
 });

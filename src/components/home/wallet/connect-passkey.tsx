@@ -886,16 +886,19 @@ export default function ConnectPasskey(
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
-  // A browser, operating system or host the wallet cannot use ends the wallet's sign-in: nothing of the wallet follows.
-  // Its way back at the top left leads to the start of the main app (owner order of 2026-12-15: no page the customer
-  // cannot get out of), the one declared exit of this file (wallet-no-main-app-links.test.ts).
+  // The sign-in of the wallet shows no header of the main app. Every view of it that is not in the middle of something
+  // (a running passkey ceremony keeps its Cancel; the welcome and password steps keep their Back) has its way back at
+  // the top left to the start of the main app (owner order of 2026-12-15: no page the customer cannot get out of): the
+  // platform check, a browser, in-app browser, operating system or host the wallet cannot use, another tab that holds
+  // the wallet, the login card with its notices, the choice, the unknown passkey and the error card. It is the one
+  // declared exit of this file (wallet-no-main-app-links.test.ts); the open wallet itself has none.
   function backToDfx(): { label: string; onClick: () => void } {
     return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
   }
 
   function preparing(ceremony = true): JSX.Element {
     return (
-      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)}>
+      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)} back={ceremony ? undefined : backToDfx()}>
         <div className="grid w-full justify-items-center gap-4 text-center">
           <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
             <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
@@ -1012,6 +1015,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1062,12 +1066,14 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; the way back of the header (outside the wallet pages) leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
-  // view as well: Use here then signs in with the passkey, so each tab holds a session of its own.
+  // ceremony that was asked for; "Back to DFX" at the top left leaves it to the other tab. A second tab that would
+  // reopen the session a reload kept (walletReload) shows this view as well: Use here then signs in with the passkey, so
+  // each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1091,6 +1097,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1136,6 +1143,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1166,6 +1174,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1195,6 +1204,7 @@ export default function ConnectPasskey(
   return (
     <PasskeyFlowFrame
       variant="start"
+      back={backToDfx()}
       actions={
         <PasskeyFlowButton
           tone="primary"

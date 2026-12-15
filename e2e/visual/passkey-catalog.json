@@ -61,7 +61,7 @@
       "id": "login-available",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-available",
-      "description": "Login form ready"
+      "description": "Login form ready, with Back to DFX at the top left"
     },
     {
       "id": "login-blocked",
@@ -79,7 +79,7 @@
       "id": "login-inapp",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-inapp",
-      "description": "In-app browser card"
+      "description": "In-app browser card, with Back to DFX"
     },
     {
       "id": "login-inapp-ios",
@@ -367,7 +367,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here or Close"
+      "description": "The wallet is open in another tab: Use here, or Back to DFX at the top left"
     },
     {
       "id": "welcome",

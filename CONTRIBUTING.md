@@ -586,8 +586,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
   and the React library they never show, in either position. It has no route and no backend request of its own: the
   entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
-  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one) and is not
-  offered to an integrator's sign-in with a `redirect-uri`, since the wallet never returns there. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). With an
+  integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
+  returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
   in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
@@ -1821,10 +1822,15 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
-Support row; and "Back to DFX", the way back at the top left of the views the wallet cannot go on from (a browser
-without passkey support, an operating system too old, a host that is not the passkey host), which opens the start of
-the main app (owner order of 2026-12-15: no page the customer cannot get out of). A new exit into the main app needs
-the owner's decision.
+Support row; and "Back to DFX", the way back at the top left of every view of the wallet's sign-in that is not in the
+middle of something (the platform check, a browser without passkey support, an in-app browser, an operating system
+too old, a host that is not the passkey host, another tab that holds the wallet, the login card with its notices, the
+choice, the unknown passkey and the error card), which opens the start of the main app (owner order of 2026-12-15: no
+page the customer cannot get out of); a running passkey ceremony keeps its Cancel, the welcome and password steps
+their Back, and the open wallet has no way into the main app. With an integrator's return (`redirect-uri`) the app
+offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
+passkey tile of `/login`), since the wallet never returns there. A new exit into the main app needs the owner's
+decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -2767,7 +2773,7 @@ Allowed exceptions, each with its reason; the tests below refuse any other:
 | Where                                                                                     | What                       | Why                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
-| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/wallet` (wallet home)                                                                   | no way back                | The start page of the open wallet, a product of its own; its sign-in views lead "Back to DFX" (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).    |
 | `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
 | `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
 | `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
