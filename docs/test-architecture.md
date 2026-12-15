@@ -1178,7 +1178,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   block "Passkey wallet: own buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
   public endpoint sets them), for the sell cases also a mail address by SQL (`addSellMail`: a sell quote needs every
-  KYC data field, the mail among them, and a passkey wallet signs in by its address without one), adds the IBANs through `POST /v1/bankAccount` before a reload, and inserts one unused
+  KYC data field, the mail among them, and a passkey wallet signs in by its address without one; the cases that need a
+  sell quote are the tiles case, the paid sell, the sell above the wallet balance and the kept sell), adds the IBANs
+  through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
   at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api

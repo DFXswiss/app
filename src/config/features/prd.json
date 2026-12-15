@@ -33,5 +33,6 @@
   "complianceCustomerBankData": true,
   "walletEntryPoints": false,
   "walletLiveUpdates": true,
-  "kycTaxResidence": false
+  "kycTaxResidence": false,
+  "walletAssetIcons": false
 }

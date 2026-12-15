@@ -205,6 +205,7 @@ describe('exactFeatureFlags', () => {
       walletEntryPoints: false,
       walletLiveUpdates: false,
       kycTaxResidence: false,
+      walletAssetIcons: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -249,6 +250,7 @@ describe('checkedFeatureFlags', () => {
       walletEntryPoints: true,
       walletLiveUpdates: true,
       kycTaxResidence: true,
+      walletAssetIcons: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -288,6 +290,7 @@ describe('checkedFeatureFlags', () => {
       walletEntryPoints: true,
       walletLiveUpdates: true,
       kycTaxResidence: true,
+      walletAssetIcons: true,
     });
     expect(flags).not.toBe(config);
   });

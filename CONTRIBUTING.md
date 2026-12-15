@@ -590,6 +590,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
+  the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
+  icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
+  without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
+  icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
+  of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
+  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1849,7 +1857,9 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
   kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
   An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
-  split file no page loaded yet fails to open until the network is back. The next start
+  split file no page loaded yet fails to open until the network is back. Offline, the start page does not wait for
+  the languages of the DFX API, and the app's own loads of the start (languages, countries, info banner,
+  `src/hooks/retried-load.hook.ts`) run again by themselves once the browser is online, without a reload. The next start
   after a deploy runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
