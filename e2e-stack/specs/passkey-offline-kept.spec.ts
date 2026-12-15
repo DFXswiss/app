@@ -20,6 +20,11 @@
  *   the app starts, the restore cannot reach wallet-api and the offline view shows the kept state; back online Try
  *   again opens the wallet with the same address.
  *
+ * Every case follows the switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell`) of the switch
+ * set the harness builds with (fixtures/switch-positions.ts): while one is off it proves that nothing is kept for the
+ * offline view and a reload without wallet-api shows only the login form (and, with `pwaAppShell` off, that the page
+ * registers no service worker).
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: the outage of front-api-dev's link to wallet-api in DEV (fixtures/wallet-api.ts), and for
@@ -44,6 +49,7 @@ import {
   openReceiveAddress,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -54,8 +60,14 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 const ENV = 'dev';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 
-/** Registers a new PRF wallet on the DEV build, waits until its display copy is kept, and returns origin and address. */
-async function keptWallet(page: Page, name: string): Promise<{ origin: string; address: string }> {
+/**
+ * Registers a new PRF wallet on the DEV build and returns origin, address and whether this build keeps it for the
+ * offline view: both switches `walletReload` and `walletOfflineView` on (fixtures/switch-positions.ts). When it does,
+ * waits until the display copy is kept.
+ */
+async function keptWallet(page: Page, name: string): Promise<{ origin: string; address: string; kept: boolean }> {
+  const reload = followAppSwitch('walletReload');
+  const offline = followAppSwitch('walletOfflineView');
   await allowHostedNames(page);
   await installPrfAuthenticator(page);
   const origin = await ensureLocalBuildPage(ENV);
@@ -63,10 +75,25 @@ async function keptWallet(page: Page, name: string): Promise<{ origin: string; a
   await registerWallet(page, name);
   const address = await openReceiveAddress(page);
   await backToDesk(page, 'Receive');
+  if (!reload || !offline) return { origin, address, kept: false };
   await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
   expect(await keptReloadEntry(page)).toBeDefined();
   expect(await reloadMarker(page)).not.toBeNull();
-  return { origin, address };
+  return { origin, address, kept: true };
+}
+
+/**
+ * One of the switches `walletReload` and `walletOfflineView` off: nothing is kept for the offline view, and a reload
+ * while wallet-api cannot be reached shows no offline view, only the passkey login form.
+ */
+async function expectNoKeptOfflineView(page: Page): Promise<void> {
+  expect(await keptDisplayCopy(page)).toBeUndefined();
+  await setWalletApiReachable(false, ENV);
+  await page.reload();
+  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+  await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+  expect(await keptDisplayCopy(page)).toBeUndefined();
 }
 
 /** Reloads while wallet-api in DEV cannot be reached and waits for the offline view of the kept wallet. */
@@ -99,7 +126,8 @@ test.describe('Offline view of a kept passkey wallet', () => {
   }) => {
     test.setTimeout(300_000);
     await page.clock.install();
-    await keptWallet(page, 'E2E offline idle wallet');
+    const { kept } = await keptWallet(page, 'E2E offline idle wallet');
+    if (!kept) return expectNoKeptOfflineView(page);
     await reloadIntoOfflineView(page);
 
     // 14 minutes, then a key: the view stays.
@@ -134,7 +162,8 @@ test.describe('Offline view of a kept passkey wallet', () => {
     context,
   }) => {
     test.setTimeout(300_000);
-    const { origin } = await keptWallet(page, 'E2E offline other-tab wallet');
+    const { origin, kept } = await keptWallet(page, 'E2E offline other-tab wallet');
+    if (!kept) return expectNoKeptOfflineView(page);
     await reloadIntoOfflineView(page);
 
     // A second tab of the same browser on the main app, signed in to DFX with another account.
@@ -182,7 +211,16 @@ test.describe('Offline view of a kept passkey wallet', () => {
     context,
   }) => {
     test.setTimeout(300_000);
-    const { origin, address } = await keptWallet(page, 'E2E installed offline wallet');
+    const shell = followAppSwitch('pwaAppShell');
+    const { origin, address, kept } = await keptWallet(page, 'E2E installed offline wallet');
+    // Switch pwaAppShell off: the page registers no service worker, so the app cannot start without the network.
+    if (!shell) {
+      await page.waitForTimeout(3_000);
+      expect(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+      expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+    }
+    if (!kept) await expectNoKeptOfflineView(page);
+    if (!shell || !kept) return;
     const worker = `${origin}/service-worker.js`;
     await expect
       .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {

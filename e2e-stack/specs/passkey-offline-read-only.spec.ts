@@ -12,6 +12,9 @@
  *   data fails, the offline view shows, and Receive, Send and Settings open nothing and send no POST (no receive
  *   address is asked for, no payment prepared); once wallet-api answers again, Try again opens the wallet.
  *
+ * Both cases follow the switch `walletOfflineView` of the switch set the harness builds with (fixtures/switch-positions.ts):
+ * while it is off they prove that no offline view shows and nothing is kept.
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: the payment from the funding wallet of the regtest chain to the address the wallet shows
@@ -30,6 +33,8 @@ import {
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo } from './fixtures/regtest';
+import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
+import { keptDisplayCopy } from './fixtures/wallet-device';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 
 const OFFLINE_LINE = /^Last synchronized on .+/;
@@ -90,6 +95,12 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     const received = history.getByText('Received Bitcoin').first();
     await reloadUntilShown(page, history.getByRole('button').filter({ hasText: 'Received Bitcoin' }));
 
+    // Switch walletOfflineView off: no offline view, nothing kept.
+    if (!followAppSwitch('walletOfflineView')) {
+      await expectNoOfflineView(page, () => keptDisplayCopy(page));
+      return;
+    }
+
     const requests = recordApiRequests(page);
     await context.setOffline(true);
     const notice = page.getByTestId('passkey-offline');
@@ -132,6 +143,14 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await page.getByRole('button', { name: 'Reload data' }).click();
     await failed;
     const notice = page.getByTestId('passkey-offline');
+
+    // Switch walletOfflineView off: the failed load shows no offline view; the desk stays as it was.
+    if (!followAppSwitch('walletOfflineView')) {
+      await page.waitForTimeout(2_000);
+      await expect(notice).toHaveCount(0);
+      await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+      return;
+    }
     await expect(notice).toBeVisible({ timeout: 30_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);

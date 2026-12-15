@@ -1531,7 +1531,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The status of a pending invite is the answer of the DFX API's public `GET /v1/auth/invite`, which the test asks
   itself. The unknown key is 32 random bytes in the API's key format that the API never issued; the expired invite is a
   real one whose end of validity the test moves into the past in the DFX database; the launched account gets its
-  referrer by SQL, as in `auth.spec.ts`. A green run does not prove a pending invite that ran out by itself.
+  referrer by SQL, as in `auth.spec.ts`. Every case follows `walletInvitation` and `walletPendingInvite` of the switch
+  set the harness builds with, so a run with the switch set of Production checks the invite the device keeps itself. A
+  green run does not prove a pending invite that ran out by itself.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

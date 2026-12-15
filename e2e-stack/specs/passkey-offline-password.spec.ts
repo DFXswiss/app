@@ -17,6 +17,10 @@
  *   from memory; a reload while wallet-api cannot be reached shows no copy; once it answers a reload asks for the
  *   password, and the password opens the wallet.
  *
+ * Both cases follow the switches `passwordWallet` and `walletOfflineView` (the kept case also `walletReload`) of the
+ * switch set the harness builds with (fixtures/switch-positions.ts): while one is off they prove that no password
+ * wallet opens, that no offline view shows, or that nothing is kept for a reload.
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: the outage of front-api-dev's link to wallet-api in DEV (fixtures/wallet-api.ts). Outcomes are
@@ -27,6 +31,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, registerPasswordWallet } from './fixtures/passkey-wallet';
+import { expectNoOfflineView, expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
@@ -37,13 +42,22 @@ const ENV = 'dev';
 const PASSWORD = 'correct horse battery offline';
 const OFFLINE_LINE = /^Last synchronized on .+/;
 
-/** Registers a new password wallet on the DEV build, keeping it unlocked on this device or not. */
-async function passwordWallet(page: Page, name: string, keepUnlocked: boolean): Promise<void> {
+/**
+ * Registers a new password wallet on the DEV build, keeping it unlocked on this device or not. Follows the switch
+ * `passwordWallet`: while it is off, proves that no password wallet opens and returns false.
+ */
+async function passwordWallet(page: Page, name: string, keepUnlocked: boolean): Promise<boolean> {
+  const on = followAppSwitch('passwordWallet');
   await allowHostedNames(page);
   await installPrfAuthenticator(page, { prf: false });
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);
+  if (!on) {
+    await expectNoPasswordWallet(page, name);
+    return false;
+  }
   await registerPasswordWallet(page, name, PASSWORD, keepUnlocked);
+  return true;
 }
 
 /** Settings › Reload data, and waits until the desk loaded from wallet-api again. */
@@ -69,7 +83,18 @@ test.describe('Offline view of a password wallet', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    await passwordWallet(page, 'E2E offline password kept', true);
+    const reload = followAppSwitch('walletReload');
+    const offline = followAppSwitch('walletOfflineView');
+    if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
+    if (!offline) return expectNoOfflineView(page, () => keptDisplayCopy(page));
+    // Switch walletReload off: nothing is kept for a reload, so no copy lies on the device and a reload asks for the passkey.
+    if (!reload) {
+      expect(await keptDisplayCopy(page)).toBeUndefined();
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      return;
+    }
     await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
     const copy = (await keptDisplayCopy(page))!;
     expect(copy.keys).toEqual(expect.arrayContaining(['accountId', 'currency', 'network', 'syncedAt', 'v']));
@@ -104,7 +129,9 @@ test.describe('Offline view of a password wallet', () => {
     context,
   }) => {
     test.setTimeout(300_000);
-    await passwordWallet(page, 'E2E offline password not kept', false);
+    const offline = followAppSwitch('walletOfflineView');
+    if (!(await passwordWallet(page, 'E2E offline password not kept', false))) return;
+    if (!offline) return expectNoOfflineView(page, () => keptDisplayCopy(page));
     await reloadData(page);
     expect(await keptDisplayCopy(page)).toBeUndefined();
 

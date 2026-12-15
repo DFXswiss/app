@@ -15,6 +15,10 @@
  *   front-api-dev (compose.yml, "The hosted relying parties"), the environment of the harness with wallet-api's
  *   `passwordWallet` on; both wallet-apis read the same regtest chain.
  *
+ * Every case follows the switch `walletExit` (the password case also `passwordWallet`) of the switch set the harness
+ * builds with (fixtures/switch-positions.ts): while it is off it proves that the settings offer no way to the sheet (or
+ * that no password wallet opens).
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: the exit guide's page on docs.dfx.swiss, answered in the browser context with a page of the
@@ -36,6 +40,7 @@ import {
   registerWallet,
 } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mineBlocks, payTo } from './fixtures/regtest';
+import { expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
 import {
   registeredAddresses,
   setPriceMockMode,
@@ -58,6 +63,20 @@ async function openExitSheet(page: Page): Promise<Locator> {
   const sheet = page.getByRole('dialog', { name: SHEET });
   await expect(sheet).toBeVisible();
   return sheet;
+}
+
+/**
+ * The switch `walletExit` off: the settings have no row "Open your wallet outside DFX", and the group "Advanced", its
+ * only place, is not shown either (CONTRIBUTING.md, "The DFX feature configuration model").
+ */
+async function expectNoExit(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: new RegExp(SHEET) })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expectDesk(page);
 }
 
 /** The sheet is gone, no other sheet opened in its place, and the wallet is still open. */
@@ -86,6 +105,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E exit guide wallet');
+    if (!followAppSwitch('walletExit')) return expectNoExit(page);
     const sheet = await openExitSheet(page);
     const link = sheet.getByRole('link', { name: 'Read the step-by-step guide' });
     await expect(link).toHaveAttribute('href', GUIDE);
@@ -117,6 +137,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
       await installPrfAuthenticator(page);
       await openWallet(page);
       await registerWallet(page, `E2E exit close wallet ${viewport.width}`);
+      if (!followAppSwitch('walletExit')) return expectNoExit(page);
 
       let sheet = await openExitSheet(page);
       await page.keyboard.press('Escape');
@@ -141,11 +162,15 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     page,
   }) => {
     test.setTimeout(300_000);
+    const password = followAppSwitch('passwordWallet');
+    const exit = followAppSwitch('walletExit');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
     const origin = await ensureLocalBuildPage('dev');
     await openWalletAt(page, origin);
+    if (!password) return expectNoPasswordWallet(page, 'E2E exit password wallet');
     await registerPasswordWallet(page, 'E2E exit password wallet', 'correct horse battery exit');
+    if (!exit) return expectNoExit(page);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
       'wallet-api in DEV to store the passkey',

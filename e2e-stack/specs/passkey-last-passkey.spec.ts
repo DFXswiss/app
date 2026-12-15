@@ -16,6 +16,10 @@
  *   relying parties"), the environment of the harness with wallet-api's `passwordWallet` on (and
  *   `lastPasskeyConfirmation`, like loc).
  *
+ * Both cases follow the switch `lastPasskeyWarning` (the password case also `passwordWallet`) of the switch set the
+ * harness builds with (fixtures/switch-positions.ts): while it is off they prove that the block sheet shows no warning,
+ * no way to the words and asks for no credential list (or that no password wallet opens).
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: nothing. The address the words open is computed in the test from the words
@@ -35,6 +39,7 @@ import {
   registerPasswordWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
+import { expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
 
@@ -61,6 +66,29 @@ async function openBlockSheet(page: Page): Promise<CredentialRow[]> {
   const response = await list;
   expect(response.status()).toBe(200);
   return (await response.json()) as CredentialRow[];
+}
+
+/**
+ * The switch `lastPasskeyWarning` off: the block sheet opens as the one without M-05, with no warning, no way to the
+ * words and no request for the credential list; the sheet is closed again with Cancel and nothing is blocked.
+ */
+async function expectNoWarning(page: Page): Promise<void> {
+  const listed: string[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith(CREDENTIALS)) listed.push(request.url());
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Danger zone' }).click();
+  await page.getByRole('button', { name: 'Block passkey' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  await expect(dialog.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(dialog.getByTestId('passkey-revoke-last')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(listed, 'requests for the credential list').toEqual([]);
 }
 
 /** The warning's button opens the words sheet; ticks every warning of it. */
@@ -100,11 +128,17 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     page,
   }) => {
     test.setTimeout(180_000);
+    const warning = followAppSwitch('lastPasskeyWarning');
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E last passkey words wallet');
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'loc');
+    if (!warning) {
+      await expectNoWarning(page);
+      expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
+      return;
+    }
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
     const finishes: string[] = [];
@@ -137,13 +171,21 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     page,
   }) => {
     test.setTimeout(300_000);
+    const password = followAppSwitch('passwordWallet');
+    const warning = followAppSwitch('lastPasskeyWarning');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
     const origin = await ensureLocalBuildPage('dev');
     await openWalletAt(page, origin);
+    if (!password) return expectNoPasswordWallet(page, 'E2E last passkey password wallet');
     await registerPasswordWallet(page, 'E2E last passkey password wallet', PASSWORD);
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'dev');
+    if (!warning) {
+      await expectNoWarning(page);
+      expect((await walletAccountOfCredential(credentialId, 'dev'))?.revoked_at).toBeNull();
+      return;
+    }
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
