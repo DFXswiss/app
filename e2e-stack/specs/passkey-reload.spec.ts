@@ -206,23 +206,46 @@ async function newPasswordWallet(page: Page, name: string): Promise<{ accountId:
   return { accountId: account!.wallet_account_id };
 }
 
-type SessionUse = { signalled: boolean; ended: boolean; secret: boolean; usedAgo: number };
+type SessionUse = { signalled: boolean; ended: boolean; secret: boolean; revoked: boolean; usedAgo: number };
 
-/** The live wallet session of an account on wallet-api in DEV: its activity signal, idle end, secret and last use. */
-async function sessionUse(accountId: string): Promise<SessionUse> {
-  const [row] = await walletDb<{ signalled: boolean; ended: boolean; secret: boolean; used_ago: string }>(
+/**
+ * The newest wallet session of an account on wallet-api in DEV (by `issued_at`), also one that is ended: its activity
+ * signal, idle end, secret, end (`revoked_at`, set by the sign-out a refused reload sends) and last use. Undefined
+ * while the account has none yet, so `expect.poll` asks again.
+ */
+async function sessionUse(accountId: string): Promise<SessionUse | undefined> {
+  const [row] = await walletDb<{
+    signalled: boolean;
+    ended: boolean;
+    secret: boolean;
+    revoked: boolean;
+    used_ago: string;
+  }>(
     `SELECT signalled_at IS NOT NULL AS signalled, reload_ended_at IS NOT NULL AS ended,
-            reload_secret IS NOT NULL AS secret, floor(extract(epoch FROM now() - last_used_at))::text AS used_ago
-     FROM wallet_session WHERE wallet_account_id = $1 AND revoked_at IS NULL ORDER BY issued_at DESC LIMIT 1`,
+            reload_secret IS NOT NULL AS secret, revoked_at IS NOT NULL AS revoked,
+            floor(extract(epoch FROM now() - last_used_at))::text AS used_ago
+     FROM wallet_session WHERE wallet_account_id = $1 ORDER BY issued_at DESC LIMIT 1`,
     [accountId],
     ENV,
   );
-  return { signalled: row.signalled, ended: row.ended, secret: row.secret, usedAgo: Number(row.used_ago) };
+  if (!row) return undefined;
+  return {
+    signalled: row.signalled,
+    ended: row.ended,
+    secret: row.secret,
+    revoked: row.revoked,
+    usedAgo: Number(row.used_ago),
+  };
 }
 
 /** Waits for the activity signal of the sign-in to reach wallet-api: the session counts as one whose client signals. */
 async function waitForSignal(accountId: string): Promise<void> {
-  await expect.poll(async () => (await sessionUse(accountId)).signalled, { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => (await sessionUse(accountId))?.signalled, { timeout: 30_000 }).toBe(true);
+}
+
+/** Waits for the kept entry the sign-in writes (its write runs after the desk shows). */
+async function waitForKeptEntry(page: Page): Promise<void> {
+  await expect.poll(async () => (await keptEntry(page)) !== undefined, { timeout: 30_000 }).toBe(true);
 }
 
 /** Sets the last use of the account's live session on wallet-api `minutes` back, as after that time without use. */
@@ -441,7 +464,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await page.clock.install();
     const secrets = recordReloadSecrets(page);
     await newWallet(page, 'E2E idle reload wallet');
-    expect(await keptEntry(page)).toBeDefined();
+    await waitForKeptEntry(page);
     const last = Number(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_ACTIVE));
     expect(last).toBeGreaterThan(0);
 
@@ -454,7 +477,9 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await page.reload({ waitUntil: 'commit' });
     await page.clock.resume();
     await expectReloadAsksForPasskey(page);
-    // The app removed the entry itself: it did not ask wallet-api for the reload secret again.
+    // The app removed the entry itself: it did not ask wallet-api for the reload secret again. Whether the session is
+    // signed out too depends on which runs first after the load, the restore (which ends it) or the start timer of the
+    // idle entry (which only removes it, passkey-reload.ts removeAt), so the row's end is not checked here.
     expect(secrets.length).toBe(asked);
   });
 
@@ -466,16 +491,17 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     test.setTimeout(240_000);
     await requireSwitches(['walletReload'], ['sessionReloadSecret']);
     const { accountId } = await newWallet(page, 'E2E idle session wallet');
-    expect(await keptEntry(page)).toBeDefined();
+    await waitForKeptEntry(page);
     await waitForSignal(accountId);
 
     await lastUseMinutesAgo(accountId, 16);
     await page.reload();
     await expectReloadAsksForPasskey(page);
-    // wallet-api ended the reload of that session for good: no secret, the reload marked ended.
+    // wallet-api ended the reload of that session for good (no secret, the reload marked ended), and the app signed
+    // the refused session out (revoked).
     await expect
       .poll(async () => sessionUse(accountId), { timeout: 30_000 })
-      .toMatchObject({ secret: false, ended: true });
+      .toMatchObject({ secret: false, ended: true, revoked: true });
 
     // The passkey opens a new session, which a reload keeps again.
     await loginWallet(page);
@@ -495,7 +521,7 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       if (new URL(response.url()).pathname.endsWith('/v1/wallet/seed')) seeds.push(response.status());
     });
     const { accountId } = await newPasswordWallet(page, 'E2E idle password wallet');
-    expect(await keptEntry(page)).toBeDefined();
+    await waitForKeptEntry(page);
     await waitForSignal(accountId);
 
     await lastUseMinutesAgo(accountId, 16);
@@ -503,7 +529,10 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await page.reload();
     await expectReloadAsksForPasskey(page);
     expect(seeds).toContain(401);
-    await expect.poll(async () => (await sessionUse(accountId)).ended, { timeout: 30_000 }).toBe(true);
+    // A password session has no reload secret; wallet-api marked its reload ended, and the app signed it out.
+    await expect
+      .poll(async () => sessionUse(accountId), { timeout: 30_000 })
+      .toMatchObject({ secret: false, ended: true, revoked: true });
   });
 
   // SEC-260: the activity signal of a key on the visible page counts as use, so a session within the limit keeps the
@@ -519,7 +548,9 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await lastUseMinutesAgo(accountId, 14);
     await page.clock.fastForward('00:31');
     await page.keyboard.press('Shift');
-    await expect.poll(async () => (await sessionUse(accountId)).usedAgo, { timeout: 30_000 }).toBeLessThan(60);
+    await expect
+      .poll(async () => (await sessionUse(accountId))?.usedAgo ?? Infinity, { timeout: 30_000 })
+      .toBeLessThan(60);
 
     // Two more minutes: 16 minutes after the first use, 2 after the activity.
     await walletDb(
@@ -533,6 +564,6 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await expectDesk(page);
     expect(await openReceiveAddress(page)).toBe(address);
     expect(signIns()).toBe(0);
-    expect(await sessionUse(accountId)).toMatchObject({ secret: true, ended: false });
+    expect(await sessionUse(accountId)).toMatchObject({ secret: true, ended: false, revoked: false });
   });
 });
