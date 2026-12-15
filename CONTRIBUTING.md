@@ -418,10 +418,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   of its `pagehide` in its sessionStorage for that (`dfx.wallet.reload.tab.v1`). When it is off, nothing of this runs
   and `walletReload` behaves as described there; with `walletReload` off it has nothing to act on, because nothing is
   kept. It has no route, menu entry or backend request of its own (the session it ends is ended with
-  `POST /v1/wallet/logout`, as every lock does). `src/__tests__/passkey-opening.test.ts`,
+  `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
+  sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
-  way of opening with it on and a reopened tab with it off (`window.__dfxWalletPasskeyOnOpenOff`).
+  way of opening with it on, also while wallet-api cannot be reached, and a reopened tab with it off
+  (`window.__dfxWalletPasskeyOnOpenOff`).
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -2557,8 +2559,9 @@ Owner order of 2026-12-15, in the owner's words: "wenn ich die app bzw die websi
 benötigen um die app aufmachen zu können. auch wenn ich es vor 1 min geschlossen habe." (Whenever I open the app or the
 website, I always want to need the passkey to open it, also when I closed it a minute ago.) It is newer than the
 directive of 2026-12-10 above and replaces it for the new tab: while the switch `walletPasskeyOnOpen` is on, a new tab
-asks for the passkey. A reload of the same, still open tab keeps the open wallet exactly as above (owner decision of
-2026-12-14). While the switch is off, everything stays as the section above describes.
+asks for the passkey. A reload of the same, still open tab is no opening and keeps the open wallet exactly as above,
+under the directive of 2026-12-10 that the order does not replace for it (the session lifetime stays 12 hours, owner
+decision of 2026-12-11). While the switch is off, everything stays as the section above describes.
 
 While it is on, every load of the app is an opening unless it is the reload of the tab that held the kept entry
 (`src/components/home/wallet/passkey-opening.ts`, decided once when the app starts). It counts as that reload only when
@@ -2597,6 +2600,20 @@ a reload that takes longer than 15 seconds from the `pagehide` of the tab to the
 before the app's script runs) asks for the passkey; a browser without Web Locks counts no tab as holding the wallet, so
 an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses. In
 both cases the customer sees the passkey sign-in.
+
+An opening while wallet-api cannot be reached (an offline start, the installed app opened offline from the app-shell
+worker, or wallet-api down) asks for the passkey in the same way: the entry, its display copy and its reload marker are
+removed on the device at once, so the sign-in shows and never the offline view ("Last synchronized on"), for a PRF
+wallet and a password wallet alike. Only the end of the session cannot happen then: the sign-out is sent without
+waiting and reaches no wallet-api. While the switch is on, a sign-out that wallet-api did not take (no answer, a network
+failure, a 5xx, 408 or 429; a refusal means the session is no longer live) is held in the page's memory, never on the
+device, and sent again when the browser fires its online event and when a session opens on the page (its sign-in shows
+that wallet-api answers again). This is a limit: a page that is closed before either leaves the session live on
+wallet-api until it ends (at most 12 hours after its sign-in, or earlier once wallet-api ends idle sessions, see
+above). Its token is then nowhere on the device any more, so the device opens nothing with it; a copy of the browser
+profile taken before the opening still holds it, as "What remains" above says. The app does not keep the token on the
+device to end the session at a later start, because a token kept for that would be a live token on the device again,
+which the opening is there to remove.
 
 A password wallet (a passkey without PRF) follows the same rule (see
 [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets)): an opening asks for the passkey

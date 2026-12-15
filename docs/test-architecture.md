@@ -1358,7 +1358,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Every opening that asks for the passkey (switch `walletPasskeyOnOpen`) runs in `e2e-stack/specs/passkey-open.spec.ts`
   on the same DEV build, for a PRF wallet and a password wallet: a reload of the open tab, a closed and reopened tab, a
   new tab, a reopened browser with its profile, the installed app started again, a link into the wallet, Back from
-  another site (also out of the back/forward cache), the idle lock, and the switch off.
+  another site (also out of the back/forward cache), the idle lock, the switch off, and an opening while wallet-api
+  cannot be reached (front-api answers 503, and the installed app started offline from the app-shell worker): the
+  sign-in only, no offline view, the kept entry and its display copy gone from IndexedDB, and the sign-out of the
+  session sent again once the browser is online or a sign-in on the page shows that wallet-api answers.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
@@ -2736,6 +2739,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/passkey-open.spec.ts` uses the full Chromium build with the back/forward cache allowed for its
   cache case.** Playwright starts Chromium with `--disable-back-forward-cache`; that case runs `channel: 'chromium'`
   without it and fails unless the page really came back from the cache. The other Back case loads the page again.
+- **`e2e-stack/specs/passkey-open.spec.ts` takes wallet-api away in two ways only.** The opening while wallet-api cannot
+  be reached runs with front-api answering 503 and with Playwright's `setOffline` after the app-shell worker kept the
+  wallet's files (a reload of the open tab under the worker). A wallet-api that hangs and a page closed before it is
+  back online are covered only by the unit tests of `passkey-reload.ts`; in the latter case the session stays live on
+  wallet-api until it ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
