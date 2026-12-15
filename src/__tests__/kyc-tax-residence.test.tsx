@@ -1,0 +1,871 @@
+// The KYC step TaxResidence (tax self-certification, CARF): the form of an individual and of an organization, the
+// TIN rule of each country, the confirmation, the findings of a refused submission and the states of its load.
+
+const mockGetTaxResidenceData = jest.fn();
+const mockSetTaxResidenceData = jest.fn();
+
+jest.mock('@dfx.swiss/react', () => {
+  const TaxEntityType = {
+    ACTIVE_ENTITY: 'ActiveEntity',
+    EXCLUDED_PERSON: 'ExcludedPerson',
+    PASSIVE_ENTITY: 'PassiveEntity',
+  };
+  const TaxEntityCriterion = {
+    PASSIVE_INCOME_BELOW_HALF: 'PassiveIncomeBelowHalf',
+    NON_FINANCIAL_GROUP_HOLDING: 'NonFinancialGroupHolding',
+    START_UP: 'StartUp',
+    LIQUIDATION_OR_REORGANIZATION: 'LiquidationOrReorganization',
+    GROUP_FINANCING: 'GroupFinancing',
+    NON_PROFIT: 'NonProfit',
+    LISTED_ENTITY: 'ListedEntity',
+    LISTED_ENTITY_RELATED: 'ListedEntityRelated',
+    GOVERNMENTAL_ENTITY: 'GovernmentalEntity',
+    INTERNATIONAL_ORGANIZATION: 'InternationalOrganization',
+    CENTRAL_BANK: 'CentralBank',
+    FINANCIAL_INSTITUTION: 'FinancialInstitution',
+  };
+  return {
+    AccountType: { PERSONAL: 'Personal', ORGANIZATION: 'Organization', SOLE_PROPRIETORSHIP: 'SoleProprietorship' },
+    MaxTaxResidences: 10,
+    MaxControllingPersons: 20,
+    MaxTinLength: 64,
+    TaxEntityType,
+    TaxEntityCriterion,
+    TaxEntityCriteria: {
+      ActiveEntity: Object.values(TaxEntityCriterion).slice(0, 6),
+      ExcludedPerson: Object.values(TaxEntityCriterion).slice(6),
+      PassiveEntity: [],
+    },
+    ControllingPersonRole: {
+      OWNERSHIP: 'Ownership',
+      OTHER_MEANS: 'OtherMeans',
+      SENIOR_MANAGING_OFFICIAL: 'SeniorManagingOfficial',
+      TRUST_SETTLOR: 'TrustSettlor',
+      TRUST_TRUSTEE: 'TrustTrustee',
+      TRUST_PROTECTOR: 'TrustProtector',
+      TRUST_BENEFICIARY: 'TrustBeneficiary',
+      TRUST_OTHER: 'TrustOther',
+      ARRANGEMENT_SETTLOR: 'ArrangementSettlor',
+      ARRANGEMENT_TRUSTEE: 'ArrangementTrustee',
+      ARRANGEMENT_PROTECTOR: 'ArrangementProtector',
+      ARRANGEMENT_BENEFICIARY: 'ArrangementBeneficiary',
+      ARRANGEMENT_OTHER: 'ArrangementOther',
+    },
+    Utils: {
+      createRules: (rules: Record<string, any>) =>
+        Object.fromEntries(
+          Object.entries(rules).map(([key, value]) => [
+            key,
+            Array.isArray(value) ? value.reduce((previous, current) => ({ ...previous, ...current }), {}) : value,
+          ]),
+        ),
+    },
+    Validations: {
+      get Required() {
+        return { required: { value: true, message: 'required' } };
+      },
+      Custom: (validator: (value: any) => true | string) => ({ validate: validator }),
+    },
+    useKyc: () => ({ getTaxResidenceData: mockGetTaxResidenceData, setTaxResidenceData: mockSetTaxResidenceData }),
+  };
+});
+
+jest.mock('@dfx.swiss/react-components', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const React = require('react');
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { Controller } = require('react-hook-form');
+
+  const errorAt = (errors: any, name: string) => name.split('.').reduce((error, key) => error?.[key], errors);
+  const keyOf = (item: any) => (item && typeof item === 'object' ? item.symbol : String(item));
+
+  // the algorithm of the real Form: an element with a name gets the control, its rule and its translated error, and
+  // the children of an element are walked, but not the elements of a nested array (a mapped list) nor what a child
+  // component renders, so a field there has to be bound by the component itself
+  function enrichElements(elements: any, form: any): any {
+    if (!elements) return undefined;
+    return (Array.isArray(elements) ? elements : [elements]).map((element: any, index: number) => {
+      if (!element?.props) return element;
+      let props: any = { ...element.props, children: enrichElements(element.props.children, form), key: index };
+      if (element.props.name) {
+        const error = errorAt(form.errors, element.props.name);
+        props = {
+          ...props,
+          control: form.control,
+          rules: form.rules?.[element.props.name],
+          error: error && { ...error, message: form.translate(error.message) },
+        };
+      }
+      return React.createElement(element.type, props);
+    });
+  }
+
+  const Form = ({ children, ...form }: any) =>
+    React.createElement('form', { 'data-testid': 'tax-form', onSubmit: form.onSubmit }, enrichElements(children, form));
+
+  const field = (renderField: (props: any) => any) =>
+    function Field({ control, name, rules, error, ...props }: any) {
+      return React.createElement(Controller, {
+        control,
+        name,
+        rules,
+        render: ({ field: rendered }: any) =>
+          React.createElement(
+            'div',
+            { 'data-testid': `${name}-field` },
+            props.label ? React.createElement('label', null, props.label) : null,
+            renderField({ ...props, ...rendered, name }),
+            error ? React.createElement('p', { 'data-testid': `${name}-error` }, error.message) : null,
+          ),
+      });
+    };
+
+  const StyledInput = field(({ name, value, onChange, onBlur, placeholder }) =>
+    React.createElement('input', {
+      'data-testid': name,
+      placeholder,
+      value: value ?? '',
+      onBlur,
+      onChange: (event: any) => onChange(event.target.value),
+    }),
+  );
+
+  const dropdown = (multiple: boolean) =>
+    field(({ name, value, onChange, onBlur, items = [], labelFunc, descriptionFunc, filterFunc, matchFunc }) => {
+      const first = items[0];
+      const probes = first
+        ? [
+            ...(filterFunc ? [undefined, first.name, first.symbol, 'zz-missing'].map((s) => filterFunc(first, s)) : []),
+            ...(matchFunc ? [first.name, undefined, 'zz-missing'].map((s) => matchFunc(first, s)) : []),
+          ]
+        : [];
+      const chosen: any[] = multiple ? (value ?? []) : [];
+      return React.createElement(
+        'div',
+        null,
+        React.createElement(
+          'output',
+          { 'data-testid': `${name}-value` },
+          multiple ? chosen.join(',') : keyOf(value ?? ''),
+        ),
+        React.createElement('output', { 'data-testid': `${name}-probes` }, probes.join(',')),
+        items.map((item: any) =>
+          React.createElement(
+            'button',
+            {
+              key: keyOf(item),
+              type: 'button',
+              'data-testid': `${name}:${keyOf(item)}`,
+              title: descriptionFunc ? descriptionFunc(item) : undefined,
+              onClick: () => {
+                onChange(
+                  multiple ? (chosen.includes(item) ? chosen.filter((c) => c !== item) : [...chosen, item]) : item,
+                );
+                onBlur();
+              },
+            },
+            labelFunc(item),
+          ),
+        ),
+      );
+    });
+
+  const StyledButton = ({ label, onClick, disabled, isLoading }: any) =>
+    React.createElement(
+      'button',
+      { type: 'button', onClick, disabled: Boolean(disabled || isLoading), 'data-loading': String(Boolean(isLoading)) },
+      label,
+    );
+
+  const StyledCheckboxRow = ({ isChecked, onChange, children }: any) =>
+    React.createElement(
+      'button',
+      {
+        type: 'button',
+        'data-testid': 'confirm',
+        'data-checked': String(Boolean(isChecked)),
+        onClick: () => onChange(!isChecked),
+      },
+      children,
+    );
+
+  const Stack = ({ children }: any) => React.createElement('div', null, children);
+
+  return {
+    Form,
+    StyledInput,
+    StyledDropdown: dropdown(false),
+    StyledSearchDropdown: dropdown(false),
+    StyledDropdownMultiChoice: dropdown(true),
+    StyledCheckboxRow,
+    StyledButton,
+    StyledVerticalStack: Stack,
+    StyledHorizontalStack: Stack,
+    StyledLoadingSpinner: () => React.createElement('div', { 'data-testid': 'loading-spinner' }),
+    SpinnerSize: { LG: 'lg' },
+    StyledButtonColor: { STURDY_WHITE: 'sturdy-white' },
+    StyledButtonWidth: { FULL: 'full', MIN: 'min' },
+  };
+});
+
+jest.mock('../components/error-hint', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const React = require('react');
+  return { ErrorHint: ({ message }: { message: string }) => React.createElement('div', { role: 'alert' }, message) };
+});
+
+const country = (id: number, symbol: string, name: string, tin: Record<string, unknown> = {}) => ({
+  id,
+  symbol,
+  name,
+  tinRequired: false,
+  tinFormat: null,
+  tinFormatDescription: null,
+  ...tin,
+});
+
+// the TIN rule is data of each country: Switzerland takes none, Germany 11 digits, France any, Austria 9 digits
+// without a description, and one country has a rule that cannot be used
+const CH = country(1, 'CH', 'Switzerland');
+const DE = country(2, 'DE', 'Germany', { tinRequired: true, tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
+const FR = country(3, 'FR', 'France', { tinRequired: true });
+const AT = country(4, 'AT', 'Austria', { tinRequired: true, tinFormat: '\\d{9}' });
+const XX = country(5, 'XX', 'Broken rule', { tinRequired: true, tinFormat: '[' });
+const EXTRA = Array.from({ length: 8 }, (_, i) => country(10 + i, `C${i}`, `Country ${i}`));
+
+const mockSettings = {
+  translate: (_namespace: string, text: string, interpolation?: Record<string, string | number>) =>
+    text.replace(/{{(\w+)}}/g, (_, key) => String(interpolation?.[key])),
+  translateError: (key: string) => `error:${key}`,
+  countries: [CH, DE, FR, AT, XX, ...EXTRA],
+};
+jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
+
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { KycStepSession } from '@dfx.swiss/react';
+import { KycTaxResidence, KycTaxResidenceProps } from '../components/kyc-tax-residence';
+
+const STEP = { name: 'TaxResidence', status: 'InProgress', session: { url: 'tax-url' } } as unknown as KycStepSession;
+const PERSONAL = { accountType: 'Personal', birthdayRequired: false };
+
+function deferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  let reject: (reason?: unknown) => void = () => undefined;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const onDone = jest.fn();
+const onBack = jest.fn();
+
+function renderStep(props: Partial<KycTaxResidenceProps> = {}) {
+  return render(
+    <KycTaxResidence
+      rootRef={{ current: null }}
+      code="CODE"
+      isLoading={false}
+      step={STEP}
+      onDone={onDone}
+      onBack={onBack}
+      {...props}
+    />,
+  );
+}
+
+async function openForm(info: Record<string, unknown> = PERSONAL, props: Partial<KycTaxResidenceProps> = {}) {
+  mockGetTaxResidenceData.mockResolvedValue(info);
+  renderStep(props);
+  await screen.findByTestId('tax-form');
+}
+
+async function pick(testId: string) {
+  await act(async () => {
+    fireEvent.click(screen.getByTestId(testId));
+  });
+}
+
+async function type(name: string, value: string) {
+  await act(async () => {
+    fireEvent.change(screen.getByTestId(name), { target: { value } });
+    fireEvent.blur(screen.getByTestId(name));
+  });
+}
+
+async function click(name: string, index = 0) {
+  await act(async () => {
+    fireEvent.click(screen.getAllByRole('button', { name })[index]);
+  });
+}
+
+const next = () => screen.getByRole('button', { name: 'Next' });
+
+async function confirmAndSubmit() {
+  await pick('confirm');
+  await waitFor(() => expect(next()).toBeEnabled());
+  await click('Next');
+}
+
+async function fillPerson(p: number, residence = 'CH') {
+  const prefix = `controllingPersons.${p}`;
+  await type(`${prefix}.firstName`, 'Ada');
+  await type(`${prefix}.lastName`, 'Lovelace');
+  await type(`${prefix}.street`, 'Main Street');
+  await type(`${prefix}.zip`, '8000');
+  await type(`${prefix}.city`, 'Zurich');
+  await pick(`${prefix}.country:CH`);
+  await type(`${prefix}.birthday`, '1980-01-31');
+  await pick(`${prefix}.roles:Ownership`);
+  await pick(`${prefix}.taxResidences.0.country:${residence}`);
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockSetTaxResidenceData.mockResolvedValue({ name: 'TaxResidence', status: 'InReview' });
+});
+
+describe('loading the step', () => {
+  it('shows a spinner until the form info of the step session is there', async () => {
+    const load = deferred<unknown>();
+    mockGetTaxResidenceData.mockReturnValue(load.promise);
+    renderStep();
+
+    expect(screen.getByTestId('loading-spinner')).toBeInTheDocument();
+    expect(mockGetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url');
+
+    await act(async () => load.resolve(PERSONAL));
+    expect(await screen.findByTestId('tax-form')).toBeInTheDocument();
+  });
+
+  it('says the step is not available on 404 (switched off or no open step) and goes back', async () => {
+    mockGetTaxResidenceData.mockRejectedValue({ statusCode: 404, message: 'Not found' });
+    renderStep();
+
+    expect(
+      await screen.findByText('This step is currently not available. Please try again later.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await click('Back');
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  it('says the step is not available without a session and asks nothing', async () => {
+    renderStep({ step: { ...STEP, session: undefined } as KycStepSession });
+
+    expect(
+      await screen.findByText('This step is currently not available. Please try again later.'),
+    ).toBeInTheDocument();
+    expect(mockGetTaxResidenceData).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ statusCode: 500, message: 'Server error' }, 'Server error'],
+    [{ statusCode: 500 }, 'Unknown error'],
+    [undefined, 'Unknown error'],
+  ])('shows another load error %#', async (rejection, message) => {
+    mockGetTaxResidenceData.mockRejectedValue(rejection);
+    renderStep();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  });
+
+  it('drops an answer that arrives after the step is no longer shown', async () => {
+    const load = deferred<unknown>();
+    const failing = deferred<unknown>();
+    mockGetTaxResidenceData.mockReturnValueOnce(load.promise).mockReturnValueOnce(failing.promise);
+
+    const first = renderStep();
+    first.unmount();
+    const second = renderStep();
+    second.unmount();
+
+    await act(async () => {
+      load.resolve(PERSONAL);
+      failing.reject({ statusCode: 404 });
+    });
+    expect(mockGetTaxResidenceData).toHaveBeenCalledTimes(2);
+  });
+
+  it('loads the form info again for a new session of the step', async () => {
+    mockGetTaxResidenceData.mockResolvedValue(PERSONAL);
+    const view = renderStep();
+    await screen.findByTestId('tax-form');
+
+    mockGetTaxResidenceData.mockReturnValue(new Promise(() => undefined));
+    view.rerender(
+      <KycTaxResidence
+        rootRef={{ current: null }}
+        code="CODE"
+        isLoading={false}
+        step={{ ...STEP, session: { url: 'tax-url-2' } } as KycStepSession}
+        onDone={onDone}
+        onBack={onBack}
+      />,
+    );
+
+    expect(await screen.findByTestId('loading-spinner')).toBeInTheDocument();
+    expect(mockGetTaxResidenceData).toHaveBeenLastCalledWith('CODE', 'tax-url-2');
+  });
+});
+
+describe('an individual', () => {
+  it('declares Switzerland only: no TIN, the confirmation required', async () => {
+    await openForm();
+
+    expect(screen.getByText(/DFX must know every country in which you are resident/)).toBeInTheDocument();
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('');
+    expect(screen.queryByTestId('birthday')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('entityType-field')).not.toBeInTheDocument();
+    // the country picker searches by name and code
+    expect(screen.getByTestId('taxResidences.0.country-probes')).toHaveTextContent(
+      'true,true,true,false,true,false,false',
+    );
+
+    await pick('taxResidences.0.country:CH');
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+    expect(next()).toBeDisabled();
+
+    await confirmAndSubmit();
+
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
+      taxResidences: [{ country: { id: 1 } }],
+      confirmed: true,
+    });
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+  });
+
+  it('declares one foreign country with its TIN, checked against the country format', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:DE');
+
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '11 digits');
+    expect(screen.getByText('Format: 11 digits')).toBeInTheDocument();
+
+    await type('taxResidences.0.tin', '123');
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
+      'The TIN does not match the format of Germany: 11 digits',
+    );
+    await pick('confirm');
+    expect(next()).toBeDisabled();
+
+    await type('taxResidences.0.tin', ' 123 456 789 01 ');
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+    await waitFor(() => expect(next()).toBeEnabled());
+    await click('Next');
+
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
+      taxResidences: [{ country: { id: 2 }, tin: '12345678901' }],
+      confirmed: true,
+    });
+  });
+
+  it('declares several countries including Switzerland, each country once', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+
+    await click('Add another country of tax residence');
+    // Switzerland is chosen already and not offered again
+    expect(screen.queryByTestId('taxResidences.1.country:CH')).not.toBeInTheDocument();
+    await pick('taxResidences.1.country:FR');
+    await type('taxResidences.1.tin', 'FR 123');
+
+    await confirmAndSubmit();
+
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
+      taxResidences: [{ country: { id: 1 } }, { country: { id: 3 }, tin: 'FR123' }],
+      confirmed: true,
+    });
+  });
+
+  it('blocks a foreign country without its TIN', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:DE');
+    await type('taxResidences.0.tin', '');
+    await pick('confirm');
+
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent('error:required');
+    expect(next()).toBeDisabled();
+
+    // a submit with Enter sends nothing either
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('tax-form'));
+    });
+    expect(mockSetTaxResidenceData).not.toHaveBeenCalled();
+  });
+
+  it('sends no TIN for a country that takes none, also when one was typed before the country changed', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:DE');
+    await type('taxResidences.0.tin', '12345678901');
+    await pick('taxResidences.0.country:CH');
+
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+    await confirmAndSubmit();
+
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 1 } }]);
+  });
+
+  it('names the format itself where the country has no description, and the maximum length', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:AT');
+
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '');
+    expect(screen.queryByText(/^Format:/)).not.toBeInTheDocument();
+    await type('taxResidences.0.tin', '12');
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
+      'The TIN does not match the format of Austria: \\d{9}',
+    );
+
+    await type('taxResidences.0.tin', '1'.repeat(65));
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
+      'The TIN can have at most 64 characters.',
+    );
+  });
+
+  it('does not refuse a TIN where the country rule cannot be used', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:XX');
+    await type('taxResidences.0.tin', 'anything');
+
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 5 }, tin: 'anything' }]);
+  });
+
+  it('removes a row, checks the rows again that moved up, and offers at most 10 rows', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await click('Add another country of tax residence');
+    await pick('taxResidences.1.country:DE');
+    await type('taxResidences.1.tin', '1');
+    expect(screen.getByTestId('taxResidences.1.tin-error')).toBeInTheDocument();
+
+    // removing the first row moves Germany up; its finding follows it
+    await click('Remove', 0);
+    expect(screen.getByTestId('taxResidences.0.country-value')).toHaveTextContent('DE');
+    await waitFor(() => expect(screen.getByTestId('taxResidences.0.tin-error')).toBeInTheDocument());
+    expect(screen.queryByTestId('taxResidences.1.country-field')).not.toBeInTheDocument();
+
+    // without findings, nothing is checked again
+    await type('taxResidences.0.tin', '12345678901');
+    await click('Add another country of tax residence');
+    await click('Remove', 1);
+    expect(screen.queryByTestId('taxResidences.1.country-field')).not.toBeInTheDocument();
+
+    for (let i = 1; i < 10; i++) await click('Add another country of tax residence');
+    expect(screen.getByTestId('taxResidences.9.country-field')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add another country of tax residence' })).not.toBeInTheDocument();
+  });
+
+  it('asks the date of birth where the account has none and sends it', async () => {
+    await openForm({ accountType: 'Personal', birthdayRequired: true });
+    await pick('taxResidences.0.country:CH');
+    await pick('confirm');
+
+    await type('birthday', '31.01.1980');
+    expect(screen.getByTestId('birthday-error')).toHaveTextContent('error:date_format');
+    expect(next()).toBeDisabled();
+
+    await type('birthday', '');
+    expect(screen.getByTestId('birthday-error')).toHaveTextContent('error:required');
+
+    await type('birthday', '1980-01-31');
+    await waitFor(() => expect(next()).toBeEnabled());
+    await click('Next');
+
+    expect(mockSetTaxResidenceData.mock.calls[0][2]).toEqual({
+      taxResidences: [{ country: { id: 1 } }],
+      birthday: '1980-01-31',
+      confirmed: true,
+    });
+  });
+});
+
+describe('an organization', () => {
+  const ORGANIZATION = { accountType: 'Organization', birthdayRequired: true };
+
+  it('explains each classification and asks the criterion of an active entity', async () => {
+    await openForm(ORGANIZATION);
+
+    expect(screen.getByText(/DFX must know every country in which the organisation is resident/)).toBeInTheDocument();
+    // an organization is never asked for a date of birth
+    expect(screen.queryByTestId('birthday')).not.toBeInTheDocument();
+    expect(screen.getByTestId('entityType:ActiveEntity')).toHaveAttribute(
+      'title',
+      expect.stringContaining('mainly carries on a business'),
+    );
+    expect(screen.getByTestId('entityType:ExcludedPerson')).toHaveAttribute(
+      'title',
+      expect.stringContaining('central bank'),
+    );
+    expect(screen.getByTestId('entityType:PassiveEntity')).toHaveAttribute(
+      'title',
+      expect.stringContaining('controlling persons'),
+    );
+    expect(screen.queryByTestId('entityCriterion-field')).not.toBeInTheDocument();
+
+    await pick('taxResidences.0.country:CH');
+    await pick('entityType:ActiveEntity');
+    expect(screen.getByText(/^An entity that mainly carries on a business/)).toBeInTheDocument();
+    // only the criteria of an active entity
+    expect(screen.getByTestId('entityCriterion:StartUp')).toHaveTextContent('Start-up in its first 24 months');
+    expect(screen.queryByTestId('entityCriterion:CentralBank')).not.toBeInTheDocument();
+    for (const criterion of [
+      'PassiveIncomeBelowHalf',
+      'NonFinancialGroupHolding',
+      'LiquidationOrReorganization',
+      'GroupFinancing',
+      'NonProfit',
+    ]) {
+      expect(screen.getByTestId(`entityCriterion:${criterion}`)).not.toHaveTextContent('undefined');
+    }
+
+    await pick('confirm');
+    expect(next()).toBeDisabled();
+    await pick('entityCriterion:StartUp');
+    await waitFor(() => expect(next()).toBeEnabled());
+    await click('Next');
+
+    expect(mockSetTaxResidenceData.mock.calls[0][2]).toEqual({
+      taxResidences: [{ country: { id: 1 } }],
+      entityType: 'ActiveEntity',
+      entityCriterion: 'StartUp',
+      confirmed: true,
+    });
+  });
+
+  it('asks the criterion of an excluded person and drops one of another classification', async () => {
+    await openForm(ORGANIZATION);
+    await pick('taxResidences.0.country:CH');
+    await pick('entityType:ActiveEntity');
+    await pick('entityCriterion:StartUp');
+
+    await pick('entityType:ExcludedPerson');
+    expect(screen.getByTestId('entityCriterion-value')).toHaveTextContent('');
+    for (const criterion of [
+      'ListedEntity',
+      'ListedEntityRelated',
+      'GovernmentalEntity',
+      'InternationalOrganization',
+      'FinancialInstitution',
+    ]) {
+      expect(screen.getByTestId(`entityCriterion:${criterion}`)).not.toHaveTextContent('undefined');
+    }
+    await pick('entityCriterion:CentralBank');
+    await confirmAndSubmit();
+
+    expect(mockSetTaxResidenceData.mock.calls[0][2]).toMatchObject({
+      entityType: 'ExcludedPerson',
+      entityCriterion: 'CentralBank',
+    });
+  });
+
+  it('declares the controlling persons of a passive entity with their roles and own tax residences', async () => {
+    await openForm(ORGANIZATION);
+    await pick('taxResidences.0.country:CH');
+    await pick('entityType:PassiveEntity');
+
+    expect(screen.queryByTestId('entityCriterion-field')).not.toBeInTheDocument();
+    expect(screen.getByText('Controlling person 1')).toBeInTheDocument();
+    expect(screen.getByTestId('controllingPersons.0.country-probes')).not.toBeEmptyDOMElement();
+    for (const role of [
+      'OtherMeans',
+      'SeniorManagingOfficial',
+      'TrustSettlor',
+      'TrustTrustee',
+      'TrustProtector',
+      'TrustBeneficiary',
+      'TrustOther',
+      'ArrangementSettlor',
+      'ArrangementTrustee',
+      'ArrangementProtector',
+      'ArrangementBeneficiary',
+      'ArrangementOther',
+    ]) {
+      expect(screen.getByTestId(`controllingPersons.0.roles:${role}`)).not.toHaveTextContent('undefined');
+    }
+
+    await fillPerson(0, 'DE');
+    // the person's own residence follows the same TIN rule
+    await type('controllingPersons.0.taxResidences.0.tin', '12345678901');
+    await type('controllingPersons.0.houseNumber', '3a');
+    await pick('controllingPersons.0.roles:SeniorManagingOfficial');
+    expect(screen.getByTestId('controllingPersons.0.roles-value')).toHaveTextContent(
+      'Ownership,SeniorManagingOfficial',
+    );
+
+    await click('Add another controlling person');
+    expect(screen.getByText('Controlling person 2')).toBeInTheDocument();
+    await fillPerson(1);
+
+    await confirmAndSubmit();
+
+    const data = mockSetTaxResidenceData.mock.calls[0][2];
+    expect(data.entityType).toBe('PassiveEntity');
+    expect(data.entityCriterion).toBeUndefined();
+    expect(data.controllingPersons).toEqual([
+      {
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        address: { street: 'Main Street', houseNumber: '3a', zip: '8000', city: 'Zurich', country: { id: 1 } },
+        birthday: '1980-01-31',
+        roles: ['Ownership', 'SeniorManagingOfficial'],
+        taxResidences: [{ country: { id: 2 }, tin: '12345678901' }],
+      },
+      {
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        address: { street: 'Main Street', zip: '8000', city: 'Zurich', country: { id: 1 } },
+        birthday: '1980-01-31',
+        roles: ['Ownership'],
+        taxResidences: [{ country: { id: 1 } }],
+      },
+    ]);
+  });
+
+  it('checks the fields of a controlling person and keeps the persons when the classification changes back', async () => {
+    await openForm(ORGANIZATION);
+    await pick('taxResidences.0.country:CH');
+    await pick('entityType:PassiveEntity');
+
+    await type('controllingPersons.0.firstName', '');
+    expect(screen.getByTestId('controllingPersons.0.firstName-error')).toHaveTextContent('error:required');
+    await type('controllingPersons.0.street', 'Straße ł');
+    expect(screen.getByTestId('controllingPersons.0.street-error')).toHaveTextContent('error:unsupported_characters');
+    await type('controllingPersons.0.birthday', '1980-02-30');
+    expect(screen.getByTestId('controllingPersons.0.birthday-error')).toHaveTextContent('error:date_format');
+    await pick('controllingPersons.0.roles:Ownership');
+    await pick('controllingPersons.0.roles:Ownership');
+    expect(screen.getByTestId('controllingPersons.0.roles-error')).toHaveTextContent('error:required');
+
+    await type('controllingPersons.0.lastName', 'Kept');
+    await pick('entityType:ActiveEntity');
+    expect(screen.queryByText('Controlling person 1')).not.toBeInTheDocument();
+    await pick('entityType:PassiveEntity');
+    expect(screen.getByTestId('controllingPersons.0.lastName')).toHaveValue('Kept');
+  });
+
+  it('removes a controlling person and offers at most 20', async () => {
+    await openForm(ORGANIZATION);
+    await pick('entityType:PassiveEntity');
+    await type('controllingPersons.0.lastName', 'First');
+    await click('Add another controlling person');
+    await type('controllingPersons.1.lastName', 'Second');
+    await type('controllingPersons.1.firstName', '');
+
+    // the persons are the rows with their own Remove; the residence list of each person has one row
+    await click('Remove', 0);
+    expect(screen.getByTestId('controllingPersons.0.lastName')).toHaveValue('Second');
+    expect(screen.queryByText('Controlling person 2')).not.toBeInTheDocument();
+
+    await click('Add another controlling person');
+    await click('Remove', 1);
+    expect(screen.queryByText('Controlling person 2')).not.toBeInTheDocument();
+
+    for (let p = 1; p < 20; p++) await click('Add another controlling person');
+    expect(screen.getByText('Controlling person 20')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add another controlling person' })).not.toBeInTheDocument();
+  });
+});
+
+describe('submission', () => {
+  it('shows each finding of a refused submission with the row it is about', async () => {
+    mockSetTaxResidenceData.mockRejectedValue({
+      statusCode: 400,
+      message: [
+        'taxResidences.0.tin is not given for a tax residence in Switzerland (CH), which issues or requires no TIN',
+        'controllingPersons.1.taxResidences.0.country not found',
+        'controllingPersons.0.address.country not found',
+        'birthday is required',
+      ],
+    });
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await confirmAndSubmit();
+
+    const findings = await screen.findAllByRole('alert');
+    expect(screen.getByText('Please correct the following:')).toBeInTheDocument();
+    expect(findings.map((f) => f.textContent)).toEqual([
+      'Tax residence 1: tin is not given for a tax residence in Switzerland (CH), which issues or requires no TIN',
+      'Controlling person 2, Tax residence 1: country not found',
+      'Controlling person 1: address.country not found',
+      'birthday is required',
+    ]);
+    expect(onDone).not.toHaveBeenCalled();
+    await waitFor(() => expect(next()).toHaveAttribute('data-loading', 'false'));
+  });
+
+  it.each([
+    [{ message: 'Step is not in progress' }, 'Step is not in progress'],
+    [{}, 'Unknown error'],
+  ])('shows a single message or an unknown error %#', async (rejection, text) => {
+    mockSetTaxResidenceData.mockRejectedValue(rejection);
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await confirmAndSubmit();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('shows progress while it sends, also while the screen loads', async () => {
+    const update = deferred<unknown>();
+    mockSetTaxResidenceData.mockReturnValue(update.promise);
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await confirmAndSubmit();
+
+    expect(next()).toHaveAttribute('data-loading', 'true');
+    await act(async () => update.resolve({}));
+    expect(next()).toHaveAttribute('data-loading', 'false');
+  });
+
+  it('shows the loading of the screen on the button', async () => {
+    await openForm(PERSONAL, { isLoading: true });
+    expect(next()).toHaveAttribute('data-loading', 'true');
+  });
+
+  it('offers Cancel where the step can be canceled', async () => {
+    const onCancel = jest.fn();
+    await openForm(PERSONAL, { onCancel });
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-loading', 'false');
+    await click('Cancel');
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('shows the cancellation in progress', async () => {
+    await openForm(PERSONAL, { onCancel: jest.fn(), isCanceling: true });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAttribute('data-loading', 'true');
+  });
+
+  it('offers no Cancel otherwise', async () => {
+    await openForm();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  it('sends nothing without the confirmation, also with Enter', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+
+    expect(next()).toBeDisabled();
+    await act(async () => {
+      fireEvent.submit(screen.getByTestId('tax-form'));
+    });
+    expect(mockSetTaxResidenceData).not.toHaveBeenCalled();
+  });
+
+  it('takes the confirmation back when it is unticked', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await pick('confirm');
+    await waitFor(() => expect(next()).toBeEnabled());
+    await pick('confirm');
+
+    expect(screen.getByTestId('confirm')).toHaveAttribute('data-checked', 'false');
+    expect(next()).toBeDisabled();
+  });
+});

@@ -224,6 +224,7 @@ export default function SellInfoScreen(): JSX.Element {
       case TransactionError.EMAIL_REQUIRED:
         setKycError(sell.error);
         return undefined;
+
       case TransactionError.TAX_RESIDENCE_REQUIRED:
         // switched off, the error is left alone, as before the switch existed
         if (!FeatureFlags.kycTaxResidence) break;

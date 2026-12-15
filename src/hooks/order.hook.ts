@@ -125,10 +125,11 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
-    let cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
-    cryptoAssets ??= isSwap ? (sourceAssets ?? []).concat(targetAssets ?? []) : [];
+    // a swap asks no balances: the source and target assets of a swap were meant to be joined here, but the line that
+    // did it could never run (it only assigned when this list was undefined, which it never is) and was removed
+    const cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
 
-    if (cryptoAssets && selectedAddress?.address) {
+    if (selectedAddress?.address) {
       getBalances(cryptoAssets as Asset[], selectedAddress.address, selectedAddress.chain).then((balances) =>
         setCryptoBalances(balances ?? []),
       );
@@ -172,7 +173,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
 
   const addressItems: Address[] = useMemo(() => {
     const cryptoAssets = (isBuy ? targetAssets ?? [] : sourceAssets ?? []) as Asset[];
-    const blockchains = availableBlockchains?.filter((b) => cryptoAssets?.some((a) => a.blockchain === b));
+    const blockchains = availableBlockchains?.filter((b) => cryptoAssets.some((a) => a.blockchain === b));
 
     return session?.address && blockchains?.length
       ? [
@@ -305,6 +306,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
       case TransactionError.EMAIL_REQUIRED:
         setKycError(order.error);
         return;
+
       case TransactionError.TAX_RESIDENCE_REQUIRED:
         // switched off, the error is left alone, as before the switch existed
         if (!FeatureFlags.kycTaxResidence) break;

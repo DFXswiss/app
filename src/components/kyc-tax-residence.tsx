@@ -10,6 +10,8 @@ import {
   MaxTinLength,
   TaxEntityCriterion,
   TaxEntityType,
+  Utils,
+  Validations,
   useKyc,
 } from '@dfx.swiss/react';
 import {
@@ -27,8 +29,8 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { RefObject, useEffect, useState, type JSX, type ReactNode } from 'react';
-import { useForm, useWatch } from 'react-hook-form';
+import { RefObject, useEffect, useState, type JSX } from 'react';
+import { Control, FieldError, useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { useSettingsContext } from '../contexts/settings.context';
 import {
   TaxResidenceForm,
@@ -71,10 +73,15 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
   const { getTaxResidenceData } = useKyc();
   const { code, step, onBack } = props;
 
-  const [info, setInfo] = useState<KycTaxResidenceInfo>();
+  // the form info with the session URL it belongs to
+  const [info, setInfo] = useState<{ data: KycTaxResidenceInfo; url: string }>();
   const [loadError, setLoadError] = useState<{ unavailable: boolean; message?: string }>();
 
   useEffect(() => {
+    // a new session of the step loads its own form info
+    setInfo(undefined);
+    setLoadError(undefined);
+
     const url = step.session?.url;
     if (!url) {
       setLoadError({ unavailable: true });
@@ -84,7 +91,7 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
     // an answer for a step that is no longer shown is dropped
     let isCurrent = true;
     getTaxResidenceData(code, url)
-      .then((data) => isCurrent && setInfo(data))
+      .then((data) => isCurrent && setInfo({ data, url }))
       .catch((error: ApiError) => {
         if (!isCurrent) return;
         setLoadError(
@@ -121,11 +128,12 @@ export function KycTaxResidence(props: KycTaxResidenceProps): JSX.Element {
 
   if (!info) return <StyledLoadingSpinner size={SpinnerSize.LG} />;
 
-  return <TaxResidenceFormView {...props} info={info} />;
+  return <TaxResidenceFormView {...props} url={info.url} info={info.data} />;
 }
 
-// texts of the classification, the criteria and the roles; the keys are the English texts of the catalogs
-const EntityTypeTexts: Record<TaxEntityType, { label: string; description: string }> = {
+// texts of the classification, the criteria and the roles; the keys are the English texts of the catalogs. Built when
+// the form renders, not when the module loads, so a screen that never shows the step does not need its enums.
+const entityTypeTexts = (): Record<TaxEntityType, { label: string; description: string }> => ({
   [TaxEntityType.ACTIVE_ENTITY]: {
     label: 'Active entity',
     description:
@@ -141,9 +149,9 @@ const EntityTypeTexts: Record<TaxEntityType, { label: string; description: strin
     description:
       'Any other entity, in particular one whose income is mainly passive (such as interest, dividends or rents). Its controlling persons and their tax residences must be declared.',
   },
-};
+});
 
-const CriterionTexts: Record<TaxEntityCriterion, string> = {
+const criterionTexts = (): Record<TaxEntityCriterion, string> => ({
   [TaxEntityCriterion.PASSIVE_INCOME_BELOW_HALF]:
     'Less than 50% of the gross income of the preceding year is passive income, and less than 50% of the assets produce passive income',
   [TaxEntityCriterion.NON_FINANCIAL_GROUP_HOLDING]:
@@ -163,9 +171,9 @@ const CriterionTexts: Record<TaxEntityCriterion, string> = {
   [TaxEntityCriterion.INTERNATIONAL_ORGANIZATION]: 'International organisation',
   [TaxEntityCriterion.CENTRAL_BANK]: 'Central bank',
   [TaxEntityCriterion.FINANCIAL_INSTITUTION]: 'Financial institution',
-};
+});
 
-const RoleTexts: Record<ControllingPersonRole, string> = {
+const roleTexts = (): Record<ControllingPersonRole, string> => ({
   [ControllingPersonRole.OWNERSHIP]: 'Controls the legal person by ownership',
   [ControllingPersonRole.OTHER_MEANS]: 'Controls the legal person by other means',
   [ControllingPersonRole.SENIOR_MANAGING_OFFICIAL]: 'Senior managing official of the legal person',
@@ -179,21 +187,120 @@ const RoleTexts: Record<ControllingPersonRole, string> = {
   [ControllingPersonRole.ARRANGEMENT_PROTECTOR]: 'Protector-equivalent of another legal arrangement',
   [ControllingPersonRole.ARRANGEMENT_BENEFICIARY]: 'Beneficiary-equivalent of another legal arrangement',
   [ControllingPersonRole.ARRANGEMENT_OTHER]: 'Other controlling person of another legal arrangement',
-};
+});
 
 // error keys the shared validation texts know; every other message of a rule below is already translated
 const SharedErrorKeys = ['required', 'date_format', 'unsupported_characters'];
+
+type ResidencePath = 'taxResidences' | `controllingPersons.${number}.taxResidences`;
+
+// The props that tie a field to the form. Every field gets them itself: the Form of the component library does not
+// reach the fields of a mapped list or of a child component.
+type Bind = (name: string) => { name: string; control: Control<TaxResidenceForm>; rules: unknown; error?: FieldError };
+
+function countryFilter(item: Country, search?: string): boolean {
+  return !search || [item.name, item.symbol].some((w) => w.toLowerCase().includes(search.toLowerCase()));
+}
+
+function countryMatch(item: Country, search?: string): boolean {
+  return item.name.toLowerCase() === search?.toLowerCase();
+}
+
+// A list of tax residences (of the account or of a controlling person): 1 to MaxTaxResidences rows, each country once,
+// a TIN exactly where the chosen country takes one.
+function ResidenceList({
+  path,
+  control,
+  bind,
+  rootRef,
+}: {
+  path: ResidencePath;
+  control: Control<TaxResidenceForm>;
+  bind: Bind;
+  rootRef: RefObject<HTMLDivElement | null>;
+}): JSX.Element {
+  const { translate, countries } = useSettingsContext();
+  const { fields, append, remove } = useFieldArray({ control, name: path as 'taxResidences' });
+  const rows = useWatch({ control, name: path as 'taxResidences' });
+
+  return (
+    <StyledVerticalStack gap={4} full>
+      {fields.map((field, i) => {
+        const taken = chosenCountryIds(rows, i);
+        const country = rows[i]?.country;
+
+        return (
+          <StyledVerticalStack key={field.id} gap={2} full>
+            <StyledHorizontalStack gap={2} spanAcross>
+              <p className="text-dfxGray-700 text-sm font-semibold text-start ml-3">
+                {translate('screens/kyc', 'Tax residence {{number}}', { number: i + 1 })}
+              </p>
+              {fields.length > 1 && (
+                <StyledButton
+                  type="button"
+                  width={StyledButtonWidth.MIN}
+                  color={StyledButtonColor.STURDY_WHITE}
+                  label={translate('general/actions', 'Remove')}
+                  onClick={() => remove(i)}
+                />
+              )}
+            </StyledHorizontalStack>
+            <StyledSearchDropdown<Country>
+              {...bind(`${path}.${i}.country`)}
+              rootRef={rootRef}
+              autocomplete="off"
+              label={translate('screens/kyc', 'Country of tax residence')}
+              placeholder={translate('general/actions', 'Select') + '...'}
+              items={countries.filter((c) => !taken.includes(c.id))}
+              labelFunc={(item) => item.name}
+              filterFunc={countryFilter}
+              matchFunc={countryMatch}
+              full
+              smallLabel
+            />
+            {country && isTinRequired(country) && (
+              <StyledVerticalStack gap={1} full>
+                <StyledInput
+                  {...bind(`${path}.${i}.tin`)}
+                  autocomplete="off"
+                  label={translate('screens/kyc', 'Tax identification number (TIN)')}
+                  placeholder={country.tinFormatDescription ?? ''}
+                  full
+                  smallLabel
+                />
+                {country.tinFormatDescription && (
+                  <p className="text-dfxGray-700 text-xs text-start ml-3">
+                    {translate('screens/kyc', 'Format: {{format}}', { format: country.tinFormatDescription })}
+                  </p>
+                )}
+              </StyledVerticalStack>
+            )}
+          </StyledVerticalStack>
+        );
+      })}
+      {fields.length < MaxTaxResidences && (
+        <StyledButton
+          type="button"
+          width={StyledButtonWidth.FULL}
+          color={StyledButtonColor.STURDY_WHITE}
+          label={translate('screens/kyc', 'Add another country of tax residence')}
+          onClick={() => append(emptyResidence(), { shouldFocus: false })}
+        />
+      )}
+    </StyledVerticalStack>
+  );
+}
 
 function TaxResidenceFormView({
   rootRef,
   code,
   isLoading,
-  step,
+  url,
   onDone,
   onCancel,
   isCanceling,
   info,
-}: KycTaxResidenceProps & { info: KycTaxResidenceInfo }): JSX.Element {
+}: KycTaxResidenceProps & { url: string; info: KycTaxResidenceInfo }): JSX.Element {
   const { translate, translateError, countries } = useSettingsContext();
   const { setTaxResidenceData } = useKyc();
 
@@ -206,27 +313,21 @@ function TaxResidenceFormView({
   const [isUpdating, setIsUpdating] = useState(false);
   const [findings, setFindings] = useState<string[]>([]);
 
-  const {
-    control,
-    handleSubmit,
-    setValue,
-    getValues,
-    trigger,
-    formState: { errors },
-  } = useForm<TaxResidenceForm>({ mode: 'onTouched', defaultValues: emptyTaxResidenceForm() });
+  const { control, handleSubmit, setValue, getValues, getFieldState, formState } = useForm<TaxResidenceForm>({
+    mode: 'onTouched',
+    defaultValues: emptyTaxResidenceForm(),
+  });
 
+  const personList = useFieldArray({ control, name: 'controllingPersons' });
   const form = useWatch({ control }) as TaxResidenceForm;
-  const residences = form.taxResidences ?? [];
-  const persons = form.controllingPersons ?? [];
   const entityType = form.entityType;
 
-  // a criterion of another classification is no longer offered; a passive entity starts with one controlling person
+  // a criterion belongs to one classification, so a new classification starts without one; a passive entity starts
+  // with one controlling person
   useEffect(() => {
-    if (form.entityCriterion && !criteriaOf(entityType).includes(form.entityCriterion)) {
-      setValue('entityCriterion', undefined);
-    }
-    if (entityType === TaxEntityType.PASSIVE_ENTITY && !persons.length) {
-      setValue('controllingPersons', [emptyControllingPerson()]);
+    if (form.entityCriterion) setValue('entityCriterion', undefined);
+    if (entityType === TaxEntityType.PASSIVE_ENTITY && !personList.fields.length) {
+      personList.append(emptyControllingPerson(), { shouldFocus: false });
     }
   }, [entityType]);
 
@@ -234,7 +335,8 @@ function TaxResidenceFormView({
     return SharedErrorKeys.includes(message) ? translateError(message) : message;
   }
 
-  function tinMessage(error: TinError, country: Country | undefined): string {
+  // a TIN finding only arises for a country that takes a TIN, and a format finding only for one with a format
+  function tinMessage(error: TinError, country: Country): string {
     switch (error) {
       case TinError.REQUIRED:
         return 'required';
@@ -244,86 +346,77 @@ function TaxResidenceFormView({
 
       case TinError.FORMAT:
         return translate('screens/kyc', 'The TIN does not match the format of {{country}}: {{format}}', {
-          country: country?.name ?? '',
-          format: country?.tinFormatDescription || country?.tinFormat || '',
+          country: country.name,
+          format: country.tinFormatDescription || (country.tinFormat as string),
         });
     }
   }
 
-  // rules of every field the form shows now; the country of a row decides about its TIN
-  function residenceRules(prefix: string, rows: TaxResidenceRow[]): Record<string, unknown> {
-    return Object.fromEntries(
-      rows.flatMap((_, i) => [
-        [`${prefix}.${i}.country`, { required: { value: true, message: 'required' } }],
-        [
-          `${prefix}.${i}.tin`,
-          {
-            validate: (tin: string) => {
-              const country = getValues(`${prefix}.${i}.country` as `taxResidences.${number}.country`);
-              const error = checkTin(country, tin);
-              return error ? tinMessage(error, country) : true;
-            },
-          },
-        ],
-      ]),
-    );
+  // the rules of a list of tax residences: its country decides whether a row takes a TIN and in which format
+  function residenceRules(prefix: string, rows: TaxResidenceRow[]): [string, unknown][] {
+    return rows.flatMap((_, i) => [
+      [`${prefix}.${i}.country`, Validations.Required],
+      [
+        `${prefix}.${i}.tin`,
+        Validations.Custom((tin: string) => {
+          const country = getValues(`${prefix}.${i}.country` as `taxResidences.${number}.country`);
+          const error = checkTin(country, tin);
+          return error ? tinMessage(error, country as Country) : true;
+        }),
+      ],
+    ]);
   }
 
-  const birthdayRule = {
-    required: { value: true, message: 'required' },
-    validate: (value: string) => (isValidBirthday(value) ? true : 'date_format'),
-  };
+  const birthdayRule = [
+    Validations.Required,
+    Validations.Custom((value: string) => (isValidBirthday(value) ? true : 'date_format')),
+  ];
 
-  const rules = {
-    ...residenceRules('taxResidences', residences),
-    birthday: birthdayRule,
-    entityType: { required: { value: true, message: 'required' } },
-    entityCriterion: { required: { value: true, message: 'required' } },
-    ...Object.fromEntries(
-      persons.flatMap((person, p) => [
-        [`controllingPersons.${p}.firstName`, { required: { value: true, message: 'required' } }],
-        [`controllingPersons.${p}.lastName`, { required: { value: true, message: 'required' } }],
+  const rules: Record<string, unknown> = Utils.createRules(
+    Object.fromEntries([
+      ...residenceRules('taxResidences', form.taxResidences),
+      ['birthday', birthdayRule],
+      ['entityType', Validations.Required],
+      ['entityCriterion', Validations.Required],
+      ...form.controllingPersons.flatMap((person, p): [string, unknown][] => [
+        [`controllingPersons.${p}.firstName`, Validations.Required],
+        [`controllingPersons.${p}.lastName`, Validations.Required],
         [`controllingPersons.${p}.street`, RequiredSwissPaymentTextValidation],
         [`controllingPersons.${p}.houseNumber`, SwissPaymentTextValidation],
         [`controllingPersons.${p}.zip`, RequiredSwissPaymentTextValidation],
         [`controllingPersons.${p}.city`, RequiredSwissPaymentTextValidation],
-        [`controllingPersons.${p}.country`, { required: { value: true, message: 'required' } }],
+        [`controllingPersons.${p}.country`, Validations.Required],
         [`controllingPersons.${p}.birthday`, birthdayRule],
         [
           `controllingPersons.${p}.roles`,
-          { validate: (roles?: ControllingPersonRole[]) => (roles?.length ? true : 'required') },
+          Validations.Custom((roles?: ControllingPersonRole[]) => (roles?.length ? true : 'required')),
         ],
-        ...Object.entries(residenceRules(`controllingPersons.${p}.taxResidences`, person.taxResidences ?? [])),
+        ...residenceRules(`controllingPersons.${p}.taxResidences`, person.taxResidences),
       ]),
-    ),
+    ]),
+  );
+
+  const bind: Bind = (name) => {
+    const { error } = getFieldState(name as 'birthday', formState);
+    return {
+      name,
+      control,
+      rules: rules[name],
+      error: error && { ...error, message: formError(error.message as string) },
+    };
   };
-
-  // --- LISTS --- //
-
-  function setResidences(
-    path: 'taxResidences' | `controllingPersons.${number}.taxResidences`,
-    rows: TaxResidenceRow[],
-  ) {
-    setValue(path, rows);
-    // the rows behind a removed one move up: check them again where they were checked before
-    if (Object.keys(errors).length) trigger();
-  }
-
-  function setPersons(rows: TaxResidenceForm['controllingPersons']) {
-    setValue('controllingPersons', rows);
-    if (Object.keys(errors).length) trigger();
-  }
 
   // --- SUBMIT --- //
 
   const isComplete = isTaxResidenceFormComplete(form, context);
 
   function onSubmit(data: TaxResidenceForm) {
-    if (!step.session || !isTaxResidenceFormComplete(data, context)) return;
+    // a submit with Enter while the button is disabled sends nothing
+    if (!isTaxResidenceFormComplete(data, context)) return;
 
     setIsUpdating(true);
     setFindings([]);
-    setTaxResidenceData(code, step.session.url, toTaxResidenceData(data, context))
+    setTaxResidenceData(code, url, toTaxResidenceData(data, context))
       .then(onDone)
       .catch((error: ApiError) => {
         const list = getApiFindings(error);
@@ -344,207 +437,14 @@ function TaxResidenceFormView({
 
   // --- RENDERING --- //
 
-  // the rows of a list of tax residences; a function, not a component, so the form reaches its fields
-  function residenceRows(
-    path: 'taxResidences' | `controllingPersons.${number}.taxResidences`,
-    rows: TaxResidenceRow[],
-  ): ReactNode {
-    return (
-      <StyledVerticalStack gap={4} full>
-        {rows.map((row, i) => {
-          const taken = chosenCountryIds(rows, i);
-          const country = row.country;
-
-          return (
-            <StyledVerticalStack key={i} gap={2} full>
-              <StyledHorizontalStack gap={2} spanAcross>
-                <p className="text-dfxGray-700 text-sm font-semibold text-start ml-3">
-                  {translate('screens/kyc', 'Tax residence {{number}}', { number: i + 1 })}
-                </p>
-                {rows.length > 1 && (
-                  <StyledButton
-                    type="button"
-                    width={StyledButtonWidth.MIN}
-                    color={StyledButtonColor.STURDY_WHITE}
-                    label={translate('general/actions', 'Remove')}
-                    onClick={() =>
-                      setResidences(
-                        path,
-                        rows.filter((_, j) => j !== i),
-                      )
-                    }
-                  />
-                )}
-              </StyledHorizontalStack>
-              <StyledSearchDropdown<Country>
-                rootRef={rootRef}
-                name={`${path}.${i}.country`}
-                autocomplete="off"
-                label={translate('screens/kyc', 'Country of tax residence')}
-                placeholder={translate('general/actions', 'Select') + '...'}
-                items={countries.filter((c) => !taken.includes(c.id))}
-                labelFunc={(item) => item.name}
-                filterFunc={(item, search) =>
-                  !search || [item.name, item.symbol].some((w) => w.toLowerCase().includes(search.toLowerCase()))
-                }
-                matchFunc={(item, search) => item.name.toLowerCase() === search?.toLowerCase()}
-                full
-                smallLabel
-              />
-              {isTinRequired(country) && (
-                <StyledVerticalStack gap={1} full>
-                  <StyledInput
-                    name={`${path}.${i}.tin`}
-                    autocomplete="off"
-                    label={translate('screens/kyc', 'Tax identification number (TIN)')}
-                    placeholder={country?.tinFormatDescription ?? ''}
-                    full
-                    smallLabel
-                  />
-                  {country?.tinFormatDescription && (
-                    <p className="text-dfxGray-700 text-xs text-start ml-3">
-                      {translate('screens/kyc', 'Format: {{format}}', { format: country.tinFormatDescription })}
-                    </p>
-                  )}
-                </StyledVerticalStack>
-              )}
-            </StyledVerticalStack>
-          );
-        })}
-        {rows.length < MaxTaxResidences && (
-          <StyledButton
-            type="button"
-            width={StyledButtonWidth.FULL}
-            color={StyledButtonColor.STURDY_WHITE}
-            label={translate('screens/kyc', 'Add another country of tax residence')}
-            onClick={() => setResidences(path, [...rows, emptyResidence()])}
-          />
-        )}
-      </StyledVerticalStack>
-    );
-  }
-
-  function personRows(): ReactNode {
-    return (
-      <StyledVerticalStack gap={6} full>
-        {persons.map((person, p) => {
-          const prefix = `controllingPersons.${p}` as const;
-
-          return (
-            <StyledVerticalStack key={p} gap={2} full>
-              <StyledHorizontalStack gap={2} spanAcross>
-                <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">
-                  {translate('screens/kyc', 'Controlling person {{number}}', { number: p + 1 })}
-                </p>
-                {persons.length > 1 && (
-                  <StyledButton
-                    type="button"
-                    width={StyledButtonWidth.MIN}
-                    color={StyledButtonColor.STURDY_WHITE}
-                    label={translate('general/actions', 'Remove')}
-                    onClick={() => setPersons(persons.filter((_, j) => j !== p))}
-                  />
-                )}
-              </StyledHorizontalStack>
-              <StyledHorizontalStack gap={2}>
-                <StyledInput
-                  name={`${prefix}.firstName`}
-                  label={translate('screens/kyc', 'First name')}
-                  placeholder={translate('screens/kyc', 'John')}
-                  full
-                  smallLabel
-                />
-                <StyledInput
-                  name={`${prefix}.lastName`}
-                  label={translate('screens/kyc', 'Last name')}
-                  placeholder={translate('screens/kyc', 'Doe')}
-                  full
-                  smallLabel
-                />
-              </StyledHorizontalStack>
-              <StyledHorizontalStack gap={2}>
-                <StyledInput
-                  name={`${prefix}.street`}
-                  label={translate('screens/kyc', 'Street')}
-                  placeholder={translate('screens/kyc', 'Street')}
-                  full
-                  smallLabel
-                />
-                <StyledInput
-                  name={`${prefix}.houseNumber`}
-                  label={translate('screens/kyc', 'House nr.')}
-                  placeholder="xx"
-                  small
-                  smallLabel
-                />
-              </StyledHorizontalStack>
-              <StyledHorizontalStack gap={2}>
-                <StyledInput
-                  name={`${prefix}.zip`}
-                  label={translate('screens/kyc', 'ZIP code')}
-                  placeholder="12345"
-                  small
-                  smallLabel
-                />
-                <StyledInput
-                  name={`${prefix}.city`}
-                  label={translate('screens/kyc', 'City')}
-                  placeholder="Berlin"
-                  full
-                  smallLabel
-                />
-              </StyledHorizontalStack>
-              <StyledSearchDropdown<Country>
-                rootRef={rootRef}
-                name={`${prefix}.country`}
-                autocomplete="off"
-                label={translate('screens/kyc', 'Country')}
-                placeholder={translate('general/actions', 'Select') + '...'}
-                items={countries}
-                labelFunc={(item) => item.name}
-                filterFunc={(item, search) =>
-                  !search || [item.name, item.symbol].some((w) => w.toLowerCase().includes(search.toLowerCase()))
-                }
-                matchFunc={(item, search) => item.name.toLowerCase() === search?.toLowerCase()}
-                full
-                smallLabel
-              />
-              <StyledInput
-                name={`${prefix}.birthday`}
-                label={translate('screens/kyc', 'Birthday')}
-                placeholder={translate('screens/kyc', 'YYYY-MM-DD')}
-                full
-                smallLabel
-              />
-              <StyledDropdownMultiChoice<ControllingPersonRole>
-                rootRef={rootRef}
-                name={`${prefix}.roles`}
-                label={translate('screens/kyc', 'Role')}
-                placeholder={translate('general/actions', 'Select') + '...'}
-                items={Object.values(ControllingPersonRole)}
-                labelFunc={(item) => translate('screens/kyc', RoleTexts[item])}
-                full
-                smallLabel
-              />
-              {residenceRows(`${prefix}.taxResidences`, person.taxResidences ?? [])}
-            </StyledVerticalStack>
-          );
-        })}
-        {persons.length < MaxControllingPersons && (
-          <StyledButton
-            type="button"
-            width={StyledButtonWidth.FULL}
-            color={StyledButtonColor.STURDY_WHITE}
-            label={translate('screens/kyc', 'Add another controlling person')}
-            onClick={() => setPersons([...persons, emptyControllingPerson()])}
-          />
-        )}
-      </StyledVerticalStack>
-    );
-  }
-
   return (
-    <Form control={control} rules={rules} errors={errors} onSubmit={handleSubmit(onSubmit)} translate={formError}>
+    <Form
+      control={control}
+      rules={rules}
+      errors={formState.errors}
+      onSubmit={handleSubmit(onSubmit)}
+      translate={formError}
+    >
       <StyledVerticalStack gap={6} full center>
         <p className="text-dfxGray-700 text-start w-full">
           {translate(
@@ -559,12 +459,12 @@ function TaxResidenceFormView({
           <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">
             {translate('screens/kyc', 'Tax residences')}
           </p>
-          {residenceRows('taxResidences', residences)}
+          <ResidenceList path="taxResidences" control={control} bind={bind} rootRef={rootRef} />
         </StyledVerticalStack>
 
         {context.birthdayRequired && (
           <StyledInput
-            name="birthday"
+            {...bind('birthday')}
             autocomplete="bday"
             label={translate('screens/kyc', 'Birthday')}
             placeholder={translate('screens/kyc', 'YYYY-MM-DD')}
@@ -576,19 +476,19 @@ function TaxResidenceFormView({
         {isOrganization && (
           <StyledVerticalStack gap={2} full>
             <StyledDropdown<TaxEntityType>
+              {...bind('entityType')}
               rootRef={rootRef}
-              name="entityType"
               label={translate('screens/kyc', 'Classification of the organisation')}
               placeholder={translate('general/actions', 'Select') + '...'}
               items={Object.values(TaxEntityType)}
-              labelFunc={(item) => translate('screens/kyc', EntityTypeTexts[item].label)}
-              descriptionFunc={(item) => translate('screens/kyc', EntityTypeTexts[item].description)}
+              labelFunc={(item) => translate('screens/kyc', entityTypeTexts()[item].label)}
+              descriptionFunc={(item) => translate('screens/kyc', entityTypeTexts()[item].description)}
               full
               smallLabel
             />
             {entityType && (
               <p className="text-dfxGray-700 text-sm text-start ml-3">
-                {translate('screens/kyc', EntityTypeTexts[entityType].description)}
+                {translate('screens/kyc', entityTypeTexts()[entityType].description)}
               </p>
             )}
           </StyledVerticalStack>
@@ -596,18 +496,131 @@ function TaxResidenceFormView({
 
         {isOrganization && needsCriterion(entityType) && (
           <StyledDropdown<TaxEntityCriterion>
+            {...bind('entityCriterion')}
             rootRef={rootRef}
-            name="entityCriterion"
             label={translate('screens/kyc', 'Criterion the organisation meets')}
             placeholder={translate('general/actions', 'Select') + '...'}
             items={criteriaOf(entityType)}
-            labelFunc={(item) => translate('screens/kyc', CriterionTexts[item])}
+            labelFunc={(item) => translate('screens/kyc', criterionTexts()[item])}
             full
             smallLabel
           />
         )}
 
-        {isOrganization && entityType === TaxEntityType.PASSIVE_ENTITY && personRows()}
+        {isOrganization && entityType === TaxEntityType.PASSIVE_ENTITY && (
+          <StyledVerticalStack gap={6} full>
+            {personList.fields.map((field, p) => {
+              const prefix = `controllingPersons.${p}` as const;
+
+              return (
+                <StyledVerticalStack key={field.id} gap={2} full>
+                  <StyledHorizontalStack gap={2} spanAcross>
+                    <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">
+                      {translate('screens/kyc', 'Controlling person {{number}}', { number: p + 1 })}
+                    </p>
+                    {personList.fields.length > 1 && (
+                      <StyledButton
+                        type="button"
+                        width={StyledButtonWidth.MIN}
+                        color={StyledButtonColor.STURDY_WHITE}
+                        label={translate('general/actions', 'Remove')}
+                        onClick={() => personList.remove(p)}
+                      />
+                    )}
+                  </StyledHorizontalStack>
+                  <StyledHorizontalStack gap={2}>
+                    <StyledInput
+                      {...bind(`${prefix}.firstName`)}
+                      label={translate('screens/kyc', 'First name')}
+                      placeholder={translate('screens/kyc', 'John')}
+                      full
+                      smallLabel
+                    />
+                    <StyledInput
+                      {...bind(`${prefix}.lastName`)}
+                      label={translate('screens/kyc', 'Last name')}
+                      placeholder={translate('screens/kyc', 'Doe')}
+                      full
+                      smallLabel
+                    />
+                  </StyledHorizontalStack>
+                  <StyledHorizontalStack gap={2}>
+                    <StyledInput
+                      {...bind(`${prefix}.street`)}
+                      label={translate('screens/kyc', 'Street')}
+                      placeholder={translate('screens/kyc', 'Street')}
+                      full
+                      smallLabel
+                    />
+                    <StyledInput
+                      {...bind(`${prefix}.houseNumber`)}
+                      label={translate('screens/kyc', 'House nr.')}
+                      placeholder="xx"
+                      small
+                      smallLabel
+                    />
+                  </StyledHorizontalStack>
+                  <StyledHorizontalStack gap={2}>
+                    <StyledInput
+                      {...bind(`${prefix}.zip`)}
+                      label={translate('screens/kyc', 'ZIP code')}
+                      placeholder="12345"
+                      small
+                      smallLabel
+                    />
+                    <StyledInput
+                      {...bind(`${prefix}.city`)}
+                      label={translate('screens/kyc', 'City')}
+                      placeholder="Berlin"
+                      full
+                      smallLabel
+                    />
+                  </StyledHorizontalStack>
+                  <StyledSearchDropdown<Country>
+                    {...bind(`${prefix}.country`)}
+                    rootRef={rootRef}
+                    autocomplete="off"
+                    label={translate('screens/kyc', 'Country')}
+                    placeholder={translate('general/actions', 'Select') + '...'}
+                    items={countries}
+                    labelFunc={(item) => item.name}
+                    filterFunc={countryFilter}
+                    matchFunc={countryMatch}
+                    full
+                    smallLabel
+                  />
+                  <StyledInput
+                    {...bind(`${prefix}.birthday`)}
+                    label={translate('screens/kyc', 'Birthday')}
+                    placeholder={translate('screens/kyc', 'YYYY-MM-DD')}
+                    full
+                    smallLabel
+                  />
+                  <StyledDropdownMultiChoice<ControllingPersonRole>
+                    {...bind(`${prefix}.roles`)}
+                    rootRef={rootRef}
+                    label={translate('screens/kyc', 'Role')}
+                    placeholder={translate('general/actions', 'Select') + '...'}
+                    items={Object.values(ControllingPersonRole)}
+                    labelFunc={(item) => translate('screens/kyc', roleTexts()[item])}
+                    full
+                    smallLabel
+                  />
+                  <ResidenceList path={`${prefix}.taxResidences`} control={control} bind={bind} rootRef={rootRef} />
+                </StyledVerticalStack>
+              );
+            })}
+            {personList.fields.length < MaxControllingPersons && (
+              <StyledButton
+                type="button"
+                width={StyledButtonWidth.FULL}
+                color={StyledButtonColor.STURDY_WHITE}
+                label={translate('screens/kyc', 'Add another controlling person')}
+                onClick={() => personList.append(emptyControllingPerson(), { shouldFocus: false })}
+              />
+            )}
+          </StyledVerticalStack>
+        )}
 
         <StyledCheckboxRow isChecked={form.confirmed} onChange={(checked) => setValue('confirmed', checked)} centered>
           {translate(

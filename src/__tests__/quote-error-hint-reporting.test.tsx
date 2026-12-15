@@ -23,6 +23,7 @@ jest.mock('@dfx.swiss/react', () => ({
     KYC_REQUIRED: 'KycRequired',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
     KYC_DATA_REQUIRED: 'KycDataRequired',
     KYC_REQUIRED_INSTANT: 'KycRequiredInstant',
     LIMIT_EXCEEDED: 'LimitExceeded',

@@ -560,6 +560,7 @@ export default function SwapScreen(): JSX.Element {
       case TransactionError.EMAIL_REQUIRED:
         setKycError(swap.error);
         return;
+
       case TransactionError.TAX_RESIDENCE_REQUIRED:
         // switched off, the error is left alone, as before the switch existed
         if (!FeatureFlags.kycTaxResidence) break;

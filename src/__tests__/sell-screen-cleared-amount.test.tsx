@@ -107,6 +107,7 @@ jest.mock('@dfx.swiss/react', () => ({
     TRADING_NOT_ALLOWED: 'TradingNotAllowed',
     RECOMMENDATION_REQUIRED: 'RecommendationRequired',
     EMAIL_REQUIRED: 'EmailRequired',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
   TransactionType: { SELL: 'Sell' },
   SellAddressCheckResult: { OK: 'Ok', LIKELY_RETURN: 'LikelyReturn', UNKNOWN: 'Unknown' },
@@ -453,6 +454,7 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
 import SellScreen, { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED } from 'src/screens/sell.screen';
+import { FeatureFlags } from 'src/config/feature-flags';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
 
@@ -1004,6 +1006,25 @@ describe('SellScreen', () => {
       expect(screen.getByTestId('quote-error')).toHaveTextContent(error);
     },
   );
+
+
+  describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
+    const initial = FeatureFlags.kycTaxResidence;
+    afterEach(() => {
+      FeatureFlags.kycTaxResidence = initial;
+    });
+
+    it.each([
+      [true, 1],
+      [false, 0],
+    ])('routes it through QuoteErrorHint only while the switch is on (%s)', async (on, hints) => {
+      FeatureFlags.kycTaxResidence = on;
+      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }));
+      render(<SellScreen />);
+      await flushQuote();
+      expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);
+    });
+  });
 
   it('shows a balance error when the quote exceeds the wallet balance', async () => {
     mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);

@@ -641,6 +641,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       case TransactionError.EMAIL_REQUIRED:
         setKycError(sell.error);
         return;
+
       case TransactionError.TAX_RESIDENCE_REQUIRED:
         // switched off, the error is left alone, as before the switch existed
         if (!FeatureFlags.kycTaxResidence) break;

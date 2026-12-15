@@ -3,6 +3,7 @@ jest.mock('@dfx.swiss/react', () => ({
     KYC_REQUIRED: 'KycRequired',
     IBAN_CURRENCY_MISMATCH: 'IbanCurrencyMismatch',
     PAYMENT_METHOD_NOT_ALLOWED: 'PaymentMethodNotAllowed',
+    TAX_RESIDENCE_REQUIRED: 'TaxResidenceRequired',
   },
 }));
 
@@ -20,6 +21,10 @@ describe('getKycErrorFromMessage', () => {
 
   it('maps KYC required to KYC_REQUIRED', () => {
     expect(getKycErrorFromMessage('KYC required')).toBe(TransactionError.KYC_REQUIRED);
+  });
+
+  it('maps TaxResidenceRequired to TAX_RESIDENCE_REQUIRED', () => {
+    expect(getKycErrorFromMessage('TaxResidenceRequired')).toBe(TransactionError.TAX_RESIDENCE_REQUIRED);
   });
 
   it('returns undefined for undefined message', () => {

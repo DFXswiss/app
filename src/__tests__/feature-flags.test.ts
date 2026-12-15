@@ -203,6 +203,7 @@ describe('exactFeatureFlags', () => {
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
       walletEntryPoints: false,
+      kycTaxResidence: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -245,6 +246,7 @@ describe('checkedFeatureFlags', () => {
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
       walletEntryPoints: true,
+      kycTaxResidence: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -282,6 +284,7 @@ describe('checkedFeatureFlags', () => {
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
       walletEntryPoints: true,
+      kycTaxResidence: true,
     });
     expect(flags).not.toBe(config);
   });

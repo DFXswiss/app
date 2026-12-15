@@ -1,0 +1,392 @@
+// The rules of the tax self-certification (KYC step TaxResidence) that the form applies before it sends.
+
+jest.mock('@dfx.swiss/react', () => {
+  const TaxEntityType = {
+    ACTIVE_ENTITY: 'ActiveEntity',
+    EXCLUDED_PERSON: 'ExcludedPerson',
+    PASSIVE_ENTITY: 'PassiveEntity',
+  };
+  return {
+    MaxTaxResidences: 10,
+    MaxControllingPersons: 20,
+    MaxTinLength: 64,
+    TaxEntityType,
+    TaxEntityCriterion: { START_UP: 'StartUp', CENTRAL_BANK: 'CentralBank' },
+    TaxEntityCriteria: {
+      [TaxEntityType.ACTIVE_ENTITY]: ['StartUp'],
+      [TaxEntityType.EXCLUDED_PERSON]: ['CentralBank'],
+      [TaxEntityType.PASSIVE_ENTITY]: [],
+    },
+    ControllingPersonRole: { OWNERSHIP: 'Ownership' },
+  };
+});
+
+import { Country, TaxEntityCriterion, TaxEntityType } from '@dfx.swiss/react';
+import {
+  ControllingPersonForm,
+  TaxResidenceForm,
+  TinError,
+  checkTin,
+  chosenCountryIds,
+  compileTinFormat,
+  criteriaOf,
+  emptyControllingPerson,
+  emptyResidence,
+  emptyTaxResidenceForm,
+  getApiFindings,
+  isTaxResidenceFormComplete,
+  isTinRequired,
+  isValidBirthday,
+  locateFinding,
+  needsCriterion,
+  normalizeTin,
+  toTaxResidenceData,
+} from '../util/tax-residence';
+
+function country(id: number, symbol: string, tin: Partial<Country> = {}): Country {
+  return {
+    id,
+    symbol,
+    name: symbol,
+    locationAllowed: true,
+    kycAllowed: true,
+    nationalityAllowed: true,
+    bankAllowed: true,
+    cardAllowed: true,
+    cryptoAllowed: true,
+    kycOrganizationAllowed: true,
+    tinRequired: false,
+    tinFormat: null,
+    tinFormatDescription: null,
+    ...tin,
+  } as Country;
+}
+
+// Switzerland takes no TIN (a country setting, not a rule of the app); Germany one of 11 digits; France one without a
+// format; a country with a rule that cannot be used
+const CH = country(1, 'CH');
+const DE = country(2, 'DE', { tinRequired: true, tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
+const FR = country(3, 'FR', { tinRequired: true });
+const XX = country(4, 'XX', { tinRequired: true, tinFormat: '(a+)+' });
+
+const person = (override: Partial<ControllingPersonForm> = {}): ControllingPersonForm => ({
+  firstName: ' Ada ',
+  lastName: ' Lovelace ',
+  street: ' Main Street ',
+  houseNumber: ' 1 ',
+  zip: ' 8000 ',
+  city: ' Zurich ',
+  country: CH,
+  birthday: '1980-02-29',
+  roles: ['Ownership' as never],
+  taxResidences: [{ country: DE, tin: '123 456 789 01' }],
+  ...override,
+});
+
+const individual = (override: Partial<TaxResidenceForm> = {}): TaxResidenceForm => ({
+  ...emptyTaxResidenceForm(),
+  taxResidences: [{ country: CH }],
+  confirmed: true,
+  ...override,
+});
+
+const INDIVIDUAL = { isOrganization: false, birthdayRequired: false };
+const NEEDS_BIRTHDAY = { isOrganization: false, birthdayRequired: true };
+const ORGANIZATION = { isOrganization: true, birthdayRequired: false };
+
+describe('TIN rules', () => {
+  it('normalises a TIN as the API checks it, without whitespace and keeping the case', () => {
+    expect(normalizeTin(' 12 34\t5ab ')).toBe('12345ab');
+    expect(normalizeTin(undefined)).toBe('');
+  });
+
+  it('compiles a country rule as a whole, case-insensitive pattern', () => {
+    const rule = compileTinFormat('[A-Z]{2}\\d{2}') as RegExp;
+    expect(rule.test('ab12')).toBe(true);
+    expect(rule.test('xab12')).toBe(false);
+    expect(compileTinFormat('a|b')?.test('ab')).toBe(false);
+  });
+
+  it.each([
+    ['no rule', null],
+    ['an empty rule', ''],
+    ['a rule longer than the API takes', 'a'.repeat(257)],
+    ['a backreference', '(a)\\1'],
+    ['a lookahead', '(?=a)a'],
+    ['a nested quantifier', '(a+)+'],
+    ['an unbalanced rule', 'a)|(b'],
+    ['an invalid pattern', '['],
+  ])('does not use %s', (_case, format) => {
+    expect(compileTinFormat(format)).toBeUndefined();
+  });
+
+  it('asks a TIN only where the country takes one', () => {
+    expect(isTinRequired(CH)).toBe(false);
+    expect(isTinRequired(undefined)).toBe(false);
+    expect(isTinRequired(DE)).toBe(true);
+  });
+
+  it('checks the TIN of each country by its setting and format', () => {
+    expect(checkTin(CH, 'anything')).toBeUndefined();
+    expect(checkTin(undefined, undefined)).toBeUndefined();
+    expect(checkTin(DE, undefined)).toBe(TinError.REQUIRED);
+    expect(checkTin(DE, '   ')).toBe(TinError.REQUIRED);
+    expect(checkTin(DE, '1'.repeat(65))).toBe(TinError.TOO_LONG);
+    expect(checkTin(DE, '1234567890')).toBe(TinError.FORMAT);
+    expect(checkTin(DE, ' 123 456 789 01 ')).toBeUndefined();
+    expect(checkTin(FR, 'any value')).toBeUndefined();
+    // a rule that cannot be used does not refuse the TIN, as in the API
+    expect(checkTin(XX, 'whatever')).toBeUndefined();
+  });
+});
+
+describe('date of birth', () => {
+  const now = new Date('2026-12-15T12:00:00Z');
+
+  it.each(['1900-01-01', '1980-02-29', ' 2026-12-15 '])('takes %s', (value) => {
+    expect(isValidBirthday(value, now)).toBe(true);
+  });
+
+  it.each([undefined, '', '1980-2-1', '01.02.1980', '1981-02-29', '1980-13-01', '1899-12-31', '2026-12-16'])(
+    'refuses %s',
+    (value) => {
+      expect(isValidBirthday(value, now)).toBe(false);
+    },
+  );
+
+  it('compares with the current date by default', () => {
+    expect(isValidBirthday('1990-05-05')).toBe(true);
+  });
+});
+
+describe('classification', () => {
+  it('offers the criteria of a classification and none for a passive entity', () => {
+    expect(criteriaOf(undefined)).toEqual([]);
+    expect(criteriaOf(TaxEntityType.ACTIVE_ENTITY)).toEqual(['StartUp']);
+    expect(needsCriterion(TaxEntityType.EXCLUDED_PERSON)).toBe(true);
+    expect(needsCriterion(TaxEntityType.PASSIVE_ENTITY)).toBe(false);
+    expect(needsCriterion(undefined)).toBe(false);
+  });
+});
+
+describe('lists', () => {
+  it('starts empty: one row without a country, no controlling person, not confirmed', () => {
+    expect(emptyTaxResidenceForm()).toEqual({
+      taxResidences: [{ country: undefined, tin: '' }],
+      controllingPersons: [],
+      confirmed: false,
+    });
+    expect(emptyResidence()).toEqual({ country: undefined, tin: '' });
+    expect(emptyControllingPerson()).toMatchObject({
+      country: undefined,
+      roles: [],
+      taxResidences: [emptyResidence()],
+    });
+  });
+
+  it('names the countries chosen in the other rows', () => {
+    const rows = [{ country: CH }, {}, { country: DE }];
+    expect(chosenCountryIds(rows)).toEqual([1, 2]);
+    expect(chosenCountryIds(rows, 2)).toEqual([1]);
+    expect(chosenCountryIds(undefined)).toEqual([]);
+  });
+});
+
+describe('completeness', () => {
+  it('needs the confirmation and at least one country', () => {
+    expect(isTaxResidenceFormComplete(individual(), INDIVIDUAL)).toBe(true);
+    expect(isTaxResidenceFormComplete(individual({ confirmed: false }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ taxResidences: [] }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ taxResidences: [{}] }), INDIVIDUAL)).toBe(false);
+  });
+
+  it('takes several countries, each once, with their TINs', () => {
+    expect(
+      isTaxResidenceFormComplete(
+        individual({ taxResidences: [{ country: CH }, { country: DE, tin: '12345678901' }] }),
+        INDIVIDUAL,
+      ),
+    ).toBe(true);
+    expect(
+      isTaxResidenceFormComplete(individual({ taxResidences: [{ country: CH }, { country: DE }] }), INDIVIDUAL),
+    ).toBe(false);
+    expect(
+      isTaxResidenceFormComplete(individual({ taxResidences: [{ country: CH }, { country: CH }] }), INDIVIDUAL),
+    ).toBe(false);
+    const eleven = Array.from({ length: 11 }, (_, i) => ({ country: country(100 + i, `C${i}`) }));
+    expect(isTaxResidenceFormComplete(individual({ taxResidences: eleven }), INDIVIDUAL)).toBe(false);
+  });
+
+  it('needs a valid date of birth only where it is asked', () => {
+    expect(isTaxResidenceFormComplete(individual(), NEEDS_BIRTHDAY)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ birthday: '1980-01-01' }), NEEDS_BIRTHDAY)).toBe(true);
+  });
+
+  it('needs the classification of an organization and the criterion where it has one', () => {
+    expect(isTaxResidenceFormComplete(individual(), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ entityType: TaxEntityType.ACTIVE_ENTITY }), ORGANIZATION)).toBe(
+      false,
+    );
+    expect(
+      isTaxResidenceFormComplete(
+        individual({ entityType: TaxEntityType.ACTIVE_ENTITY, entityCriterion: 'CentralBank' as TaxEntityCriterion }),
+        ORGANIZATION,
+      ),
+    ).toBe(false);
+    expect(
+      isTaxResidenceFormComplete(
+        individual({ entityType: TaxEntityType.EXCLUDED_PERSON, entityCriterion: 'CentralBank' as TaxEntityCriterion }),
+        ORGANIZATION,
+      ),
+    ).toBe(true);
+  });
+
+  it('needs 1 to 20 complete controlling persons of a passive entity', () => {
+    const passive = (controllingPersons: ControllingPersonForm[]) =>
+      individual({ entityType: TaxEntityType.PASSIVE_ENTITY, controllingPersons });
+
+    expect(isTaxResidenceFormComplete(passive([person()]), ORGANIZATION)).toBe(true);
+    expect(isTaxResidenceFormComplete(passive([]), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete({ ...passive([]), controllingPersons: undefined as never }, ORGANIZATION)).toBe(
+      false,
+    );
+    expect(isTaxResidenceFormComplete(passive(Array.from({ length: 21 }, () => person())), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete(passive([person({ houseNumber: undefined })]), ORGANIZATION)).toBe(true);
+
+    for (const missing of [
+      { firstName: ' ' },
+      { lastName: undefined },
+      { street: '' },
+      { zip: '' },
+      { city: '' },
+      { country: undefined },
+      { birthday: '1980-02-30' },
+      { roles: [] },
+      { roles: undefined },
+      { taxResidences: [{ country: DE }] },
+    ]) {
+      expect(isTaxResidenceFormComplete(passive([person(missing)]), ORGANIZATION)).toBe(false);
+    }
+  });
+});
+
+describe('request', () => {
+  it('sends Switzerland without a TIN and the confirmation', () => {
+    expect(
+      toTaxResidenceData(individual({ taxResidences: [{ country: CH, tin: 'typed before' }] }), INDIVIDUAL),
+    ).toEqual({
+      taxResidences: [{ country: { id: 1 } }],
+      confirmed: true,
+    });
+  });
+
+  it('sends the TIN of a foreign country without whitespace, and no TIN where the country takes none', () => {
+    const form = individual({ taxResidences: [{ country: CH }, { country: DE, tin: ' 123 456 789 01 ' }] });
+    expect(toTaxResidenceData(form, INDIVIDUAL).taxResidences).toEqual([
+      { country: { id: 1 } },
+      { country: { id: 2 }, tin: '12345678901' },
+    ]);
+  });
+
+  it('sends the date of birth only when it is asked', () => {
+    expect(toTaxResidenceData(individual({ birthday: ' 1980-01-01 ' }), NEEDS_BIRTHDAY).birthday).toBe('1980-01-01');
+    expect(toTaxResidenceData(individual({ birthday: '1980-01-01' }), INDIVIDUAL).birthday).toBeUndefined();
+    expect(toTaxResidenceData(individual({ birthday: '1980-01-01' }), ORGANIZATION).birthday).toBeUndefined();
+  });
+
+  it('sends the classification of an organization and only the fields it has', () => {
+    const active = individual({
+      entityType: TaxEntityType.ACTIVE_ENTITY,
+      entityCriterion: 'StartUp' as TaxEntityCriterion,
+      controllingPersons: [person()],
+    });
+    expect(toTaxResidenceData(active, ORGANIZATION)).toEqual({
+      taxResidences: [{ country: { id: 1 } }],
+      entityType: 'ActiveEntity',
+      entityCriterion: 'StartUp',
+      confirmed: true,
+    });
+    // an individual sends no classification, even one left in the form
+    expect(toTaxResidenceData(active, INDIVIDUAL)).toEqual({
+      taxResidences: [{ country: { id: 1 } }],
+      confirmed: true,
+    });
+  });
+
+  it('sends the controlling persons of a passive entity, trimmed, without a criterion', () => {
+    const passive = individual({
+      entityType: TaxEntityType.PASSIVE_ENTITY,
+      entityCriterion: 'StartUp' as TaxEntityCriterion,
+      controllingPersons: [person(), person({ houseNumber: ' ', roles: undefined })],
+    });
+    const data = toTaxResidenceData(passive, ORGANIZATION);
+
+    expect(data.entityCriterion).toBeUndefined();
+    expect(data.controllingPersons).toEqual([
+      {
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        address: { street: 'Main Street', houseNumber: '1', zip: '8000', city: 'Zurich', country: { id: 1 } },
+        birthday: '1980-02-29',
+        roles: ['Ownership'],
+        taxResidences: [{ country: { id: 2 }, tin: '12345678901' }],
+      },
+      {
+        firstName: 'Ada',
+        lastName: 'Lovelace',
+        address: { street: 'Main Street', zip: '8000', city: 'Zurich', country: { id: 1 } },
+        birthday: '1980-02-29',
+        roles: [],
+        taxResidences: [{ country: { id: 2 }, tin: '12345678901' }],
+      },
+    ]);
+  });
+
+  it('trims fields the form left undefined to empty texts', () => {
+    const passive = individual({
+      entityType: TaxEntityType.PASSIVE_ENTITY,
+      controllingPersons: [{ country: CH, taxResidences: [{ country: CH }] }],
+    });
+    expect(toTaxResidenceData(passive, ORGANIZATION).controllingPersons?.[0]).toEqual({
+      firstName: '',
+      lastName: '',
+      address: { street: '', zip: '', city: '', country: { id: 1 } },
+      birthday: '',
+      roles: [],
+      taxResidences: [{ country: { id: 1 } }],
+    });
+  });
+});
+
+describe('findings of the API', () => {
+  it('reads the list of findings, or one message', () => {
+    expect(getApiFindings({ message: ['a', ' ', 2, 'b'] })).toEqual(['a', 'b']);
+    expect(getApiFindings({ message: 'one' })).toEqual(['one']);
+    expect(getApiFindings({ message: ' ' })).toEqual([]);
+    expect(getApiFindings({})).toEqual([]);
+    expect(getApiFindings(undefined)).toEqual([]);
+  });
+
+  it('names the row of a finding', () => {
+    expect(locateFinding('taxResidences.1.tin is required for a tax residence in Germany (DE)')).toEqual({
+      person: undefined,
+      residence: 2,
+      text: 'tin is required for a tax residence in Germany (DE)',
+    });
+    expect(locateFinding('controllingPersons.0.taxResidences.2.country not found')).toEqual({
+      person: 1,
+      residence: 3,
+      text: 'country not found',
+    });
+    expect(locateFinding('controllingPersons.3.address.country not found')).toEqual({
+      person: 4,
+      residence: undefined,
+      text: 'address.country not found',
+    });
+    expect(locateFinding(' birthday is required\nsecond line ')).toEqual({
+      person: undefined,
+      residence: undefined,
+      text: 'birthday is required\nsecond line',
+    });
+  });
+});

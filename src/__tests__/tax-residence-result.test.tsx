@@ -1,0 +1,130 @@
+// The submitted tax self-certification as staff see it in the review tab Steuerdomizil.
+
+import { render, screen, within } from '@testing-library/react';
+import { TaxResidenceResult } from 'src/components/compliance/tax-residence-result';
+import { KycStepInfo } from 'src/hooks/compliance.hook';
+
+const step = (result?: unknown, comment?: string): KycStepInfo => ({
+  id: 1,
+  name: 'TaxResidence',
+  status: 'ManualReview',
+  sequenceNumber: 0,
+  result: typeof result === 'string' || result === undefined ? (result as string) : JSON.stringify(result),
+  comment,
+  created: '2026-12-15',
+});
+
+const rowValue = (label: string) => {
+  const cell = screen.getAllByText(label)[0].closest('tr') as HTMLElement;
+  return within(cell).getAllByRole('cell')[1];
+};
+
+describe('TaxResidenceResult', () => {
+  it.each([
+    ['no step', undefined],
+    ['no result', step()],
+    ['a result that is no JSON', step('not json')],
+    ['a result that is no object', step('[1,2]')],
+    ['a JSON null', step('null')],
+  ])('shows nothing for %s', (_case, value) => {
+    const { container } = render(<TaxResidenceResult step={value} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows the states, TINs and date of birth of an individual with the reasons of the review', () => {
+    render(
+      <TaxResidenceResult
+        step={step(
+          {
+            accountType: 'Personal',
+            residenceCountry: { id: 1, symbol: 'CH' },
+            taxResidences: [
+              { country: { id: 1, symbol: 'CH' } },
+              { country: { id: 2, symbol: 'DE' }, tin: '12345678901' },
+            ],
+            birthday: '1980-01-31',
+            confirmed: true,
+            confirmedAt: '2026-12-15T10:00:00.000Z',
+          },
+          'TaxResidenceVerifiedCountryMismatch',
+        )}
+      />,
+    );
+
+    expect(screen.getByText('Selbstauskunft')).toBeInTheDocument();
+    expect(rowValue('Gründe der manuellen Prüfung')).toHaveTextContent('TaxResidenceVerifiedCountryMismatch');
+    expect(rowValue('Kontotyp')).toHaveTextContent('Personal');
+    expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent('CH');
+    expect(rowValue('Geburtsdatum')).toHaveTextContent('1980-01-31');
+    expect(rowValue('Bestätigt')).toHaveTextContent('Ja (2026-12-15T10:00:00.000Z)');
+    const residences = within(rowValue('Steuerdomizile')).getAllByRole('row').slice(1);
+    expect(residences.map((r) => r.textContent)).toEqual(['CHkeine TIN', 'DE12345678901']);
+    expect(screen.queryByText('Klassifikation')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Beherrschende Person/)).not.toBeInTheDocument();
+  });
+
+  it('shows the classification and the controlling persons of an organization', () => {
+    render(
+      <TaxResidenceResult
+        step={step({
+          accountType: 'Organization',
+          taxResidences: [{ country: { id: 7 } }],
+          entityType: 'PassiveEntity',
+          entityCriterion: 'StartUp',
+          controllingPersons: [
+            {
+              firstName: 'Ada',
+              lastName: 'Lovelace',
+              address: {
+                street: 'Main Street',
+                houseNumber: '1',
+                zip: '8000',
+                city: 'Zurich',
+                country: { id: 1, symbol: 'CH' },
+              },
+              birthday: '1980-01-31',
+              roles: ['Ownership', 'SeniorManagingOfficial'],
+              taxResidences: [{ country: { id: 2, symbol: 'DE' }, tin: '12345678901' }],
+            },
+            {},
+          ],
+          confirmed: true,
+        })}
+      />,
+    );
+
+    expect(rowValue('Klassifikation')).toHaveTextContent('PassiveEntity');
+    expect(rowValue('Kriterium')).toHaveTextContent('StartUp');
+    expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent('-');
+    expect(within(rowValue('Steuerdomizile')).getAllByRole('row')[1]).toHaveTextContent('#7');
+    expect(rowValue('Bestätigt')).toHaveTextContent(/^Ja$/);
+
+    const [first, second] = screen.getAllByText(/^Beherrschende Person \d$/).map((h) => h.parentElement as HTMLElement);
+    expect(
+      within(first)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual(
+      expect.arrayContaining([
+        'Ada Lovelace',
+        'Main Street 1, 8000 Zurich, CH',
+        '1980-01-31',
+        'Ownership, SeniorManagingOfficial',
+      ]),
+    );
+    // a person the record holds without data shows dashes
+    expect(
+      within(second)
+        .getAllByRole('cell')
+        .map((c) => c.textContent),
+    ).toEqual(expect.arrayContaining(['Name', '-', 'Adresse', 'Geburtsdatum', 'Rollen', 'Steuerdomizile']));
+  });
+
+  it('shows an unconfirmed record without states', () => {
+    render(<TaxResidenceResult step={step({ confirmed: false })} />);
+
+    expect(rowValue('Kontotyp')).toHaveTextContent('-');
+    expect(rowValue('Steuerdomizile')).toHaveTextContent('-');
+    expect(rowValue('Bestätigt')).toHaveTextContent('Nein');
+  });
+});
