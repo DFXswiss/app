@@ -1674,6 +1674,26 @@ describe('passkey-reload', () => {
         });
       });
 
+      // Remark (2) of Review 1 on 97a6b659: a page whose keep left another tab's entry in the store writes no time of
+      // activity for it, so that entry's idle time is not extended by this page's user.
+      it("writes no time of activity for another tab's entry its keep left in the store", async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        let secretAnswer: (value: unknown) => void = () => undefined;
+        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => mockReloadSecret.mock.calls.length > 0);
+        plant('tab-q');
+        secretAnswer({ secret: SECRET });
+        await settle(() => mockStore.get.mock.calls.length > 2);
+        await settle();
+        expect(stored()?.token).toBe('tab-q');
+        const earlier = String(Date.now() - 60_000);
+        window.localStorage.setItem(RELOAD_ACTIVE, earlier);
+        document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        expect(window.localStorage.getItem(RELOAD_ACTIVE)).toBe(earlier);
+      });
+
       // Remark (a) of Review 2 on dfa12e69: a lock without a token in a page that keeps its own session leaves another
       // tab's marker.
       it("a lock without a token leaves another tab's marker while this page keeps its own session", async () => {
@@ -2665,6 +2685,60 @@ describe('passkey-reload', () => {
       });
     });
 
+    // Review 1 on 97a6b659 (SEC-260 with the switch on): tab A holds the open wallet and stays hidden, so it writes no
+    // activity; this page starts while A holds the Web Lock and follows A's entry to its idle end, where the entry goes
+    // (the idle exception of Invariant A) and no session ends (Invariant B).
+    describe("another tab's entry at its idle end", () => {
+      // A's entry with one second left of its idle time; this page starts while A holds the lock (the start's own store
+      // reads, the sweep of the display copy, are done before the case hooks the next read).
+      async function startBesideIdleTab(): Promise<number> {
+        const end = plant('tab-a-hidden');
+        window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS + 1_000));
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        start();
+        await settle(() => onOpen.walletHeldByATab.mock.calls.length > LOCK_RECHECKS);
+        await settle();
+        expect(stored()?.token).toBe('tab-a-hidden');
+        return end;
+      }
+
+      it('goes at its idle end with its marker and time of activity, and no session ends', async () => {
+        await startBesideIdleTab();
+        await settle(() => stored() === undefined);
+        expect(stored()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        expect(window.localStorage.getItem(RELOAD_ACTIVE)).toBeNull();
+        await settle();
+        expect(delay.pending()).toBe(0);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('stays when activity moved its idle end while the store was read', async () => {
+        const end = await startBesideIdleTab();
+        mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+          window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+          return mockStoreData.get(`${namespace}/${key}`);
+        });
+        await settle(() => false);
+        expect(stored()?.token).toBe('tab-a-hidden');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(end));
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('stays when the marker changed while the store was read', async () => {
+        await startBesideIdleTab();
+        const newer = String(Date.now() + 7_200_000);
+        mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+          window.localStorage.setItem(RELOAD_MARKER, newer);
+          return mockStoreData.get(`${namespace}/${key}`);
+        });
+        await settle(() => false);
+        expect(stored()?.token).toBe('tab-a-hidden');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(newer);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
     // The Web Lock of a document that was just closed may still be reported as held for a moment.
     describe('a lock that lingers at an opening', () => {
       it('is asked for again, and the entry goes once the lock is free', async () => {
@@ -2888,7 +2962,47 @@ describe('passkey-reload', () => {
 
   // SEC-260: a kept entry ends after RELOAD_IDLE_MS while no page holds its wallet open, also when the tab was closed;
   // wallet-api's refusal of the secret ends the session in the app as well.
-  describe('idle limit', () => {
+  // Develop's idle-limit cases run with the switch walletPasskeyOnOpen off and on. With it on, every load is the reload
+  // of the tab that held the entry (its proof names the marker), no tab holds the lock, and a session that is not this
+  // page's own ends after the delay of Invariant B, which a case runs forward (endedNowOrLater).
+  describe.each([false, true])('idle limit (walletPasskeyOnOpen %s)', (switchOn) => {
+    const onOpen = opening as jest.Mocked<typeof opening>;
+    // The delayed ends of Invariant B, captured while the switch is on.
+    let delayed: (() => void)[] = [];
+
+    beforeEach(() => {
+      onOpen.passkeyOnOpen.mockReturnValue(switchOn);
+      onOpen.walletHeldByATab.mockResolvedValue(false);
+      onOpen.reloadedEntry.mockImplementation(() => {
+        const marker = window.localStorage.getItem(RELOAD_MARKER);
+        return switchOn && marker !== null ? Number(marker) : undefined;
+      });
+      delayed = [];
+      if (!switchOn) return;
+      const realSetTimeout = global.setTimeout;
+      jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
+        if (ms !== REPLACED_SESSION_DELAY_MS) return realSetTimeout(handler, ms);
+        delayed.push(handler);
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }) as typeof setTimeout);
+    });
+
+    afterEach(() => {
+      onOpen.passkeyOnOpen.mockReturnValue(false);
+      onOpen.reloadedEntry.mockReset();
+      installReloadPersistence()();
+      installReloadPersistence();
+    });
+
+    // The session of `token` ended: at once, or (switch on, not this page's own) once the delay of Invariant B is over.
+    async function endedNowOrLater(token: string): Promise<void> {
+      const sent = () => mockLogout.mock.calls.some(([each]) => each === token);
+      await settle(() => sent() || delayed.length > 0);
+      delayed.splice(0).forEach((handler) => handler());
+      await settle(sent);
+      expect(mockLogout).toHaveBeenCalledWith(token);
+    }
+
     const active = () => window.localStorage.getItem(RELOAD_ACTIVE);
     // One activity of the user on the page, as the browser dispatches it (the listener captures on the window).
     const act = (name: (typeof ACTIVITY_EVENTS)[number] = 'pointerdown') =>
@@ -2941,7 +3055,7 @@ describe('passkey-reload', () => {
       expect(stored()).toBeUndefined();
       expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
       expect(active()).toBeNull();
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
       expect(mockCredentials).not.toHaveBeenCalled();
       expect(mockReloadSecret).not.toHaveBeenCalled();
     });
@@ -2965,7 +3079,7 @@ describe('passkey-reload', () => {
       window.localStorage.removeItem(RELOAD_ACTIVE);
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
 
       await keepOpenPasskey(prfSession());
       window.localStorage.setItem(RELOAD_ACTIVE, 'garbage');
@@ -2993,8 +3107,7 @@ describe('passkey-reload', () => {
         expect(await restoreOpenPasskey()).toBeUndefined();
         expect(stored()).toBeUndefined();
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
-        await settle(() => mockLogout.mock.calls.length > 0);
-        expect(mockLogout).toHaveBeenCalledWith(session.token);
+        await endedNowOrLater(session.token);
       },
     );
 
@@ -3004,8 +3117,7 @@ describe('passkey-reload', () => {
       mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
-      await settle(() => mockLogout.mock.calls.length > 0);
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
     });
 
     it('writes nothing while a wallet is merely open: no timer keeps the entry active', async () => {
@@ -3093,7 +3205,7 @@ describe('passkey-reload', () => {
       hidden(false);
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
       expect(mockCredentials).not.toHaveBeenCalled();
     });
 
@@ -3123,7 +3235,7 @@ describe('passkey-reload', () => {
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
       expect(active()).toBeNull();
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
     });
 
     it('never revives an idle entry, writes nothing without a kept entry or marker, and replaces a time ahead', async () => {
@@ -3336,8 +3448,7 @@ describe('passkey-reload', () => {
       installReloadPersistence();
       await settle(() => stored() === undefined);
       expect(stored()).toBeUndefined();
-      await settle(() => mockLogout.mock.calls.length > 0);
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
     });
 
     it('runs the removal of a missing marker, as before, when the marker went before the idle end', async () => {
@@ -3350,7 +3461,7 @@ describe('passkey-reload', () => {
       mockLogout.mockClear();
       await settle(() => mockLogout.mock.calls.length > 0);
       // Without a marker the timer waits no longer: the session this page kept is ended, and nothing is waited for.
-      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      await endedNowOrLater(session.token);
     });
 
     it('keeps the entry at the start of the app while the user is active in another tab', async () => {

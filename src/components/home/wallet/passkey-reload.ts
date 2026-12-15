@@ -60,7 +60,10 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   the end it saw) or this page's own, and it reads the marker again after the store: a marker in the future that this
 //   page did not set means another tab keeps an entry now, and the store is left alone. Where it cannot tell (the marker
 //   cannot be read, or the end it saw is no time in the future), it removes an entry it did not identify only while no
-//   tab holds the wallet's Web Lock (mayRemove, removeQueued).
+//   tab holds the wallet's Web Lock (mayRemove, removeQueued). One named exception: an entry that reached its idle end
+//   (SEC-260) is removed by whichever page sees it, also another tab's, identified by the marker its timer read, while
+//   the stored end and the marker read after the store are still that end and the entry is still idle (removeAt); no
+//   session ends there, so B is untouched.
 // - B, whose session: this page's own session (the one it kept or restored, or the entry of its reload that it holds)
 //   may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
 //   entry when that delay is over (endLater): a tab keeps it and holds the wallet, maybe in a payment. That no tab holds
@@ -289,6 +292,9 @@ function noteActivity(): void {
     if (since < 0 || since >= RELOAD_ACTIVE_STEP_MS) sendSignal(open.token, now);
   }
   if (keptToken === undefined || readMarker() === undefined || idle(now)) return;
+  // Switch walletPasskeyOnOpen: only for the entry this page kept or restored (its marker is this page's end); a page whose
+  // keep left another tab's entry in the store writes nothing, so it does not extend that entry's idle time.
+  if (passkeyOnOpen() && readMarker() !== keptEnd) return;
   // Not idle, so a time is written. A time ahead of now is replaced at once.
   const since = now - (readActive() as number);
   if (since >= 0 && since < RELOAD_ACTIVE_STEP_MS) return;
@@ -438,7 +444,10 @@ function removeAt(expiresAt: number, token?: string): void {
       const now = Date.now();
       const due = keptDue(now);
       if (due !== undefined && due > now) removeAt(due);
-      else if (due !== undefined && (readMarker() as number) > now) void dropEntry({ end: readMarker() as number });
+      // The entry reached its idle end while its marker is valid: it goes, identified by the marker read here (the
+      // idle exception of Invariant A, also for another tab's entry), and no session ends.
+      else if (due !== undefined && (readMarker() as number) > now)
+        void dropEntry({ end: readMarker() as number, idle: true });
       else void forgetOpenPasskey();
     },
     // At most RELOAD_MAX_MS: a browser runs a longer delay than about 24.8 days at once, so an end that far ahead (a
@@ -482,12 +491,10 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
       kept = await keepTask(session, true);
     } finally {
       // Invariant C: a keep that left the store alone or failed claims no entry. Its marker goes (while it is still this
-      // page's) and so does its end, so its `pagehide` writes no mark and no reload of this tab opens whatever entry is
-      // stored. Its token stays: the lock of this page's open wallet still ends that session at once.
-      if (!kept && keptToken === session.token) {
-        if (readMarker() === keptEnd) writeMarker(undefined);
-        keptEnd = undefined;
-      }
+      // page's), so its `pagehide` writes no mark, no reload of this tab opens whatever entry is stored, and its activity
+      // writes no time for that entry (every reader of `keptEnd` compares it with the marker). Its token stays: the lock
+      // of this page's open wallet still ends that session at once.
+      if (!kept && keptToken === session.token && readMarker() === keptEnd) writeMarker(undefined);
     }
   });
 }
@@ -613,6 +620,8 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
 interface RemovalTarget {
   token?: string;
   end?: number;
+  // The entry whose marker is `end` reached its idle end (SEC-260, removeAt): the one named exception of Invariant A.
+  idle?: true;
 }
 
 // The entry as a removal reads it; a store that fails throws (the removal is then held for removeAgain).
@@ -660,7 +669,14 @@ async function mayRemove(
   own: string | undefined,
   heldHere: boolean,
 ): Promise<boolean> {
-  if (stored === undefined || anotherTabKeeps()) return false;
+  if (stored === undefined) return false;
+  // The one named exception of Invariant A: an entry that reached its idle end is removed by whichever page sees it
+  // (SEC-260), also another tab's: the stored entry's end and the marker read after the store are still the end the
+  // timer read, and the entry is still idle. No session ends here (dropEntry), so Invariant B is untouched.
+  const reachedIdle = (target: RemovalTarget) =>
+    target.idle === true && target.end === stored.expiresAt && Object.is(readMarker(), target.end) && idle(Date.now());
+  if (targets.some(reachedIdle)) return true;
+  if (anotherTabKeeps()) return false;
   const { token, expiresAt } = stored;
   const named = (target: RemovalTarget) =>
     (target.token !== undefined && target.token === token) || (target.end !== undefined && target.end === expiresAt);
@@ -702,7 +718,9 @@ function removeQueued(
         await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         await deleteDisplay(device.store);
         removed = stored?.token;
-        if (!((readMarker() ?? 0) > Date.now())) {
+        // The marker goes when it names no time any more, or when it is the marker of the idle entry just removed.
+        const idleMarker = named.some((target) => target.idle === true && Object.is(readMarker(), target.end));
+        if (idleMarker || !((readMarker() ?? 0) > Date.now())) {
           writeMarker(undefined);
           writeActive(undefined);
         }

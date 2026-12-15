@@ -2741,7 +2741,12 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   alone. Where the path cannot tell (the marker cannot be read at all, or the end it saw is no time in the future, or
   the entry is no record), it removes an entry it did not identify only while no tab holds the wallet's Web Lock.
   `keepOpenPasskey` reads the store before it writes: an entry it did not read first, or another tab's marker, leaves
-  the store alone, and that session then keeps no entry.
+  the store alone, and that session then keeps no entry. The one named exception: an entry that reached its idle end
+  (SEC-260) is removed by whichever page sees it, also another tab's, as the idle limit demands ("A page that started
+  while another tab holds the entry removes it when it becomes idle"). The page's timer reads the marker at the idle
+  end, and the removal takes the stored entry only while its end and the marker read after the store are still that end
+  and the entry is still idle; activity meanwhile or a new marker leaves it. No session ends there, so Invariant B is
+  untouched. A page whose keep left another tab's entry in the store writes no time of activity for it.
 - Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
   that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
   (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
