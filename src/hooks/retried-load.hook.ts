@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+// A load of the app start from the DFX API (countries, languages, the info banner) that failed is tried again by
+// itself, so an offline start recovers without a manual reload: at once when the browser reports that it is online
+// again, and otherwise after each of these delays, then only on the online event. A load that succeeded runs no more.
+// The answers are never kept on the device: the service worker answers no API request (CONTRIBUTING.md, "Installable
+// app"), and this hook only holds them in memory.
+export const RETRY_DELAYS_MS: readonly number[] = [5_000, 15_000, 30_000, 60_000];
+
+export interface RetriedLoad<T> {
+  // true once a load succeeded; `value` is its answer
+  loaded: boolean;
+  value?: T;
+  // true from the first failure until a load succeeds
+  failed: boolean;
+}
+
+// The browser's online state, followed through its online and offline events.
+function subscribeOnline(listener: () => void): () => void {
+  window.addEventListener('online', listener);
+  window.addEventListener('offline', listener);
+  return () => {
+    window.removeEventListener('online', listener);
+    window.removeEventListener('offline', listener);
+  };
+}
+
+function isOnline(): boolean {
+  return navigator.onLine !== false;
+}
+
+export function useBrowserOnline(): boolean {
+  return useSyncExternalStore(subscribeOnline, isOnline, isOnline);
+}
+
+// Runs `load` once `start` is true (it stays started when `start` turns false again) and repeats it after a failure as
+// described above, until it succeeds or the component unmounts.
+export function useRetriedLoad<T>(load: () => Promise<T>, start = true): RetriedLoad<T> {
+  const [state, setState] = useState<RetriedLoad<T>>({ loaded: false, failed: false });
+  const [started, setStarted] = useState(start);
+  const loadRef = useRef(load);
+  loadRef.current = load;
+
+  if (start && !started) setStarted(true);
+
+  useEffect(() => {
+    if (!started) return;
+
+    let active = true;
+    let done = false;
+    let running = false;
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function run(): void {
+      if (!active || done || running) return;
+      running = true;
+      clearTimeout(timer);
+      timer = undefined;
+
+      let pending: Promise<T>;
+      try {
+        pending = loadRef.current();
+      } catch (error) {
+        pending = Promise.reject(error);
+      }
+
+      pending.then(
+        (value) => {
+          running = false;
+          if (!active) return;
+          done = true;
+          window.removeEventListener('online', run);
+          setState({ loaded: true, value, failed: false });
+        },
+        () => {
+          running = false;
+          if (!active) return;
+          setState((current) => (current.failed ? current : { ...current, failed: true }));
+          const delay = RETRY_DELAYS_MS[attempt];
+          attempt += 1;
+          if (delay !== undefined) timer = setTimeout(run, delay);
+        },
+      );
+    }
+
+    window.addEventListener('online', run);
+    run();
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      window.removeEventListener('online', run);
+    };
+  }, [started]);
+
+  return state;
+}

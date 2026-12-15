@@ -16,11 +16,12 @@
   "walletTradePages": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
-  "walletUltraFee": false,
+  "walletUltraFee": true,
   "walletBtcAmount": true,
-  "walletFiatAmount": false,
+  "walletFiatAmount": true,
   "languageFromAccount": false,
   "walletBitcoinCancel": true,
+  "walletDataCentral": false,
   "walletOfflineView": true,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": true,
@@ -29,6 +30,8 @@
   "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
-  "complianceCustomerBankData": false,
-  "walletEntryPoints": false
+  "complianceCustomerBankData": true,
+  "walletEntryPoints": false,
+  "walletLiveUpdates": true,
+  "walletAssetIcons": false
 }
