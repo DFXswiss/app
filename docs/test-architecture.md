@@ -1175,7 +1175,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **The full-stack buy and sell cases of the passkey wallet plant the account state and a deposit address.** The
   block "Passkey wallet: own buy and sell pages" in `e2e-stack/specs/passkey-wallet.spec.ts` lets the wallet's real
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
-  public endpoint sets them), adds the IBANs through `POST /v1/bankAccount` before a reload, and inserts one unused
+  public endpoint sets them), for the sell cases also a mail address by SQL (`addSellMail`: a sell quote needs every
+  KYC data field, the mail among them, and a passkey wallet signs in by its address without one), adds the IBANs through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
   at the To bank tile and then on the sell page opened directly by a link inside the app, and the first submission of the signed sell payment switches wallet-api off for front-api
@@ -1190,7 +1191,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   submitted again with Try again as exactly one transaction to that deposit. It does not prove the KYC steps that
   reach level 50, a buy payout (the processing chain is off, see Known gaps), that the DFX API books the received
   sell, the deposit pool of a deployed environment, a lost answer after wallet-api took the payment (the cut is
-  before it), or that the kept payment survives a reload (it lives in tab memory only, by design).
+  before it), or that the kept payment survives a reload (it lives in tab memory only, by design). Nor does it
+  prove that a passkey wallet without a mail can sell (the sell quote's `KycDataRequired` and the page's "Enter user
+  data" path), because the case sets the mail by SQL instead of the visitor entering it.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
@@ -1387,7 +1390,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   inside the bounds that no preset has. A green run proves the bounds, the app's refusal at the field of a rate above
   them, and a payment prepared, sent and confirmed at the custom rate (the outbox fee equals the prepared fee and
   the mempool entry pays that rate on its virtual size). It does not prove the bounds from real fee estimates of
-  mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 1 sat/vB, or the loc app, and it proves
+  mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 0.1 sat/vB, or the loc app, and it proves
   wallet-api with the switches of its `dev` environment.
   `e2e-stack/specs/passkey-fiat-values.spec.ts` (switch `walletFiatValues`) runs the same way on the DEV build, because
   wallet-api's `loc` environment keeps `fiatValues` off and has no switch to turn it on; it fails when the value route
@@ -1401,11 +1404,21 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `dev` environment.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (API and public URL of `scripts/build.sh dev`, the test switch set) on `http://localhost:3003` against wallet-api in its `dev` environment
-  (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because
-  wallet-api's `loc` environment keeps `portfolioHistory` and `assetList` off and has no switch to turn them on; its
-  first case checks that both are on. A green run therefore proves the desk of the DEV build, not of the loc app, and
-  it proves wallet-api with the switches of its `dev` environment (every feature switch on, Spark, EVM, LNURL and ENS
-  off), not with the `loc` set. It does not show the
+  (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because it
+  checks the desk against wallet-api with the switch set Develop runs (its `dev` environment). wallet-api's `loc`
+  environment has `portfolioHistory` and `assetList` on as well since DFXswiss/wallet-api#141; what the loc desk shows
+  of the portfolio for a received payment is the receive case of `passkey-wallet.spec.ts`. Its first case checks that
+  both switches are on in `dev`. A green run therefore proves the desk of the DEV build, not of the loc app, and it
+  proves wallet-api with the switches of its `dev` environment (every feature switch on, Spark, EVM, LNURL and ENS
+  off), not with the `loc` set. Its outage case (wallet-link-dev cut, front-api's 503) proves the read-only offline
+  view of the switch `walletOfflineView` with the last synced state and Try again; its refusal case uses up the
+  account's budget of portfolio requests so that wallet-api answers 429 `PortfolioRateLimited`, and proves that the
+  desk then says "Chart not available" and "Assets not available" and draws the values again after a reload a
+  minute later. No full-stack case runs the balance-history fallback any more (`PasskeyBalanceChart` with
+  wallet-api's balance history, the chart of a build with `walletPortfolio` off); only
+  `src/__tests__/passkey-balance-chart.test.tsx`, `src/__tests__/passkey-desk.test.tsx` and the mocked block "the
+  balance chart of a build with the switch walletPortfolio off" of `e2e/passkey-wallet-states.spec.ts` check it,
+  against fixtures, so a green run proves nothing of it against the real wallet-api. It does not show the
   syncing state of a new account (it lasts until the next run of the `portfolio` job, so a screen check would race
   the job), a stale answer (it needs the job or the chain tip to stop for two minutes), or Ethereum and Spark assets
   (their families are off in wallet-api's `dev` environment); a green run proves none of them, and its values come

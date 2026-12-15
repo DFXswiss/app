@@ -32,5 +32,6 @@
   "complianceOrganizationEdit": true,
   "complianceCustomerBankData": true,
   "walletEntryPoints": true,
+  "walletLiveUpdates": true,
   "kycTaxResidence": true
 }

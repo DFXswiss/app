@@ -16,7 +16,7 @@
   "walletTradePages": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
-  "walletUltraFee": false,
+  "walletUltraFee": true,
   "walletBtcAmount": true,
   "walletFiatAmount": false,
   "languageFromAccount": false,
@@ -32,5 +32,6 @@
   "complianceOrganizationEdit": false,
   "complianceCustomerBankData": false,
   "walletEntryPoints": false,
+  "walletLiveUpdates": false,
   "kycTaxResidence": false
 }
