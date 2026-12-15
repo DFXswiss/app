@@ -304,7 +304,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   // An amount above the known balance, from the typed amount (else the quote's), so it never waits for a quote. Quote
   // errors (minimum, maximum, KYC) go first, as before. The balance shows in the page's own amount format.
   const spendAmount = enteredAmount ? Number(enteredAmount) : paymentInfo?.amount;
-  const knownBalance = selectedAsset && balanceOf(selectedAsset);
+  // Only a balance answer that names the asset is a balance: a missing one is no balance of 0.
+  const knownBalance = selectedAsset && findBalance(selectedAsset);
   const balanceError: CustomAmountError | undefined =
     selectedAsset &&
     knownBalance !== undefined &&
@@ -320,14 +321,14 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         }
       : undefined;
   const amountError = customAmountError ?? balanceError;
-  // Where a wallet pays the amount itself (the wallet's page, or /sell with a wallet that sends), an amount above its
+  // Where the app's own wallet pays (the wallet's page, or /sell with the passkey wallet active), an amount above its
   // balance is not sent: the page blocks it with the balance message alone - no payment text, no quote error, no
-  // confirmation. On the deposit-address flow of /sell the customer may pay from any wallet, so there the message stays
-  // a hint next to the deposit address. The check leaves out the network fee, which only wallet-api knows when it
-  // prepares the payment: an amount that fits the balance but not with the fee is refused by wallet-api
-  // (InsufficientFunds, shown as walletError). Declared deviation from "Where the logic lives" (owner's order for
-  // app#2017), until wallet-api answers the amount a payment can send.
-  const walletPays = wallet !== undefined || canSendTransaction();
+  // confirmation. Elsewhere (the deposit-address flow, a connected wallet, an integrator's hand-off) the message stays
+  // a hint, as before. The check leaves out the network fee, which only wallet-api knows when it prepares the payment:
+  // an amount that fits the balance but not with the fee is refused by wallet-api (InsufficientFunds, shown as
+  // walletError). Declared deviation from "Where the logic lives" (owner's order for app#2017), until wallet-api
+  // answers the amount a payment can send.
+  const walletPays = wallet !== undefined || activeWallet === WalletType.PASSKEY;
   const overBalanceBlocked = walletPays && balanceError !== undefined;
   const walletAmountBlocked = overBalanceBlocked || (wallet !== undefined && customAmountError !== undefined);
   // A quote error is not shown while the balance message names the cause.
@@ -335,7 +336,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   // Read by the quote's answers, which arrive after the render that asked: is a quote above the paying wallet's balance?
   const exceedsWalletBalance = useRef<(sell: Sell) => boolean>(() => false);
   exceedsWalletBalance.current = (sell) => {
-    const balance = balanceOf(sell.asset);
+    const balance = findBalance(sell.asset);
     return walletPays && balance !== undefined && sell.amount > balance;
   };
 
@@ -706,12 +707,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   function findBalance(asset: Asset): number | undefined {
     return balances?.find((b) => b.asset.id === asset.id)?.amount;
   }
-
-  // The balance an amount is checked against once the balances are known: an asset they leave out has none.
-  function balanceOf(asset: Asset): number | undefined {
-    return balances ? (findBalance(asset) ?? 0) : undefined;
-  }
-
   function findBalanceString(asset: Asset): string {
     const balance = findBalance(asset);
     return balance != null ? Utils.formatAmountCrypto(balance) : '';

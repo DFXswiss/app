@@ -203,7 +203,13 @@ jest.mock('@dfx.swiss/react-components', () => {
     SpinnerSize: { SM: 'sm', LG: 'lg' },
     // aria-disabled, not disabled: a click still reaches the screen, which must refuse it itself.
     StyledButton: ({ label, onClick, isLoading, color, disabled }: any) => (
-      <button type="button" onClick={onClick} aria-busy={isLoading} aria-disabled={Boolean(disabled)} data-color={color}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-busy={isLoading}
+        aria-disabled={Boolean(disabled)}
+        data-color={color}
+      >
         {label}
       </button>
     ),
@@ -1062,6 +1068,25 @@ describe('SellScreen', () => {
     });
     expect(mockSendTransaction).not.toHaveBeenCalled();
     expect(mockHandOff).not.toHaveBeenCalled();
+  });
+
+  it('keeps the balance a hint on /sell with a connected wallet that is not the passkey wallet', async () => {
+    mockActiveWallet = 'mm';
+    mockCanSendTransaction.mockReturnValue(true);
+    mockSendTransaction.mockResolvedValue('0xtx');
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+    const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+    expect(confirm).toHaveAttribute('aria-disabled', 'false');
+    await act(async () => {
+      confirm.click();
+      await Promise.resolve();
+    });
+    expect(mockSendTransaction).toHaveBeenCalled();
   });
 
   it('navigates to profile when ident data is incomplete', async () => {
@@ -2820,9 +2845,7 @@ describe('SellScreen', () => {
         let failExact: (error: unknown) => void = () => undefined;
         mockGetBalances.mockReturnValue(new Promise((resolve) => (answerBalance = resolve)));
         mockReceiveFor.mockImplementation((req: any) =>
-          req.exactPrice
-            ? new Promise((_resolve, reject) => (failExact = reject))
-            : Promise.resolve(plainQuote(req)),
+          req.exactPrice ? new Promise((_resolve, reject) => (failExact = reject)) : Promise.resolve(plainQuote(req)),
         );
         renderWallet(true);
         await flushQuote();
@@ -2843,6 +2866,20 @@ describe('SellScreen', () => {
         renderWallet();
         await flushQuote();
         await expectBlocked();
+      });
+
+      it('blocks nothing when the balance answer does not name the asset: no balance is no balance of 0', async () => {
+        mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.00034771 }]);
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(plainQuote(req)));
+        renderWallet();
+        await flushQuote();
+        expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+        expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveAttribute(
+          'aria-disabled',
+          'false',
+        );
       });
 
       it('lets the wallet pay again once the amount fits the balance', async () => {
