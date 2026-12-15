@@ -179,8 +179,14 @@ export function PasskeyFlowFrame({
             </button>
           </div>
         ) : null}
-        <div className={GROW[variant]}>{children}</div>
-        <div className={BOTTOM} style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
+        {/* Named for the layout checks of the visual gate (e2e/helpers/passkey-spec.ts), which must not depend on
+            whether the back row comes first. */}
+        <div className={GROW[variant]} data-testid="passkey-flow-content">{children}</div>
+        <div
+          className={BOTTOM}
+          style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}
+          data-testid="passkey-flow-actions"
+        >
           {actions}
         </div>
       </div>
