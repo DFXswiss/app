@@ -945,8 +945,90 @@ describe('createWalletClient', () => {
         { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) },
         credentialBytes('AQID'),
       );
-      // A password session confirms with the same passkey ceremony: no password is asked.
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
+    });
+
+    // CONTRIBUTING.md, "Password wallets are equal to PRF wallets", items 5 and 6: a password session (a passkey without
+    // PRF) confirms with the same passkey ceremony as a PRF session; no password is asked for it while the wallet is open.
+    describe('with a password session', () => {
+      const locked: OpenPasskey = {
+        token: 'wallet-token',
+        accountId: 'account-1',
+        credentialId: 'AQID',
+        bitcoinNetwork: 'regtest',
+      };
+      const ring = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']>;
+      const opened: [string, (client: ReturnType<typeof createWalletClient>) => Promise<OpenPasskey | undefined>][] = [
+        ['opened with its password', (client) => client.unlockWithPassword(locked, 'correct horse battery', false)],
+        ['created with its password', (client) => client.createPasswordWallet(locked, 'correct horse battery', false)],
+        ['opened with the key this device kept', (client) => client.unlockFromDevice(locked)],
+        [
+          'restored with its password wallet',
+          async () => ({ ...locked, keys: ring(), password: mockPasswordWallet as never }),
+        ],
+      ];
+
+      beforeEach(() => {
+        mockPasswordWallet.unlock.mockResolvedValue(ring());
+        mockPasswordWallet.create.mockResolvedValue(ring());
+        mockPasswordWallet.unlockOnDevice.mockResolvedValue(ring());
+        mockPasswordWallet.forgetOnDevice.mockResolvedValue(undefined);
+        mockAuth.syncAddresses.mockResolvedValue([]);
+      });
+
+      it.each(opened)(
+        'confirms every payment of a session %s with the session passkey, without its password',
+        async (_name, openSession) => {
+          mockConfig.mockResolvedValue(configOf(true));
+          mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+          const client = createWalletClient();
+          const passwordSession = (await openSession(client)) as OpenPasskey;
+          expect(passwordSession.password).toBe(mockPasswordWallet);
+          const passwordCalls = [
+            mockPasswordWallet.unlock.mock.calls.length,
+            mockPasswordWallet.create.mock.calls.length,
+            mockPasswordWallet.unlockOnDevice.mock.calls.length,
+          ];
+          const created = mockSendCreated.mock.calls.length;
+          client.bitcoinSend(passwordSession, passwordSession.keys as NonNullable<OpenPasskey['keys']>);
+          client.importSend(passwordSession, { keys: { opened: true } } as never);
+          for (const call of [created, created + 1]) {
+            await expect(gateOf(call)(payment)).resolves.toBe(confirmation);
+          }
+          expect(mockAuth.transactionConfirmation).toHaveBeenCalledTimes(2);
+          expect(mockAuth.transactionConfirmation).toHaveBeenCalledWith(
+            'wallet-token',
+            { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) },
+            credentialBytes('AQID'),
+          );
+          expect([
+            mockPasswordWallet.unlock.mock.calls.length,
+            mockPasswordWallet.create.mock.calls.length,
+            mockPasswordWallet.unlockOnDevice.mock.calls.length,
+          ]).toEqual(passwordCalls);
+        },
+      );
+
+      it.each(opened)('changes nothing for a session %s while the feature is off', async (_name, openSession) => {
+        mockConfig.mockResolvedValue(configOf(false));
+        const client = createWalletClient();
+        const passwordSession = (await openSession(client)) as OpenPasskey;
+        const created = mockSendCreated.mock.calls.length;
+        client.bitcoinSend(passwordSession, passwordSession.keys as NonNullable<OpenPasskey['keys']>);
+        await expect(gateOf(created)(payment)).resolves.toBeUndefined();
+        expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      });
+
+      it('refuses a password session without its passkey like a PRF session, while the feature is on', async () => {
+        mockConfig.mockResolvedValue(configOf(true));
+        const client = createWalletClient();
+        client.bitcoinSend(
+          { ...locked, credentialId: undefined, keys: ring(), password: mockPasswordWallet as never },
+          keys,
+        );
+        await expect(gateOf(0)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+        expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      });
     });
 
     it('signs nothing while the config cannot be loaded, and loads it again for the next payment', async () => {
