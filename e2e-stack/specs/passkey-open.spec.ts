@@ -15,6 +15,10 @@
  * the next sign-in on the page, which the cases check in wallet-api's `wallet_session` rows. A page closed before either
  * leaves the session until it ends on wallet-api (CONTRIBUTING.md, "Passkey on every opening").
  *
+ * A reload whose restore still waits for wallet-api's token check (held by the page's route) when the visitor leaves for
+ * another site and comes back with Back shows the sign-in only, whether the page came back from the back/forward cache
+ * or was loaded again; the entry is gone and its session ended.
+ *
  * A tab that held the wallet and is closed while a new tab shows "Your wallet is open in another tab." leaves its entry
  * and its live session; Use here in the new tab is a passkey sign-in, whose session replaces that entry and ends the
  * closed tab's session, so exactly one session stays live.
@@ -657,6 +661,40 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         'before Back',
       );
       await expectAsksForPasskey(page, accountId, signIns);
+      await signInWithPasskey(page, kind, signIns);
+    });
+
+    // The restore of a reload waits for wallet-api's token check (held here by the page's route until the visitor came
+    // back). The visitor leaves for another site meanwhile and comes back with Back: whether the browser kept the page
+    // in its cache (the restore then goes on in it) or loads it again, only the sign-in shows, never the wallet or the
+    // offline view, and the entry and its session are gone. Chromium may keep no page with a request still out; the case
+    // records which way the page came back.
+    test('a reload whose restore still waits for wallet-api asks for the passkey after Back', async ({ page }) => {
+      test.setTimeout(240_000);
+      await page.addInitScript(() => {
+        window.addEventListener('pageshow', (event) => {
+          (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache = event.persisted;
+        });
+      });
+      const { accountId } = await openNewWallet(page, kind, 'E2E open restore bfcache');
+      const hold: { release?: () => Promise<void> } = {};
+      await page.route('**/v1/wallet/credentials', async (route) => {
+        if (hold.release !== undefined) return route.continue();
+        hold.release = () => route.continue().catch(() => undefined);
+      });
+      await page.reload({ waitUntil: 'commit' });
+      await expect.poll(() => hold.release !== undefined, { timeout: 30_000 }).toBe(true);
+      const signIns = countPasskeySignIns(page);
+      await page.goto('https://example.org/');
+      await page.goBack({ waitUntil: 'commit' });
+      // wallet-api answers the token check only now.
+      await hold.release?.();
+      await expectAsksForPasskey(page, accountId, signIns);
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      await expect(page.getByText(/^Last synchronized on .+/)).toHaveCount(0);
+      const fromCache = await page.evaluate(() => (window as unknown as { __e2eFromCache?: boolean }).__e2eFromCache);
+      test.info().annotations.push({ type: 'back/forward cache', description: String(fromCache ?? false) });
+      await page.unroute('**/v1/wallet/credentials');
       await signInWithPasskey(page, kind, signIns);
     });
   });

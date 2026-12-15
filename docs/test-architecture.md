@@ -2753,6 +2753,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/passkey-open.spec.ts` uses the full Chromium build with the back/forward cache allowed for its
   cache case.** Playwright starts Chromium with `--disable-back-forward-cache`; that case runs `channel: 'chromium'`
   without it and fails unless the page really came back from the cache. The other Back case loads the page again.
+  The case of a reload whose restore still waits for wallet-api holds the token check with the page's route while the
+  visitor leaves and comes back; Chromium may keep no page in its cache while a request is still out, so that case
+  does not require the cache and records which way the page came back. The restore in a cached page at each of its
+  waiting steps (token check, reload secret, the password part) is covered by the unit tests of `passkey-reload.ts`
+  and `connect-passkey.tsx`.
 - **`e2e-stack/specs/passkey-open.spec.ts` takes wallet-api away in two ways only.** The opening while wallet-api cannot
   be reached runs with front-api answering 503 and with Playwright's `setOffline` after the app-shell worker kept the
   wallet's files (a reload of the open tab under the worker). Three cases are covered only by the unit tests of
