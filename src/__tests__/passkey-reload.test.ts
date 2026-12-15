@@ -1673,6 +1673,21 @@ describe('passkey-reload', () => {
           expectNothingLeft();
         });
 
+        // A removal of another session (no marker cleared at once) that finds no entry: a marker that names no kept entry
+        // (a past one, or the reload proof's) goes with the time.
+        it.each([
+          ['a past marker', () => Date.now() - 60_000, false],
+          ["the reload proof's marker", () => Date.now() + 3_600_000, true],
+        ])('a removal of a session whose entry is gone, with %s', async (_form, end, proof) => {
+          const at = end();
+          window.localStorage.setItem(RELOAD_MARKER, String(at));
+          window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+          if (proof) onOpen.reloadedEntry.mockReturnValue(at);
+          await forgetOpenPasskey('gone-session');
+          await settle();
+          expectNothingLeft();
+        });
+
         // Each path that clears the marker before its queued removal, while the device part fails: the marker and the
         // time go at once (the entry stays for the retry), and once online nothing is left.
         it.each([
@@ -1780,6 +1795,19 @@ describe('passkey-reload', () => {
           expect(afterRemoval).not.toContain(null);
           expect(stored()?.token).toBe(session.token);
           expect(marker()).toBe(String(stored()?.expiresAt));
+        });
+
+        // The switch off behaves as develop: a lock clears the marker at once and leaves the time to its queued removal,
+        // which here fails, so the time stays as it does on develop.
+        it('with the switch off, a lock whose device part fails clears the marker and leaves the time as before', async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          await keepOpenPasskey(prfSession());
+          mockDeviceFails = true;
+          await forgetOpenPasskey().catch(() => undefined);
+          await settle();
+          mockDeviceFails = false;
+          expect(marker()).toBeNull();
+          expect(active()).not.toBeNull();
         });
 
         // The switch off behaves as develop: a failed write leaves the marker and the time of the sign-in.
