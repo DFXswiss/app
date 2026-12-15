@@ -556,16 +556,20 @@ test.describe('Page for a further YubiKey', () => {
   const START = 'Weiteren YubiKey hinzufügen';
   const ADD = 'Diesen YubiKey hinzufügen';
 
+  // The card's own heading (h2): in the start state the page title of the layout (h1) has the same text, so a heading
+  // matched by name alone resolves to both once the layout has set its title.
+  const cardHeading = (page: Page, name: string) => page.getByRole('heading', { level: 2, name });
+
   async function openAdd(page: Page, scenario: Scenario, heading: string, token = pendingToken()): Promise<void> {
     await installSyntheticApi(page, scenario);
     await page.goto(`/hardware-key/add?session=${token}`);
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(cardHeading(page, heading)).toBeVisible();
   }
 
   async function addAndExpect(page: Page, scenario: Scenario, heading: string): Promise<void> {
     await openAdd(page, scenario, START);
     await page.getByRole('button', { name: ADD }).click();
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(cardHeading(page, heading)).toBeVisible();
   }
 
   test('01 with the DFX YubiKey app: the click adds the plugged-in YubiKey', async ({ page }) => {
