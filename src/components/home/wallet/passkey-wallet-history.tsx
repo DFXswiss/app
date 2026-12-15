@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
 export interface PasskeyTx {
@@ -19,6 +20,8 @@ export interface PasskeyTx {
   pendingLabel?: string;
   // Text under a row that ended without success (a failed or returned DFX transaction), in red; not for a pending row.
   statusLabel?: string;
+  // A transaction of the wallet itself on the blockchain; marked with the chain icon (switch walletOnchainIcon).
+  onchain?: boolean;
 }
 export interface PasskeyHistory {
   items: PasskeyTx[];
@@ -125,6 +128,7 @@ export default function PasskeyWalletHistory({
                 <span className="block min-w-0">
                   <span className="block break-words text-base font-semibold leading-normal [hyphens:auto]">
                     {tx.title}
+                    {tx.onchain && <PasskeyOnchainIcon className="ml-1" />}
                   </span>
                   <span className="block text-sm leading-[1.43] text-dfxGray-800">
                     {tx.date}

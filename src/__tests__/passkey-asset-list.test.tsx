@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyAssetList from '../components/home/wallet/passkey-asset-list';
 import type { AssetRow, FiatHoldingRow } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
+import { FeatureFlags } from '../config/feature-flags';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -221,6 +222,56 @@ describe('PasskeyAssetList', () => {
       expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
       expect(within(bitcoin).getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
       expect(within(bitcoin).queryByTestId('passkey-asset-address')).not.toBeInTheDocument();
+    });
+
+    describe('chain icon of an on-chain address', () => {
+      const original = FeatureFlags.walletOnchainIcon;
+      afterEach(() => {
+        FeatureFlags.walletOnchainIcon = original;
+      });
+      const sparkRow: AssetRow = {
+        asset: { ...BTC, id: 'Spark:BTC', network: 'Spark', family: 'spark' },
+        network: { id: 'Spark', name: 'Spark', family: 'spark', testnet: false },
+        holding: { assetId: 'Spark:BTC', source: 'chain', balance: '0', value: 0, state: 'synced', testValue: false },
+      };
+      const withAddresses = {
+        offers: () => true,
+        read: (family: string) =>
+          family === 'evm'
+            ? { label: 'Ethereum & EVM', error: 'The address could not be derived.' }
+            : {
+                label: family === 'spark' ? 'Lightning (Spark)' : 'Bitcoin Mainnet',
+                address: `${family}address0000000000`,
+              },
+        onCopy: jest.fn(),
+      };
+
+      function expand(index: number): HTMLElement {
+        const row = within(list()).getAllByTestId('passkey-asset-row')[index];
+        fireEvent.click(within(row).getByRole('button'));
+        return within(row).getByTestId('passkey-asset-address');
+      }
+
+      it('marks the address of an on-chain family beside its network while walletOnchainIcon is on', () => {
+        FeatureFlags.walletOnchainIcon = true;
+        render(<PasskeyAssetList rows={[rows[0], etherRow, sparkRow]} currency="EUR" addresses={withAddresses} />);
+        const bitcoin = expand(0);
+        const icon = within(bitcoin).getByRole('img', { name: 'On-chain' });
+        expect(icon).toHaveAttribute('title', 'On-chain');
+        expect(icon.previousElementSibling).toHaveTextContent('Bitcoin Mainnet');
+        // An address that cannot be shown gets no mark, nor does the Spark address, which is not on-chain.
+        expect(within(expand(1)).queryByRole('img', { name: 'On-chain' })).toBeNull();
+        const spark = expand(2);
+        expect(spark).toHaveTextContent('Lightning (Spark)');
+        expect(within(spark).queryByRole('img', { name: 'On-chain' })).toBeNull();
+      });
+
+      it('marks no address while walletOnchainIcon is off', () => {
+        FeatureFlags.walletOnchainIcon = false;
+        render(<PasskeyAssetList rows={[rows[0]]} currency="EUR" addresses={withAddresses} />);
+        expect(expand(0)).toHaveTextContent('Bitcoin Mainnet');
+        expect(screen.queryByRole('img', { name: 'On-chain' })).toBeNull();
+      });
     });
 
     it('does not expand a row of a family the wallet does not offer', () => {
