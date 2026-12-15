@@ -28,6 +28,7 @@ import {
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSettingsGroup,
   openWallet,
   registerWallet,
   reloadUntilShown,
@@ -137,6 +138,7 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await setWalletApiReachable(false);
     // The visitor asks for the data while wallet-api cannot be reached: the load fails with front-api's 503.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     const failed = page.waitForResponse(
       (response) => new URL(response.url()).pathname.startsWith('/v1/wallet/') && response.status() === 503,
     );

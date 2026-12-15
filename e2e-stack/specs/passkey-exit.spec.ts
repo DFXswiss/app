@@ -35,6 +35,7 @@ import {
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSettingsGroup,
   openWallet,
   registerPasswordWallet,
   registerWallet,
@@ -55,10 +56,13 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 const SHEET = 'Open your wallet outside DFX';
 const GUIDE = 'https://docs.dfx.swiss/en/wallet-exit.html';
 
-/** Settings › Advanced › Open your wallet outside DFX; returns the sheet. */
+/**
+ * Settings › Export › Open your wallet outside DFX; returns the sheet. Export starts closed on every opening of the
+ * sheet, whatever the position of the switch `walletSettingsGroups` (openSettingsGroup opens it).
+ */
 async function openExitSheet(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Advanced' }).click();
+  await openSettingsGroup(page, 'Export');
   await page.getByRole('button', { name: new RegExp(SHEET) }).click();
   const sheet = page.getByRole('dialog', { name: SHEET });
   await expect(sheet).toBeVisible();
@@ -66,14 +70,14 @@ async function openExitSheet(page: Page): Promise<Locator> {
 }
 
 /**
- * The switch `walletExit` off: the settings have no row "Open your wallet outside DFX", and the group "Advanced", its
- * only place, is not shown either (CONTRIBUTING.md, "The DFX feature configuration model").
+ * The switch `walletExit` off: the group Export, the place of the row "Open your wallet outside DFX", shows its other
+ * entries (Export recovery phrase) but not that row (CONTRIBUTING.md, "The DFX feature configuration model").
  */
 async function expectNoExit(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
-  await expect(page.getByRole('button', { name: 'Reload data' })).toBeVisible({ timeout: 30_000 });
+  await openSettingsGroup(page, 'Export');
+  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: new RegExp(SHEET) })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expectDesk(page);

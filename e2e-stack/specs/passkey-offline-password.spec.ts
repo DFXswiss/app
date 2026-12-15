@@ -31,7 +31,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, registerPasswordWallet } from './fixtures/passkey-wallet';
+import { expectDesk, installPrfAuthenticator, openSettingsGroup, registerPasswordWallet } from './fixtures/passkey-wallet';
 import { expectNoOfflineView, expectNoPasswordWallet, followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -61,9 +61,10 @@ async function passwordWallet(page: Page, name: string, keepUnlocked: boolean): 
   return true;
 }
 
-/** Settings › Reload data, and waits until the desk loaded from wallet-api again. */
+/** Settings › Help › Reload data, and waits until the desk loaded from wallet-api again. */
 async function reloadData(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Reload data' }).click();
   await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('Escape');

@@ -23,12 +23,12 @@
  *   DFX API, deletes the key, and a new wallet signs in to DFX on its own no more (without the pending invite, the app
  *   removes a stored key at the start without asking);
  * - PW-IN-008: an invitation link, then a launch of the app with `?address=&signature=` of an existing account that has
- *   a referrer of its own, which keeps it. Without the pending invite, the launch's sign-in sends the invite as `wallet`
- *   and the invitation outlives the launch: the passkey wallet created after it signs in with it and becomes the
- *   referrer's invitation. With the pending invite, the key outlives the launch's reset of the session storage and the
- *   launch's sign-in carries it; the DFX API redeems a pending invite with every sign-in that carries its key
- *   (auth.service.ts of the DFX API, also when the account keeps its own referrer), so the passkey wallet created after
- *   the launch signs in to DFX on its own no more.
+ *   a referrer of its own, which keeps it. No session was open before, so the invitation outlives the launch's reset of
+ *   the session storage, and the launch's sign-in carries it: the invite as `wallet` without the pending invite, its key
+ *   with it (the DFX API redeems a pending invite with every sign-in that carries its key, auth.service.ts of the DFX
+ *   API, also when the account keeps its own referrer). That sign-in ends the invitation on the device (SEC-275: an
+ *   invitation is used once and ends with every change of the DFX session): no key and no stored invite are left, and
+ *   the passkey wallet created after the launch signs in to DFX on its own no more.
  *
  * Not covered here: PW-IN-007, the invitation of a password wallet (a passkey without PRF). A password wallet needs
  * wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration), so such a case runs on the DEV
@@ -61,7 +61,7 @@ import {
   storedInviteKey,
 } from './fixtures/invitation';
 import { required } from './fixtures/index';
-import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
 import { followAppSwitch } from './fixtures/switch-positions';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
@@ -133,6 +133,7 @@ async function deliveredInvites(page: Page): Promise<unknown> {
  */
 async function settleDesk(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Reload data' }).click();
   await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press('Escape');
@@ -220,8 +221,9 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
         walletName,
       );
     } else {
-      // The device records that the wallet's own sign-in carried the invite.
+      // The device records that the wallet's own sign-in carried the invite, and that sign-in ended it (SEC-275).
       await expect.poll(() => deliveredInvites(page)).toEqual([walletName]);
+      await expect.poll(() => storedInvite(page)).toBeUndefined();
       expect(inviteRequests).toEqual([]);
     }
     await expectWalletInvitation(await accountOf(signIns[0].address), referrer.userDataId);
@@ -296,12 +298,12 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     if (mode !== 'pending') expect(inviteRequests).toEqual([]);
   });
 
-  test('a launch after the link: the launched account keeps its referrer, and the invitation reaches the later passkey wallet only without the pending invite', async ({
+  test('a launch after the link carries the invitation and ends it; the launched account keeps its referrer and the later passkey wallet signs in on its own no more', async ({
     page,
   }) => {
     test.setTimeout(240_000);
     const mode = invitationMode();
-    const { referrer, walletName } = await createInvitationWallet('passkey-launch-invite-referrer');
+    const { walletName } = await createInvitationWallet('passkey-launch-invite-referrer');
     await installPrfAuthenticator(page);
     const inviteRequests = recordInviteRequests(page);
     const signIns = recordSignIns(page);
@@ -357,31 +359,24 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
       ).usedRef,
     ).toBe(otherRef);
     if (key !== undefined) {
-      // The DFX API redeemed the pending invite with the launch's sign-in, and the device deleted the key.
+      // The DFX API redeemed the pending invite with the launch's sign-in.
       expect(await inviteStatus(key)).toBe('Redeemed');
-      await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
     }
-    if (mode === 'device') {
-      // The invite outlived the launch, and no wallet sign-in carried it yet.
-      expect(await storedInvite(page)).toBe(walletName);
-      expect(await deliveredInvites(page)).toBeNull();
-    }
+    // SEC-275: the sign-in that carried the invitation ended it on the device, in every position: no key and no stored
+    // invite are left. The launch's sign-in is no sign-in of the passkey wallet, so nothing is recorded as delivered.
+    await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
+    await expect.poll(() => storedInvite(page), { timeout: 30_000 }).toBeUndefined();
+    expect(await deliveredInvites(page)).toBeNull();
 
+    // No invitation is left for the passkey wallet created after the launch: it signs in to DFX on its own no more.
     await openWallet(page, '/wallet');
     await registerWallet(page, 'E2E invite after launch wallet');
-    if (mode !== 'device') {
-      // No invitation is left for the passkey wallet: it signs in to DFX on its own no more.
-      await settleDesk(page);
-      expect(signIns).toHaveLength(1);
-      if (mode === 'off') expect(inviteRequests).toEqual([]);
-      return;
-    }
-    // The passkey wallet created after the launch signs in with the invitation and becomes the referrer's invitation.
-    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(2);
-    expect(signIns[1].wallet).toBe(walletName);
-    expect(signIns[1].inviteKey).toBeUndefined();
-    await expectWalletInvitation(await accountOf(signIns[1].address), referrer.userDataId);
-    expect(inviteRequests).toEqual([]);
+    await settleDesk(page);
+    expect(signIns).toHaveLength(1);
+    expect(await storedInvite(page)).toBeUndefined();
+    expect(await storedInviteKey(page)).toBeNull();
+    // Without the pending invite no request went to its routes; with it, only the registration of the link.
+    expect(inviteRequests.map(({ method }) => method)).toEqual(mode === 'pending' ? ['POST'] : []);
   });
 });
 
