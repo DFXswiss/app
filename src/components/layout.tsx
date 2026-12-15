@@ -9,6 +9,7 @@ import { Routes } from '../App';
 import { FeatureTree } from '../config/feature-tree';
 import { isWalletArea } from './home/wallet/passkey-wallet-routes';
 import { useAppParams } from '../hooks/app-params.hook';
+import { useTrackAppHistory } from '../hooks/back-navigation.hook';
 import { useNavigation } from '../hooks/navigation.hook';
 import { useTradeNavigation } from '../hooks/trade-navigation.hook';
 import { normalizeRoute } from '../util/deleted-address';
@@ -27,6 +28,8 @@ export function Layout({ children }: PropsWithChildren): JSX.Element {
 
   const navRef = useRef<HTMLDivElement>(null);
   const { modalRootRef, scrollRef, rootRef } = useLayoutContext();
+  // the way back of every page knows from the first page of the tab on which pages of the app lie before it
+  useTrackAppHistory();
 
   const [isNavigationOpen, setIsNavigationOpen] = useState(false);
   const { pathname, search } = useLocation();

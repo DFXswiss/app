@@ -652,7 +652,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     props.router.navigate(relativeUrl({ path, params: query }), { replace: true });
 
     const { location, history } = window;
-    history.replaceState(undefined, '', url({ base: location.origin, path: location.pathname, params: query }));
+    // keeps the router's state (its key and position): without it the way back of the page could not tell that this
+    // is the first page of the tab (CONTRIBUTING.md, "Navigation: the way back")
+    history.replaceState(history.state, '', url({ base: location.origin, path: location.pathname, params: query }));
   }
 
   // closing
