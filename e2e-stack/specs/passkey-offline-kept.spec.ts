@@ -20,9 +20,8 @@
  *   a reload of this tab;
  * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document,
  *   the app starts, the restore cannot reach wallet-api and the offline view shows the kept state; back online Try
- *   again opens the wallet with the same address. Known app defect: today such a start shows the login form instead of
- *   the offline view (#2085, fixed by #2084); the case asserts the intended behaviour and stays red until that fix is
- *   merged.
+ *   again opens the wallet with the same address. Such a start showed the login form instead of the offline view until
+ *   #2084 fixed it (#2085); the case guards that fix.
  *
  * Every case follows the switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell`) of the switch
  * set the harness builds with (fixtures/switch-positions.ts): while one is off it proves that nothing is kept for the
@@ -258,8 +257,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     expect(started?.status()).toBe(200);
     expect(started?.fromServiceWorker()).toBe(true);
     const notice = page.getByTestId('passkey-offline');
-    // Known app defect #2085 (fix: #2084): this start shows the login form instead of the offline view, so the case is
-    // red here until that fix is merged. The assertion states the intended behaviour and is not weakened for it.
+    // The offline view, not the login form: before #2084 (the fix of #2085) such a start showed the login form.
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     // Read-only: Receive opens nothing.
