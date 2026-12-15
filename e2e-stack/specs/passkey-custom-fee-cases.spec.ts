@@ -19,8 +19,8 @@
  * block that confirms it. Outcomes are checked on the screen first, then where they land: wallet-api's prepared payments
  * (`bitcoin_prepared_payment`), its outbox (`btc_outgoing_transaction`) and the mempool.
  *
- * Not covered here (docs/test-architecture.md): the bounds from real fee estimates, and the sell, which pays wallet-api's
- * rate (walletTradePages; its payment needs a DFX sell route with KYC, see passkey-wallet.spec.ts).
+ * Not covered here (docs/test-architecture.md): the bounds from real fee estimates, and the sell, which pays Normal and
+ * has no Custom option (walletTradePages; its payment needs a DFX sell route with KYC, see passkey-wallet.spec.ts).
  */
 
 import type { Locator } from '@playwright/test';

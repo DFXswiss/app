@@ -1397,26 +1397,36 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   Four further specs run the send flow the same way on the DEV build, each case with a PRF passkey or a passkey without
   PRF (a password account), with `e2e-stack/specs/fixtures/passkey-send-flow.ts`.
   `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
-  the amount step, the review and the result in the unit chosen and whole sats in the outbox and at the receiver; that
-  a text with a comma in English (the browser is en-US), nine decimals, a sign, an exponent or letters is no amount;
-  the dust limit and the whole balance as wallet-api's refusals in its words; Send everything with no change; that a
-  new prepare releases the one before (wallet-api#135); and the comma and the German separator in German.
+  the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
+  the result in the unit chosen and whole sats in the outbox and at the receiver; that a text with a comma in English
+  (the browser is en-US), nine decimals, a sign, an exponent or letters is no amount; an amount below the dust limit
+  refused at the amount field in BTC without a prepare; the whole balance without room for the fee as wallet-api's
+  refusal in its words; Send everything with no change; that a new prepare releases the one before
+  (wallet-api#135); and the comma and the German separator in German.
   `e2e-stack/specs/passkey-fiat-values-cases.spec.ts` proves the values of an amount in sats and their rounding (1 and
   7 sats, more than 21 million BTC, which has none), EUR and USD as display currency on a 390-pixel screen, and a send
   without any stored price: that case deletes `price_quote` of wallet-api in DEV while the price source fails and lets
-  the sync service store the prices again. `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed, 0 refused
-  without a prepare (`passkey-custom-fee-entry.spec.ts` proves every other form the Custom field takes), the lowest and the highest rate of the bounds (the highest, above Fast, sent and paid at it), the way
-  back to Fast, Normal and Slow with the prepared rate of each, a connection that drops on the review (the offline
-  view replaces it, the next prepare releases the earlier one), and 429
-  `PrepareRateLimited` after wallet-api's ten prepares per minute. `e2e-stack/specs/passkey-cancel-cases.spec.ts`
-  proves Cancel payment on the payment's page with the refund and both fees of wallet-api's replacement on a 390-pixel
-  screen, 422 `CancelNotAffordable` for a payment whose refund would be dust, the cancellation of a payment sent at a
-  custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
+  the sync service store the prices again. Its values are those wallet-api returns; none is a value the app would have
+  to hide. `e2e-stack/specs/passkey-custom-fee-cases.spec.ts` proves the bounds named before anything is typed (read
+  from the screen, also as the field's description), the lowest and the highest rate of the bounds prepared at them,
+  the highest sent and paid at it after the confirmation of a high fee (switch `walletUltraFee`; the case derives the
+  expected reasons from the fee and the rates on the screen), the way back from Custom to Fast and Normal with the
+  prepared rate of each, a connection that drops on the review (the offline view replaces it, the next prepare
+  releases the earlier one), and 429 `PrepareRateLimited` after wallet-api's ten prepares per minute; what the Custom
+  field takes (empty, 0, fractions, signs, letters) is `passkey-custom-fee-entry.spec.ts`.
+  `e2e-stack/specs/passkey-cancel-cases.spec.ts` opens Cancel payment on the payment's transaction page, as a visitor
+  does, and proves the refund and the new fee of wallet-api's replacement on a 390-pixel screen, the cancellation of a
+  payment sent at a custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
   `PaymentConfirmed`, nothing queued), a reload while it is shown, two devices of one password account (the later
-  cancellation wins, the earlier one answers 410 `PrepareExpired`, a third 409 `CancelPending`) and a cancellation
-  shown longer than wallet-api's 10 minutes. They do not prove 409 `PaymentHasDescendants` (the app never spends an
-  unconfirmed output), 409 `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), a stale price, or
-  the sell, which always pays Normal.
+  cancellation wins, the earlier one answers 410 `PrepareExpired`, a third 409 `CancelPending` while the page still
+  offers it) and a cancellation shown longer than wallet-api's 10 minutes. It asserts nothing of the row «Network fee
+  paid so far». They do not prove 422 `CancelNotAffordable` (wallet-api's replacement pays at least Fast for its size
+  and more than the payment's fee, a payment pays no more fee than its amount, and «Check the payment» first prepares
+  at Fast, so no payment the review can prepare leaves less than the dust limit after its cancellation while Fast is
+  3 sat/vB or more, which is wallet-api's regtest fallback), 409 `PaymentHasDescendants` (the transaction page offers
+  Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
+  `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), a stale price, or the sell, whose check
+  against the fast rate the desk does not make.
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (API and public URL of `scripts/build.sh dev`, the test switch set) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because

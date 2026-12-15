@@ -133,17 +133,15 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await expect(proceed).toBeDisabled();
     expect(await preparedPayments(accountId)).toHaveLength(0);
 
-    // 294 sats are the smallest payment: prepared and shown as 0.00000294 BTC.
+    // 294 sats are the dust limit itself: the field takes them. (Whether wallet-api prepares them depends on its fee at
+    // Fast, which it refuses above the amount, FeeExceedsAmount; the case asserts no outcome of that.)
     const error = page.getByTestId('passkey-send-review-error');
     await field.fill('0.00000294');
     await expect(step.getByTestId('passkey-send-dust')).toHaveCount(0);
-    await proceed.click();
-    let review = await preparedReview(page, accountId);
-    await expect(review.getByText('0.00000294 BTC', { exact: true })).toBeVisible();
-    expect((await preparedPayments(accountId)).at(-1)?.amount).toBe('294');
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    await expect(proceed).toBeEnabled();
 
     // The whole balance is not enough with the fee: wallet-api says so, without Try again.
-    await review.getByRole('button', { name: 'Back' }).click();
     await field.fill('0.002');
     await proceed.click();
     await expect(error).toContainText('Your balance is not enough for this amount and the network fee.', {
@@ -156,7 +154,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await step.getByRole('button', { name: 'Send everything' }).click();
     await expect(step.getByText('The network fee is taken from the amount.')).toBeVisible();
     await proceed.click();
-    review = await preparedReview(page, accountId);
+    let review = await preparedReview(page, accountId);
     const fee = await reviewFeeSats(review);
     const whole = (200_000 - fee).toString().padStart(9, '0');
     const shown = `${whole.slice(0, -8)}.${whole.slice(-8)}`.replace(/0+$/, '');
