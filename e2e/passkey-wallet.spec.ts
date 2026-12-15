@@ -709,7 +709,9 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await fillAmount(amount, '0.009');
+      // The whole balance: the amount step refuses more than the balance itself (exceedsBalance, switch
+      // walletFiatAmount, on in test.json), so only wallet-api can refuse an amount that leaves nothing for the fee.
+      await fillAmount(amount, '0.0015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
@@ -863,6 +865,10 @@ test.describe('Passkey wallet', () => {
       await expect(highFee).toContainText('This fee rate is far above what the network asks for right now.');
       await expect(confirm).toBeDisabled();
       await field.blur();
+      // With the warning for a high fee (switch walletUltraFee) the review is taller than the 720 px of the desk window
+      // and scrolls there; a fitted shot needs the whole review in view, so the desk shots from here on are taken in a
+      // window of 900 px (the phone window of 844 px fits it). The layout is top-aligned: the extra height is blank.
+      if (viewport.tag === 'desk') await page.setViewportSize({ width: viewport.width, height: 900 });
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
       await review.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
       await expect(confirm).toBeEnabled();
