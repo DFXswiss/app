@@ -2725,6 +2725,33 @@ describe('passkey-reload', () => {
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
+      it('leaves a stored entry of another end than the marker its timer read', async () => {
+        const end = await startBesideIdleTab();
+        mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+          // Another entry is stored by now; the marker and the idle time are still those of the timer.
+          mockStoreData.set(ENTRY, { ...stored(), token: 'other-end', expiresAt: end + 5 });
+          return mockStoreData.get(`${namespace}/${key}`);
+        });
+        await settle(() => false);
+        expect(stored()?.token).toBe('other-end');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      // The exception holds only for the idle removal of removeAt: a lock without a token names the entry by the marker
+      // it saw as well, but another tab's marker set again meanwhile leaves that entry, idle or not.
+      it('is no exception for a removal that is not the idle one', async () => {
+        const end = plant('tab-q-idle');
+        window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS - 1));
+        mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+          window.localStorage.setItem(RELOAD_MARKER, String(end));
+          return mockStoreData.get(`${namespace}/${key}`);
+        });
+        await forgetOpenPasskey();
+        await settle();
+        expect(stored()?.token).toBe('tab-q-idle');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(end));
+      });
+
       it('stays when the marker changed while the store was read', async () => {
         await startBesideIdleTab();
         const newer = String(Date.now() + 7_200_000);
