@@ -500,6 +500,10 @@ export function formatTime(iso: string | null | undefined, locale: string): stri
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
+// The kinds that are a transaction of the wallet itself on the blockchain; a trade of DFX, a bank deposit or payout and a
+// referral reward are not.
+const ONCHAIN_KINDS: ReadonlySet<BusinessKind> = new Set<BusinessKind>(['send', 'receive', 'self']);
+
 // One row of the history list. The row's key is the wallet-api entry id; it opens /wallet/tx/:id.
 export function businessRow(entry: BusinessEntry, t: Translate, locale: string): PasskeyTx {
   // A failed or returned entry shows what it paid; what came back is in its detail.
@@ -520,6 +524,7 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     pending: businessPending(entry.state),
     pendingLabel: BUSINESS_STATES[entry.state],
     statusLabel: businessFailed(entry.state) ? BUSINESS_STATES[entry.state] : undefined,
+    ...(ONCHAIN_KINDS.has(entry.kind) && { onchain: true }),
   };
 }
 
