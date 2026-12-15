@@ -120,10 +120,11 @@ jest.mock('@dfx.swiss/react-components', () => {
       });
     };
 
-  const StyledInput = field(({ name, value, onChange, onBlur, placeholder }) =>
+  const StyledInput = field(({ name, value, onChange, onBlur, placeholder, disabled }) =>
     React.createElement('input', {
       'data-testid': name,
       placeholder,
+      disabled,
       value: value ?? '',
       onBlur,
       onChange: (event: any) => onChange(event.target.value),
@@ -177,12 +178,13 @@ jest.mock('@dfx.swiss/react-components', () => {
       label,
     );
 
+  // the confirmation of the declaration, or the tick "no TIN received" of a row whose TIN is optional
   const StyledCheckboxRow = ({ isChecked, onChange, children }: any) =>
     React.createElement(
       'button',
       {
         type: 'button',
-        'data-testid': 'confirm',
+        'data-testid': String(children).startsWith('I confirm') ? 'confirm' : 'no-tin',
         'data-checked': String(Boolean(isChecked)),
         onClick: () => onChange(!isChecked),
       },
@@ -226,39 +228,42 @@ const country = (id: number, symbol: string, name: string, tin: Record<string, u
   id,
   symbol,
   name,
-  tinRequired: false,
+  tinIndividual: 'NotIssued',
+  tinEntity: 'NotIssued',
   tinFormat: null,
   tinFormatDescription: null,
   ...tin,
 });
+const required = { tinIndividual: 'Required', tinEntity: 'Required' };
 
-// the TIN rule is data of each country: Switzerland takes none, Germany 11 digits, France any, Austria 9 digits
-// without a description, and one country has a rule that cannot be used
+// the TIN level per person type and the format are data of each country: Switzerland issues none, Germany 11 digits,
+// France any, Austria 9 digits without a description, and one country has a rule that cannot be used
 const CH = country(1, 'CH', 'Switzerland');
-const DE = country(2, 'DE', 'Germany', { tinRequired: true, tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
-const FR = country(3, 'FR', 'France', { tinRequired: true });
-const AT = country(4, 'AT', 'Austria', { tinRequired: true, tinFormat: '\\d{9}' });
-const XX = country(5, 'XX', 'Broken rule', { tinRequired: true, tinFormat: '[' });
+const DE = country(2, 'DE', 'Germany', { ...required, tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
+const FR = country(3, 'FR', 'France', required);
+const AT = country(4, 'AT', 'Austria', { ...required, tinFormat: '\\d{9}' });
+const XX = country(5, 'XX', 'Broken rule', { ...required, tinFormat: '[' });
 // a rule that would backtrack catastrophically if it were compiled
-const YY = country(6, 'YY', 'Unsafe rule', { tinRequired: true, tinFormat: '(a|a)*b' });
-// a country of an API before the tax residence fields: no tinRequired, tinFormat or tinFormatDescription at all
+const YY = country(6, 'YY', 'Unsafe rule', { ...required, tinFormat: '(a|a)*b' });
+// a country of an API before the tax self-certification: no TIN level, tinFormat or tinFormatDescription at all
 const OLD = { id: 7, symbol: 'OL', name: 'Old API' };
-// countries of an API with tinAccepted: a voluntary TIN of 9 digits (issued only to part of the residents), and a
-// country that explicitly takes none
-const VO = country(8, 'VO', 'Voluntary', {
-  tinRequired: false,
-  tinAccepted: true,
+// a TIN optional for both person types, with a format of 9 digits; and two countries where it is optional for one
+// person type only
+const OP = country(8, 'OP', 'Optional', {
+  tinIndividual: 'Optional',
+  tinEntity: 'Optional',
   tinFormat: '\\d{9}',
   tinFormatDescription: '9 digits',
 });
-const NA = country(9, 'NA', 'Not asked', { tinRequired: false, tinAccepted: false });
+const EO = country(9, 'EO', 'Entity optional', { tinIndividual: 'Required', tinEntity: 'Optional' });
+const IO = country(18, 'IO', 'Individual optional', { tinIndividual: 'Optional', tinEntity: 'Required' });
 const EXTRA = Array.from({ length: 8 }, (_, i) => country(10 + i, `C${i}`, `Country ${i}`));
 
 const mockSettings = {
   translate: (_namespace: string, text: string, interpolation?: Record<string, string | number>) =>
     text.replace(/{{(\w+)}}/g, (_, key) => String(interpolation?.[key])),
   translateError: (key: string) => `error:${key}`,
-  countries: [CH, DE, FR, AT, XX, YY, OLD, VO, NA, ...EXTRA],
+  countries: [CH, DE, FR, AT, XX, YY, OLD, OP, EO, IO, ...EXTRA],
 };
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 
@@ -679,75 +684,130 @@ describe('an individual', () => {
   });
 });
 
-describe('a voluntary TIN', () => {
-  const VOLUNTARY_HINT =
-    'Not every resident of Voluntary has a TIN. Enter yours if you have one; otherwise leave the field empty.';
+describe('an optional TIN', () => {
+  const NO_TIN = 'I have not received a TIN from this country';
+  const REVIEW_HINT = 'A declaration without a TIN is reviewed by DFX.';
+  const TIN_OR_NO_TIN = 'Enter the TIN or confirm that you have not received one.';
+  const ORGANIZATION_INFO = { accountType: 'Organization', birthdayRequired: false };
 
-  it('shows the field as optional and completes the step without a TIN, sending none', async () => {
+  const noTinBox = (index = 0) => screen.getAllByTestId('no-tin')[index];
+  async function tickNoTin(index = 0) {
+    await act(async () => {
+      fireEvent.click(noTinBox(index));
+    });
+  }
+
+  it('offers the TIN or the tick "no TIN received" with the review hint, and sends a valid TIN', async () => {
     await openForm();
-    await pick('taxResidences.0.country:VO');
+    await pick('taxResidences.0.country:OP');
 
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '9 digits');
-    expect(screen.getByText('Tax identification number (TIN, optional)')).toBeInTheDocument();
-    expect(screen.getByText(VOLUNTARY_HINT)).toBeInTheDocument();
     expect(screen.getByText('Format: 9 digits')).toBeInTheDocument();
+    expect(noTinBox()).toHaveTextContent(NO_TIN);
+    expect(noTinBox()).toHaveAttribute('data-checked', 'false');
+    expect(screen.getByText(REVIEW_HINT)).toBeInTheDocument();
 
-    await type('taxResidences.0.tin', '  ');
-    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
-    await confirmAndSubmit();
-
-    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
-      taxResidences: [{ country: { id: 8 } }],
-      confirmed: true,
-    });
-  });
-
-  it('sends a voluntary TIN that matches the format', async () => {
-    await openForm();
-    await pick('taxResidences.0.country:VO');
     await type('taxResidences.0.tin', '123 456 789');
     await confirmAndSubmit();
 
     expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 8 }, tin: '123456789' }]);
   });
 
-  it('blocks a voluntary TIN out of format with the format message', async () => {
+  it('blocks an optional TIN out of format with the format message', async () => {
     await openForm();
-    await pick('taxResidences.0.country:VO');
+    await pick('taxResidences.0.country:OP');
     await type('taxResidences.0.tin', '12345');
     await pick('confirm');
 
     expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
-      'The TIN does not match the format of Voluntary: 9 digits',
+      'The TIN does not match the format of Optional: 9 digits',
     );
     expect(next()).toBeDisabled();
   });
 
-  it('shows a required TIN without the optional label, and no field where the country takes none', async () => {
+  it('blocks neither a TIN nor the tick with its own message', async () => {
     await openForm();
-    await pick('taxResidences.0.country:DE');
-    expect(screen.getByText('Tax identification number (TIN)')).toBeInTheDocument();
-    expect(screen.queryByText('Tax identification number (TIN, optional)')).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Not every resident/)).not.toBeInTheDocument();
+    await pick('taxResidences.0.country:OP');
+    await type('taxResidences.0.tin', '');
+    await pick('confirm');
 
-    await pick('taxResidences.0.country:NA');
-    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
-    await confirmAndSubmit();
-    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 9 } }]);
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN);
+    expect(next()).toBeDisabled();
   });
 
-  it('follows the country of a row between the three states', async () => {
+  it('sends noTin without a TIN when the tick is set: it clears and disables the field', async () => {
     await openForm();
-    // required and empty: the message of the required TIN goes when the country makes it voluntary
+    await pick('taxResidences.0.country:OP');
+    await type('taxResidences.0.tin', '12345');
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toBeInTheDocument();
+
+    await tickNoTin();
+    expect(noTinBox()).toHaveAttribute('data-checked', 'true');
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('');
+    expect(screen.getByTestId('taxResidences.0.tin')).toBeDisabled();
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveAttribute('placeholder', '');
+    expect(screen.queryByText('Format: 9 digits')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument());
+
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 8 }, noTin: true }]);
+  });
+
+  it('toggles between the tick and a TIN', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:OP');
+    await pick('confirm');
+
+    await tickNoTin();
+    await waitFor(() => expect(next()).toBeEnabled());
+
+    // untick: the field is open again, and the row needs a TIN or the tick
+    await tickNoTin();
+    expect(screen.getByTestId('taxResidences.0.tin')).toBeEnabled();
+    await waitFor(() =>
+      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN),
+    );
+    expect(next()).toBeDisabled();
+
+    await type('taxResidences.0.tin', '987654321');
+    await waitFor(() => expect(next()).toBeEnabled());
+    await click('Next');
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 8 }, tin: '987654321' }]);
+  });
+
+  it('offers no tick where the TIN is required or not issued', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:DE');
+    expect(screen.getByTestId('taxResidences.0.tin')).toBeInTheDocument();
+    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    expect(screen.queryByText(REVIEW_HINT)).not.toBeInTheDocument();
+
+    await pick('taxResidences.0.country:CH');
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+  });
+
+  it('follows the country of a row between the three levels', async () => {
+    await openForm();
+    // required and empty: its message goes for an optional country, whose own message comes with the check
     await pick('taxResidences.0.country:DE');
     await type('taxResidences.0.tin', '');
     expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent('error:required');
-    await pick('taxResidences.0.country:VO');
-    await waitFor(() => expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument());
-    await pick('confirm');
-    await waitFor(() => expect(next()).toBeEnabled());
+    await pick('taxResidences.0.country:OP');
+    await waitFor(() =>
+      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(TIN_OR_NO_TIN),
+    );
 
-    // a voluntary TIN is kept and checked by the format of a country that requires one
+    // the tick is kept by another optional country and cleared by a required one
+    await tickNoTin();
+    await pick('taxResidences.0.country:IO');
+    expect(noTinBox()).toHaveAttribute('data-checked', 'true');
+    await pick('taxResidences.0.country:DE');
+    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    await pick('taxResidences.0.country:OP');
+    expect(noTinBox()).toHaveAttribute('data-checked', 'false');
+
+    // an optional TIN is kept and checked by the format of a required country, and back
     await type('taxResidences.0.tin', '123456789');
     await pick('taxResidences.0.country:DE');
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('123456789');
@@ -756,44 +816,68 @@ describe('a voluntary TIN', () => {
         'The TIN does not match the format of Germany: 11 digits',
       ),
     );
-    expect(next()).toBeDisabled();
-
-    // back to voluntary: the same TIN fits its format again
-    await pick('taxResidences.0.country:VO');
+    await pick('taxResidences.0.country:OP');
     await waitFor(() => expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument());
-    await waitFor(() => expect(next()).toBeEnabled());
 
-    // a country that takes no TIN clears it, so a later voluntary country starts empty
-    await pick('taxResidences.0.country:NA');
+    // a country that issues no TIN clears the TIN and the tick
+    await tickNoTin();
+    await pick('taxResidences.0.country:CH');
     expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
-    await pick('taxResidences.0.country:VO');
+    await pick('taxResidences.0.country:OP');
     expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('');
-    await click('Next');
-    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 8 } }]);
+    expect(noTinBox()).toHaveAttribute('data-checked', 'false');
+
+    await pick('taxResidences.0.country:CH');
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 1 } }]);
   });
 
-  it('applies to the residences of an entity and of its controlling persons', async () => {
-    await openForm({ accountType: 'Organization', birthdayRequired: true });
-    await pick('taxResidences.0.country:VO');
-    await type('taxResidences.0.tin', '987654321');
+  it('asks the organization by the entity setting and its controlling person by the individual setting', async () => {
+    await openForm(ORGANIZATION_INFO);
+    // optional for entities: the organization may declare "no TIN received"
+    await pick('taxResidences.0.country:EO');
+    await tickNoTin();
     await pick('entityType:PassiveEntity');
-    await fillPerson(0, 'VO');
-    expect(screen.getByTestId('controllingPersons.0.taxResidences.0.tin')).toHaveValue('');
 
-    await type('controllingPersons.0.taxResidences.0.tin', 'abc');
-    expect(screen.getByTestId('controllingPersons.0.taxResidences.0.tin-error')).toHaveTextContent(
-      'The TIN does not match the format of Voluntary: 9 digits',
-    );
+    // required for individuals: its controlling person in the same country must give the TIN, no tick is offered
+    await fillPerson(0, 'EO');
+    expect(screen.getAllByTestId('no-tin')).toHaveLength(1);
+    await type('controllingPersons.0.taxResidences.0.tin', '');
+    expect(screen.getByTestId('controllingPersons.0.taxResidences.0.tin-error')).toHaveTextContent('error:required');
     await pick('confirm');
     expect(next()).toBeDisabled();
 
-    await type('controllingPersons.0.taxResidences.0.tin', '');
+    await type('controllingPersons.0.taxResidences.0.tin', 'P-1');
     await waitFor(() => expect(next()).toBeEnabled());
     await click('Next');
 
     const data = mockSetTaxResidenceData.mock.calls[0][2];
-    expect(data.taxResidences).toEqual([{ country: { id: 8 }, tin: '987654321' }]);
-    expect(data.controllingPersons[0].taxResidences).toEqual([{ country: { id: 8 } }]);
+    expect(data.taxResidences).toEqual([{ country: { id: 9 }, noTin: true }]);
+    expect(data.controllingPersons[0].taxResidences).toEqual([{ country: { id: 9 }, tin: 'P-1' }]);
+  });
+
+  it('asks the reverse: the organization must give the TIN, its controlling person may declare none', async () => {
+    await openForm(ORGANIZATION_INFO);
+    await pick('taxResidences.0.country:IO');
+    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    await type('taxResidences.0.tin', 'E-1');
+    await pick('entityType:PassiveEntity');
+
+    await fillPerson(0, 'IO');
+    await tickNoTin(0);
+    await confirmAndSubmit();
+
+    const data = mockSetTaxResidenceData.mock.calls[0][2];
+    expect(data.taxResidences).toEqual([{ country: { id: 18 }, tin: 'E-1' }]);
+    expect(data.controllingPersons[0].taxResidences).toEqual([{ country: { id: 18 }, noTin: true }]);
+  });
+
+  it('asks an individual by the individual setting', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:EO');
+    expect(screen.queryByTestId('no-tin')).not.toBeInTheDocument();
+    await pick('taxResidences.0.country:IO');
+    expect(noTinBox()).toBeInTheDocument();
   });
 });
 

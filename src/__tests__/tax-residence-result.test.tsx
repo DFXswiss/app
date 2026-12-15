@@ -41,6 +41,7 @@ describe('TaxResidenceResult', () => {
             taxResidences: [
               { country: { id: 1, symbol: 'CH' } },
               { country: { id: 2, symbol: 'DE' }, tin: '12345678901' },
+              { country: { id: 3, symbol: 'AT' }, noTin: true },
             ],
             birthday: '1980-01-31',
             confirmed: true,
@@ -58,7 +59,12 @@ describe('TaxResidenceResult', () => {
     expect(rowValue('Geburtsdatum')).toHaveTextContent('1980-01-31');
     expect(rowValue('Bestätigt')).toHaveTextContent('Ja (2026-12-15T10:00:00.000Z)');
     const residences = within(rowValue('Steuerdomizile')).getAllByRole('row').slice(1);
-    expect(residences.map((r) => r.textContent)).toEqual(['CHkeine TIN', 'DE12345678901']);
+    // a country without a TIN, a TIN, and the declaration "no TIN received" of an optional TIN
+    expect(residences.map((r) => r.textContent)).toEqual([
+      'CHkeine TIN',
+      'DE12345678901',
+      'ATkeine TIN erhalten (erklärt)',
+    ]);
     expect(screen.queryByText('Klassifikation')).not.toBeInTheDocument();
     expect(screen.queryByText(/Beherrschende Person/)).not.toBeInTheDocument();
   });

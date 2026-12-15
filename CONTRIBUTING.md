@@ -579,9 +579,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
 - `kycTaxResidence` (the KYC step `TaxResidence`, the tax self-certification of the crypto AEOI / CARF, DFXswiss/backend#6927):
-  when it is on, the KYC screen shows the form of the step the API hands out (tax residences with a TIN field exactly
-  where the country takes one, required or voluntary as the country list says, `tinRequirement` in
-  `src/util/tax-residence.ts`; the date of birth where the API asks it, the classification and controlling persons of an
+  when it is on, the KYC screen shows the form of the step the API hands out (tax residences whose TIN follows the
+  level the country list gives per person type, `tinRequirement` in `src/util/tax-residence.ts`: Required a TIN,
+  Optional a TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where the API asks it, the classification and controlling persons of an
   organization, the confirmation) and asks `GET` and `PUT /v2/kyc/data/tax/:id`; a quote with the error
   `TaxResidenceRequired` shows its hint with "Declare tax residence", which starts the step; the compliance review
   has the tab Steuerdomizil with the submitted self-certification, and the Pending Reviews overview its row. When it

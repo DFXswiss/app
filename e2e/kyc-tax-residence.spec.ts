@@ -6,8 +6,9 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * (on in the test switch set): the form of an individual with the date of birth asked, a foreign country with its TIN
  * and a format finding, the classification and a controlling person of a passive entity, the findings of a refused
  * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
- * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, and the staff review tab
- * Steuerdomizil of an individual and of a passive entity. The spec answers the API itself and only brings each screen
+ * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, the staff review tab
+ * Steuerdomizil of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
+ * whose TIN is optional, declared as not received. The spec answers the API itself and only brings each screen
  * into its state; what a submission does is the real test's job in e2e-stack/.
  */
 
@@ -22,7 +23,8 @@ const COUNTRY = {
   cardAllowed: true,
   cryptoAllowed: true,
   locationAllowed: true,
-  tinRequired: false,
+  tinIndividual: 'NotIssued',
+  tinEntity: 'NotIssued',
   tinFormat: null,
   tinFormatDescription: null,
 };
@@ -33,13 +35,35 @@ const COUNTRY_DE = {
   symbol: 'DE',
   name: 'Germany',
   foreignName: 'Deutschland',
-  tinRequired: true,
+  tinIndividual: 'Required',
+  tinEntity: 'Required',
   tinFormat: '\\d{11}',
   tinFormatDescription: '11 digits (Steuer-IdNr.)',
 };
 
 // a third country, so that a second row still has a choice: a search dropdown with a single item is disabled
-const COUNTRY_AT = { ...COUNTRY, id: 3, symbol: 'AT', name: 'Austria', foreignName: 'Österreich' };
+const COUNTRY_AT = {
+  ...COUNTRY,
+  id: 3,
+  symbol: 'AT',
+  name: 'Austria',
+  foreignName: 'Österreich',
+  tinIndividual: 'Required',
+  tinEntity: 'Required',
+};
+
+// a synthetic country whose TIN is optional (the API's level Optional): a TIN, or the tick "no TIN received"
+const COUNTRY_OPTIONAL = {
+  ...COUNTRY,
+  id: 4,
+  symbol: 'XO',
+  name: 'Example country (TIN optional)',
+  foreignName: 'Example country (TIN optional)',
+  tinIndividual: 'Optional',
+  tinEntity: 'Optional',
+  tinFormat: '\\d{9}',
+  tinFormatDescription: '9 digits',
+};
 
 const KYC_INFO = {
   kycLevel: 20,
@@ -80,7 +104,7 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       return;
     }
     if (method === 'GET' && path === '/v1/country') {
-      await fulfillJson(route, [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT]);
+      await fulfillJson(route, [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT, COUNTRY_OPTIONAL]);
       return;
     }
     if (method === 'GET' && path === '/v1/setting/infoBanner') {
@@ -282,6 +306,7 @@ test.describe('KYC step TaxResidence', () => {
 
     await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('123/456/78901')).toBeVisible();
+    await expect(page.getByText('keine TIN erhalten (erklärt)')).toBeVisible();
     await expect(page).toHaveScreenshot('kyc-tax-residence-11-staff-individual.png', { fullPage: true });
   });
 
@@ -293,6 +318,20 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Beherrschende Person 1', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Erika Muster')).toBeVisible();
     await expect(page).toHaveScreenshot('kyc-tax-residence-12-staff-passive-entity.png', { fullPage: true });
+  });
+
+  test('optional TIN declared as not received', async ({ page }) => {
+    await openStep(page);
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Example country (TIN optional)');
+    await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
+    await page.getByText('I have not received a TIN from this country', { exact: true }).click();
+    await page.getByText(/^I confirm that the information in this self-certification/).click();
+
+    await expect(inputAfter(page, 'Tax identification number (TIN)')).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-13-optional-no-tin.png', { fullPage: true });
   });
 });
 
@@ -391,7 +430,11 @@ function staffJwt(): string {
 const INDIVIDUAL_RESULT = {
   accountType: 'Personal',
   residenceCountry: { id: 1, symbol: 'CH' },
-  taxResidences: [{ country: { id: 1, symbol: 'CH' } }, { country: { id: 2, symbol: 'DE' }, tin: '123/456/78901' }],
+  taxResidences: [
+    { country: { id: 1, symbol: 'CH' } },
+    { country: { id: 2, symbol: 'DE' }, tin: '123/456/78901' },
+    { country: { id: 4, symbol: 'XO' }, noTin: true },
+  ],
   birthday: '1980-01-31',
   confirmed: true,
   confirmedAt: '2026-12-14T09:30:00.000Z',

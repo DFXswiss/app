@@ -13,6 +13,13 @@ interface ResultCountry {
 interface ResultResidence {
   country?: ResultCountry;
   tin?: string;
+  // the customer declared that no TIN was received from this country (a country whose TIN is optional)
+  noTin?: boolean;
+}
+
+function tinText(residence: ResultResidence): string {
+  if (residence.tin != null) return residence.tin;
+  return residence.noTin ? 'keine TIN erhalten (erklärt)' : 'keine TIN';
 }
 
 interface ResultControllingPerson {
@@ -77,7 +84,7 @@ function ResidenceTable({ residences }: { residences: ResultResidence[] | undefi
         {residences.map((residence, i) => (
           <tr key={i}>
             <td className="py-0.5 pr-4 text-left text-sm text-dfxBlue-800">{countryText(residence.country)}</td>
-            <td className="py-0.5 text-left text-sm text-dfxBlue-800 font-mono">{residence.tin ?? 'keine TIN'}</td>
+            <td className="py-0.5 text-left text-sm text-dfxBlue-800 font-mono">{tinText(residence)}</td>
           </tr>
         ))}
       </tbody>

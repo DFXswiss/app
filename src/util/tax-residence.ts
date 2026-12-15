@@ -14,8 +14,8 @@ import {
 
 // The tax self-certification (KYC step TaxResidence, crypto AEOI / CARF): the rules the form checks before it sends,
 // kept in the shape the DFX API checks them (DFXswiss/backend, KycTaxResidenceService and tin-format.ts), so a form
-// that passes here is not refused for the same reason there. Which country takes a TIN, whether it is required, and its
-// format, is data of the country list (Country.tinRequired, tinAccepted, tinFormat, tinFormatDescription); no country
+// that passes here is not refused for the same reason there. Which country takes a TIN, for which person type, and its
+// format, is data of the country list (Country.tinIndividual, tinEntity, tinFormat, tinFormatDescription); no country
 // is special-cased here.
 
 // --- TIN FORMAT RULES --- //
@@ -118,6 +118,8 @@ export function tinFormatPaths(format: string): number | undefined {
 
 export enum TinError {
   REQUIRED = 'Required',
+  // an optional TIN: neither a TIN nor "no TIN received"
+  TIN_OR_NO_TIN = 'TinOrNoTin',
   TOO_LONG = 'TooLong',
   FORMAT = 'Format',
 }
@@ -142,49 +144,46 @@ export function compileTinFormat(format: string | null | undefined): RegExp | un
   }
 }
 
-// How a tax residence in a country takes a TIN, from the country list of the API: required (tinRequired), voluntary
-// (tinAccepted without tinRequired: the country issues a TIN only to part of its residents, so an empty TIN is fine
-// and an entered one is still format-checked) or not asked (neither). Which country is which is a country setting of
-// the API; no country is special-cased here.
-export enum TinRequirement {
+// --- TIN LEVEL OF A ROW --- //
+
+// TODO: remove this block and import TaxTinRequirement, Country.tinIndividual / tinEntity and
+// KycTaxResidenceEntry.noTin from @dfx.swiss/react once DFXswiss/packages#359 is published and the pins of
+// package.json are bumped to that version.
+export enum TaxTinRequirement {
   REQUIRED = 'Required',
-  VOLUNTARY = 'Voluntary',
-  NOT_ASKED = 'NotAsked',
+  OPTIONAL = 'Optional',
+  NOT_ISSUED = 'NotIssued',
+}
+type TinCountry = Country & { tinIndividual?: TaxTinRequirement; tinEntity?: TaxTinRequirement };
+type TinEntry = KycTaxResidenceEntry & { noTin?: true };
+
+const TinLevels: string[] = Object.values(TaxTinRequirement);
+
+// The one rule of the TIN of a tax residence (owner decision of 2026-12-14), per country and person type, from the
+// country list of the API: tinEntity for the residences of an organization account itself, tinIndividual for those of
+// an individual and of every controlling person. Required: a TIN must be given. Optional: a TIN, or the declaration
+// that none was received (noTin), which the API sends to manual review. NotIssued: neither is asked. A country list
+// without these fields (an API before the tax self-certification, which also has no TaxResidence step) or with another
+// value asks no TIN, as the form did before for a country without tinRequired: should the two ever diverge, the API
+// refuses a missing TIN with a finding the form shows.
+export function tinRequirement(country: Country | undefined, isEntity: boolean): TaxTinRequirement {
+  const value = isEntity ? (country as TinCountry)?.tinEntity : (country as TinCountry)?.tinIndividual;
+  return value && TinLevels.includes(value) ? value : TaxTinRequirement.NOT_ISSUED;
 }
 
-// TODO: remove TinCountry and read Country.tinAccepted once @dfx.swiss/react publishes it (DFXswiss/packages, branch
-// feat/country-tin-accepted) and the pins of package.json are bumped to that version.
-type TinCountry = Country & { tinAccepted?: boolean };
-
-// The one rule of the TIN of a tax residence. Only an explicit true asks one: a country list of an API before the tax
-// residence fields has no tinRequired, and that API also has no TaxResidence step; should the two ever diverge, the API
-// refuses a missing TIN with a finding the form shows, while a TIN the API does not take would be refused for every
-// such country. An API before tinAccepted sends no tinAccepted: a country then takes a TIN exactly where it requires
-// one, as before.
-export function tinRequirement(country: Country | undefined): TinRequirement {
-  if (country?.tinRequired === true) return TinRequirement.REQUIRED;
-  if ((country as TinCountry | undefined)?.tinAccepted === true) return TinRequirement.VOLUNTARY;
-  return TinRequirement.NOT_ASKED;
-}
-
-// Whether a tax residence in this country is declared with a TIN (the form shows the field), required or voluntary.
-export function isTinAccepted(country: Country | undefined): boolean {
-  return tinRequirement(country) !== TinRequirement.NOT_ASKED;
-}
-
-// Whether a tax residence in this country cannot be declared without a TIN.
-export function isTinRequired(country: Country | undefined): boolean {
-  return tinRequirement(country) === TinRequirement.REQUIRED;
-}
-
-// The finding for the TIN of a tax residence in this country, or undefined when it is fine or not taken. An empty TIN
-// is a finding only where the country requires one.
-export function checkTin(country: Country | undefined, tin: string | undefined): TinError | undefined {
-  const requirement = tinRequirement(country);
-  if (requirement === TinRequirement.NOT_ASKED) return undefined;
+// The finding for the TIN of a tax residence, or undefined when it is fine or not asked. An optional TIN is fine when
+// "no TIN received" is declared instead; an entered TIN is checked against the country's format at every level.
+export function checkTin(
+  country: Country | undefined,
+  tin: string | undefined,
+  isEntity: boolean,
+  noTin = false,
+): TinError | undefined {
+  const level = tinRequirement(country, isEntity);
+  if (level === TaxTinRequirement.NOT_ISSUED || (level === TaxTinRequirement.OPTIONAL && noTin)) return undefined;
 
   const value = normalizeTin(tin);
-  if (!value) return requirement === TinRequirement.REQUIRED ? TinError.REQUIRED : undefined;
+  if (!value) return level === TaxTinRequirement.REQUIRED ? TinError.REQUIRED : TinError.TIN_OR_NO_TIN;
   if (value.length > MaxTinLength) return TinError.TOO_LONG;
 
   const rule = compileTinFormat(country?.tinFormat);
@@ -218,6 +217,8 @@ export function needsCriterion(entityType: TaxEntityType | undefined): boolean {
 export interface TaxResidenceRow {
   country?: Country;
   tin?: string;
+  // "I have not received a TIN from this country", offered where the TIN is optional
+  noTin?: boolean;
 }
 
 export interface ControllingPersonForm {
@@ -248,7 +249,7 @@ export interface TaxResidenceFormContext {
 }
 
 export function emptyResidence(): TaxResidenceRow {
-  return { country: undefined, tin: '' };
+  return { country: undefined, tin: '', noTin: false };
 }
 
 export function emptyControllingPerson(): ControllingPersonForm {
@@ -275,14 +276,22 @@ export function chosenCountryIds(rows: TaxResidenceRow[] | undefined, except?: n
   return (rows ?? []).flatMap((row, i) => (i !== except && row.country ? [row.country.id] : []));
 }
 
-function toEntries(rows: TaxResidenceRow[]): KycTaxResidenceEntry[] {
-  return rows.map(({ country, tin }) => {
-    const value = normalizeTin(tin);
-    // a TIN only where the country takes one; a TIN typed before the country was changed is not sent, and an empty
-    // voluntary TIN is left out instead of sent as an empty text
-    const sendTin = isTinRequired(country) || (isTinAccepted(country) && !!value);
+// The entries of a validated list: a TIN where the level asks one, noTin instead where an optional TIN was declared as
+// not received, neither where the country issues none (a TIN or tick left from an earlier country is not sent).
+function toEntries(rows: TaxResidenceRow[], isEntity: boolean): KycTaxResidenceEntry[] {
+  return rows.map(({ country, tin, noTin }): TinEntry => {
+    const entry = { country: { id: (country as Country).id } };
 
-    return { country: { id: (country as Country).id }, ...(sendTin ? { tin: value } : {}) };
+    switch (tinRequirement(country, isEntity)) {
+      case TaxTinRequirement.NOT_ISSUED:
+        return entry;
+
+      case TaxTinRequirement.OPTIONAL:
+        if (noTin) return { ...entry, noTin: true };
+        break;
+    }
+
+    return { ...entry, tin: normalizeTin(tin) };
   });
 }
 
@@ -302,13 +311,17 @@ function toControllingPerson(person: ControllingPersonForm): KycTaxControllingPe
     },
     birthday: trim(person.birthday),
     roles: person.roles ?? [],
-    taxResidences: toEntries(person.taxResidences),
+    // a controlling person is a natural person: the individuals setting applies
+    taxResidences: toEntries(person.taxResidences, false),
   };
 }
 
 // The request of a validated form: only the fields of the account type and of the chosen classification are sent.
 export function toTaxResidenceData(form: TaxResidenceForm, context: TaxResidenceFormContext): KycTaxResidenceData {
-  const data: KycTaxResidenceData = { taxResidences: toEntries(form.taxResidences), confirmed: true };
+  const data: KycTaxResidenceData = {
+    taxResidences: toEntries(form.taxResidences, context.isOrganization),
+    confirmed: true,
+  };
 
   if (context.isOrganization) {
     data.entityType = form.entityType;
@@ -323,11 +336,11 @@ export function toTaxResidenceData(form: TaxResidenceForm, context: TaxResidence
   return data;
 }
 
-function isResidenceListComplete(rows: TaxResidenceRow[] | undefined): boolean {
+function isResidenceListComplete(rows: TaxResidenceRow[] | undefined, isEntity: boolean): boolean {
   return (
     !!rows?.length &&
     rows.length <= MaxTaxResidences &&
-    rows.every((row) => !!row.country && !checkTin(row.country, row.tin)) &&
+    rows.every((row) => !!row.country && !checkTin(row.country, row.tin, isEntity, row.noTin)) &&
     new Set(rows.map((row) => row.country?.id)).size === rows.length
   );
 }
@@ -346,14 +359,14 @@ function isControllingPersonComplete(person: ControllingPersonForm): boolean {
     !!person.country &&
     isValidBirthday(person.birthday) &&
     !!person.roles?.length &&
-    isResidenceListComplete(person.taxResidences)
+    isResidenceListComplete(person.taxResidences, false)
   );
 }
 
 // Whether every field the form shows is filled in as the API takes it; the submit button stays disabled until then.
 // The field rules of the form (e.g. the characters of an address) still run on submit.
 export function isTaxResidenceFormComplete(form: TaxResidenceForm, context: TaxResidenceFormContext): boolean {
-  if (!form.confirmed || !isResidenceListComplete(form.taxResidences)) return false;
+  if (!form.confirmed || !isResidenceListComplete(form.taxResidences, context.isOrganization)) return false;
 
   if (!context.isOrganization) return !context.birthdayRequired || isValidBirthday(form.birthday);
 

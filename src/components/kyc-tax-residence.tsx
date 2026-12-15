@@ -33,6 +33,7 @@ import { RefObject, useEffect, useRef, useState, type JSX } from 'react';
 import {
   Control,
   FieldError,
+  UseFormGetFieldState,
   UseFormSetValue,
   UseFormTrigger,
   useFieldArray,
@@ -53,12 +54,12 @@ import {
   emptyTaxResidenceForm,
   getApiFindings,
   isTaxResidenceFormComplete,
-  isTinAccepted,
-  isTinRequired,
   isValidBirthday,
   locateFinding,
   needsCriterion,
   normalizeTin,
+  TaxTinRequirement,
+  tinRequirement,
   toTaxResidenceData,
 } from '../util/tax-residence';
 import { RequiredSwissPaymentTextValidation, SwissPaymentTextValidation } from '../util/validation-rules';
@@ -216,31 +217,39 @@ function countryMatch(item: Country, search?: string): boolean {
   return item.name.toLowerCase() === search?.toLowerCase();
 }
 
-// A list of tax residences (of the account or of a controlling person): 1 to MaxTaxResidences rows, each country once,
-// a TIN field exactly where the chosen country takes one, required or voluntary (tinRequirement).
+// A list of tax residences (of the account or of a controlling person): 1 to MaxTaxResidences rows, each country once.
+// The TIN of a row follows the level of its country for the person type of the list (tinRequirement): Required a TIN
+// field, Optional a TIN field or the tick "no TIN received", NotIssued neither.
 function ResidenceList({
   path,
+  isEntity,
   control,
   bind,
   rootRef,
   setValue,
   trigger,
+  getFieldState,
 }: {
   path: ResidencePath;
+  isEntity: boolean;
   control: Control<TaxResidenceForm>;
   bind: Bind;
   rootRef: RefObject<HTMLDivElement | null>;
   setValue: UseFormSetValue<TaxResidenceForm>;
   trigger: UseFormTrigger<TaxResidenceForm>;
+  getFieldState: UseFormGetFieldState<TaxResidenceForm>;
 }): JSX.Element {
   const { translate, countries } = useSettingsContext();
   const { fields, append, remove } = useFieldArray({ control, name: path as 'taxResidences' });
   const rows = useWatch({ control, name: path as 'taxResidences' });
 
+  const tinPath = (i: number) => `${path}.${i}.tin` as `taxResidences.${number}.tin`;
+  const noTinPath = (i: number) => `${path}.${i}.noTin` as `taxResidences.${number}.noTin`;
+
   // The country of each row as last seen, by the row's field id (a removed row moves the others up with their ids).
-  // When the country of a row changes, its TIN follows the new country at once: a TIN the new country does not take
-  // is cleared (it is not sent either way), and a TIN already entered is checked again against the new country's rule,
-  // so a disabled Next never comes without its message.
+  // When the country of a row changes, the row follows the level of the new country at once: a TIN or a tick the new
+  // level does not allow is cleared (it is not sent either way), and a TIN, a tick or a message it keeps is checked
+  // again against the new country, so a disabled Next never comes without its message and no stale message stays.
   const seenCountries = useRef(new Map<string, number | undefined>());
   useEffect(() => {
     fields.forEach((field, i) => {
@@ -251,21 +260,31 @@ function ResidenceList({
       seenCountries.current.set(field.id, countryId);
       if (!isKnown || previous === countryId) return;
 
-      // a voluntary TIN is checked again even when empty, so a "required" message of the previous country goes
-      const tinPath = `${path}.${i}.tin` as `taxResidences.${number}.tin`;
-      if (!isTinAccepted(row?.country)) {
-        if (row?.tin) setValue(tinPath, '', { shouldValidate: true });
-      } else if (normalizeTin(row?.tin) || !isTinRequired(row?.country)) {
-        trigger(tinPath);
+      const level = tinRequirement(row?.country, isEntity);
+      if (row?.noTin && level !== TaxTinRequirement.OPTIONAL) setValue(noTinPath(i), false);
+
+      if (level === TaxTinRequirement.NOT_ISSUED) {
+        if (row?.tin) setValue(tinPath(i), '', { shouldValidate: true });
+      } else if (normalizeTin(row?.tin) || getFieldState(tinPath(i)).error) {
+        trigger(tinPath(i));
       }
     });
   }, [rows, fields]);
+
+  // "no TIN received" replaces the TIN: ticking it clears the field, and the row is checked again either way
+  function setNoTin(i: number, noTin: boolean) {
+    setValue(noTinPath(i), noTin);
+    if (noTin) setValue(tinPath(i), '');
+    trigger(tinPath(i));
+  }
 
   return (
     <StyledVerticalStack gap={4} full>
       {fields.map((field, i) => {
         const taken = chosenCountryIds(rows, i);
         const country = rows[i]?.country;
+        const level = tinRequirement(country, isEntity);
+        const noTin = level === TaxTinRequirement.OPTIONAL && !!rows[i]?.noTin;
 
         return (
           <StyledVerticalStack key={field.id} gap={2} full>
@@ -296,34 +315,31 @@ function ResidenceList({
               full
               smallLabel
             />
-            {country && isTinAccepted(country) && (
+            {country && level !== TaxTinRequirement.NOT_ISSUED && (
               <StyledVerticalStack gap={1} full>
                 <StyledInput
-                  {...bind(`${path}.${i}.tin`)}
+                  {...bind(tinPath(i))}
                   autocomplete="off"
-                  label={translate(
-                    'screens/kyc',
-                    isTinRequired(country)
-                      ? 'Tax identification number (TIN)'
-                      : 'Tax identification number (TIN, optional)',
-                  )}
-                  placeholder={country.tinFormatDescription ?? ''}
+                  label={translate('screens/kyc', 'Tax identification number (TIN)')}
+                  placeholder={noTin ? '' : (country.tinFormatDescription ?? '')}
+                  disabled={noTin}
                   full
                   smallLabel
                 />
-                {!isTinRequired(country) && (
-                  <p className="text-dfxGray-700 text-xs text-start ml-3">
-                    {translate(
-                      'screens/kyc',
-                      'Not every resident of {{country}} has a TIN. Enter yours if you have one; otherwise leave the field empty.',
-                      { country: country.name },
-                    )}
-                  </p>
-                )}
-                {country.tinFormatDescription && (
+                {country.tinFormatDescription && !noTin && (
                   <p className="text-dfxGray-700 text-xs text-start ml-3">
                     {translate('screens/kyc', 'Format: {{format}}', { format: country.tinFormatDescription })}
                   </p>
+                )}
+                {level === TaxTinRequirement.OPTIONAL && (
+                  <>
+                    <StyledCheckboxRow isChecked={noTin} onChange={(checked) => setNoTin(i, checked)}>
+                      {translate('screens/kyc', 'I have not received a TIN from this country')}
+                    </StyledCheckboxRow>
+                    <p className="text-dfxGray-700 text-xs text-start ml-3">
+                      {translate('screens/kyc', 'A declaration without a TIN is reviewed by DFX.')}
+                    </p>
+                  </>
                 )}
               </StyledVerticalStack>
             )}
@@ -396,6 +412,9 @@ function TaxResidenceFormView({
       case TinError.REQUIRED:
         return 'required';
 
+      case TinError.TIN_OR_NO_TIN:
+        return translate('screens/kyc', 'Enter the TIN or confirm that you have not received one.');
+
       case TinError.TOO_LONG:
         return translate('screens/kyc', 'The TIN can have at most {{max}} characters.', { max: MaxTinLength });
 
@@ -407,15 +426,17 @@ function TaxResidenceFormView({
     }
   }
 
-  // the rules of a list of tax residences: its country decides whether a row takes a TIN and in which format
-  function residenceRules(prefix: string, rows: TaxResidenceRow[]): [string, unknown][] {
+  // the rules of a list of tax residences: its country and the person type decide whether a row takes a TIN, whether
+  // "no TIN received" may replace it, and in which format
+  function residenceRules(prefix: string, rows: TaxResidenceRow[], isEntity: boolean): [string, unknown][] {
     return rows.flatMap((_, i) => [
       [`${prefix}.${i}.country`, Validations.Required],
       [
         `${prefix}.${i}.tin`,
         Validations.Custom((tin: string) => {
           const country = getValues(`${prefix}.${i}.country` as `taxResidences.${number}.country`);
-          const error = checkTin(country, tin);
+          const noTin = getValues(`${prefix}.${i}.noTin` as `taxResidences.${number}.noTin`);
+          const error = checkTin(country, tin, isEntity, noTin);
           return error ? tinMessage(error, country as Country) : true;
         }),
       ],
@@ -429,7 +450,7 @@ function TaxResidenceFormView({
 
   const rules: Record<string, unknown> = Utils.createRules(
     Object.fromEntries([
-      ...residenceRules('taxResidences', form.taxResidences),
+      ...residenceRules('taxResidences', form.taxResidences, isOrganization),
       ['birthday', birthdayRule],
       ['entityType', Validations.Required],
       ['entityCriterion', Validations.Required],
@@ -446,7 +467,8 @@ function TaxResidenceFormView({
           `controllingPersons.${p}.roles`,
           Validations.Custom((roles?: ControllingPersonRole[]) => (roles?.length ? true : 'required')),
         ],
-        ...residenceRules(`controllingPersons.${p}.taxResidences`, person.taxResidences),
+        // a controlling person is a natural person: the individuals setting applies
+        ...residenceRules(`controllingPersons.${p}.taxResidences`, person.taxResidences, false),
       ]),
     ]),
   );
@@ -518,11 +540,13 @@ function TaxResidenceFormView({
           </p>
           <ResidenceList
             path="taxResidences"
+            isEntity={isOrganization}
             control={control}
             bind={bind}
             rootRef={rootRef}
             setValue={setValue}
             trigger={trigger}
+            getFieldState={getFieldState}
           />
         </StyledVerticalStack>
 
@@ -672,11 +696,13 @@ function TaxResidenceFormView({
                   />
                   <ResidenceList
                     path={`${prefix}.taxResidences`}
+                    isEntity={false}
                     control={control}
                     bind={bind}
                     rootRef={rootRef}
                     setValue={setValue}
                     trigger={trigger}
+                    getFieldState={getFieldState}
                   />
                 </StyledVerticalStack>
               );

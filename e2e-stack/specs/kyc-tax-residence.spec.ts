@@ -8,11 +8,13 @@
  * the app switch `kycTaxResidence`, which the test switch set has on. Starting states written by SQL
  * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
  * of an organization account, and the setting `taxResidenceCutOffDate` of the gate. The country settings are the ones
- * the API's migration seeds (Switzerland takes no TIN, Austria one in the format 99-999/9999).
+ * the API's migration seeds (Switzerland issues no TIN, Austria requires one in the format 99-999/9999), except in the
+ * case of an optional TIN, which sets Germany's level for individuals to Optional by SQL and writes it back afterwards.
  */
 
 import type { Locator, Page } from '@playwright/test';
 import {
+  apiGet,
   cleanupCreatedData,
   createKycStep,
   createUser,
@@ -266,6 +268,65 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Beherrschende Person 1')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Erika Muster')).toBeVisible();
     await expect(page.getByText('PassiveEntity')).toBeVisible();
+  });
+
+  test.describe('an optional TIN', () => {
+    let previousLevel: string | null = null;
+
+    // the API reads its country list through a cache of 5 minutes, so the case waits until the API serves the level
+    async function setGermanyIndividualLevel(level: string): Promise<void> {
+      await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [level]);
+      await expect
+        .poll(
+          async () =>
+            (await apiGet<{ symbol: string; tinIndividual?: string }[]>('/country')).find((c) => c.symbol === 'DE')
+              ?.tinIndividual,
+          { timeout: 7 * 60 * 1000, intervals: [5000] },
+        )
+        .toBe(level);
+    }
+
+    test.beforeAll(async () => {
+      test.setTimeout(8 * 60 * 1000);
+      const row = await queryOne<{ level: string }>(`SELECT "taxTinIndividual" AS level FROM country WHERE symbol = 'DE'`);
+      previousLevel = row?.level ?? null;
+      await setGermanyIndividualLevel('Optional');
+    });
+
+    test.afterAll(async () => {
+      if (previousLevel) await queryRows(`UPDATE country SET "taxTinIndividual" = $1 WHERE symbol = 'DE'`, [previousLevel]);
+    });
+
+    test('an individual declares "no TIN received" for a country whose TIN is optional, and staff see it', async ({
+      page,
+    }) => {
+      const user = await createUser({ country: 'CH', tag: 'tax-residence-no-tin' });
+      await setPersonalAccount(user.userDataId, '1980-01-31');
+      const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+      await openStep(page, user.jwt);
+      await chooseCountry(page, 0, 'Germany');
+      await expect(page.getByText('A declaration without a TIN is reviewed by DFX.')).toBeVisible();
+
+      // neither a TIN nor the tick: the form does not send
+      const next = page.getByRole('button', { name: 'Next' });
+      await page.getByText(/^I confirm that the information in this self-certification/).click();
+      await expect(next).toBeDisabled();
+
+      await page.getByText('I have not received a TIN from this country', { exact: true }).click();
+      await expect(inputAfter(page, 'Tax identification number (TIN)')).toBeDisabled();
+      await expect(next).toBeEnabled();
+      await next.click();
+
+      const result = await submittedResult(kycStepId);
+      expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'DE' }), noTin: true }]);
+
+      // the declaration without a TIN goes to staff
+      const staff = await loginAs('Compliance');
+      await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+      await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText('keine TIN erhalten (erklärt)')).toBeVisible();
+    });
   });
 
   test.describe('the quote gate', () => {
