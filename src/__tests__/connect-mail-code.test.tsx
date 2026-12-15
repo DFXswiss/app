@@ -108,6 +108,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     isWidget: mockIsWidget(),
     widgetPersonalIban: undefined,
     inviteKeyForSignIn: () => Promise.resolve(mockInviteKey),
+    signInParams: () => mockUseAppParams() ?? {},
     inviteRedeemed: mockInviteRedeemed,
   }),
 }));
