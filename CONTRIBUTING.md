@@ -285,9 +285,12 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
    and a test checks it.
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
-two runtime overrides are read only outside production builds, for the handbook and the visual gate, and can only
-switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) switches `walletPortfolio` off, and
-`window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`) switches `realunitCustomerExport` off.
+three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
+switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
+`window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
+outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
+gate, the handbook and the full-stack harness show the entry points as a build with the switch off has them.
 
 - `serviceNotice`: the service notice renders nothing when it is off, it has no route, menu entry or backend request of
   its own, and `src/__tests__/service-notice-banner.test.tsx` tests both positions.
@@ -411,6 +414,17 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   (wallet-api's 422 `FeeRateOutOfRange` and its sentence decide), and a sell keeps `normal`. Neither position has a
   route or a request of its own; `src/__tests__/passkey-custom-fee.test.tsx` tests both positions. When the app has it
   on and wallet-api has `customFeeRate` off, Custom shows no hint and wallet-api takes any rate from 1 to 1000.
+- `walletUltraFee` (Ultra, Fast preselected and no Slow on "Check the payment"): when it is off, the fee choice is Fast,
+  Normal and Slow with Normal preselected as before, with Custom as `walletCustomFee` says, and no warning for a high
+  fee. When it is on, the choice is Ultra, Fast (preselected), Normal and Custom. Ultra shows wallet-api's next-block
+  rate (`nextBlock` of `GET fees`, wallet-api feature `nextBlockFee`) and prepares with it as `feeRateSatPerVb`; the app
+  adds no factor of its own. While wallet-api sends no such rate (its feature off, an older wallet-api, no mempool
+  histogram yet, or the fees could not be loaded) Ultra is not shown and Fast stays preselected. A payment prepared at a
+  custom rate whose fee is more than a tenth of the amount, or whose rate is above twice the highest rate offered
+  (Ultra, else Fast) and above 10 sat/vB, shows a warning and can be confirmed only after the box "I have checked the
+  network fee and want to pay it." is ticked; it is never refused for it. Neither position has a route or a request of
+  its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
+  off.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
   is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
   row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
@@ -436,6 +450,18 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
+  wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
+  in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
+  `GET /v1/wallet/settings` and saved with `POST /v1/wallet/settings` (switch `walletSettings`); the desk shows CHF until
+  that answer. While wallet-api has `walletSettings` off (403 `WalletFeatureDisabled`) or a save fails, a choice stays in
+  the memory of the tab; while it has `walletNames` off, a new wallet is added without its name and the sheet says that
+  names are not available yet. Every wallet screen builds its client first (`wallet-client.ts`), which deletes
+  `dfx.wallet.labels.v1`, `dfx.wallet.currency` and every `<credential key>.legacy-<timestamp>` copy without uploading
+  them, and the cleanup of the earlier app's passkey entries writes no copy. When it is off, the names and the currency
+  stay on the device and that cleanup keeps its copy, as before, and no request goes to the settings route or carries a
+  name. `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-cache-legacy.test.ts`,
+  `src/__tests__/passkey-wallets-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions.
 - `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
   on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
   an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
@@ -526,6 +552,30 @@ switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`) sw
   in `ManualReview` (not of type `Ident`), as before, so a customer-entered row of type `User` without status offers
   no decision and no request to `PUT /v1/bankData/:id` is made for it; it has no route, menu entry or request of its
   own. `src/__tests__/bank-data-panel.test.tsx` tests both positions.
+- `walletEntryPoints` (the entry points of the passkey wallet in the main app): when it is on, the menu entry Wallet,
+  the home Wallet tile, the passkey login tile of `/login` and the DFX Wallet tile of the wallet selection show to every
+  visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
+  that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
+  and the React library they never show, in either position. It has no route and no backend request of its own: the
+  entries open `/wallet` (the login tile the passkey sign-in), which every position opens, and what the wallet offers
+  there follows its own switches. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
+  in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
+  entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
+  from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
+  entries and nothing else.
+- `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
+  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
+  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
+  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
+  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
+  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
+  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
+  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
+  `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
+  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -542,15 +592,16 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   value outside the two scripts completes and then fails on every page load. Recommendation: let the build scripts
   refuse an unknown argument, check `REACT_APP_FEATURE_ENV` before the bundler runs, and decide whether an app that
   bundles `@dfx.swiss/services-react` names its environment instead of getting `prd.json`.
-- Points 4, 5 and 6, the URL flag: the passkey entry points follow the URL flag `?feature=Passkey`
-  (`src/hooks/feature-flag.hook.ts`) and never show when the app is embedded or framed. The passkey login tile, the
-  home Wallet tile and the menu entry Wallet show only with the flag, on every host. `useFeatureFlags` of that hook is
-  a second accessor beside `FeatureFlags`, and the URL flag switches a feature on at runtime, outside the files. The
-  flag gates only these entry points: `/wallet` and its subpages open the passkey wallet on every host without it.
-  Recommendation: a switch `passkeyWallet` in the files (set as the rule for new features says, with the same value
-  in Staging and Production) that also turns those routes off, and that the URL flag may only narrow further, never widen.
-- Points 4, 5, 6 and 7, the page host: outside a frame, the DFX Wallet tile of the wallet selection shows without the
-  URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in `src/hooks/feature-tree.hook.ts`, host list
+- Points 4, 5 and 6, the URL flag: while the switch `walletEntryPoints` is off, the passkey entry points follow the URL
+  flag `?feature=Passkey` (`src/hooks/feature-flag.hook.ts`); in either position they never show when the app is
+  embedded or framed. With the switch off, the passkey login tile, the home Wallet tile and the menu entry Wallet show
+  only with the flag, on every host. `useFeatureFlags` of that hook is a second accessor beside `FeatureFlags`, and
+  the URL flag switches a feature on at runtime, outside the files. Neither gates `/wallet`: `/wallet` and its
+  subpages open the passkey wallet on every host without them. Recommendation: once `walletEntryPoints` is on in every
+  file, remove the URL flag, so that the entry points follow the switch alone.
+- Points 4, 5, 6 and 7, the page host: outside a frame and while `walletEntryPoints` is off, the DFX Wallet tile of
+  the wallet selection shows without the URL flag on the Develop, Staging and local hosts (`openOnTestNetwork` in
+  `src/hooks/feature-tree.hook.ts`, host list
   in `src/util/test-network.ts`) and on every other host, Production included, only with the URL flag. The simulated
   bank payment and payout show only on the Develop, Staging and local hosts (`src/util/test-network.ts`). These host
   checks switch functions on at runtime outside the files, and they make Staging show what Production does not: under
@@ -798,7 +849,7 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (2m9s for the mutation proof alone, run one after another in a 4-CPU work VM)                   |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                             |
 | `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
@@ -1339,7 +1390,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.22 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.29 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1449,6 +1500,15 @@ loads it. Trezor Connect runs every call in Trezor Suite (the desktop app, or Su
 device, and makes its own backend calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
 balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
 transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
+
+A third exception, for the live updates of the passkey wallet (switch `walletLiveUpdates`), is drawn as narrowly and
+declared in pull request #2026 for the owner's decision: wallet-api's event route `GET <api>/v1/wallet/events`
+(DFXswiss/wallet-api#171) answers server-sent events, which `EventSource` cannot read with the session token in a
+header, and `WalletApi` of `@dfx.swiss/core` has no streaming call yet. The one module `src/util/wallet-event-stream.ts`
+reads that route with `fetch` and a `ReadableStream`: it takes no URL, reaches only that route of wallet-api, sends only
+the wallet session token in the `Authorization` header (never in the URL) and hands the wallet only the names and data
+of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
+allowlist names them). It goes away once `WalletApi` offers the stream.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
@@ -2829,8 +2889,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
-`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-custom-fee.spec.ts`,
-`passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
+`passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

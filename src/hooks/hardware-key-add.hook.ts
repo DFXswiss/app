@@ -5,8 +5,8 @@ import {
   getHelperAttestation,
   getHelperStatus,
   HardwareKeyHelperError,
+  HardwareKeyHelperStatus,
   HELPER_PROBE_TIMEOUT_MS,
-  signWithHelper,
 } from 'src/util/hardware-key-helper';
 import { readHardwareKeySession } from 'src/util/hardware-key-session';
 import {
@@ -14,7 +14,12 @@ import {
   HardwareKeyWebAuthnError,
   isWebAuthnSupported,
 } from 'src/util/hardware-key-webauthn';
-import { HARDWARE_KEY_POLL_MS, HardwareKeyGateMode } from './hardware-key-gate.hook';
+import {
+  HARDWARE_KEY_POLL_MS,
+  HardwareKeyGateMode,
+  isHelperOutdated,
+  signEnrollmentWithHelper,
+} from './hardware-key-gate.hook';
 import { HardwareKeyErrorCode, useHardwareKeyAuth } from './hardware-key.hook';
 import { useNavigation } from './navigation.hook';
 
@@ -49,6 +54,10 @@ interface AddState {
   errorKind?: HardwareKeyAddErrorKind;
   // the message of a refusal of the API, shown with the registration error
   message?: string;
+  // the helper answers but cannot register its YubiKey (it does not sign in the namespace of the registration
+  // challenge): the page took the WebAuthn path, and its screens ask to set the helper up again. "Try again" asks the
+  // helper again
+  helperOutdated?: boolean;
 }
 
 export interface HardwareKeyAdd extends AddState {
@@ -138,6 +147,8 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
   // the API (HardwareKeyWebAuthnUnavailable) or the browser refused WebAuthn: the page stays on its explanation until
   // the helper answers, instead of offering a touch that would only fail again
   const webAuthnUnavailable = useRef(false);
+  // the status of the helper that answered the last probe: the registration signs only in a namespace it lists
+  const helperRef = useRef<HardwareKeyHelperStatus | undefined>(undefined);
 
   // Starts a new attempt; a promise passed through its guard fails with STALE once a newer attempt started or the page
   // went away, so an old answer never moves the page.
@@ -159,7 +170,7 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
     if (error === STALE) return;
     const next = addErrorState(error);
     if (next.step === 'unsupported') webAuthnUnavailable.current = true;
-    setState((prev) => ({ mode: prev.mode, ...next }));
+    setState((prev) => ({ mode: prev.mode, helperOutdated: prev.helperOutdated, ...next }));
   }, []);
 
   // The helper first: a helper that answers decides the path, also without a YubiKey in it. quiet: a re-check of the
@@ -170,6 +181,7 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
       if (!quiet) setState({ step: 'checking' });
       try {
         const helper = await guard(getHelperStatus(HELPER_PROBE_TIMEOUT_MS));
+        helperRef.current = helper;
         setState({ step: helper.keyPresent ? 'start' : 'key-missing', mode: 'helper' });
       } catch (e) {
         if (e === STALE) return;
@@ -200,9 +212,12 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
     [],
   );
 
-  // the helper without a YubiKey, or no way at all: look again by itself until it changes
+  // the helper without a YubiKey, or no way at all: look again by itself until it changes. Not with an outdated helper:
+  // it stays outdated until it is set up again, and a probe would offer its path again; "Check again" asks it
   const interval =
-    state.step === 'key-missing' || state.step === 'unsupported' ? HARDWARE_KEY_POLL_MS[state.step] : undefined;
+    state.step === 'key-missing' || (state.step === 'unsupported' && !state.helperOutdated)
+      ? HARDWARE_KEY_POLL_MS[state.step]
+      : undefined;
   useEffect(() => {
     if (interval == null) return;
     const timer = setInterval(() => probe(true), interval);
@@ -215,7 +230,9 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
     try {
       const attestation = await guard(getHelperAttestation());
       const challenge = await guard(apiRef.current.createEnrollmentChallenge());
-      const signature = await guard(signWithHelper(challenge.message, challenge.namespace));
+      // only in the namespace the API's challenge names, and only with a helper that lists it: never another namespace,
+      // never a second try (see signEnrollmentWithHelper)
+      const signature = await guard(signEnrollmentWithHelper(helperRef.current as HardwareKeyHelperStatus, challenge));
       await guard(
         apiRef.current.enroll({
           challenge: challenge.challenge,
@@ -227,23 +244,32 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
       );
       setState({ step: 'added', mode: 'helper' });
     } catch (e) {
+      // an outdated helper cannot register its YubiKey: the browser adds it with one touch, after a new click (the
+      // touch needs the gesture of the person); every other refusal keeps its own screen
+      if (isHelperOutdated(e)) {
+        const usable = isWebAuthnSupported() && !webAuthnUnavailable.current;
+        return setState({ step: usable ? 'start' : 'unsupported', mode: 'webauthn', helperOutdated: true });
+      }
       fail(e);
     }
   }, [fail, startAttempt]);
 
-  // the WebAuthn registration signs the session in at once: its answer carries the proven role token
+  // the WebAuthn registration signs the session in at once: its answer carries the proven role token. An outdated helper
+  // stays named on the screens of this touch
   const addWithWebAuthn = useCallback(async () => {
     const guard = startAttempt();
-    setState({ step: 'touch', mode: 'webauthn' });
+    const webAuthnStep = (step: HardwareKeyAddStep) =>
+      setState((prev) => ({ step, mode: 'webauthn', helperOutdated: prev.helperOutdated }));
+    webAuthnStep('touch');
     try {
       const options = await guard(apiRef.current.createWebAuthnRegistrationOptions());
       const credential = await guard(createHardwareKeyCredential(options));
-      setState({ step: 'working', mode: 'webauthn' });
+      webAuthnStep('working');
       const { accessToken } = await guard(
         apiRef.current.registerWebAuthn({ challenge: options.challenge, ...credential }),
       );
       setAuthTokenRef.current(accessToken);
-      setState({ step: 'added', mode: 'webauthn' });
+      webAuthnStep('added');
     } catch (e) {
       fail(e);
     }
