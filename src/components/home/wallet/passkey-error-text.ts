@@ -93,7 +93,8 @@ export const PASSKEY_ERROR_CANCEL_MISMATCH =
 // Speed up (feature walletBitcoinSpeedUp, wallet-api bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
 // of a speed-up and the device's own check (DFXswiss/packages#350).
 export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction can no longer be sped up.';
-export const PASSKEY_ERROR_SPEED_UP_CONFIRMED = 'This transaction is already confirmed. It does not need to be sped up.';
+export const PASSKEY_ERROR_SPEED_UP_CONFIRMED =
+  'This transaction is already confirmed. It does not need to be sped up.';
 export const PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW =
   'The new fee rate must be higher than the current one. Choose a higher fee rate.';
 export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS = 'Your balance is not enough for the higher network fee.';

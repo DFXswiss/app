@@ -1,8 +1,4 @@
-import type {
-  WalletBitcoinCancellationState,
-  WalletBitcoinOutgoing,
-  WalletBitcoinSpeedUpState,
-} from '@dfx.swiss/core';
+import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing, WalletBitcoinSpeedUpState } from '@dfx.swiss/core';
 import { useWalletApi } from '@dfx.swiss/react';
 import type { BitcoinSpeedUpTarget } from '@dfx.swiss/wallet';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -293,7 +289,9 @@ export default function PasskeyTxDetail({
         (FeatureFlags.walletBitcoinSpeedUp && row
           ? payments.find(
               (candidate) =>
-                !candidate.replacesTxid && candidate.currentTxid !== candidate.txid && candidate.currentTxid === row.txid,
+                !candidate.replacesTxid &&
+                candidate.currentTxid !== candidate.txid &&
+                candidate.currentTxid === row.txid,
             )
           : undefined);
       if (row) {
@@ -499,7 +497,11 @@ export default function PasskeyTxDetail({
       )}
       {speedUp && (
         <>
-          <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-speed-up-state">
+          <p
+            role="status"
+            className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
+            data-testid="passkey-speed-up-state"
+          >
             {t(SPEED_UP_TEXTS[speedUp.state])}
           </p>
           <CancelTxs
@@ -516,7 +518,11 @@ export default function PasskeyTxDetail({
       )}
       {child && row && (
         <>
-          <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-speed-up-state">
+          <p
+            role="status"
+            className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
+            data-testid="passkey-speed-up-state"
+          >
             {t(CHILD_TEXTS[child.state])}
           </p>
           <CancelTxs

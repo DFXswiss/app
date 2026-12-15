@@ -67,7 +67,12 @@ export function isCancellationRow(row: Row): boolean {
 
 // A child that pays for an incoming transaction: one transfer to the wallet itself that costs its fee.
 export function isChildRow(row: Row): boolean {
-  return FeatureFlags.walletBitcoinSpeedUp && !row.replacesTxid && typeof row.parentTxid === 'string' && row.parentTxid !== '';
+  return (
+    FeatureFlags.walletBitcoinSpeedUp &&
+    !row.replacesTxid &&
+    typeof row.parentTxid === 'string' &&
+    row.parentTxid !== ''
+  );
 }
 
 // Whether the page offers Speed up for a row: the switch, and wallet-api's answer that it is possible now.

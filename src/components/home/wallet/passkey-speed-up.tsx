@@ -230,7 +230,10 @@ export default function PasskeySpeedUp({
     setEntryError(false);
     await releasePreview();
     try {
-      const prepared = await sendRef.current.prepareSpeedUp(target, { feeRateSatPerVb: rate, addresses: ctx.addresses });
+      const prepared = await sendRef.current.prepareSpeedUp(target, {
+        feeRateSatPerVb: rate,
+        addresses: ctx.addresses,
+      });
       if (!alive.current) {
         // The page was left meanwhile: the answer is released, not shown.
         await release(prepared.prepare.prepareId);
@@ -286,7 +289,11 @@ export default function PasskeySpeedUp({
   }
 
   function apply(prepared: PreparedBitcoinSpeedUp): void {
-    const rate = applicableCustomFeeRate(entry, speedUpRateBounds(prepared, (context.current as Context).fees), separator);
+    const rate = applicableCustomFeeRate(
+      entry,
+      speedUpRateBounds(prepared, (context.current as Context).fees),
+      separator,
+    );
     if (rate === undefined) {
       setEntryError(true);
       return;
