@@ -1080,7 +1080,6 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
   useLayoutOptions(
     {
       title,
-      backButton: !showsActiveCompletion,
       textStart: true,
     },
     wallet === undefined,

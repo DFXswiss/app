@@ -497,12 +497,13 @@ describe('HomeScreen', () => {
     expect(screen.queryByText('loading')).not.toBeInTheDocument();
   });
 
-  it('shows the spinner and no back handler when no page is selected', () => {
+  it('shows the spinner and leaves the way back to the header when no page is selected', () => {
     mockState.appParams.mode = undefined;
     setup('/buy');
     expect(screen.getByText('loading')).toBeInTheDocument();
     expect(readLayout().onBack).toBeUndefined();
-    expect(readLayout().backButton).toBe(false);
+    // every route of the home screen but / has its way back (CONTRIBUTING.md, "Navigation: the way back")
+    expect(readLayout().backButton).toBe(true);
     expect(() => pressBack()).toThrow('no back handler');
   });
 

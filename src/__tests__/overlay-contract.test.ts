@@ -25,10 +25,6 @@ const EXCEPTIONS: Record<string, Exception> = {
     reason:
       "The passkey wallet's bottom sheet: its own focus trap and sticky title row; white surface, Close, Escape and backdrop.",
   },
-  'components/realunit/promo-qr-dialog.tsx': {
-    reason:
-      'Older than this rule and keeps it itself (white surface, Close, Escape, backdrop); moving it into Modal is a change of the RealUnit promo screen of its own.',
-  },
   'screens/chat.screen.tsx': {
     reason: 'The image viewer: the image itself is the surface on a dark backdrop; Close, Escape and backdrop.',
   },
