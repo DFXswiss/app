@@ -560,9 +560,20 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
       return;
     }
     // One off: refused, and the database of the loc app's wallet-api holds no account of the passkey.
-    await expectNoPasswordWallet(page, device, 'E2E password switched off', walletApiOn, 'loc', LOC_WALLET_API_URL);
-    if (!walletApiOn) {
-      // wallet-api refused the registration of the passkey without PRF with its feature's own code.
+    const requests = await expectNoPasswordWallet(
+      page,
+      device,
+      'E2E password switched off',
+      walletApiOn,
+      'loc',
+      LOC_WALLET_API_URL,
+    );
+    if (!appOn) {
+      // The app switch off: the app refuses the passkey without PRF itself, before the registration is finished, so
+      // wallet-api is never asked to keep it.
+      expect(requests.filter((request) => request.endsWith('/v1/wallet/register/finish'))).toEqual([]);
+    } else {
+      // The app switch on, wallet-api's feature off: wallet-api refused the registration with its feature's own code.
       const [finish] = await ceremonyAnswers(answers, 'register/finish');
       expect(finish.status).toBe(403);
       expect((finish.body as { code?: string }).code).toBe('WalletFeatureDisabled');

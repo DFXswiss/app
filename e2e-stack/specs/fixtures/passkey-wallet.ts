@@ -39,6 +39,12 @@ export type VirtualPasskeyDevice = {
    * browser's passkey dialog (NotAllowedError), and no passkey is created.
    */
   setUserVerified(verified: boolean): Promise<void>;
+  /**
+   * The base64url credential ids of every passkey a ceremony created on this device since it was installed, in order
+   * (Chromium's `WebAuthn.credentialAdded`), also of a passkey removed afterwards (the wallet package drops a passkey
+   * that holds no wallet).
+   */
+  createdCredentialIds(): string[];
 };
 
 function base64UrlOfBase64(value: string): string {
@@ -74,9 +80,22 @@ export async function installPrfAuthenticator(
       ...stored,
       credentialId: base64UrlOfBase64(stored.credentialId),
     }));
+  // Every passkey a ceremony creates, recorded as the authenticator adds it (the event carries the new credential).
+  const created: string[] = [];
+  (
+    cdp as unknown as {
+      on(
+        event: 'WebAuthn.credentialAdded',
+        listener: (params: { authenticatorId: string; credential: { credentialId: string } }) => void,
+      ): void;
+    }
+  ).on('WebAuthn.credentialAdded', (params) => {
+    if (params.authenticatorId === authenticatorId) created.push(base64UrlOfBase64(params.credential.credentialId));
+  });
   return {
     authenticatorId,
     passkeys,
+    createdCredentialIds: () => [...created],
     async onlyCredentialId() {
       const stored = await passkeys();
       expect(stored, 'the virtual authenticator holds exactly one passkey').toHaveLength(1);
