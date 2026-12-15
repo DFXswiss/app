@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
+import { registerPasswordWallet } from './password-wallet';
 import {
   backToDesk,
   expectDesk,
@@ -129,65 +130,11 @@ export async function expectNoBtcAmount(page: Page, destination: string): Promis
 }
 
 /**
- * For a case of a password account (a passkey without PRF), the switch `passwordWallet` of the app and the feature
- * `passwordWallet` of wallet-api: while both are on the case goes on (true). While either is off a passkey without PRF
- * holds no wallet. The app's switch off: the registration ends with the app's refusal and no password step. Only
- * wallet-api's feature off: wallet-api refuses the registration with seedProtection 'password' (POST
- * /v1/wallet/register/finish, 403 WalletFeatureDisabled) and no wallet is created. Where wallet-api's feature is off its
- * seed route refuses as well (GET /v1/wallet/seed, 403 WalletFeatureDisabled). Returns false then (the case ends).
+ * For a case of a password account (a passkey without PRF): the password wallet's own helper
+ * (fixtures/password-wallet.ts, passwordWalletOn), which follows the switch `passwordWallet` of the app and the feature
+ * of the same name of wallet-api and proves in either off position that a passkey without PRF holds no wallet.
  */
-export async function passwordWalletOn(page: Page, name: string): Promise<boolean> {
-  const appOn = followAppSwitch('passwordWallet');
-  const apiOn = await walletApiFeatureOn('passwordWallet');
-  if (appOn && apiOn) return true;
-  if (!apiOn) await expectWalletFeatureDisabled('GET', '/v1/wallet/seed');
-  await allowHostedNames(page);
-  await installPrfAuthenticator(page, { prf: false });
-  await openWalletAt(page, await ensureLocalBuildPage(ENV));
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await page.getByLabel('Wallet name').fill(name);
-  const refusal = page.getByRole('alert');
-  const passwordStep = page.getByRole('heading', { name: 'Set your wallet password' });
-  if (!appOn) {
-    // The app's own refusal: a passkey without PRF holds no wallet, and there is no password step.
-    await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(refusal).toHaveText('This passkey cannot hold a wallet on this device.', { timeout: 30_000 });
-    await expect(passwordStep).toHaveCount(0);
-    return false;
-  }
-  // Only wallet-api's feature off: the app registers the passkey with seedProtection 'password' (POST
-  // /v1/wallet/register/finish), which wallet-api refuses with 403 WalletFeatureDisabled; the app never asks the seed
-  // route here. Whether the password is asked before that refusal is the app's order; the case answers it if asked.
-  const finish = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/wallet/register/finish'),
-    { timeout: 90_000 },
-  );
-  await page.getByRole('button', { name: 'Create wallet' }).click();
-  await expect(passwordStep.or(refusal)).toBeVisible({ timeout: 30_000 });
-  if (await passwordStep.isVisible()) {
-    await page.getByLabel('Password', { exact: true }).fill(WALLET_PASSWORD);
-    await page.getByLabel('Confirm password').fill(WALLET_PASSWORD);
-    await page.getByRole('button', { name: 'Set password' }).click();
-  }
-  const answer = await finish;
-  let code: unknown;
-  try {
-    code = ((await answer.json()) as { code?: unknown }).code;
-  } catch {
-    code = undefined;
-  }
-  expect({ status: answer.status(), code }, 'POST /v1/wallet/register/finish').toEqual({
-    status: 403,
-    code: 'WalletFeatureDisabled',
-  });
-  // No wallet: the app shows the refusal and never reaches the desk.
-  await expect(refusal).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-  return false;
-}
+export { passwordWalletOn } from './password-wallet';
 
 export type FeeRates = { fast: number; normal: number };
 
@@ -266,40 +213,33 @@ export type AccountKind = 'prf' | 'password';
 
 /**
  * Creates a wallet on the DEV build as a visitor does: with a PRF passkey (`prf`), or with a passkey without PRF, which
- * asks for a password and keeps the wallet unlocked on this device (`password`).
+ * asks for a password and keeps the wallet unlocked on this device (`password`; the password wallet's own helper,
+ * fixtures/password-wallet.ts, registerPasswordWallet, with WALLET_PASSWORD). A case of a password account asks
+ * passwordWalletOn first and ends there while the password wallet is off.
  */
 export async function createWallet(
   page: Page,
   name: string,
   kind: AccountKind = 'prf',
 ): Promise<{ accountId: string; device: VirtualPasskeyDevice; origin: string }> {
-  await allowHostedNames(page);
-  const device = await installPrfAuthenticator(page, { prf: kind === 'prf' });
-  const origin = await ensureLocalBuildPage(ENV);
-  await openWalletAt(page, origin);
+  let wallet: { accountId: string; device: VirtualPasskeyDevice; origin: string };
   if (kind === 'prf') {
+    await allowHostedNames(page);
+    const device = await installPrfAuthenticator(page);
+    const origin = await ensureLocalBuildPage(ENV);
+    await openWalletAt(page, origin);
     await registerWallet(page, name);
+    const credentialId = await device.onlyCredentialId();
+    const account = await waitFor(
+      'wallet-api in DEV to store the passkey',
+      () => walletAccountOfCredential(credentialId, ENV),
+      (row) => row !== undefined,
+    );
+    wallet = { accountId: account!.wallet_account_id, device, origin };
   } else {
-    // A password account needs the app's switch passwordWallet and wallet-api's feature of that name; every case of
-    // one asks passwordWalletOn first and ends there while either is off.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill(name);
-    await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
-    await page.getByLabel('Password', { exact: true }).fill(WALLET_PASSWORD);
-    await page.getByLabel('Confirm password').fill(WALLET_PASSWORD);
-    await page.getByRole('button', { name: 'Set password' }).click();
-    await expectDesk(page);
+    wallet = await registerPasswordWallet(page, name, { keepUnlocked: true, password: WALLET_PASSWORD });
   }
-  const credentialId = await device.onlyCredentialId();
-  const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
-    () => walletAccountOfCredential(credentialId, ENV),
-    (row) => row !== undefined,
-  );
-  const accountId = account!.wallet_account_id;
+  const { accountId, device, origin } = wallet;
   const [seed] = await walletDb<{ seed_protection: string }>(
     `SELECT seed_protection FROM wallet_account WHERE id = $1`,
     [accountId],
