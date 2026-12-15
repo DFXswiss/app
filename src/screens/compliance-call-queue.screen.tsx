@@ -85,7 +85,6 @@ export default function ComplianceCallQueueScreen(): JSX.Element {
       : translate('screens/compliance', 'Call Queue'),
     noMaxWidth: true,
     backButton: true,
-    onBack: () => navigate(-1),
   });
 
   if (!queue) return <ErrorHint message={`Unknown call queue: ${queueParam}`} />;

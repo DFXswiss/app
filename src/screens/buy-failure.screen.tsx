@@ -18,7 +18,6 @@ export default function BuyFailureScreen(): JSX.Element {
 
   useLayoutOptions({
     title: `${translate('screens/payment', 'Failed')}!`,
-    backButton: false,
     textStart: true,
   });
 

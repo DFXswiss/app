@@ -615,6 +615,12 @@
       "description": "DFX logo on the wallet card"
     },
     {
+      "id": "onchain-icon",
+      "source": "src/components/home/wallet/passkey-onchain-icon.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-expanded",
+      "description": "Small chain icon (switch walletOnchainIcon) beside the network of the receive address and the title of the wallet's own blockchain transactions"
+    },
+    {
       "id": "history-loading",
       "source": "src/components/home/wallet/passkey-wallet-history.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-loading",
