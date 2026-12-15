@@ -1070,6 +1070,28 @@ describe('SellScreen', () => {
     expect(mockHandOff).not.toHaveBeenCalled();
   });
 
+  it('asks for the exact price of a held quote on /sell once the passkey wallet no longer pays', async () => {
+    mockActiveWallet = 'Passkey';
+    mockCanSendTransaction.mockReturnValue(true);
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    const view = render(<SellScreen />);
+    await flushQuote();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(false);
+    expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+
+    // The wallet can no longer sign for this session (locked, another account): /sell becomes the deposit flow.
+    mockCanSendTransaction.mockReturnValue(false);
+    view.rerender(<SellScreen />);
+    await flushQuote();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+  });
+
   it('keeps the balance a hint on /sell when the passkey wallet is active but cannot pay for this session', async () => {
     // A DFX session of someone else (or a wallet without keys): /sell is the deposit-address flow.
     mockActiveWallet = 'Passkey';
@@ -2882,6 +2904,32 @@ describe('SellScreen', () => {
         renderWallet();
         await flushQuote();
         await expectBlocked();
+      });
+
+      it('asks for the exact price of a held quote once the balance covers it, and lets the wallet pay', async () => {
+        mockReceiveFor.mockImplementation((req: any) => Promise.resolve(plainQuote(req)));
+        const view = renderWallet();
+        await flushQuote();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(false);
+        expect(screen.getByRole('button', { name: 'Complete transaction in your wallet' })).toHaveAttribute(
+          'aria-disabled',
+          'true',
+        );
+
+        // The wallet received more meanwhile: the next balance answer covers the amount.
+        mockGetBalances.mockResolvedValue([{ asset: btc, amount: 0.01 }]);
+        view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+        await flushQuote();
+        expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
+        expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+        expect(screen.getByTestId('wallet-sell-info')).toBeInTheDocument();
+        const confirm = screen.getByRole('button', { name: 'Complete transaction in your wallet' });
+        expect(confirm).toHaveAttribute('aria-disabled', 'false');
+        await act(async () => {
+          confirm.click();
+          await Promise.resolve();
+        });
+        expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0035 }));
       });
 
       it('blocks nothing when the balance answer does not name the asset: no balance is no balance of 0', async () => {

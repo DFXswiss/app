@@ -2114,7 +2114,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call gets `404` and fails the test. A green run proves how the add-bank-account dialog of `/wallet/sell`
   renders over the sell form and that its close control, Escape and its backdrop return to the form with the amount
   kept. It does not prove a DFX sign-in or its signature check, a quote, that a bank account is stored, or any sell.
-  The same spec opens the app's own `/sell` with a synthetic unsigned session JWT (`alg: none`, role User, Ethereum
+  Its over-balance case answers `GET /v1/bankAccount` with one synthetic active account instead and fills an amount
+  above the fixture wallet's 150,000 sats; a green run proves only how the blocked state renders (balance message,
+  no payment text, no general error, a disabled confirmation with its disabled colour), not the balance wallet-api
+  reports, a quote or that nothing is sent. The same spec opens the app's own `/sell` with a synthetic unsigned session JWT (`alg: none`, role User, Ethereum
   address) and fulfils `GET /v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount` (one synthetic account),
   `/v1/country`, `/v1/setting/infoBanner`, `/v1/sell/address-check`, `/v2/user`, `PUT /v1/sell/paymentInfos` from
   `quoteFixture` and `POST /v1/log/clientError`; any other `/v1/**` or `/v2/**` call gets `501` and fails the test. A

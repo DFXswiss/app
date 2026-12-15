@@ -249,6 +249,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const [showsSwitchScreen, setShowsSwitchScreen] = useState(false);
   const [validatedData, setValidatedData] = useState<ValidatedData>();
   const [retryToken, setRetryToken] = useState(0);
+  // A plain quote shown without its exact price because it was above the paying wallet's balance (see the quote effect).
+  const [heldQuote, setHeldQuote] = useState<Sell>();
   // A signed wallet payment whose submit failed, with the order it pays and its IBAN (see resubmitKept). While it is
   // kept, the page shows only that order and Try again: no field to edit, no new quote.
   // It is also stored for the open passkey session (passkey-session.ts), so a return to the page restores it.
@@ -334,12 +336,14 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const walletAmountBlocked = overBalanceBlocked || (wallet !== undefined && customAmountError !== undefined);
   // A quote error is not shown while the balance message names the cause.
   const quoteErrorMessage = overBalanceBlocked ? undefined : errorMessage;
-  // Read by the quote's answers, which arrive after the render that asked: is a quote above the paying wallet's balance?
-  const exceedsWalletBalance = useRef<(sell: Sell) => boolean>(() => false);
-  exceedsWalletBalance.current = (sell) => {
-    const balance = findBalance(sell.asset);
-    return walletPays && balance !== undefined && sell.amount > balance;
-  };
+  // The quote's answers arrive after the render that asked, so they read the paying wallet and its balance live.
+  const walletBalanceLive = useRef({ walletPays, balances });
+  walletBalanceLive.current = { walletPays, balances };
+  function exceedsWalletBalance(sell: Sell): boolean {
+    const { walletPays: pays, balances: live } = walletBalanceLive.current;
+    const balance = live?.find((b) => b.asset.id === sell.asset.id)?.amount;
+    return pays && balance !== undefined && sell.amount > balance;
+  }
 
   useEffect(() => {
     availableAssets && getBalances(availableAssets, selectedAddress?.address, selectedAddress?.chain).then(setBalances);
@@ -558,6 +562,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     setPaymentInfo(undefined);
     setIsQuoteFinal(false);
     setIsLoading(undefined);
+    setHeldQuote(undefined);
 
     if (!validatedData) return;
 
@@ -566,9 +571,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     // The first (plain) quote: its amounts and rate stay when the exact price fails or is not asked for.
     let plainQuote: Sell | undefined;
 
-    // Writes a quote's other side into the form, unless the customer emptied a field meanwhile.
-    function showQuote(info: Sell): boolean {
-      if (spendClearedByUserRef.current || targetClearedByUserRef.current) return false;
+    // Writes a quote's other side into the form. A field the customer emptied meanwhile needs no check here: emptying
+    // it moves quoteGeneration in the same commit, so every caller has returned on the generation check already.
+    function showQuote(info: Sell): void {
       if (validatedData?.sideToUpdate === Side.SPEND) {
         const nextAmount = info.amount.toString();
         if (enteredAmountLiveRef.current !== nextAmount) {
@@ -587,7 +592,6 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         }
       }
       setPaymentInfo(info);
-      return true;
     }
 
     setIsLoading(validatedData.sideToUpdate);
@@ -599,8 +603,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         plainQuote = sell;
         // Above the paying wallet's balance the page is blocked anyway: no exact price is asked for, the plain quote
         // shows as information.
-        if (exceedsWalletBalance.current(sell)) {
+        if (exceedsWalletBalance(sell)) {
           showQuote(sell);
+          setHeldQuote(sell);
           return;
         }
         return receiveFor({ ...data, exactPrice: true });
@@ -608,7 +613,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       .then((info) => {
         if (!isRunning || !info) return;
         if (generation !== quoteGeneration.current) return;
-        if (showQuote(info)) setIsQuoteFinal(true);
+        showQuote(info);
+        setIsQuoteFinal(true);
       })
       .catch((error: ApiError) => {
         if (!isRunning || generation !== quoteGeneration.current) return;
@@ -637,6 +643,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       isRunning = false;
     };
   }, [useDebounce(validatedData, 500), retryToken]);
+
+  // A held quote whose amount the wallet can pay now (a new balance, or the wallet no longer pays) asks for the quote
+  // again, exact price included, so the confirmation does not stay disabled without a reason.
+  useEffect(() => {
+    if (heldQuote && !exceedsWalletBalance(heldQuote)) setRetryToken((token) => token + 1);
+  }, [heldQuote, balances, walletPays]);
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
