@@ -1368,7 +1368,7 @@
     "This wallet is still being read. Please try again in a moment.": "Diese Wallet wird noch gelesen. Bitte versuche es gleich nochmals.",
     "A payment from this wallet is not final yet. You can remove the wallet once it is confirmed.": "Eine Zahlung aus dieser Wallet ist noch nicht abgeschlossen. Du kannst die Wallet entfernen, sobald sie bestätigt ist.",
     "Cancelled": "Storniert",
-    "Cancelling…": "Wird storniert…",
+    "Cancelling…": "Stornierung läuft",
     "Cancel payment": "Zahlung stornieren",
     "Keep payment": "Zahlung behalten",
     "Cancel this payment?": "Diese Zahlung stornieren?",

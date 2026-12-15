@@ -963,6 +963,59 @@ describe('PasskeyDesk', () => {
     });
   });
 
+  it("counts a cancelled payment once: no Outgoing payments row, only its replacement in the history, wallet-api's balance", async () => {
+    const original = {
+      txid: 'o1',
+      prepareId: 'prep-o1',
+      status: 'replaced',
+      amount: 2000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:00:01.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: { txid: 'r1', state: 'cancelled', fee: 251, refund: 38_181, reason: null },
+    };
+    const replacement = {
+      ...original,
+      txid: 'r1',
+      prepareId: 'prep-r1',
+      status: 'confirmed',
+      amount: 38_181,
+      fee: 251,
+      confirmedAt: '2026-12-08T00:10:00.000Z',
+      blockHeight: 980_199,
+      replacesTxid: 'o1',
+      cancellation: null,
+    };
+    // wallet-api's chain view lists only the replacement (paid to this wallet, its fee the only cost); the evicted
+    // payment is in no block and no mempool. Its balance is the chain's, already without the payment.
+    mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      history: [
+        { txid: 'r1', confirmed: true, time: 1764300000, netAmount: -251, fee: 251, direction: 'self' },
+        { txid: 't1', confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' },
+      ],
+      outgoing: [original, replacement],
+    }));
+    open();
+    await renderDesk();
+    expect(screen.getByText('Sent to yourself')).toBeInTheDocument();
+    expect(screen.getByText('-0.00000251 BTC')).toBeInTheDocument();
+    expect(screen.queryByText('Sent Bitcoin')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
+
+    // The balance is wallet-api's: the app subtracts no payment of its own.
+    await click('Show wallet');
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
+  });
+
   it('opens a pending payment of the merged history on its Bitcoin page, and every other entry on its own', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
     (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;

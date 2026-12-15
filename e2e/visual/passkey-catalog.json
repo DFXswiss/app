@@ -1854,7 +1854,7 @@
       "id": "home-outgoing-cancelling",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling",
-      "description": "A payment being cancelled (Cancelling…) and a cancelled payment (Cancelled), on the home page"
+      "description": "A payment being cancelled (Cancelling…) on the home page; a cancelled payment is no longer listed"
     },
     {
       "id": "tx-cancel-preparing",
