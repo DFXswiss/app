@@ -7,7 +7,7 @@ import type {
 } from '@dfx.swiss/core';
 import BigNumber from 'bignumber.js';
 import { useEffect, useRef, useState } from 'react';
-import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
+import { fiatKey, formatMoney, WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 
 // Fiat values of the send flow (switch walletFiatValues). Display only: every value comes from wallet-api, computed
 // there from the sats and its stored price (`GET /v1/wallet/prices/btc/value`, and `fiat` of the prepare answer, its
@@ -50,7 +50,16 @@ export interface SendFiat {
 export type PrepareFiat = WalletBitcoinPrepareFiat;
 
 // The keys of `fiat` that are no currency.
-const PREPARE_FIAT_META = new Set(['sourceTime', 'stale', 'testValue']);
+const PREPARE_FIAT_META = ['sourceTime', 'stale', 'testValue'] as const;
+
+// The keys of `fiat` that are a currency: the display currencies of the wallet (passkey-price).
+const PREPARE_FIAT_CURRENCIES = WALLET_CURRENCIES.map(fiatKey);
+
+// Whether `key` is an own property of `source`: a key of the answer's prototype, or a key the answer sets the prototype
+// with, is never read as a value.
+function hasOwn(source: object, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(source, key);
+}
 
 // A half of the last of the 2 decimals wallet-api rounds every value to (half-up).
 const HALF_CENT = new BigNumber('0.005');
@@ -77,17 +86,21 @@ function boundToSats(value: unknown, amountSats: BigNumber, feeSats: BigNumber):
 // review's amount and fee are the sats BitcoinSend verified against the PSBT; wallet-api's values are kept only for the
 // currencies whose two values are those sats at one price (boundToSats), so the review never shows a value of the
 // amount or of the fee that does not fit the sats it signs. A currency that does not fit shows neither of its lines.
+// Only the known keys are read, each as an own property of the answer, and the result is built from that fixed list:
+// any other key of the answer is ignored.
 export function withPrepareFiat<T extends { amount: number | string; fee: number | string }>(
   review: T,
   prepare: Pick<WalletBitcoinPrepare, 'fiat'>,
 ): T & { fiat?: PrepareFiat } {
-  if (!prepare.fiat) return review;
+  const fiat = prepare.fiat as Record<string, unknown> | undefined;
+  if (!fiat) return review;
   const amountSats = new BigNumber(review.amount);
   const feeSats = new BigNumber(review.fee);
-  const bound: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(prepare.fiat)) {
-    if (PREPARE_FIAT_META.has(key) || boundToSats(value, amountSats, feeSats)) bound[key] = value;
-  }
+  const meta = PREPARE_FIAT_META.filter((key) => hasOwn(fiat, key));
+  const currencies = PREPARE_FIAT_CURRENCIES.filter(
+    (key) => hasOwn(fiat, key) && boundToSats(fiat[key], amountSats, feeSats),
+  );
+  const bound = Object.fromEntries([...meta, ...currencies].map((key) => [key, fiat[key]]));
   return { ...review, fiat: bound as PrepareFiat };
 }
 
@@ -97,13 +110,15 @@ export function formatFiatValue(value: string, currency: WalletCurrency, locale:
 }
 
 // The amount and fee of a prepared payment in the display currency with wallet-api's test-value mark, or undefined
-// when wallet-api sent none for that currency.
+// when wallet-api sent none for that currency. Both are read only as own properties of `fiat`.
 export function reviewFiat(
   fiat: PrepareFiat | undefined,
   currency: WalletCurrency,
 ): { amount: string; fee: string; testValue: boolean } | undefined {
-  const values = fiat?.[fiatKey(currency)];
-  return values ? { amount: values.amount, fee: values.fee, testValue: fiat?.testValue === true } : undefined;
+  const key = fiatKey(currency);
+  const values = fiat && hasOwn(fiat, key) ? fiat[key] : undefined;
+  if (!fiat || !values) return undefined;
+  return { amount: values.amount, fee: values.fee, testValue: hasOwn(fiat, 'testValue') && fiat.testValue === true };
 }
 
 // The value of `sats` (the whole sats of the typed amount) in the display currency for the amount step: asked

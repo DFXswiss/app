@@ -145,6 +145,45 @@ describe('the fiat value helpers', () => {
     const fiat = { ...FIAT, eur: undefined, chf } as unknown as typeof FIAT;
     expect(withPrepareFiat(review, { fiat }).fiat).not.toHaveProperty('chf');
   });
+
+  // SEC-277: only the known keys of the answer, each as its own property.
+  it('ignores a key __proto__ of the answer and shows no value it carries', () => {
+    const review = { amount: 15000, fee: 141 };
+    // JSON.parse makes __proto__ an own key of the answer, as response.json() does. Its value is a pair that fits the
+    // verified sats, with a currency inside that was never checked.
+    const fiat = JSON.parse(
+      `{"sourceTime":"${FIAT.sourceTime}","stale":false,"testValue":false,` +
+        '"__proto__":{"amount":"10.88","fee":"0.10","eur":{"amount":"99.99","fee":"0.01"}}}',
+    ) as typeof FIAT;
+    expect(Object.prototype.hasOwnProperty.call(fiat, '__proto__')).toBe(true);
+    const kept = withPrepareFiat(review, { fiat }).fiat;
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
+    expect(kept).toEqual({ sourceTime: FIAT.sourceTime, stale: false, testValue: false });
+    expect(reviewFiat(kept, 'CHF')).toBeUndefined();
+    expect(reviewFiat(kept, 'EUR')).toBeUndefined();
+  });
+
+  it.each(['constructor', 'toString'])('ignores a key %s of the answer', (key) => {
+    const review = { amount: 15000, fee: 141 };
+    const fiat = JSON.parse(JSON.stringify({ ...FIAT, [key]: { amount: '10.88', fee: '0.10' } })) as typeof FIAT;
+    const kept = withPrepareFiat(review, { fiat }).fiat;
+    expect(kept).toEqual(FIAT);
+    expect(Object.prototype.hasOwnProperty.call(kept, key)).toBe(false);
+    expect(reviewFiat(kept, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
+  });
+
+  it('ignores a key of the answer that is no known currency and no metadata', () => {
+    const review = { amount: 15000, fee: 141 };
+    const fiat = { ...FIAT, gbp: { amount: '9.40', fee: '0.09' } } as unknown as typeof FIAT;
+    expect(withPrepareFiat(review, { fiat }).fiat).toEqual(FIAT);
+  });
+
+  it('reads the currency and the test-value mark only as own properties of fiat', () => {
+    const inherited = Object.create({ chf: { amount: '99.99', fee: '0.01' }, testValue: true }) as typeof FIAT;
+    expect(reviewFiat(inherited, 'CHF')).toBeUndefined();
+    const ownChf = Object.assign(Object.create({ testValue: true }), { chf: FIAT.chf }) as typeof FIAT;
+    expect(reviewFiat(ownChf, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
+  });
 });
 
 describe('fiat values in the send flow', () => {
