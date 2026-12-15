@@ -17,6 +17,7 @@ import {
   PASSKEY_PASSWORD_LABEL,
   PASSKEY_PASSWORD_UNLOCK,
   passkeyPasswordError,
+  PasskeyPasswordUsername,
 } from './passkey-password';
 import { holdWalletLock } from './passkey-guard';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
@@ -416,6 +417,7 @@ function ImportsPassword(props: { session: OpenPasskey; t: Translate; onBusy: (b
     // No form element: a form loads from its URL (wallet client rule); the button submits.
     <div>
       <p className="mb-4 text-sm leading-[1.43] text-dfxGray-800">{t(IMPORTS_PASSWORD_INTRO)}</p>
+      <PasskeyPasswordUsername accountId={session.accountId} />
       <label className="block text-sm font-semibold">
         {t(PASSKEY_PASSWORD_LABEL)}
         <input
@@ -559,11 +561,19 @@ function AddImport(props: {
       {withPassphrase && (
         <label className="mt-2 block text-sm font-semibold">
           {t('BIP39 passphrase')}
+          {/* Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer to
+              save the passphrase as a login in their (synced) password manager. */}
           <input
-            className={field}
-            type="password"
+            className={`${field} [-webkit-text-security:disc]`}
+            type="text"
             value={passphrase}
             autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            data-1p-ignore="true"
+            data-lpignore="true"
+            data-form-type="other"
             onChange={(event) => setPassphrase(event.target.value)}
           />
           <small className="mt-1 block font-normal text-dfxBlue-400">
@@ -880,6 +890,8 @@ function ImportDetail(props: {
             destination: destination.trim(),
             amount: btcToSats(amount) as number,
             feeRate: 'normal',
+            // As the passkey wallet: the shown balance counts unconfirmed outputs, so they are spendable too.
+            includeUnconfirmed: true,
           },
           (prepared) =>
             new Promise<boolean>((resolve) => {

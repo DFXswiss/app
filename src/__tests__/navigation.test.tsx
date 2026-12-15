@@ -787,9 +787,53 @@ describe('Navigation', () => {
         return screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Wallet');
       }
 
-      // The standalone app; embedded (a frame or the widget) the entry never shows.
+      // The standalone app; embedded (a frame or the widget) the entry never shows. The cases below set the switch
+      // walletEntryPoints themselves, whatever src/config/features/ holds; these first ones run with it off.
+      const configuredEntryPoints = FeatureFlags.walletEntryPoints;
+
       beforeEach(() => {
         mockIsEmbedded = false;
+        FeatureFlags.walletEntryPoints = false;
+      });
+
+      afterAll(() => {
+        FeatureFlags.walletEntryPoints = configuredEntryPoints;
+      });
+
+      describe('with the switch walletEntryPoints on', () => {
+        beforeEach(() => {
+          FeatureFlags.walletEntryPoints = true;
+        });
+
+        it.each([
+          ['signed out', false],
+          ['signed in', true],
+        ])('opens /wallet right after Swap without the URL flag, %s', (_label, loggedIn) => {
+          mockIsLoggedIn = loggedIn;
+          window.history.replaceState({}, '', '/');
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(linkLabels().slice(0, 5)).toEqual(['Buy', 'Sell', 'Swap', 'Wallet', 'Account']);
+          expect(walletLink()).toHaveAttribute('data-url', '/wallet');
+          expect(walletLink()).toHaveAttribute('data-icon', 'wallet');
+        });
+
+        it('is hidden in a frame or the widget of another site', () => {
+          mockIsEmbedded = true;
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+          expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+        });
+
+        it('stays out of the small menu', () => {
+          renderNavigation({ title: 'Login', small: true });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+        });
       });
 
       it('is hidden without the passkey feature flag', () => {

@@ -23,7 +23,7 @@ type Path = 'Piv' | 'WebAuthn';
 interface Scenario {
   keyState?: KeyState;
   paths?: Path[]; // the paths of the active keys (default: Piv)
-  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation' | 'deny-sign';
+  helper?: 'down' | 'no-key' | 'other-key' | 'slow-status' | 'slow-attestation' | 'deny-sign' | 'outdated';
   webAuthn?: 'ok' | 'pending' | 'cancel' | 'missing'; // the browser's answer to navigator.credentials
   challenge?: number; // HTTP status of the login challenge
   enroll?: number; // HTTP status of the registration through the helper
@@ -34,6 +34,8 @@ interface Scenario {
   enrollCode?: string; // code of a refused registration
   verifyCode?: string; // code of a refused verification (HTTP 401)
   verifyStatus?: number; // HTTP status of a refused verification
+  // code of a refused WebAuthn verification (status 403) when it differs from the helper's (default: verifyCode)
+  webAuthnVerifyCode?: string;
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -149,6 +151,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         expiry: new Date(Date.now() + 60_000).toISOString(),
       });
     }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/verify' && scenario.webAuthnVerifyCode) {
+      const body = { statusCode: 403, message: 'synthetic', code: scenario.webAuthnVerifyCode };
+      return fulfillJson(route, body, 403);
+    }
     const verifyPaths = ['/v1/auth/hardwareKey/verify', '/v1/auth/hardwareKey/webAuthn/verify'];
     if (method === 'POST' && verifyPaths.includes(path)) {
       if (scenario.verifyCode) {
@@ -249,9 +255,19 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         publicKey: scenario.helper === 'no-key' ? undefined : 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticKey',
         fingerprint:
           scenario.helper === 'no-key' ? undefined : scenario.helper === 'other-key' ? OTHER_FINGERPRINT : FINGERPRINT,
+        // a current helper lists the namespaces it signs in and its contract version; an outdated one lists neither
+        ...(scenario.helper === 'outdated'
+          ? {}
+          : { namespaces: ['login@api.dfx.swiss', 'enrollment@api.dfx.swiss'], contractVersion: 1 }),
       });
     }
     if (path === '/sign' && scenario.helper === 'deny-sign') return fulfillJson(route, { error: 'refused' }, 403);
+    if (path === '/sign' && scenario.helper === 'outdated') {
+      const { namespace } = route.request().postDataJSON() as { namespace: string };
+      if (namespace !== 'login@api.dfx.swiss') {
+        return fulfillJson(route, { error: 'namespace_refused', message: 'namespace not allowed' }, 400);
+      }
+    }
     if (path === '/sign') return fulfillJson(route, { signature: '-----BEGIN SSH SIGNATURE-----\nsynthetic' });
     if (path === '/attestation') {
       return fulfillJson(route, {
@@ -454,6 +470,76 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-24-wrong-key-revoked.png');
   });
 
+  // an outdated DFX YubiKey app (its status lists no registration namespace, and it refuses that namespace with
+  // namespace_refused) cannot register the first YubiKey: this step takes the touch in the browser, and the screen asks
+  // to set the app up again
+  test('25 the DFX YubiKey app is outdated: the registration uses the browser', async ({ page }) => {
+    await openGate(page, { keyState: 'None', helper: 'outdated' }, 'Deinen YubiKey hinzufügen');
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toContainText('setup-yubikey-ssh.sh --person');
+    await expect(page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' })).toBeVisible();
+    await shot(page, 'hardware-key-25-helper-outdated.png');
+  });
+
+  // the same outdated app in a browser without YubiKey support: the text names both ways out and waits for "Check
+  // again"; the hint that the step uses the browser stays away
+  test('26 the DFX YubiKey app is outdated and the browser cannot use the YubiKey', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'outdated', webAuthn: 'missing' },
+      'Dieser Browser kann deinen YubiKey nicht verwenden',
+    );
+    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toContainText(
+      'setup-yubikey-ssh.sh --person',
+    );
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+    await shot(page, 'hardware-key-26-helper-outdated-unsupported.png');
+  });
+
+  // the account's own Pending YubiKey in an outdated app, next to an active WebAuthn key: the login answers
+  // HardwareKeyPending, the app cannot register the YubiKey, and the account confirms with a touch, with the hint
+  const OUTDATED_PENDING: Scenario = {
+    helper: 'outdated',
+    paths: ['Piv', 'WebAuthn'],
+    verifyCode: 'HardwareKeyPending',
+    verifyStatus: 403,
+  };
+  const HINT = 'hardware-key-helper-outdated';
+
+  test('27 the DFX YubiKey app is outdated: the account confirms with a touch', async ({ page }) => {
+    await openGate(page, OUTDATED_PENDING, CONFIRM);
+    await expect(page.getByTestId(HINT)).toContainText('setup-yubikey-ssh.sh --person');
+    await shot(page, 'hardware-key-27-helper-outdated-confirm.png');
+  });
+
+  test('28 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
+    await openGate(page, { ...OUTDATED_PENDING, webAuthn: 'cancel' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-28-helper-outdated-cancelled.png');
+  });
+
+  // the helper login answers HardwareKeyPending (so the fallback happens), the touch HardwareKeyNotRegistered: the
+  // wrong-key screen names the page for a further YubiKey, with the hint
+  test('29 the DFX YubiKey app is outdated: the touched YubiKey is not a key of the account', async ({ page }) => {
+    await openGate(page, { ...OUTDATED_PENDING, webAuthnVerifyCode: 'HardwareKeyNotRegistered' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-29-helper-outdated-wrong-key.png');
+  });
+
+  test('30 the DFX YubiKey app is outdated: the registration in the browser has a connection problem', async ({
+    page,
+  }) => {
+    await openGate(page, { keyState: 'None', helper: 'outdated', webAuthnRegister: 500 }, 'Deinen YubiKey hinzufügen');
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Verbindungsproblem' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-30-helper-outdated-error.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
@@ -595,6 +681,51 @@ test.describe('Page for a further YubiKey', () => {
     await page.getByRole('button', { name: 'Menü öffnen' }).click();
     await expect(page.getByText(START, { exact: true }).last()).toBeVisible();
     await shot(page, 'hardware-key-add-18-menu.png');
+  });
+
+  // an outdated DFX YubiKey app cannot register the YubiKey: after the click the page offers the touch in the browser
+  // and asks to set the app up again
+  test('19 the DFX YubiKey app is outdated: the click offers the browser', async ({ page }) => {
+    await addAndExpect(page, { helper: 'outdated' }, START);
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toContainText('setup-yubikey-ssh.sh --person');
+    await expect(page.getByText('berühre den YubiKey, wenn er blinkt', { exact: false })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Die DFX-YubiKey-App hat die Anfrage abgelehnt' })).toHaveCount(0);
+    await shot(page, 'hardware-key-add-19-helper-outdated.png');
+  });
+
+  // the same outdated app in a browser without YubiKey support: the text names both ways out, without the hint
+  test('20 the DFX YubiKey app is outdated and the browser cannot use the YubiKey', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { helper: 'outdated', webAuthn: 'missing' },
+      'Dieser Browser kann deinen YubiKey nicht verwenden',
+    );
+    await expect(page.getByText('Weder dieser Browser noch die DFX-YubiKey-App')).toContainText(
+      'setup-yubikey-ssh.sh --person',
+    );
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
+    await shot(page, 'hardware-key-add-20-helper-outdated-unsupported.png');
+  });
+
+  // after the fallback of an outdated app: the click starts the touch, whose screens keep the hint
+  async function addInBrowserAfterOutdated(page: Page, scenario: Scenario, heading: string): Promise<void> {
+    await addAndExpect(page, { ...scenario, helper: 'outdated' }, START);
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+    await page.getByRole('button', { name: ADD }).click();
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+  }
+
+  test('21 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
+    await addInBrowserAfterOutdated(page, { webAuthn: 'cancel' }, 'Die Bestätigung wurde abgebrochen');
+    await shot(page, 'hardware-key-add-21-helper-outdated-cancelled.png');
+  });
+
+  test('22 the DFX YubiKey app is outdated: the registration in the browser has a connection problem', async ({
+    page,
+  }) => {
+    await addInBrowserAfterOutdated(page, { webAuthnRegister: 500 }, 'Verbindungsproblem');
+    await shot(page, 'hardware-key-add-22-helper-outdated-error.png');
   });
 });
 

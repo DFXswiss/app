@@ -451,7 +451,7 @@ describe('useFeatureTree', () => {
     mockState.testNetwork = false;
   });
 
-  it('shows the DFX Wallet on PRD only with the passkey flag', () => {
+  it('shows the DFX Wallet on PRD only with the passkey gate (walletEntryPoints or the flag)', () => {
     const { result } = renderHook(() => useFeatureTree());
 
     const withoutFlag = definedPage(result.current.getPage('wallets')).tiles.map((tile) => tile.id);

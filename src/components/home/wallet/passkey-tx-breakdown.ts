@@ -106,10 +106,13 @@ function sentAt(payment: WalletBitcoinOutgoing | undefined): number | null {
 
 // The original payment and its cancelling replacement, for a page of either: the payment with its `cancellation`, or
 // the replacement (`replacesTxid`) with the payment it cancels. `payments` are every outbox row of the answer
-// (`unresolvedPayment` and `outgoing`). Undefined for a payment without a cancellation.
+// (`unresolvedPayment` and `outgoing`). Undefined for a payment without a cancellation. `shownState` replaces the state
+// of the answer where the page knows better: a chain row of the payment in a block while wallet-api's outbox still
+// says the cancellation waits (the two are updated by separate jobs) is `confirmedFirst`.
 export function cancelPair(
   payment: WalletBitcoinOutgoing | undefined,
   payments: WalletBitcoinOutgoing[],
+  shownState?: WalletBitcoinCancellationState,
 ): CancelPair | undefined {
   if (!payment) return undefined;
   let original: WalletBitcoinOutgoing | undefined;
@@ -132,7 +135,7 @@ export function cancelPair(
     const txid = cancellation.txid;
     replacement = payments.find((candidate) => candidate.txid === txid);
   }
-  const state = cancellation.state;
+  const state = shownState ?? cancellation.state;
   return {
     state,
     original: {

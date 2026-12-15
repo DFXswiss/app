@@ -79,12 +79,16 @@ export default function PasskeyCancelPayment({
   t,
   onClose,
   onSent,
+  onRefused,
 }: {
   txid: string;
   send: BitcoinSend;
   t: Translate;
   onClose: () => void;
   onSent: () => void;
+  // wallet-api refused the cancellation for the payment's state (one of CANCEL_CODES, for example PaymentConfirmed):
+  // the page reads wallet-api's answer again, so its status agrees with the refusal.
+  onRefused: () => void;
 }): JSX.Element {
   const [step, setStep] = useState<Step>({ status: 'preparing' });
   const heading = useRef<HTMLHeadingElement>(null);
@@ -92,10 +96,14 @@ export default function PasskeyCancelPayment({
   sendRef.current = send;
   const onSentRef = useRef(onSent);
   onSentRef.current = onSent;
+  const onRefusedRef = useRef(onRefused);
+  onRefusedRef.current = onRefused;
   // The answer to the SDK's confirm callback while the review is shown.
   const decision = useRef<(confirmed: boolean) => void>();
 
   function failed(error: unknown): void {
+    const code = passkeyErrorCode(error);
+    if (code !== undefined && CANCEL_CODES.includes(code)) onRefusedRef.current();
     const failure = submitFailure(error);
     if (failure) {
       setStep({

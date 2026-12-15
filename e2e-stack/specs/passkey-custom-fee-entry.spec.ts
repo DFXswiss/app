@@ -119,7 +119,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
     const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
     expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
-    const max = Math.min(1000, Math.max(10, 5 * fast));
+    // With wallet-api's feature nextBlockFee on (the Ultra option shows its rate) the bound is 1000 whatever Fast is.
+    const ultraShown = (await review.getByRole('button', { name: /^Ultra/ }).count()) > 0;
+    const max = ultraShown ? 1000 : Math.min(1000, Math.max(10, 5 * fast));
     await expect(review.getByText(`1 to ${max} sat/vB`, { exact: true })).toBeVisible();
     expect(max, 'the digits of 1.5 lie inside the bounds').toBeGreaterThanOrEqual(15);
 
@@ -146,7 +148,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await field.fill(text);
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
-      // Refused at the field; the payment at Normal stays on the review and cannot be confirmed.
+      // Refused at the field; the payment at Fast stays on the review and cannot be confirmed.
       await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from 1 to ${max} sat/vB.`, {
         timeout: 30_000,
       });
@@ -156,9 +158,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(confirm).toBeDisabled();
       expect(prepares, `no prepare for ${text}`).toBe(before);
     }
-    // Only the payment at Normal that opened the review was prepared, nothing at a rate made of the digits.
-    const normalText = (await review.getByRole('button', { name: /^Normal/ }).textContent()) ?? '';
-    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(normalText)?.[1]]);
+    // Only the payment at Fast that opened the review was prepared (preselected with walletUltraFee, on in test.json),
+    // nothing at a rate made of the digits.
+    expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(fastText)?.[1]]);
 
     // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');

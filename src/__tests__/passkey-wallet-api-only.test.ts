@@ -154,6 +154,9 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // A secret it recognises stays in memory; the preview never holds it.
     'recognizeWalletImport',
     'importPreview',
+    // The recipient of a send (passkey-send-recipient): the output script of an address on the wallet's network, the
+    // SDK's own decoding of the checksum and the network prefix on this device; no data, no connection, no storage.
+    'bitcoinOutputScript',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
@@ -165,6 +168,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'config/api': new Set(['Api']),
   // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
   'config/feature-flags': new Set(['FeatureFlags']),
+  // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
+  // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
+  // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
+  'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
   // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
   // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the
   // device transport: wallet data still comes from wallet-api alone.

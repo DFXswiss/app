@@ -220,7 +220,9 @@ jobs:
   # The four parts of Build and test run side by side. Their limit is a guard, not a target.
   # Measured on 4-vCPU GitHub-hosted runners (runs 48532946977 and 48525661446, both with the whole
   # Jest suite): Unit tests 4m31s (npm ci 1m34s, Jest 2m33s) and 4m29s, Build app 3m4s and 3m9s,
-  # Build widget 2m18s and 2m12s; Release gate tests 59s for its test file in a 4-CPU work VM (5f630dec).
+  # Build widget 2m18s and 2m12s; Release gate tests 23s for its test file in a 4-CPU work VM (7m28s on a
+  # GitHub-hosted runner before each mutant ran its catching case first, run 49365973953; the whole job
+  # 1m24s after it, run 49427562255).
   # Unit tests is the slowest part, close to the 5-minute line of a light check. The summary job
   # (1 minute) starts after the slowest part; with the longest part limit (Release gate tests, 8) and
   # the summary job, Build and test ends within 9 minutes.
@@ -568,16 +570,19 @@ jobs:
 
   # The tests of the release gate into main (release-gate-main.yml, stage 3): its scripts run in bash
   # against a stub of the GitHub API, with a mutation proof of every condition (each mutant runs the
-  # cases again, several mutants at a time). A job of its own, so the lint job keeps its time: in the
+  # case that catches it first and the other cases only when that one holds, several mutants at a time). A job of its own, so the lint job keeps its time: in the
   # lint job the file ran out of that job's limit (run 49047194752). No service, browser or Docker.
   release-gate:
     name: Release gate tests
     # CI start rule (CONTRIBUTING.md): the gate of the job lint.
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && ((github.base_ref == 'staging' && github.head_ref == 'develop') || (github.base_ref == 'main' && github.head_ref == 'staging'))) || (github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    # Guard, not a target: its mutation proof took 2m9s, mutant after mutant, in a 4-CPU work VM (run of
-    # 1c084d7c); the mutants now run side by side. The limit is over three times that measurement, and with the summary
-    # job (1 minute) after it the run stays within 9 minutes.
+    # Guard, not a target: when every mutant ran the cases in order until one failed (4067 runs of the script for 67
+    # mutants), the test file took 7m28s and 7m26s on a GitHub-hosted runner and ran out of this limit (runs
+    # 49365973953 and 49371894294). Each mutant now runs first the case that catches it (CAUGHT_BY in the test
+    # file): 23s for the file, 3s for the mutation proof, in a 4-CPU work VM; the whole job took 1m24s on a
+    # GitHub-hosted runner (run 49427562255). With the summary job (1 minute) after it the run stays within 9
+    # minutes.
     timeout-minutes: 8
     steps:
       # CI start rule: this step fails, before any checkout, a dispatch for a head that is no longer the tip of the
