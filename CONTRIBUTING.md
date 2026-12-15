@@ -2668,7 +2668,13 @@ or a lock in a tab) ends the wait and leaves the store alone. The removal of an 
 marker the start saw: the marker goes at once while it is still that value, and the queued step, which reads the store
 only after the wallet's files loaded, removes the stored entry only when its end is that value and no marker was set
 again meanwhile. A tab that signs in while the opening tab is still loading therefore keeps its entry and its session,
-and its sign-in ends the session of the closed tab's entry it replaces (`keepOpenPasskey`).
+and its sign-in ends the session of the closed tab's entry it replaces (`keepOpenPasskey`). If that tab locks again
+before its own entry was written, its sign-out removes the closed tab's entry it was about to replace and ends that
+session `REPLACED_SESSION_DELAY_MS` later, as its sign-in would have; it does not give that entry its marker back, so
+the entry does not outlive the opening. A reload marker that is no time in the future (a localStorage that cannot be
+read, a value that is no number, an end that passed) names no entry: the opening, at the start and in the restore,
+removes the stored entry whatever its end and ends its session, unless a marker in the future was set meanwhile, as the
+start removes such an entry with the switch off.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429
@@ -2680,7 +2686,11 @@ restore when the browser is back online or on Try again still opens the entry. L
 the reload reopened (Cancel, unmount) spends the proof as well; the entry stays for a reload of that tab, and the next
 restore in the document removes it and ends its session as an opening. While the switch is off a later restore in the
 same document opens the entry as before, without a time bound other than the end of the session (a behaviour of
-`walletReload` this change does not alter).
+`walletReload` this change does not alter). This is a limit: the proof is spent only by a restore, so a proven reload of
+a page without the wallet screen (another page of the app) keeps the proof unspent until the first restore in that
+document, also when the wallet screen opens only much later in it; the entry and its session stay meanwhile, bounded by
+the end of the session. `e2e-stack/specs/passkey-open.spec.ts` runs the reload whose token check wallet-api answers
+with 500 and the in-app return to the wallet afterwards.
 
 The ways of opening, each with the passkey: a closed and reopened tab (also with its sessionStorage restored), a new tab,
 a closed and reopened browser with its session restore, the installed app started again (also swiped away on a phone),
@@ -2690,6 +2700,10 @@ before the app's script runs) asks for the passkey; a browser without Web Locks 
 an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses; and
 a reload whose restore could not reach wallet-api and shows no offline view does not hold the entry, so its `pagehide`
 writes no mark and the next reload of that tab is an opening. In each case the customer sees the passkey sign-in.
+Leaving the app without ending the page (the Home button of a phone, the app switcher, another tab) is no opening: the
+page resumes with the wallet open, bounded only by the idle lock after 15 minutes. Whether the order should also cover a
+return to a page that still runs (for example a lock once the page was hidden for longer than some seconds) is open, a
+decision of the owner.
 A page the browser evicts from the back/forward cache runs nothing after its `pagehide`: the marker is cleared at
 once there, so nothing opens, but the queued removal never runs, so the entry stays in IndexedDB without its marker
 until the next load of the wallet (whose restore removes it and ends its session) and the session stays live until it
@@ -2721,8 +2735,10 @@ nothing of them opens, because a restore never opens an entry without its marker
 switch is on the page remembers that failure in its memory only and runs the removal again, without the shortcut of a
 missing marker, when the browser fires its online event and when a session opens on the page: it removes the entry and
 its copy and ends the session, unless another tab kept an entry since (that tab's sign-in replaced the entry and ended
-its session) or the entry is of the session this page kept since; it reads the marker again after reading the store,
-so a sign-in another tab finished meanwhile keeps its entry. The sessions the failed removal knew without the store
+its session) or the page keeps a session (one it restored, or the sign-in that triggered the retry); it reads the
+marker again after reading the store, so a sign-in another tab finished meanwhile keeps its entry. A sign-in on the page
+replaces whatever entry it finds itself and ends that session only `REPLACED_SESSION_DELAY_MS` later, as above, so an
+entry another tab kept since the failed removal, whose tab may still be in a payment, is never ended at once. The sessions the failed removal knew without the store
 (the token it was asked for, and the session this page kept, also one a lock ended before its entry was written) are
 held like a sign-out wallet-api did not take and end at the same triggers. A page closed before either leaves the
 session live on wallet-api until it ends there (at most 12 hours after its sign-in), and the entry (its token dead once

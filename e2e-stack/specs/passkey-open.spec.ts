@@ -19,6 +19,10 @@
  * another site and comes back with Back shows the sign-in only, whether the page came back from the back/forward cache
  * or was loaded again; the entry is gone and its session ended.
  *
+ * The reload proof holds for one restore of the document: a reload whose token check the page's route answers with 500
+ * shows the sign-in, the entry is gone and its session revoked, and the wallet screen mounted again after leaving
+ * /wallet inside the app (history.pushState, no page load) shows the sign-in again without a passkey ceremony.
+ *
  * A tab that held the wallet and is closed while a new tab shows "Your wallet is open in another tab." leaves its entry
  * and its live session; Use here in the new tab is a passkey sign-in, whose session replaces that entry and ends the
  * closed tab's session once the longest payment hold of a tab is over (REPLACED_SESSION_DELAY_MS, run forward with the
@@ -319,6 +323,17 @@ async function receiveShows(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Opens `path` inside the running app as a link of the app does: the router follows the new URL without a page load, so
+ * the document (and its reload proof) stays the same.
+ */
+async function openInApp(page: Page, path: string): Promise<void> {
+  await page.evaluate((target) => {
+    window.history.pushState(null, '', target);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }, path);
+}
+
 /** A new page of `context` with the passkey of the first page on its device, before its first load. */
 async function nextPage(context: BrowserContext, kind: Kind, passkey: StoredPasskey): Promise<Page> {
   const next = await context.newPage();
@@ -351,6 +366,42 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       expect(signIns()).toBe(0);
       expect(await keptToken(page)).toBeDefined();
       expect(await liveSessions(accountId)).toBe(1);
+    });
+
+    // The reload proof holds for one restore of the document: a restore whose token check wallet-api answers with 500
+    // (held by the page's route) shows the sign-in, removes the entry of the reload and ends its session; the wallet
+    // screen mounted again in the same document after an in-app navigation is an opening.
+    test('a reload whose token check fails spends the reload proof: the sign-in, also after an in-app return', async ({
+      page,
+    }) => {
+      test.setTimeout(240_000);
+      const { accountId } = await openNewWallet(page, kind, 'E2E open reload 500');
+      const revoked = await revokedSessions(accountId);
+      await page.route('**/v1/wallet/credentials', (route) =>
+        route.request().method() === 'GET'
+          ? route.fulfill({
+              status: 500,
+              contentType: 'application/json',
+              body: JSON.stringify({ statusCode: 500, message: 'Internal Server Error' }),
+            })
+          : route.continue(),
+      );
+      const signIns = countPasskeySignIns(page);
+      await page.reload();
+      await expectAsksForPasskey(page, accountId, signIns);
+      await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      await expect.poll(() => revokedSessions(accountId), { timeout: 30_000 }).toBe(revoked + 1);
+      expect(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_MARKER)).toBeNull();
+
+      // Out of the wallet and back inside the app, no page load, with wallet-api answering again: still the sign-in.
+      await page.unroute('**/v1/wallet/credentials');
+      await openInApp(page, '/');
+      await expect(page).not.toHaveURL(/\/wallet(\/|\?|$)/, { timeout: 30_000 });
+      await openInApp(page, '/wallet?lang=en');
+      await expect(page).toHaveURL(/\/wallet\?lang=en$/, { timeout: 30_000 });
+      await expectAsksForPasskey(page, accountId, signIns);
+      expect(signIns()).toBe(0);
+      expect(await revokedSessions(accountId)).toBe(revoked + 1);
     });
 
     test('a closed and reopened tab asks for the passkey, also with its sessionStorage restored', async ({

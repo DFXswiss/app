@@ -1368,7 +1368,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
   real browser takes for that is not proven; Jest covers the retries with shortened waits.
   Every opening that asks for the passkey (switch `walletPasskeyOnOpen`) runs in `e2e-stack/specs/passkey-open.spec.ts`
-  on the same DEV build, for a PRF wallet and a password wallet: a reload of the open tab, a closed and reopened tab, a
+  on the same DEV build, for a PRF wallet and a password wallet: a reload of the open tab, a reload whose token check
+  is answered with 500 (the reload proof spent: the sign-in, also after an in-app return to the wallet), a closed and reopened tab, a
   new tab (also one whose holding tab is closed before Use here, which ends that tab's session), a reopened browser
   with its profile, the installed app started again, a link into the wallet, Back from
   another site (also out of the back/forward cache), the idle lock, the switch off, and an opening while wallet-api
@@ -2795,8 +2796,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   again at the next `online` event, a late answer of that attempt holds nothing again and leaves a newer session alone,
   and with the switch off the sign-out is not bounded. An offline opening before the worker kept the wallet's files:
   the removal's device part fails, only the marker goes, and the removal runs again at `online` and when a session
-  opens on the page, leaving an entry another tab or this page kept since (also one another tab kept while the
-  retry read the store), and the sessions the failed removal knew without the store end at the same triggers. A page closed before it is back online: the
+  opens on the page, leaving an entry another tab kept since (also one another tab kept while the retry read the
+  store) and the store to a session this page keeps (its sign-in replaces an entry another tab kept since the failed
+  removal and ends that session only after `REPLACED_SESSION_DELAY_MS`), and the sessions the failed removal knew
+  without the store end at the same triggers. A reload marker that cannot be read or is no number at an opening (the
+  entry goes whatever its end, at the start and in the restore), and a lock of a tab before its own entry was written
+  (the entry it was to replace goes, its session ends after the delay): unit tests only. A page closed before it is back online: the
   session stays live on wallet-api until it ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case
   waits for.
 - **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab
@@ -2806,6 +2811,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   revoked in wallet-api's `wallet_session` rows, for a PRF wallet and a password wallet kept unlocked. That a tab still in
   a payment keeps its session until the delay ends is covered by the unit tests of `passkey-reload.ts` only. Like the
   other cases it was written against the harness and type-checks; it runs when a person starts the heavy suite.
+- **`e2e-stack/specs/passkey-open.spec.ts` spends the reload proof with a token check its page's route answers with
+  500, and leaves the wallet by the browser history.** The case reloads the open tab while the route answers
+  `GET /v1/wallet/credentials` with 500 (wallet-api itself is not touched, and the sign-out reaches it), checks the
+  sign-in, the entry gone from IndexedDB and the session revoked in `wallet_session`, then opens another page of the app
+  and `/wallet` again by `history.pushState` and a `popstate` event, as a link inside the app does, with the route
+  removed: the sign-in again, no passkey ceremony. A green run does not prove the other ways a restore ends without
+  holding the entry (no answer, 408, 429, 502 to 504 without a display copy, Close or unmount while the restore runs,
+  `walletOfflineView` off), which the unit tests of `connect-passkey.tsx` and `passkey-reload.ts` cover, nor a navigation
+  by the app's own links; a proven reload of a page without the wallet screen, which keeps the proof unspent until the
+  first restore in that document, is covered by no case. Like the other cases it was written against the harness and
+  type-checks; it runs when a person starts the heavy suite.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
