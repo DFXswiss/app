@@ -5,8 +5,9 @@
  * started again, a link into the wallet and a return through Back from another site each show the passkey sign-in and
  * open nothing before it; the entry a reload would open is gone from the browser and its session is ended on
  * wallet-api: a session that is not the opening page's own only once REPLACED_SESSION_DELAY_MS (two minutes) passed
- * (Invariant B, CONTRIBUTING.md "Passkey on every opening"), which each case runs forward with the page clock that
- * every page gets with its device (time flows as usual otherwise); a session the page kept itself ends at once. A reload of the open tab keeps the wallet as `walletReload` does, the idle lock after 15 minutes is
+ * (Invariant B, CONTRIBUTING.md "Passkey on every opening"), which each case runs forward with Playwright's clock,
+ * installed once per browser context with the real navigation timing kept (installClock: the clock alone hides every
+ * reload from the app); a session the page kept itself ends at once. A reload of the open tab keeps the wallet as `walletReload` does, the idle lock after 15 minutes is
  * unchanged, and with the switch off (the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, which only a build of
  * the test switch set reads) a reopened tab opens the kept wallet without the passkey as before.
  *
@@ -136,10 +137,36 @@ function asAddable(passkey: StoredPasskey): StoredPasskey {
   return { ...passkey, credentialId: base64 + '='.repeat((4 - (base64.length % 4)) % 4) };
 }
 
+/** The contexts whose clock is installed (once per context: Playwright's clock belongs to the context). */
+const clocked = new WeakSet<BrowserContext>();
+
+/**
+ * Playwright's clock for every page of `context`, so a case can run the delay of Invariant B forward (endedLater); time
+ * flows as usual otherwise. Playwright 1.56.0 replaces `performance` when the clock is installed, and its
+ * `getEntriesByType('navigation')` answers an empty list, so `passkey-opening.ts` would take every load for an opening
+ * (probed in the work VM, docs/test-architecture.md). A context script before the clock keeps each document's real
+ * navigation entries, and one after it answers them again. Installed once per context: a second install would come
+ * after that answer.
+ */
+async function installClock(context: BrowserContext): Promise<void> {
+  if (clocked.has(context)) return;
+  clocked.add(context);
+  await context.addInitScript(() => {
+    const entries = performance.getEntriesByType('navigation').map((entry) => entry.toJSON() as unknown);
+    Object.defineProperty(window, '__e2eNavigation', { value: entries, configurable: true });
+  });
+  await context.clock.install();
+  await context.addInitScript(() => {
+    const saved = (window as unknown as { __e2eNavigation?: unknown[] }).__e2eNavigation ?? [];
+    const original = performance.getEntriesByType?.bind(performance);
+    performance.getEntriesByType = ((type: string) =>
+      type === 'navigation' ? saved : original ? original(type) : []) as Performance['getEntriesByType'];
+  });
+}
+
 /** The device of `page` for `kind`, with `passkey` on it when given (a synced passkey of the first page). */
 async function deviceOn(page: Page, kind: Kind, passkey?: StoredPasskey): Promise<() => Promise<StoredPasskey>> {
-  // The page clock (time flows as usual) lets a case run the delay of Invariant B forward (endedLater).
-  await page.clock.install();
+  await installClock(page.context());
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: kind.prf });
   if (kind.prf) await reportSyncedPrf(page);
@@ -293,14 +320,16 @@ async function expectAsksForPasskey(
   page: Page,
   accountId: string,
   signIns: () => number,
-  { ownSession = false }: { ownSession?: boolean } = {},
+  // `later`: the session of the closed tab's entry, ended after the delay of Invariant B (endedLater); `own`: the page
+  // kept that session itself and ended it at once; `ended`: the session was ended by an earlier step of the case.
+  { session = 'later' }: { session?: 'later' | 'own' | 'ended' } = {},
 ): Promise<void> {
   await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
   await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeUndefined();
-  if (ownSession) await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
-  else await endedLater(page, accountId);
+  if (session === 'later') await endedLater(page, accountId);
+  else await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
   expect(signIns()).toBe(0);
 }
 
@@ -422,7 +451,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       await expect(page).not.toHaveURL(/\/wallet(\/|\?|$)/, { timeout: 30_000 });
       await openInApp(page, '/wallet?lang=en');
       await expect(page).toHaveURL(/\/wallet\?lang=en$/, { timeout: 30_000 });
-      await expectAsksForPasskey(page, accountId, signIns);
+      // The session was ended above; this restore is an opening and finds nothing to open or end.
+      await expectAsksForPasskey(page, accountId, signIns, { session: 'ended' });
       expect(signIns()).toBe(0);
       expect(await revokedSessions(accountId)).toBe(revoked + 1);
     });
@@ -750,7 +780,7 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
         'before Back',
       );
       // The page kept that session itself: it ends at once when the page goes into the cache.
-      await expectAsksForPasskey(page, accountId, signIns, { ownSession: true });
+      await expectAsksForPasskey(page, accountId, signIns, { session: 'own' });
       await signInWithPasskey(page, kind, signIns);
     });
 

@@ -2810,12 +2810,29 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   the stored entry again, and a held sign-out skipped for the same reason: unit tests only. A page closed before it is
   back online, or within `REPLACED_SESSION_DELAY_MS` after an opening: the session stays live on wallet-api until it
   ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
-- **`e2e-stack/specs/passkey-open.spec.ts` runs the delay of Invariant B forward with the page clock.** Every page gets
-  Playwright's clock with its device (time flows as usual); where an opening ends the session of the closed tab's
-  entry, the case first checks that the session is still live, then runs the clock two minutes forward and checks it
-  revoked. A green run does not prove that a real page waits two minutes in the browser's own timers, nor what a
-  browser does with a page closed or frozen within the delay; the unit tests of `passkey-reload.ts` cover the delay, the
-  skip of a token that is stored again and the held sign-out.
+- **`e2e-stack/specs/passkey-open.spec.ts` runs the delay of Invariant B forward with Playwright's clock, and keeps the
+  real navigation timing.** The clock belongs to the browser context and is installed once per context (`installClock`),
+  so running it forward in one page runs every page of that context forward. Playwright 1.56.0 replaces `performance`
+  when the clock is installed, and its `getEntriesByType('navigation')` answers an empty list, which would make every
+  load an opening for `passkey-opening.ts`; a context script before the clock keeps each document's real navigation
+  entries and one after it answers them again. Where an opening ends the session of the closed tab's entry, the case
+  first checks that the session is still live, then runs the clock two minutes forward and checks it revoked. A green
+  run does not prove that a real page waits two minutes in the browser's own timers, nor what a browser does with a page
+  closed or frozen within the delay; the unit tests of `passkey-reload.ts` cover the delay, the skip of a token that is
+  stored again and the held sign-out.
+- **The browser-level assumptions of `e2e-stack/specs/passkey-open.spec.ts` were probed in a work VM** with the pinned
+  Playwright 1.56.0 and its Chromium 141 (full build in its headless mode, on arm64; the headless shell the suite uses
+  by default could not be installed there), on plain pages of a local server, not on the app. Without the clock: a
+  reload reports `reload` with `unloadEventEnd` above 0, a new tab and a first load `navigate` with 0, Back after a load
+  of another origin `back_forward` with 0, and loading the same address again `navigate` with an unload time above 0.
+  With the clock alone: no navigation entry at all. With the clock once per context and the entries kept as above: the
+  same answers as without the clock for a reload, a new page of the context and its reload, and Back, and a
+  `setTimeout` of two minutes fires after `clock.runFor('02:01')` in that page and in another page of the context.
+  `context.setOffline(true)` and then `false` fires one `online` event in the page. With the back/forward cache allowed
+  (`channel: 'chromium'` without `--disable-back-forward-cache`), Back after a load of another origin brings the same
+  document back with `pageshow` `persisted` true, also while a request of the page was held by a route when it left,
+  and also with the clock installed as above. Not probed: the app itself, the virtual authenticator, the app-shell
+  worker offline, wallet-api, and the session restore of a browser.
 - **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab
   shows "Your wallet is open in another tab.", the tab that held the wallet is closed (a close, no lock), and Use here
   signs in with the passkey: the case checks that both sessions are live right after the sign-in, runs the page clock

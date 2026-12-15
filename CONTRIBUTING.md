@@ -2708,7 +2708,8 @@ offline view and the password step before the browser keeps it, removes the entr
 counts as an opening from then on, so Back from another site shows the passkey sign-in whether the browser restores the
 page from its cache or loads it again. A restore of the reload that still waits for wallet-api then (the token check,
 the reload secret, or the password part of a password wallet) opens nothing either: that `pagehide` removes the entry
-of the reload and ends its session, counts a removal in every case, and the screen gives the restore up and its tab
+of the reload (its session ends only after the delay of Invariant B, once the page runs again; a page the browser
+evicts from the cache sends nothing), counts a removal in every case, and the screen gives the restore up and its tab
 claim back at once, so after Back neither the wallet, nor the offline view, nor the password step shows. A tab the
 browser freezes and resumes is the same open page, not an opening: a restore that resumes there goes on as in an open
 tab. A tab the browser discards fires no `pagehide` and writes no mark, so its next load is an opening. At an opening,
@@ -2729,8 +2730,9 @@ so no other tab does), and never while another tab's marker in the future is set
 
 While the switch is on, every path of `passkey-reload.ts` that removes the stored entry or ends a session
 (`forgetOpenPasskey`, `forgetEntryAt`, `forgetAtOpening`, `removeAgain`, `keepOpenPasskey`, `endReloadOfDocument`,
-`markOnPageHide`, the removals of the restore, the held sign-outs and `endLater`) keeps two invariants (Review 1 on
-`b258ce3c`, which found the second and third variant of the same defect after path-by-path fixes):
+`markOnPageHide`, the removals of the restore, the held sign-outs and `endLater`) keeps the invariants A and B (Review 1
+on `b258ce3c`, which found the second and third variant of the same defect after path-by-path fixes), and every path that
+opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
 
 - Invariant A, which entry: a path removes the stored entry only when it is the entry that path identified (by its
   token, or by the end it saw) or this page's own, and it reads the reload marker again after reading the store. A
@@ -2747,7 +2749,16 @@ While the switch is on, every path of `passkey-reload.ts` that removes the store
   waits in the page's memory only, so a page closed before the delay ends leaves that session live on wallet-api until
   it ends there (at most 12 hours after its sign-in); its entry is gone from the device already. This applies to the
   session of the closed tab that an opening removes as well: it ends two minutes after the opening, or, when the
-  opening page is closed within those two minutes, when it ends on wallet-api.
+  opening page is closed within those two minutes, when it ends on wallet-api. The delay stays also where the lock query
+  of the opening already said that no tab holds the wallet: that is no proof that no payment runs, because a tab whose
+  Web Lock Use here took keeps paying without it.
+- Invariant C, what a reload opens: a reload opens only the entry this tab itself wrote, identified by its end in the
+  store, the reload marker and the tab mark together. The restore (`restoreOpenPasskey`) and the offline copy
+  (`restoreWalletDisplay`) open an entry only when its stored end equals the end the marker and the reload proof name;
+  any other stored entry at a reload is an opening, removed under A and B, and the sign-in shows. A sign-in whose keep
+  left the store alone or failed gives up its marker and its end, so its `pagehide` writes no mark for an entry it did
+  not write; it keeps its token, so the lock of its open wallet still ends that session at once. A lock without a token
+  in a page that keeps its own session clears only its own marker.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429
