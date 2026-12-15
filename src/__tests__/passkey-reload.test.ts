@@ -60,7 +60,10 @@ import { FeatureFlags } from '../config/feature-flags';
 import {
   DISPLAY_ENTRY,
   DISPLAY_NAMESPACE,
+  RELOAD_ACTIVE,
+  RELOAD_ACTIVE_STEP_MS,
   RELOAD_ENTRY,
+  RELOAD_IDLE_MS,
   RELOAD_MARKER,
   RELOAD_MAX_MS,
   RELOAD_NAMESPACE,
@@ -85,6 +88,7 @@ import {
   type WalletDisplay,
 } from '../components/home/wallet/passkey-offline';
 import { setOpenPasskey, updateOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { WALLET_IDLE_MS } from '../components/home/wallet/passkey-guard';
 
 const WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
 const ENTRY = `${RELOAD_NAMESPACE}/${RELOAD_ENTRY}`;
@@ -416,9 +420,12 @@ describe('passkey-reload', () => {
       jest.spyOn(Date, 'now').mockReturnValue(now);
       await keepOpenPasskey(prfSession(jwt({ exp: now / 1000 + 600 })));
       expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(now + 600_000));
-      expect(Object.keys(window.localStorage)).toEqual([RELOAD_MARKER]);
+      // Beside it only the time of the last activity (SEC-260), no secret either.
+      expect(window.localStorage.getItem(RELOAD_ACTIVE)).toBe(String(now));
+      expect(Object.keys(window.localStorage).sort()).toEqual([RELOAD_ACTIVE, RELOAD_MARKER].sort());
       await keepOpenPasskey({ token: 'locked', bitcoinNetwork: 'regtest' });
       expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(window.localStorage.getItem(RELOAD_ACTIVE)).toBeNull();
     });
 
     it('loads nothing of the wallet when this browser keeps no entry (a DFX logout of a non-wallet user)', async () => {
@@ -503,6 +510,8 @@ describe('passkey-reload', () => {
       installReloadPersistence()();
       await keepOpenPasskey(prfSession());
       window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 30 * 24 * 3_600_000));
+      // The time of activity is far ahead as well (the same clock), so the idle end does not come first.
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() + 30 * 24 * 3_600_000));
       const waits: number[] = [];
       const realSetTimeout = global.setTimeout;
       jest.spyOn(global, 'setTimeout').mockImplementation(((handler: () => void, ms?: number) => {
@@ -1085,6 +1094,231 @@ describe('passkey-reload', () => {
       setOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 120 })));
       await settle(() => stored() !== undefined);
       expect(mockStore.set).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // SEC-260: a kept entry ends after RELOAD_IDLE_MS while no page holds its wallet open, also when the tab was closed;
+  // wallet-api's refusal of the secret ends the session in the app as well.
+  describe('idle limit', () => {
+    const active = () => window.localStorage.getItem(RELOAD_ACTIVE);
+    // The heartbeat interval the persistence starts while a wallet is open, captured so a test can run it.
+    function captureHeartbeat(): { beat: () => void; cleared: () => boolean } {
+      let beat: () => void = () => undefined;
+      let id: unknown;
+      let wasCleared = false;
+      const realSetInterval = global.setInterval;
+      jest.spyOn(global, 'setInterval').mockImplementation(((handler: () => void, ms?: number) => {
+        if (ms !== RELOAD_ACTIVE_STEP_MS) return realSetInterval(handler, ms);
+        beat = handler;
+        id = realSetInterval(() => undefined, 1_000_000);
+        return id;
+      }) as typeof setInterval);
+      const realClearInterval = global.clearInterval;
+      jest.spyOn(global, 'clearInterval').mockImplementation(((handle?: unknown) => {
+        if (handle !== undefined && handle === id) wasCleared = true;
+        realClearInterval(handle as never);
+      }) as typeof clearInterval);
+      return { beat: () => beat(), cleared: () => wasCleared };
+    }
+
+    it('is the idle lock of the open wallet, 15 minutes', () => {
+      expect(RELOAD_IDLE_MS).toBe(WALLET_IDLE_MS);
+      expect(RELOAD_IDLE_MS).toBe(15 * 60_000);
+      expect(RELOAD_ACTIVE_STEP_MS * 10).toBeLessThanOrEqual(RELOAD_IDLE_MS);
+    });
+
+    it('starts the idle time at the sign-in and removes it with the entry; nothing secret in it', async () => {
+      const now = 1_800_000_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
+      await keepOpenPasskey(session);
+      expect(active()).toBe(String(now));
+      await forgetOpenPasskey();
+      expect(active()).toBeNull();
+    });
+
+    it('opens an entry within the limit and removes one at the limit with its session, before asking wallet-api', async () => {
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
+      await keepOpenPasskey(session);
+      clock.mockReturnValue(now + RELOAD_IDLE_MS - 1);
+      expect(await restoreOpenPasskey()).toBeDefined();
+      // The restore is activity: the limit starts again.
+      expect(active()).toBe(String(now + RELOAD_IDLE_MS - 1));
+
+      await forgetOpenPasskey();
+      clock.mockReturnValue(now);
+      await keepOpenPasskey(session);
+      mockCredentials.mockClear();
+      mockReloadSecret.mockClear();
+      mockLogout.mockClear();
+      clock.mockReturnValue(now + RELOAD_IDLE_MS);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(active()).toBeNull();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      expect(mockCredentials).not.toHaveBeenCalled();
+      expect(mockReloadSecret).not.toHaveBeenCalled();
+    });
+
+    it('removes a password entry at the limit as well', async () => {
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      await keepOpenPasskey({
+        ...prfSession(jwt({ exp: now / 1000 + 3600 })),
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      clock.mockReturnValue(now + RELOAD_IDLE_MS);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockCredentials).not.toHaveBeenCalled();
+    });
+
+    it('counts an entry without a time of activity (an earlier build) or with an unreadable one as idle', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      window.localStorage.removeItem(RELOAD_ACTIVE);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_ACTIVE, 'garbage');
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+    });
+
+    it('counts a time of activity that cannot be read as idle', async () => {
+      await keepOpenPasskey(prfSession());
+      const getItem = Storage.prototype.getItem;
+      jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key: string) {
+        if (key === RELOAD_ACTIVE) throw new Error('denied');
+        return getItem.call(this, key);
+      });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+    });
+
+    it.each([401, 403])(
+      'ends the session when wallet-api refuses the secret (%i), e.g. after its idle limit',
+      async (status) => {
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        mockReloadSecret.mockRejectedValue(Object.assign(new Error('refused'), { statusCode: status }));
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        await settle(() => mockLogout.mock.calls.length > 0);
+        expect(mockLogout).toHaveBeenCalledWith(session.token);
+      },
+    );
+
+    it('ends the session when the secret wallet-api hands out does not open the entry', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      await settle(() => mockLogout.mock.calls.length > 0);
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('beats while the kept wallet is open on this page, stops when it locks, and never revives an idle entry', async () => {
+      installReloadPersistence()();
+      const heartbeat = captureHeartbeat();
+      installReloadPersistence();
+      const now = 1_800_000_000_000;
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+      const session = prfSession(jwt({ exp: now / 1000 + 3600 }));
+      setOpenPasskey(session);
+      await settle(() => stored() !== undefined);
+      clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS);
+      heartbeat.beat();
+      expect(active()).toBe(String(now + RELOAD_ACTIVE_STEP_MS));
+      // A page that slept past the limit does not make the entry live again.
+      clock.mockReturnValue(now + RELOAD_ACTIVE_STEP_MS + RELOAD_IDLE_MS);
+      heartbeat.beat();
+      expect(active()).toBe(String(now + RELOAD_ACTIVE_STEP_MS));
+      setOpenPasskey(undefined);
+      await settle(() => stored() === undefined);
+      expect(heartbeat.cleared()).toBe(true);
+      // Without a kept entry the heartbeat writes nothing.
+      heartbeat.beat();
+      expect(active()).toBeNull();
+    });
+
+    it('removes an idle entry and ends its session at the start of the app', async () => {
+      installReloadPersistence()();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS));
+      mockLogout.mockClear();
+      installReloadPersistence();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+      await settle(() => mockLogout.mock.calls.length > 0);
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('removes the entry at the start of the app once it becomes idle', async () => {
+      installReloadPersistence()();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      // 300 ms left of the idle time.
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS + 300));
+      mockLogout.mockClear();
+      installReloadPersistence();
+      await settle();
+      expect(stored()).toBeDefined();
+      await settle(() => stored() === undefined);
+      expect(stored()).toBeUndefined();
+      await settle(() => mockLogout.mock.calls.length > 0);
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('runs the removal of a missing marker, as before, when the marker went before the idle end', async () => {
+      installReloadPersistence()();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS + 100));
+      installReloadPersistence();
+      window.localStorage.removeItem(RELOAD_MARKER);
+      mockLogout.mockClear();
+      await settle(() => mockLogout.mock.calls.length > 0);
+      // Without a marker the timer waits no longer: the session this page kept is ended, and nothing is waited for.
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('keeps the entry at the start of the app while another tab holds its wallet open', async () => {
+      installReloadPersistence()();
+      await keepOpenPasskey(prfSession());
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS + 300));
+      installReloadPersistence();
+      // The other tab's heartbeat moves the idle end before the timer of this page fires.
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+      await settle();
+      await settle();
+      expect(stored()).toBeDefined();
+    });
+
+    it('shows no display copy of an idle entry in the offline view', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      const display: WalletDisplay = {
+        v: DISPLAY_VERSION,
+        accountId: 'account-1',
+        syncedAt: 1_000,
+        currency: 'CHF',
+        network: 'regtest',
+        total: 1,
+      };
+      await keepWalletDisplay(session, display);
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS));
+      expect(await restoreWalletDisplay()).toBeUndefined();
+      window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+      expect(await restoreWalletDisplay()).toBeDefined();
     });
   });
 

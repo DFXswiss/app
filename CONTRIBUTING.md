@@ -2516,14 +2516,21 @@ and so does a copy of the profile taken while the session is live. Without the f
 the wallet of a tab that has it open. Signing out ("Use another passkey", Sign out), Block passkey, the idle lock and a
 DFX logout end this at once.
 
-The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
-by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
-minutes later opens the wallet without the passkey while `walletReload` is on (its value per environment is in `src/config/features/`). This deviates
-from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
-server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
-the entry. A change that keeps the
+The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. The kept entry has the same
+limit when no page holds its wallet open (SEC-260): the page that holds the open wallet of the entry writes the time
+to the localStorage key `dfx.wallet.reload.active.v1` every 30 seconds (`RELOAD_ACTIVE_STEP_MS`; only a time, no
+secret, shared by every tab), and a closed, discarded, frozen or crashed tab writes nothing. A restore, the start of the
+app and the offline view treat an entry whose last write is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no
+such time (an entry of an earlier build), as idle. They remove it and end its session on wallet-api before asking
+wallet-api anything, and the next load shows the sign-in. A page that started while another tab holds the entry removes it
+when it becomes idle, unless that tab wrote meanwhile; a page that slept past the limit does not make the entry live
+again. wallet-api holds the same limit on the reload secret (wallet-api README, "Reload secret": 15 minutes without an
+authenticated request erase it for good). When wallet-api refuses the secret (a 4xx other than 408 and 429), or the
+secret it hands out does not open the entry, the restore removes the entry and also ends the session, whose token may
+still be valid for other routes. The token itself stays valid on wallet-api for its other routes until it is ended or
+its 12 hours pass; wallet-api has no idle expiry of the whole session. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
-outlive the wallet-api session, or keeps it after a lock breaks this rule.
+outlive the wallet-api session or its idle limit, or keeps it after a lock breaks this rule.
 
 ## Handbook
 

@@ -32,6 +32,14 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // next start of the app remove it), and every lock of the wallet removes it and ends its session on wallet-api, which
 // erases its reload secret: "Use another passkey", the revoke, a DFX logout (lockOpenPasskey). A newer sign-in
 // replaces it.
+//
+// Idle limit (SEC-260): the entry also ends after RELOAD_IDLE_MS without activity of the user, the idle lock of the
+// open wallet, also when no page was open meanwhile (a closed, discarded or crashed tab). Every tab of this browser
+// writes the time of the user's last activity to RELOAD_ACTIVE while an entry is kept; a restore, the start of the app
+// and the offline view read it, and an entry idle for RELOAD_IDLE_MS (or without that time) is removed and its session
+// ended, before wallet-api is asked anything. wallet-api enforces the same limit on the reload secret (its
+// WALLET_SESSION_IDLE_SECONDS): when it refuses the secret, or the secret does not open the entry, the entry is removed
+// and the session ended there too.
 export const RELOAD_NAMESPACE = 'passkey-open-session';
 export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
@@ -40,6 +48,20 @@ export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
 // When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
 // without loading the wallet package whether this browser keeps an entry at all.
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
+// The idle limit of the entry (SEC-260): the idle lock of the open wallet (WALLET_IDLE_MS of passkey-guard.ts, decision
+// E-07) and wallet-api's idle limit of the reload secret (WALLET_SESSION_IDLE_SECONDS, 15 minutes). wallet-api does not
+// send its limit, so the app keeps the same constant. Kept here, not imported, so the app's start does not load the
+// wallet package.
+export const RELOAD_IDLE_MS = 15 * 60_000;
+// When the kept wallet was last open on a page of this browser, in localStorage: no secret, only a time, shared by
+// every tab, so a reload or a new tab knows how long the wallet was idle. The page that holds the open wallet of the
+// kept entry writes it every RELOAD_ACTIVE_STEP_MS; its own idle lock (WALLET_IDLE_MS of user inactivity) closes the
+// wallet and removes the entry, so an open wallet counts as active. A closed, discarded, frozen or crashed tab writes
+// nothing, and the entry becomes idle RELOAD_IDLE_MS after its last write.
+export const RELOAD_ACTIVE = 'dfx.wallet.reload.active.v1';
+// How often the page of the open wallet writes RELOAD_ACTIVE; the idle time is measured to within this step (a browser
+// that slows the timers of a hidden tab to once a minute stays far below RELOAD_IDLE_MS).
+export const RELOAD_ACTIVE_STEP_MS = 30_000;
 // How long a restore waits for each answer of wallet-api. The screen shows only a spinner meanwhile, and the HTTP client
 // has no timeout of its own: a wallet-api that hangs would otherwise hide the login. Past this time the restore counts
 // as "wallet-api cannot answer": the entry stays, the login shows.
@@ -137,6 +159,46 @@ function writeMarker(expiresAt: number | undefined): void {
   } catch {
     void 0;
   }
+}
+
+// The time of the user's last activity while an entry is kept; undefined when none is written or it cannot be read,
+// which counts as idle.
+function readActive(): number | undefined {
+  try {
+    const value = window.localStorage.getItem(RELOAD_ACTIVE);
+    const at = value === null ? NaN : Number(value);
+    return Number.isFinite(at) ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeActive(at: number | undefined): void {
+  try {
+    if (at === undefined) window.localStorage.removeItem(RELOAD_ACTIVE);
+    else window.localStorage.setItem(RELOAD_ACTIVE, String(at));
+  } catch {
+    void 0;
+  }
+}
+
+// When the kept entry becomes idle: RELOAD_IDLE_MS after the last activity, now when there is none.
+function idleEnd(now: number): number {
+  const active = readActive();
+  return active === undefined ? now : active + RELOAD_IDLE_MS;
+}
+
+function idle(now: number): boolean {
+  return !(idleEnd(now) > now);
+}
+
+// The heartbeat of the open wallet of the entry this page kept or restored: written while the entry has its marker and
+// is not idle yet. An entry that is idle already (a page that slept longer than RELOAD_IDLE_MS) is not revived; the
+// idle lock of that page or the next restore removes it.
+function noteActivity(): void {
+  if (keptToken === undefined || readMarker() === undefined) return;
+  const now = Date.now();
+  if (!idle(now)) writeActive(now);
 }
 
 // Removes the display copy; a missing one is no error.
@@ -264,8 +326,9 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 
 // Removes the entry when it ends, while this page stays open. With `token` (a session this page kept or restored) only
 // the entry of that session is removed and only that session ended: another tab may have kept a newer one meanwhile.
-// Without it (the start of the app, which knows only the marker) the marker is read again when the timer fires: a later
-// end means another tab kept a newer entry, and the timer waits for that end instead.
+// Without it (the start of the app, which knows only the marker) the marker and the time of activity are read again
+// when the timer fires: a later end means another tab kept a newer entry or the user was active meanwhile, and the timer
+// waits for that end instead; an entry that ended or became idle goes, and its session is ended.
 function removeAt(expiresAt: number, token?: string): void {
   clearTimeout(endTimer);
   endTimer = setTimeout(
@@ -274,14 +337,21 @@ function removeAt(expiresAt: number, token?: string): void {
         void forgetOpenPasskey(token);
         return;
       }
-      const end = readMarker();
-      if (end !== undefined && end > Date.now()) removeAt(end);
+      const due = keptDue(Date.now());
+      if (due !== undefined && due > Date.now()) removeAt(due);
       else void forgetOpenPasskey();
     },
     // At most RELOAD_MAX_MS: a browser runs a longer delay than about 24.8 days at once, so an end that far ahead (a
     // clock that was set back) would make this timer fire and wait again without pause; capped, it checks again later.
     Math.min(Math.max(0, expiresAt - Date.now()), RELOAD_MAX_MS),
   );
+}
+
+// When the entry this browser keeps ends by the marker or becomes idle, whichever comes first; undefined without a
+// marker.
+function keptDue(now: number): number | undefined {
+  const end = readMarker();
+  return end === undefined ? undefined : Math.min(end, idleEnd(now));
 }
 
 // Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, no
@@ -291,6 +361,8 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
   keptEnd = entryEnd(session, Date.now());
   writeMarker(keptEnd);
+  // A sign-in is activity: the idle limit of the new entry starts now.
+  writeActive(Date.now());
   return enqueue(async () => {
     const device = await loadDevice();
     const { store } = device;
@@ -314,6 +386,7 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     } else {
       await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       writeMarker(undefined);
+      writeActive(undefined);
     }
   });
 }
@@ -350,6 +423,7 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
       writeMarker(undefined);
+      writeActive(undefined);
     } else {
       if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
         // The marker cleared above belonged to this page's session, but the store still holds another session's entry
@@ -385,6 +459,7 @@ function dropEntry(): Promise<void> {
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
     await deleteDisplay(store);
     writeMarker(undefined);
+    writeActive(undefined);
   });
 }
 
@@ -429,7 +504,7 @@ export async function restoreWalletDisplay(): Promise<
   if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return undefined;
   await queue;
   const end = readMarker();
-  if (end === undefined || !(end > Date.now())) return undefined;
+  if (end === undefined || !(end > Date.now()) || idle(Date.now())) return undefined;
   try {
     const device = await loadDevice();
     const { store } = device;
@@ -510,6 +585,11 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     await forgetOpenPasskey(value.token);
     return undefined;
   }
+  // An entry idle for RELOAD_IDLE_MS (SEC-260): removed and its session ended, never opened, before wallet-api is asked.
+  if (idle(Date.now())) {
+    await forgetOpenPasskey(value.token);
+    return undefined;
+  }
   const session: OpenPasskey = {
     token: value.token,
     credentialId: value.credentialId,
@@ -527,6 +607,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (value.password) {
     keptToken = session.token;
     keptEnd = value.expiresAt;
+    writeActive(Date.now());
     removeAt(value.expiresAt, session.token);
     return session;
   }
@@ -534,7 +615,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
-    if (refused(error)) await dropEntry();
+    // wallet-api accepted the token but refuses the secret: the session ended, its secret passed wallet-api's idle
+    // limit, or the switch is off. The token may still be valid for other routes, so the session is ended as well.
+    if (refused(error)) await forgetOpenPasskey(session.token);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
@@ -543,7 +626,8 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
   } catch {
-    await dropEntry();
+    // Another secret than the one of the entry (wallet-api made a new one), or a damaged entry: it goes with its session.
+    await forgetOpenPasskey(session.token);
     return undefined;
   }
   if (removals !== started) {
@@ -552,6 +636,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   }
   keptToken = session.token;
   keptEnd = value.expiresAt;
+  writeActive(Date.now());
   removeAt(value.expiresAt, session.token);
   return { ...session, keys };
 }
@@ -594,7 +679,18 @@ export function installReloadPersistence(): () => void {
     };
     return unsubscribe;
   }
+  // The heartbeat of the open wallet (RELOAD_ACTIVE) runs while a wallet is open on this page.
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  const beat = (): void => {
+    const open = getOpenPasskey() !== undefined;
+    if (open && heartbeat === undefined) heartbeat = setInterval(noteActivity, RELOAD_ACTIVE_STEP_MS);
+    if (!open && heartbeat !== undefined) {
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+    }
+  };
   const stop = subscribeOpenPasskey(() => {
+    beat();
     const open = getOpenPasskey();
     if (!open) {
       if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
@@ -603,15 +699,18 @@ export function installReloadPersistence(): () => void {
     if (open.token === keptToken || (!open.keys && !open.password)) return;
     void keepOpenPasskey(open);
   });
+  beat();
   const end = readMarker();
   if (end !== undefined) {
     if (!(end > Date.now())) void dropEntry();
-    else removeAt(end);
+    // An entry that is idle already (SEC-260) has its idle end now: the timer fires at once and ends its session.
+    else removeAt(Math.min(end, idleEnd(Date.now())));
     void sweepDisplay();
   }
   window.addEventListener('storage', followOtherTabs);
   unsubscribe = () => {
     stop();
+    clearInterval(heartbeat);
     window.removeEventListener('storage', followOtherTabs);
     clearTimeout(endTimer);
     unsubscribe = undefined;
