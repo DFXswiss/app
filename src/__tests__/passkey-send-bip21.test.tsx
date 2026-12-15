@@ -39,7 +39,11 @@ const FEES = { rates: { fast: 9, normal: 4, slow: 1 } };
 type Send = jest.Mock<ReturnType<SendPayment>, Parameters<SendPayment>>;
 
 const btcAmountDefault = FeatureFlags.walletBtcAmount;
+// The fee choice of these cases is the one of the switch walletUltraFee off (Normal preselected), as in
+// passkey-send-amount-unit.test.tsx; its on position is covered by passkey-ultra-fee.test.tsx.
+const ultraFeeDefault = FeatureFlags.walletUltraFee;
 beforeAll(() => {
+  FeatureFlags.walletUltraFee = false;
   Object.defineProperty(navigator, 'languages', { configurable: true, get: () => ['en-US'] });
 });
 beforeEach(() => {
@@ -48,6 +52,7 @@ beforeEach(() => {
 });
 afterAll(() => {
   FeatureFlags.walletBtcAmount = btcAmountDefault;
+  FeatureFlags.walletUltraFee = ultraFeeDefault;
   Reflect.deleteProperty(navigator, 'languages');
 });
 
