@@ -199,11 +199,13 @@ export function checkPaymentFee(prepared: PreparedBitcoinSend, request: SendRequ
   // A payment that spends unconfirmed outputs pays for its unconfirmed parents too: that part is bounded by `fast` over
   // the parents' vsize, the rest by `fast` over the payment's own vsize. The share cap below covers the whole fee.
   const parents = packageFeeOf(prepared);
-  // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division.
+  // fee > fast × vsize is fee ÷ vsize > fast without the rounding of a division. wallet-api charges whole sats,
+  // ceil(rate × vsize), so with a fractional rate (0.2 sat/vB for 141 vB is 28.2 sat, paid as 29) each bound is that
+  // product rounded up.
   if (
     !fast.isFinite() ||
-    parents.fee.gt(fast.times(parents.ancestorVsize)) ||
-    new BigNumber(review.fee).minus(parents.fee).gt(fast.times(psbtVsize(prepared)))
+    parents.fee.gt(fast.times(parents.ancestorVsize).integerValue(BigNumber.ROUND_CEIL)) ||
+    new BigNumber(review.fee).minus(parents.fee).gt(fast.times(psbtVsize(prepared)).integerValue(BigNumber.ROUND_CEIL))
   ) {
     throw new Error(FEE_RATE_TOO_HIGH);
   }

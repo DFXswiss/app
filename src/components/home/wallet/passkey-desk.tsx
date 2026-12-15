@@ -35,7 +35,7 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import PasskeyOutgoing from './passkey-outgoing';
+import PasskeyOutgoing, { outgoingOfHistoryRow } from './passkey-outgoing';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -112,7 +112,7 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { linkDfxAccountAtLogin } from './passkey-business';
+import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
@@ -1488,6 +1488,27 @@ export default function PasskeyDesk({
     );
   }
 
+  // A payment of this wallet that wallet-api still sends opens its Bitcoin transaction page by its page id: sending
+  // status and, while wallet-api allows it, Cancel payment. The hand-off keeps the merged history's page away from it.
+  const openPayment = (id: string) => navigate(walletTxPath(id), { state: { payment: true } });
+  // A row of the history that is a payment of Outgoing payments (a row of the Bitcoin history, or a pending entry of
+  // the merged history) opens that payment's Bitcoin page like its row there; every other row opens its own page.
+  const openHistoryRow = (id: string, entry?: BusinessEntry) => {
+    const payment =
+      entry === undefined || businessPending(entry.state)
+        ? outgoingOfHistoryRow(
+            account?.unresolvedPayment ?? undefined,
+            account?.outgoing ?? [],
+            (row) => txPageId(row, opaqueIds),
+            id,
+            entry?.chainTxIds?.map((chain) => chain.txId),
+          )
+        : undefined;
+    const page = payment ? txPageId(payment, opaqueIds) : undefined;
+    if (page) openPayment(page);
+    else navigate(walletTxPath(id));
+  };
+
   return (
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
       <PasskeyWalletCard
@@ -1614,19 +1635,18 @@ export default function PasskeyDesk({
           outgoing={account.outgoing ?? []}
           pageId={(row) => txPageId(row, opaqueIds)}
           // The payment's Bitcoin page (sending status, Cancel payment), never the merged history's entry of its id.
-          onOpen={(id) => navigate(walletTxPath(id), { state: { payment: true } })}
-          onCancel={(id) => navigate(walletTxPath(id), { state: { cancel: true } })}
+          onOpen={openPayment}
         />
       ) : null}
       <PasskeyBusinessHistory
-        onOpen={(id) => navigate(walletTxPath(id))}
+        onOpen={openHistoryRow}
         reload={historyReload}
         onShown={setHistoryShown}
         fallback={
           <PasskeyWalletHistory
             history={shownHistory}
             pageId={(tx) => txPageId(tx, opaqueIds)}
-            onOpen={(id) => navigate(walletTxPath(id))}
+            onOpen={(id) => openHistoryRow(id)}
           />
         }
       />
