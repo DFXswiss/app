@@ -1837,4 +1837,17 @@ test.describe('Payment links / routes / invoice', () => {
     await expect(name).toBeVisible();
     expect(await name.evaluate((element) => element.tagName)).toBe('STRONG');
   });
+
+  // The way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): /invoice clears its URL parameters when
+  // it opens and must replace its history entry, so the first click on Back leaves the page.
+  test('/invoice: opened directly, with or without a recipient, the first Back leads to the start page', async ({
+    page,
+  }) => {
+    for (const path of ['/invoice', `/invoice?recipient=${encodeURIComponent('unknown-recipient')}`]) {
+      await page.goto(path);
+      await waitForPublicPath(page, '/invoice');
+      await page.getByRole('button', { name: 'Back' }).click();
+      await waitForPublicPath(page, '/');
+    }
+  });
 });
