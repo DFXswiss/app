@@ -30,9 +30,9 @@ import { EXPORT_SCOPE_HINT } from '../components/home/wallet/passkey-business-hi
 import PasskeySettingsSheet from '../components/home/wallet/passkey-settings-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
-// The cases set the switches they depend on themselves: Security, Export and Help open in place and the Support row
-// shows (walletSettingsGroups on), the imported wallets and the hardware wallets have their rows; the block
-// "with the switch walletSettingsGroups off" tests the other position.
+// The cases set the switches they depend on themselves: Security and Help open in place and the Support row shows
+// (walletSettingsGroups on), the imported wallets and the hardware wallets have their rows; the block "with the switch
+// walletSettingsGroups off" tests the other position. Export and the danger zone open in place in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
   FeatureFlags.walletSettingsGroups = true;
@@ -63,6 +63,14 @@ function renderSheet(overrides: Partial<Parameters<typeof PasskeySettingsSheet>[
   return { ...props, view };
 }
 
+function exportClient(getCoinTrackingExport = jest.fn()) {
+  return { getHistory: jest.fn(), getHistoryEntry: jest.fn(), getHistoryReceipt: jest.fn(), getCoinTrackingExport };
+}
+
+function follows(first: HTMLElement, second: HTMLElement): boolean {
+  return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
 describe('PasskeySettingsSheet', () => {
   it('lists the languages, marks the current one and changes it', () => {
     renderSheet();
@@ -76,50 +84,105 @@ describe('PasskeySettingsSheet', () => {
     expect(mockChangeLanguage).toHaveBeenCalledWith(LANGUAGES[0]);
   });
 
-  it('shows the CoinTracking exports as their own group after Security, before Help, and runs them', async () => {
-    const file = { data: new Blob(['csv']), headers: {} };
-    const exportClient = {
-      getHistory: jest.fn(),
-      getHistoryEntry: jest.fn(),
-      getHistoryReceipt: jest.fn(),
-      getCoinTrackingExport: jest.fn().mockResolvedValue(file),
-    };
-    renderSheet({ exportClient });
-    const heading = screen.getByRole('heading', { name: 'Export' });
-    const security = screen.getByRole('heading', { name: 'Security' });
-    const help = screen.getByRole('heading', { name: 'Help' });
-    expect(security.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(heading.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
-    expect(screen.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeEnabled();
-    expect(screen.getByText(EXPORT_SCOPE_HINT)).toBeInTheDocument();
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })));
-    expect(exportClient.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'all' });
-    expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-all.csv');
+  describe('Export (owner order of 2026-12-15)', () => {
+    it('holds the recovery phrase, the way out of DFX and the CoinTracking exports, closed at first', async () => {
+      const file = { data: new Blob(['csv']), headers: {} };
+      const client = exportClient(jest.fn().mockResolvedValue(file));
+      const props = renderSheet({ onExit: jest.fn(), exportClient: client });
+      const toggle = screen.getByRole('button', { name: 'Export' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).toHaveAttribute('aria-controls', 'passkey-settings-export');
+      expect(toggle.closest('h3')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const group = document.getElementById('passkey-settings-export') as HTMLElement;
+      const words = within(group).getByRole('button', { name: 'Export recovery phrase' });
+      const exit = within(group).getByRole('button', { name: /Open your wallet outside DFX/ });
+      const coinTracking = within(group).getByRole('button', { name: 'Export for CoinTracking (CSV)' });
+      // In this order: the recovery phrase, the way out of DFX, then the CoinTracking exports with their hint.
+      expect(follows(words, exit)).toBe(true);
+      expect(follows(exit, coinTracking)).toBe(true);
+      expect(exit).toHaveTextContent('Standard wallets and watch-only');
+      expect(within(group).getByText(EXPORT_SCOPE_HINT)).toBeInTheDocument();
+
+      fireEvent.click(words);
+      expect(props.onWords).toHaveBeenCalledTimes(1);
+      fireEvent.click(exit);
+      expect(props.onExit).toHaveBeenCalledTimes(1);
+      await act(async () => fireEvent.click(coinTracking));
+      expect(client.getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'all' });
+      expect(mockSaveFile).toHaveBeenCalledWith(file, 'dfx-wallet-cointracking-all.csv');
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('button', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
+    });
+
+    it('holds only the recovery phrase without the way out of DFX and without the merged history', () => {
+      renderSheet();
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      const group = document.getElementById('passkey-settings-export') as HTMLElement;
+      expect(within(group).getAllByRole('button').map((button) => button.textContent)).toEqual([
+        'Export recovery phrase',
+      ]);
+      expect(screen.queryByText('Open your wallet outside DFX')).not.toBeInTheDocument();
+      expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
+    });
+
+    it('opens while the wallet is busy and shows its entries disabled', () => {
+      renderSheet({ busy: true, onExit: jest.fn() });
+      const toggle = screen.getByRole('button', { name: 'Export' });
+      expect(toggle).toBeEnabled();
+      fireEvent.click(toggle);
+      expect(screen.getByRole('button', { name: 'Export recovery phrase' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();
+    });
+
+    it('has no group Advanced any more and no recovery phrase under Security', () => {
+      renderSheet({ onExit: jest.fn(), onPassword: jest.fn() });
+      expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Advanced' })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+      const security = document.getElementById('passkey-settings-security') as HTMLElement;
+      expect(within(security).queryByRole('button', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
+      expect(within(security).queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    });
   });
 
-  it('shows no Export group without the merged history', () => {
-    renderSheet();
-    expect(screen.queryByRole('heading', { name: 'Export' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(EXPORT_SCOPE_HINT)).not.toBeInTheDocument();
-  });
+  describe('Sign out (owner order of 2026-12-15)', () => {
+    it('is a tile of its own at the very bottom, outside every group, with the sentence what it does', () => {
+      const props = renderSheet({ onExit: jest.fn(), exportClient: exportClient() });
+      const signOut = screen.getByRole('button', { name: 'Sign out' });
+      // Visible at once, without opening a group.
+      expect(signOut).toBeVisible();
+      expect(signOut).toHaveTextContent('Locks the wallet. Your passkey opens it again.');
+      expect(signOut.closest('[id^="passkey-settings-"]')).toBeNull();
+      // Below the danger zone, and the last button of the sheet.
+      expect(follows(screen.getByRole('button', { name: 'Danger zone' }), signOut)).toBe(true);
+      const buttons = screen.getAllByRole('button');
+      expect(buttons[buttons.length - 1]).toBe(signOut);
+      fireEvent.click(screen.getByRole('button', { name: 'Help' }));
+      const help = document.getElementById('passkey-settings-help') as HTMLElement;
+      expect(within(help).queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+      fireEvent.click(signOut);
+      expect(props.onSignOut).toHaveBeenCalledTimes(1);
+    });
 
-  it('offers Sign out with the sentence what it does', () => {
-    const props = renderSheet();
-    fireEvent.click(screen.getByRole('button', { name: 'Help' }));
-    const signOut = screen.getByRole('button', { name: 'Sign out' });
-    expect(signOut).toHaveTextContent('Locks the wallet. Your passkey opens it again.');
-    fireEvent.click(signOut);
-    expect(props.onSignOut).toHaveBeenCalledTimes(1);
-  });
+    it('is disabled while the wallet is busy', () => {
+      renderSheet({ busy: true });
+      expect(screen.getByRole('button', { name: 'Sign out' })).toBeDisabled();
+    });
 
-  it('disables Sign out while the wallet is busy', () => {
-    renderSheet({ busy: true });
-    const help = screen.getByRole('button', { name: 'Help' });
-    expect(help).toBeEnabled();
-    fireEvent.click(help);
-    expect(screen.getByRole('button', { name: 'Sign out' })).toBeDisabled();
+    it('stays the last tile with the switch walletSettingsGroups off', () => {
+      FeatureFlags.walletSettingsGroups = false;
+      renderSheet();
+      const buttons = screen.getAllByRole('button');
+      expect(buttons[buttons.length - 1]).toBe(screen.getByRole('button', { name: 'Sign out' }));
+    });
   });
 
   describe('groups that open in place (switch walletSettingsGroups on)', () => {
@@ -127,19 +190,23 @@ describe('PasskeySettingsSheet', () => {
       {
         name: 'Security',
         id: 'passkey-settings-security',
-        entries: ['Export recovery phrase', 'Change password', /^Imported wallets/, 'DFX Ultra', /^Hardware wallets/],
+        entries: ['Change password', /^Imported wallets/, 'DFX Ultra', /^Hardware wallets/],
       },
       {
         name: 'Export',
         id: 'passkey-settings-export',
-        entries: ['Export for CoinTracking (CSV)', 'Export without the DFX account (CSV)'],
+        entries: [
+          'Export recovery phrase',
+          /Open your wallet outside DFX/,
+          'Export for CoinTracking (CSV)',
+          'Export without the DFX account (CSV)',
+        ],
       },
       {
         name: 'Help',
         id: 'passkey-settings-help',
-        entries: ['Reload data', 'Check passkey status', 'Record a diagnostic', 'Use another passkey', 'Sign out'],
+        entries: ['Reload data', 'Check passkey status', 'Record a diagnostic', 'Use another passkey'],
       },
-      { name: 'Advanced', id: 'passkey-settings-advanced', entries: [/Open your wallet outside DFX/] },
       { name: 'Danger zone', id: 'passkey-settings-danger', entries: ['Block passkey'] },
     ];
     const everyEntry = {
@@ -147,15 +214,10 @@ describe('PasskeySettingsSheet', () => {
       onUltra: jest.fn(),
       onExit: jest.fn(),
       onWallets: jest.fn(),
-      exportClient: {
-        getHistory: jest.fn(),
-        getHistoryEntry: jest.fn(),
-        getHistoryReceipt: jest.fn(),
-        getCoinTrackingExport: jest.fn(),
-      },
+      exportClient: exportClient(),
     };
 
-    it('starts with Security, Export, Help, Advanced and the danger zone closed, Display and Wallets open', () => {
+    it('starts with Security, Export, Help and the danger zone closed, Display and Wallets open', () => {
       renderSheet(everyEntry);
       for (const { name, id, entries } of groups) {
         const toggle = screen.getByRole('button', { name });
@@ -170,6 +232,8 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.getByRole('button', { name: /Manage wallets/ })).toBeVisible();
       expect(screen.queryByRole('button', { name: 'Display' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Wallets' })).not.toBeInTheDocument();
+      const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+      expect(headings).toEqual(['Display', 'Wallets', 'Support', 'Security', 'Export', 'Help', 'Danger zone']);
     });
 
     it.each(groups)('opens and closes $name in place and reaches each of its entries', ({ name, entries }) => {
@@ -195,7 +259,7 @@ describe('PasskeySettingsSheet', () => {
       toggle.focus();
       expect(toggle).toHaveFocus();
       fireEvent.click(toggle);
-      expect(screen.getByRole('button', { name: 'Sign out' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Reload data' })).toBeVisible();
     });
 
     it('keeps the result of a Help entry in the open group', () => {
@@ -204,6 +268,30 @@ describe('PasskeySettingsSheet', () => {
       expect(within(screen.getByRole('button', { name: 'Reload data' })).getByRole('status')).toHaveTextContent(
         'Data reloaded.',
       );
+    });
+
+    it('shows no Security group while it has no entry', () => {
+      FeatureFlags.walletSeedImport = false;
+      FeatureFlags.hardwareWallets = false;
+      renderSheet();
+      expect(screen.queryByRole('button', { name: 'Security' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Security' })).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['a password wallet', { onPassword: jest.fn() }, {}, 'Change password'],
+      ['DFX Ultra', { onUltra: jest.fn() }, {}, 'DFX Ultra'],
+      ['the imported wallets', {}, { walletSeedImport: true }, /^Imported wallets/],
+      ['the hardware wallets', {}, { hardwareWallets: true }, /^Hardware wallets/],
+    ] as const)('shows Security for %s alone', (_name, props, flags, entry) => {
+      FeatureFlags.walletSeedImport = false;
+      FeatureFlags.hardwareWallets = false;
+      Object.assign(FeatureFlags, flags);
+      renderSheet(props);
+      fireEvent.click(screen.getByRole('button', { name: 'Security' }));
+      const security = document.getElementById('passkey-settings-security') as HTMLElement;
+      expect(within(security).getAllByRole('button')).toHaveLength(1);
+      expect(within(security).getByRole('button', { name: entry })).toBeVisible();
     });
 
     it('shows the Support row visible after Wallets and before Security, linking the FAQ in the app language', () => {
@@ -216,10 +304,8 @@ describe('PasskeySettingsSheet', () => {
       expect(support).toHaveAttribute('href', 'https://docs.dfx.swiss/en/faq.html');
       expect(support).toHaveAttribute('target', '_blank');
       expect(support).toHaveAttribute('rel', 'noopener noreferrer');
-      const wallets = screen.getByRole('heading', { name: 'Wallets' });
-      const security = screen.getByRole('heading', { name: 'Security' });
-      expect(wallets.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(heading.compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(follows(screen.getByRole('heading', { name: 'Wallets' }), heading)).toBe(true);
+      expect(follows(heading, screen.getByRole('heading', { name: 'Security' }))).toBe(true);
       fireEvent.click(support);
       expect(mockNavigate).not.toHaveBeenCalled();
     });
@@ -238,73 +324,26 @@ describe('PasskeySettingsSheet', () => {
       FeatureFlags.walletSettingsGroups = false;
     });
 
-    it('shows Security, Export and Help as open groups with plain headings and no Support row', () => {
-      const exportClient = {
-        getHistory: jest.fn(),
-        getHistoryEntry: jest.fn(),
-        getHistoryReceipt: jest.fn(),
-        getCoinTrackingExport: jest.fn(),
-      };
-      renderSheet({ exportClient, onUltra: jest.fn() });
-      for (const name of ['Security', 'Export', 'Help']) {
+    it('shows Security and Help as open groups with plain headings and no Support row; Export still opens in place', () => {
+      renderSheet({ exportClient: exportClient(), onUltra: jest.fn(), onExit: jest.fn() });
+      for (const name of ['Security', 'Help']) {
         expect(screen.getByRole('heading', { name })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
-      for (const entry of ['Export recovery phrase', 'DFX Ultra', 'Export for CoinTracking (CSV)', 'Sign out']) {
+      for (const entry of ['DFX Ultra', 'Reload data', 'Sign out']) {
         expect(screen.getByRole('button', { name: entry })).toBeVisible();
       }
       expect(screen.queryByRole('heading', { name: 'Support' })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: /Support for your questions/ })).not.toBeInTheDocument();
-      // Advanced and the danger zone open in place in both positions.
+      // Export and the danger zone open in place in both positions.
+      const toggle = screen.getByRole('button', { name: 'Export' });
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('button', { name: 'Export recovery phrase' })).not.toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(screen.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
+      expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
-    });
-  });
-
-  describe('Advanced', () => {
-    it('keeps the way out of DFX off the first level and opens it under Advanced', () => {
-      const onExit = jest.fn();
-      renderSheet({ onExit });
-      const security = screen.getByRole('heading', { name: 'Security' });
-      expect(security).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-      expect(screen.getByText('Open your wallet outside DFX')).not.toBeVisible();
-
-      const advanced = screen.getByRole('button', { name: 'Advanced' });
-      expect(advanced).toHaveAttribute('aria-expanded', 'false');
-      expect(advanced).toHaveAttribute('aria-controls', 'passkey-settings-advanced');
-      expect(advanced.closest('h3')).toBeInTheDocument();
-      // After Help, before the danger zone.
-      const help = screen.getByRole('heading', { name: 'Help' });
-      const danger = screen.getByRole('heading', { name: 'Danger zone' });
-      expect(help.compareDocumentPosition(advanced) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(advanced.compareDocumentPosition(danger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-      fireEvent.click(advanced);
-      expect(advanced).toHaveAttribute('aria-expanded', 'true');
-      const exit = screen.getByRole('button', { name: /Open your wallet outside DFX/ });
-      expect(exit).toHaveTextContent('Standard wallets and watch-only');
-      expect(exit.parentElement).toHaveAttribute('id', 'passkey-settings-advanced');
-      fireEvent.click(exit);
-      expect(onExit).toHaveBeenCalledTimes(1);
-
-      fireEvent.click(advanced);
-      expect(advanced).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
-    });
-
-    it('is not shown while it has no entry (switch walletExit off)', () => {
-      renderSheet();
-      expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('heading', { name: 'Advanced' })).not.toBeInTheDocument();
-      expect(screen.queryByText('Open your wallet outside DFX')).not.toBeInTheDocument();
-    });
-
-    it('opens while the wallet is busy and shows the exit entry disabled', () => {
-      renderSheet({ busy: true, onExit: jest.fn() });
-      const advanced = screen.getByRole('button', { name: 'Advanced' });
-      expect(advanced).toBeEnabled();
-      fireEvent.click(advanced);
-      expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();
     });
   });
 
@@ -331,16 +370,16 @@ describe('PasskeySettingsSheet', () => {
       expect(screen.queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
     });
 
-    it('stays the last group, below Advanced', () => {
+    it('stays the last group, below Help', () => {
       renderSheet({ onExit: jest.fn() });
       const headings = screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
-      expect(headings.slice(-3)).toEqual(['Help', 'Advanced', 'Danger zone']);
+      expect(headings.slice(-2)).toEqual(['Help', 'Danger zone']);
     });
 
     it('is closed again each time the sheet opens', () => {
       const { view } = renderSheet({ onExit: jest.fn() });
       fireEvent.click(screen.getByRole('button', { name: 'Danger zone' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
       expect(screen.getByRole('button', { name: 'Block passkey' })).toBeInTheDocument();
 
       // A new render with other props (a note, busy) keeps the choice while the sheet stays open.
@@ -363,12 +402,13 @@ describe('PasskeySettingsSheet', () => {
       );
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByRole('button', { name: 'Block passkey' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'true');
 
       // The desk unmounts the sheet when it closes; the next opening starts closed.
       view.unmount();
       renderSheet({ onExit: jest.fn() });
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
-      expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     });
