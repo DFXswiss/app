@@ -426,8 +426,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
   off.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
-  is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
-  row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
+  is only on the payment's transaction page, which a tap on the payment's row in the history opens; the home screen
+  shows none in either position. When it is off, the transaction page shows no Cancel
   payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
@@ -487,16 +487,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
-  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments and the transaction page,
+  history entry (`h-` and 22 base64url characters), from the history (also the rows of payments wallet-api still sends
+  or could not send) and the transaction page,
   which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so its
   transaction page with Cancel payment is not reachable from it and no URL holds its txid; the cancel request itself still names the
   txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
   replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
   switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
   (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
-  while a tap on a payment of Outgoing payments, or on the pending history row of such a payment, opens the payment's
-  Bitcoin page (with Cancel payment) under the same id; the tab forgets that tap once the page is left, and a
-  history row of a payment that left Outgoing payments opens its merged entry. It has
+  while a tap on the row of a payment wallet-api still sends or could not send opens the payment's Bitcoin page (with
+  Cancel payment) under the same id; the tab forgets that tap once the page is left, and the history row of a payment
+  wallet-api no longer lists as such (confirmed or cancelled) opens its merged entry. It has
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
@@ -2890,8 +2891,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
-`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
