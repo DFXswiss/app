@@ -529,7 +529,12 @@ describe('passkey wallet guards', () => {
     it('listens to pagehide only while the switch is on, so with it off nothing of this runs', () => {
       const added = jest.spyOn(window, 'addEventListener');
       const removed = jest.spyOn(window, 'removeEventListener');
-      const pagehide = (spy: jest.SpyInstance) => spy.mock.calls.filter(([type]) => type === 'pagehide');
+      // The guards' own listener; passkey-reload.ts, which the module state loads as well, has one of its own.
+      const pagehide = (spy: jest.SpyInstance) =>
+        spy.mock.calls.filter(
+          ([type, listener]) =>
+            type === 'pagehide' && (listener as { name?: string }).name === 'lockForBackForwardCache',
+        );
       try {
         const off = loadWith(false);
         off.guard.installWalletGuards()();

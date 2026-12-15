@@ -28,6 +28,7 @@ const mockReloadSecret = jest.fn();
 // Until when a password account stays unlocked on this device ("Keep the wallet unlocked"), by token and account.
 const mockDeviceUnlockUntil = jest.fn();
 let mockClientFails = false;
+let mockDeviceFails = false;
 // A plain counter: how often the device part of the wallet client was loaded.
 let mockDeviceLoads = 0;
 // Plain counters: how often the wallet client was built.
@@ -36,6 +37,7 @@ let mockClientLoads = 0;
 jest.mock('../components/home/wallet/wallet-client', () => ({
   reloadDevice: () => {
     mockDeviceLoads += 1;
+    if (mockDeviceFails) throw new Error('device');
     return {
       store: mockStore,
       logout: (token: string) => mockLogout(token),
@@ -165,6 +167,7 @@ describe('passkey-reload', () => {
     jest.clearAllMocks();
     resetStore();
     mockClientFails = false;
+    mockDeviceFails = false;
     mockDeviceLoads = 0;
     mockClientLoads = 0;
     FeatureFlags.walletReload = true;
@@ -1238,6 +1241,133 @@ describe('passkey-reload', () => {
       expect(stored()).toBeUndefined();
       expect(mockLogout).toHaveBeenCalledWith(session.token);
       expect(mockCredentials).not.toHaveBeenCalled();
+    });
+
+    // An opening while wallet-api cannot be reached: the entry goes at once, and the sign-out wallet-api did not take is
+    // held in this page's memory and sent again once the browser is online or a session opens here.
+    describe('a sign-out wallet-api did not take', () => {
+      const online = () => window.dispatchEvent(new Event('online'));
+      const offline = () => new TypeError('Failed to fetch');
+      const calls = () => mockLogout.mock.calls.map(([token]) => token as string);
+
+      // An opening of the app whose sign-out of `token` fails with `error`; resolves once it was sent.
+      async function openingWithout(token: string, error: unknown): Promise<void> {
+        plant(token);
+        mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
+        mockLogout.mockRejectedValue(error);
+        start();
+        await settle(() => stored() === undefined && calls().includes(token));
+        await settle();
+        mockLogout.mockReset();
+        mockLogout.mockResolvedValue(undefined);
+      }
+
+      // Nothing stays held for the next case: the browser is online, and wallet-api takes every sign-out.
+      afterEach(async () => {
+        mockDeviceFails = false;
+        mockLogout.mockResolvedValue(undefined);
+        online();
+        await settle();
+      });
+
+      it('removes the entry and its copy at once and sends the sign-out again when the browser is online', async () => {
+        await openingWithout('offline-start', offline());
+        expect(stored()).toBeUndefined();
+        expect(mockStoreData.get(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`)).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+
+        // Still offline: the retry fails as well, and the token stays held.
+        mockLogout.mockRejectedValue(offline());
+        online();
+        await settle(() => calls().length > 0);
+        await settle();
+        expect(calls()).toEqual(['offline-start']);
+
+        mockLogout.mockReset();
+        mockLogout.mockResolvedValue(undefined);
+        online();
+        await settle(() => calls().length > 0);
+        expect(calls()).toEqual(['offline-start']);
+
+        // Taken: nothing is sent again.
+        mockLogout.mockClear();
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('sends it again when a session opens on this page, never the sign-out of that session', async () => {
+        await openingWithout('unreachable', Object.assign(new Error('wallet-api unavailable'), { statusCode: 503 }));
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => calls().includes('unreachable'));
+        expect(calls()).toEqual(['unreachable']);
+        await settle(() => stored()?.token === session.token);
+        setOpenPasskey(undefined);
+        await settle(() => calls().includes(session.token));
+        mockLogout.mockClear();
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('never sends the sign-out of the session open on this page', async () => {
+        await openingWithout('same-token', offline());
+        setOpenPasskey({ ...prfSession('same-token'), keys: undefined });
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        setOpenPasskey(undefined);
+      });
+
+      it('does not send again a sign-out wallet-api refused: that session is no longer live', async () => {
+        await openingWithout('refused', Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('keeps the token held while the device part cannot be loaded', async () => {
+        await openingWithout('no-device', offline());
+        mockDeviceFails = true;
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        mockDeviceFails = false;
+        online();
+        await settle(() => calls().length > 0);
+        expect(calls()).toEqual(['no-device']);
+      });
+
+      it('holds nothing while the switch is off, and a start with it off sends nothing again', async () => {
+        // Off: a sign-out that fails is not held, also for a later start with the switch on.
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        plant('off');
+        start();
+        mockLogout.mockRejectedValue(offline());
+        await forgetOpenPasskey();
+        await settle(() => calls().includes('off'));
+        await settle();
+        mockLogout.mockReset();
+        mockLogout.mockResolvedValue(undefined);
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        start();
+        online();
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+
+        // Held while on; a start with the switch off listens to nothing and sends nothing again.
+        await openingWithout('held', offline());
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+        start();
+        online();
+        setOpenPasskey({ ...prfSession(), keys: undefined });
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        setOpenPasskey(undefined);
+        onOpen.passkeyOnOpen.mockReturnValue(true);
+        start();
+      });
     });
 
     describe('at pagehide', () => {

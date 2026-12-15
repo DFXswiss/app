@@ -378,8 +378,38 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
     // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
     // not hold the queue, which the next restore and the next keep wait for. The entry is gone already.
     const ended = new Set([token ?? storedToken, ownToken].filter((t): t is string => t !== undefined));
-    for (const each of ended) void device.logout(each).catch(() => undefined);
+    for (const each of ended) endSession(device, each);
   });
+}
+
+// Switch walletPasskeyOnOpen: the sessions whose sign-out wallet-api did not take (no answer, a network failure, a 5xx,
+// 408 or 429; a refusal means the session is no longer live). An opening while wallet-api cannot be reached (an offline
+// start, the installed app opened offline) removes the entry at once, but its session stays live on wallet-api; the
+// token is held here, in this page's memory only and never on the device, and the sign-out is sent again when the
+// browser is back online and when a session opens on this page (its sign-in shows that wallet-api answers again). A page
+// that ends before either leaves the session until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in),
+// with its token nowhere on the device. While the switch is off nothing is held, as before.
+const unended = new Set<string>();
+
+function endSession(device: ReloadDevice, token: string): void {
+  device.logout(token).then(
+    () => unended.delete(token),
+    (error: unknown) => {
+      if (passkeyOnOpen() && !refused(error)) unended.add(token);
+      else unended.delete(token);
+    },
+  );
+}
+
+// Sends the sign-outs again that wallet-api did not take; never that of the session open on this page.
+function endUnendedSessions(): void {
+  const open = getOpenPasskey()?.token;
+  const tokens = [...unended].filter((token) => token !== open);
+  if (tokens.length === 0) return;
+  void loadDevice().then(
+    (device) => tokens.forEach((token) => endSession(device, token)),
+    () => undefined,
+  );
 }
 
 // Removes the display copy unless it belongs to `accountId`, the account of a reload entry that stays.
@@ -656,29 +686,34 @@ export function installReloadPersistence(): () => void {
     };
     return unsubscribe;
   }
+  // Switch walletPasskeyOnOpen: the mark of this tab is taken now, before anything else could write it.
+  const onOpen = passkeyOnOpen();
   const stop = subscribeOpenPasskey(() => {
     const open = getOpenPasskey();
     if (!open) {
       if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
       return;
     }
+    if (onOpen) endUnendedSessions();
     if (open.token === keptToken || (!open.keys && !open.password)) return;
     void keepOpenPasskey(open);
   });
   const end = readMarker();
-  // Switch walletPasskeyOnOpen: the mark of this tab is taken now, before anything else could write it.
-  const onOpen = passkeyOnOpen();
   const opening = onOpen && end !== reloadedEntry();
   if (end !== undefined) {
     if (opening) void forgetAtOpening(end);
     else followEnd(end);
   }
   window.addEventListener('storage', followOtherTabs);
-  if (onOpen) window.addEventListener('pagehide', markOnPageHide);
+  if (onOpen) {
+    window.addEventListener('pagehide', markOnPageHide);
+    window.addEventListener('online', endUnendedSessions);
+  }
   unsubscribe = () => {
     stop();
     window.removeEventListener('storage', followOtherTabs);
     window.removeEventListener('pagehide', markOnPageHide);
+    window.removeEventListener('online', endUnendedSessions);
     clearTimeout(endTimer);
     unsubscribe = undefined;
   };
