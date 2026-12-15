@@ -141,6 +141,15 @@ describe('the fiat value helpers', () => {
     ['an amount of no sats', { amount: '0.00', fee: '0.00' }, { amount: 0, fee: 141 }],
     ['sats that are no number', { amount: '10.88', fee: '0.10' }, { amount: 'max', fee: 141 }],
     ['a negative fee in sats', { amount: '10.88', fee: '0.00' }, { amount: 15000, fee: -1 }],
+    // Values that are no plain decimal, although BigNumber would read a number that fits: the display reads them
+    // differently (NaN, infinity) or wallet-api never writes them so.
+    ['a hexadecimal fraction', { amount: '10.88', fee: '0x1.8' }, { amount: 15000, fee: 2069 }],
+    ['a hexadecimal value', { amount: '10.88', fee: '0x10' }, { amount: 15000, fee: 22059 }],
+    ['a signed hexadecimal value', { amount: '10.88', fee: '+0x10' }, { amount: 15000, fee: 22059 }],
+    ['an exponent beyond the range of a number', { amount: '1e400', fee: '1e400' }, { amount: 15000, fee: 15000 }],
+    ['an exponent', { amount: '10.88', fee: '1e1' }, { amount: 15000, fee: 13787 }],
+    ['a plus sign', { amount: '+10.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['blanks around the value', { amount: ' 10.88 ', fee: '0.10' }, { amount: 15000, fee: 141 }],
   ])('drops a currency with %s', (_case, chf, review) => {
     const fiat = { ...FIAT, eur: undefined, chf } as unknown as typeof FIAT;
     expect(withPrepareFiat(review, { fiat }).fiat).not.toHaveProperty('chf');

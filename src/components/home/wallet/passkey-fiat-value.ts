@@ -68,18 +68,30 @@ const HALF_CENT = new BigNumber('0.005');
 // each to 2 decimals, so the amount's value names the price per sat up to HALF_CENT ÷ amount sats, and the fee's value
 // must lie within HALF_CENT of the fee sats at that price, with the fee's share of the amount's rounding on top:
 // |fee value − fee sats × amount value ÷ amount sats| ≤ HALF_CENT + fee sats × HALF_CENT ÷ amount sats. A value that
-// is no decimal, a negative value and an amount of no sats fail.
-function boundToSats(value: unknown, amountSats: BigNumber, feeSats: BigNumber): boolean {
+// is no plain decimal (PLAIN_DECIMAL), a negative value and an amount of no sats fail. Returns the checked pair, the
+// only values the review shows, or undefined.
+function boundToSats(
+  value: unknown,
+  amountSats: BigNumber,
+  feeSats: BigNumber,
+): { amount: string; fee: string } | undefined {
   const { amount, fee } = (value ?? {}) as { amount?: unknown; fee?: unknown };
-  if (typeof amount !== 'string' || typeof fee !== 'string') return false;
+  if (!isPlainDecimal(amount) || !isPlainDecimal(fee)) return undefined;
+  if (!amountSats.isFinite() || !amountSats.gt(0) || !feeSats.isFinite() || feeSats.isNegative()) return undefined;
   const amountValue = new BigNumber(amount);
   const feeValue = new BigNumber(fee);
-  if (!amountValue.isFinite() || !feeValue.isFinite() || amountValue.isNegative() || feeValue.isNegative())
-    return false;
-  if (!amountSats.isFinite() || !amountSats.gt(0) || !feeSats.isFinite() || feeSats.isNegative()) return false;
   const implied = feeSats.times(amountValue).div(amountSats);
   const tolerance = HALF_CENT.plus(feeSats.times(HALF_CENT).div(amountSats));
-  return feeValue.minus(implied).abs().lte(tolerance);
+  return feeValue.minus(implied).abs().lte(tolerance) ? { amount, fee } : undefined;
+}
+
+// A value as wallet-api writes it (wallet-api src/prices/fiat-value.ts, fiatValue: `${units}.${cents}`, digits only):
+// no sign, no exponent, no hexadecimal, no blank, and at most 15 digits before the point, so that the number the
+// display reads (`Number`, formatFiatValue) is the decimal the bound checked with BigNumber. Anything else is dropped.
+const PLAIN_DECIMAL = /^\d{1,15}(\.\d+)?$/;
+
+function isPlainDecimal(value: unknown): value is string {
+  return typeof value === 'string' && PLAIN_DECIMAL.test(value);
 }
 
 // The review with wallet-api's values of the prepared payment (`fiat` of the prepare answer), when it sent some. The
@@ -96,11 +108,12 @@ export function withPrepareFiat<T extends { amount: number | string; fee: number
   if (!fiat) return review;
   const amountSats = new BigNumber(review.amount);
   const feeSats = new BigNumber(review.fee);
-  const meta = PREPARE_FIAT_META.filter((key) => hasOwn(fiat, key));
-  const currencies = PREPARE_FIAT_CURRENCIES.filter(
-    (key) => hasOwn(fiat, key) && boundToSats(fiat[key], amountSats, feeSats),
-  );
-  const bound = Object.fromEntries([...meta, ...currencies].map((key) => [key, fiat[key]]));
+  const meta = PREPARE_FIAT_META.filter((key) => hasOwn(fiat, key)).map((key) => [key, fiat[key]] as const);
+  // Each kept currency is the pair boundToSats checked, nothing else of the answer's value.
+  const currencies = PREPARE_FIAT_CURRENCIES.map(
+    (key) => [key, hasOwn(fiat, key) ? boundToSats(fiat[key], amountSats, feeSats) : undefined] as const,
+  ).filter(([, pair]) => pair !== undefined);
+  const bound = Object.fromEntries([...meta, ...currencies]);
   return { ...review, fiat: bound as PrepareFiat };
 }
 
