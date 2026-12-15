@@ -71,17 +71,21 @@ export function displayHistoryRows(rows: PasskeyBitcoinHistoryRow[]): DisplayHis
 // The rows of the merged history as its list shows them, without the entry id and without empty fields. The pending
 // label only of a pending row: the list shows it nowhere else.
 export function displayBusinessRows(rows: PasskeyTx[]): DisplayBusinessRow[] {
-  return rows.map(({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel }) => ({
-    type,
-    title,
-    date,
-    amount,
-    direction,
-    fiatValue,
-    ...(pending !== undefined && { pending }),
-    ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
-    ...(statusLabel !== undefined && { statusLabel }),
-  }));
+  return rows.map(
+    ({ type, title, date, amount, direction, fiatValue, pending, pendingLabel, statusLabel, onchain }) => ({
+      type,
+      title,
+      date,
+      amount,
+      direction,
+      fiatValue,
+      ...(pending !== undefined && { pending }),
+      ...(pending === true && pendingLabel !== undefined && { pendingLabel }),
+      ...(statusLabel !== undefined && { statusLabel }),
+      // The chain icon of a transaction on the blockchain, offline as online (switch walletOnchainIcon).
+      ...(onchain === true && { onchain }),
+    }),
+  );
 }
 
 // The asset rows as the list reads them, without the rest of wallet-api's registry and portfolio records.

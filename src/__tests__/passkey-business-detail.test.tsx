@@ -516,7 +516,7 @@ describe('PasskeyBusinessDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Swapped');
   });
 
-  it('hands an id the history does not hold (a Bitcoin txid of Outgoing payments) to the Bitcoin transaction page', async () => {
+  it('hands an id the history does not hold (a Bitcoin txid of a payment wallet-api sends) to the Bitcoin transaction page', async () => {
     // Both switches on: the history answers, and the id is no entry of it.
     FeatureFlags.walletBitcoinCancel = true;
     const txid = 'f'.repeat(64);

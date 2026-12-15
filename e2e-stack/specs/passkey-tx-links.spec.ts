@@ -17,8 +17,8 @@
  * While `walletBusinessHistory` is on, the desk shows wallet-api's merged history (wallet-api in DEV serves it, its
  * feature `dfxHistory`), whose rows open the merged entry page (a received payment titled «Received», its txid under
  * «Chain transactions»); while it is off, the Bitcoin history, whose rows open the Bitcoin page («Received Bitcoin»).
- * The case expects the one the build has. A tap on a payment of Outgoing payments opens the Bitcoin page under its
- * opaque id (passkey-cancel.spec.ts).
+ * The case expects the one the build has. A tap on the history row of a payment wallet-api still sends opens the
+ * Bitcoin page under its opaque id (passkey-cancel.spec.ts).
  *
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the regtest
  * chain to the address the wallet shows, and the block the test mines. Outcomes are checked on the screen and in the

@@ -49,6 +49,10 @@ jest.mock('@dfx.swiss/react-components', () => ({
   ),
   SpinnerSize: { LG: 'LG' },
   SpinnerVariant: { LIGHT_MODE: 'LIGHT_MODE' },
+  // The asset icons of the asset list (switch walletAssetIcons).
+  AssetIconVariant: { BTC: 'BTC', ETH: 'ETH', EUR: 'EUR', CHF: 'CHF' },
+  AssetIconSize: { MD: 'MEDIUM' },
+  DfxAssetIcon: ({ asset }: { asset: string }) => <svg data-asset={asset} />,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
@@ -198,6 +202,8 @@ import {
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
+import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
+import { walletAnswerText } from '../components/home/wallet/passkey-submit';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -207,15 +213,19 @@ const onRevoked = jest.fn();
 // turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
 // (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
-// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on.
+// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on. The asset
+// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
+  FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
   FeatureFlags.walletBusinessHistory = true;
   FeatureFlags.walletTradePages = true;
   FeatureFlags.walletSeedImport = true;
+  // The home's reload button and pull to reload: the block "the reload of the home" switches them on.
+  FeatureFlags.walletPullToRefresh = false;
 });
 afterAll(() => {
   Object.assign(FeatureFlags, configuredFlags);
@@ -514,7 +524,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     const total = (await screen.findByRole('button', { name: /^Total balance/ })).textContent;
     expect(mockGetAccount).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Sent, waiting for confirmation')).not.toBeInTheDocument();
     const sent = {
       txid: 'live1',
       prepareId: 'prep-live1',
@@ -541,7 +551,9 @@ describe('PasskeyDesk', () => {
     await act(async () => {
       answer({ ...(await account(2)({ receiveAddresses: mockReceiveAddresses })), outgoing: [sent] });
     });
-    expect(await screen.findByTestId('passkey-outgoing')).toBeInTheDocument();
+    // The payment is a row of the history with wallet-api's status; there is no list of its own.
+    expect(await screen.findByText('Sent, waiting for confirmation')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
     await waitFor(() => expect(mockGetBalanceHistory.mock.calls.length).toBeGreaterThan(charts));
     expect(totalButton().textContent).toBe(total);
   });
@@ -555,6 +567,272 @@ describe('PasskeyDesk', () => {
     expect(mockGetAccount).toHaveBeenCalledTimes(2);
     expect(totalButton().textContent).toBe(total);
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  // Switch walletPullToRefresh: in the installed app the reload button of the home and pull to reload run the reload of
+  // «Reload data» (passkey-pull-refresh.ts, passkey-pull-indicator.tsx); a browser tab has neither.
+  describe('the reload of the home', () => {
+    const standaloneQuery = '(display-mode: standalone)';
+    let standalone = true;
+    const matchMedia = window.matchMedia;
+    // The layout's scroll box (`.dfx-wallet-scroll`), which the wallet screens get as scrollRef.
+    let scrollBox: HTMLDivElement;
+
+    beforeEach(() => {
+      FeatureFlags.walletPullToRefresh = true;
+      standalone = true;
+      scrollBox = document.createElement('div');
+      document.documentElement.style.overscrollBehaviorY = '';
+      window.matchMedia = ((query: string) => ({
+        matches: standalone && query === standaloneQuery,
+        media: query,
+        onchange: null,
+        addListener: jest.fn(),
+        removeListener: jest.fn(),
+        addEventListener: jest.fn(),
+        removeEventListener: jest.fn(),
+        dispatchEvent: jest.fn(),
+      })) as unknown as typeof window.matchMedia;
+    });
+
+    afterEach(() => {
+      window.matchMedia = matchMedia;
+      FeatureFlags.walletOfflineView = false;
+      // A display copy a case with walletOfflineView wrote stays in this module's memory otherwise.
+      dropWalletDisplay();
+    });
+
+    async function renderHome() {
+      const view = await renderDesk({ scrollRef: { current: scrollBox } });
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      return view;
+    }
+
+    function overscroll(): string {
+      return scrollBox.style.overscrollBehaviorY;
+    }
+
+    function reloadButton(): HTMLElement {
+      return screen.getByRole('button', { name: 'Reload wallet' });
+    }
+
+    function touch(type: string, target: EventTarget, clientY?: number): void {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'touches', { value: clientY === undefined ? [] : [{ clientX: 0, clientY }] });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    }
+
+    function pull(target: EventTarget, to: number): void {
+      touch('touchstart', target, 0);
+      touch('touchmove', target, to);
+    }
+
+    async function release(target: EventTarget): Promise<void> {
+      touch('touchend', target);
+      await act(async () => undefined);
+    }
+
+    it('has neither the reload button nor pull to reload in a browser tab', async () => {
+      standalone = false;
+      open();
+      await renderHome();
+      expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
+      expect(overscroll()).toBe('');
+      const card = totalButton();
+      pull(card, 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    });
+
+    it('reloads balance and history from the reload button as Reload data does, and spins while it runs', async () => {
+      open();
+      await renderHome();
+      expect(mockGetConfig).toHaveBeenCalledTimes(1);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      // The scroll box keeps its overscroll to itself, not the document.
+      expect(overscroll()).toBe('contain');
+      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await click('Reload wallet');
+      // The reload of «Reload data»: the config and the account again, the total cleared until the answer.
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      expect(totalButton()).not.toHaveTextContent('12.00 CHF');
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
+      expect(reloadButton()).toBeDisabled();
+      expect(reloadButton().querySelector('svg')).toHaveClass('motion-safe:animate-spin');
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'reloading');
+      // A second click while it runs starts nothing.
+      fireEvent.click(reloadButton());
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+
+      await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      expect(reloadButton()).toBeEnabled();
+      expect(reloadButton().querySelector('svg')).not.toHaveClass('motion-safe:animate-spin');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+
+      // The settings' Reload data asks exactly the same.
+      await click('Settings');
+      await click('Reload data');
+      expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+      expect(mockGetConfig).toHaveBeenCalledTimes(3);
+      expect(mockGetAccount).toHaveBeenCalledTimes(3);
+    });
+
+    const failure = Object.assign(new Error('busy'), {
+      statusCode: 503,
+      code: 'WalletApiBusy',
+      userMessage: 'The wallet is busy. Try again in a moment.',
+    });
+
+    it('shows a failed reload of the reload button as a toast', async () => {
+      open();
+      await renderHome();
+      mockGetAccount.mockRejectedValueOnce(failure);
+      await click('Reload wallet');
+      expect(await screen.findByText(walletAnswerText(failure))).toBeInTheDocument();
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+      expect(reloadButton()).toBeEnabled();
+    });
+
+    it('shows nothing for a failed reload the visitor left for another page', async () => {
+      open();
+      await renderHome();
+      let refuse: (error: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+      await click('Reload wallet');
+      await browse('/wallet/receive');
+      await act(async () => refuse(failure));
+      expect(screen.queryByText(walletAnswerText(failure))).not.toBeInTheDocument();
+      await browse('/wallet');
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('changes nothing on the screen when the desk is gone before its reload ends', async () => {
+      open();
+      const view = await renderHome();
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await click('Reload wallet');
+      const errors = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        view.unmount();
+        await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+        expect(overscroll()).toBe('');
+        expect(errors).not.toHaveBeenCalled();
+      } finally {
+        errors.mockRestore();
+      }
+    });
+
+    it('follows no pull while the browser is offline', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      try {
+        open();
+        await renderHome();
+        act(() => {
+          window.dispatchEvent(new Event('offline'));
+        });
+        expect(overscroll()).toBe('');
+        const card = totalButton();
+        pull(card, 400);
+        expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+        await release(card);
+        expect(mockGetAccount).toHaveBeenCalledTimes(1);
+
+        onLine.mockReturnValue(true);
+        act(() => {
+          window.dispatchEvent(new Event('online'));
+        });
+        expect(overscroll()).toBe('contain');
+      } finally {
+        onLine.mockRestore();
+      }
+    });
+
+    it('keeps the pull when wallet-api could not be reached and the desk has no copy to show offline', async () => {
+      // walletOfflineView on, but no successful load wrote a display copy: the desk shows the normal home, and a pull
+      // there reloads like its button. passkey-offline.test.tsx covers the offline view of a kept copy.
+      FeatureFlags.walletOfflineView = true;
+      mockGetConfig.mockRejectedValueOnce(Object.assign(new Error('no answer'), { statusCode: 504 }));
+      open();
+      await renderDesk({ scrollRef: { current: scrollBox } });
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalledTimes(1));
+      expect(screen.queryByTestId('passkey-offline')).not.toBeInTheDocument();
+      expect(overscroll()).toBe('contain');
+      const card = totalButton();
+      pull(card, 400);
+      await release(card);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    });
+
+    it('reloads on a pull past the threshold in the installed app and ignores pulls while the reload runs', async () => {
+      open();
+      await renderHome();
+      expect(overscroll()).toBe('contain');
+      const card = totalButton();
+
+      // Too short a pull: the indicator follows and closes again, nothing is loaded.
+      pull(card, 40);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'pulling');
+      expect(screen.getByText('Pull down to reload')).toBeInTheDocument();
+      await release(card);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      pull(card, 400);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'armed');
+      expect(screen.getByText('Release to reload')).toBeInTheDocument();
+      await release(card);
+      expect(mockGetConfig).toHaveBeenCalledTimes(2);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'reloading');
+      expect(screen.getByText('Reloading…')).toBeInTheDocument();
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
+
+      // A pull while the reload runs is ignored.
+      pull(card, 400);
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+
+      await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+      await waitFor(() => expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument());
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+
+      // A sheet over the home ends pull to reload.
+      await click('Settings');
+      expect(overscroll()).toBe('');
+      pull(document.body, 400);
+      await release(document.body);
+      expect(mockGetAccount).toHaveBeenCalledTimes(2);
+    });
+
+    it('has no reload button and follows no pull with the switch off', async () => {
+      FeatureFlags.walletPullToRefresh = false;
+      open();
+      await renderHome();
+      expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
+      expect(overscroll()).toBe('');
+      const card = totalButton();
+      pull(card, 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('keeps total and chart while the balance chart of a live event loads, and when that read fails', async () => {
@@ -603,6 +881,17 @@ describe('PasskeyDesk', () => {
     await click('Show wallet');
     expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
     expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('loads nothing in the background when the desk is gone before the first load that a live event waited for ends', async () => {
+    let finishFirst: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
+    open();
+    const view = await renderDesk();
+    await act(async () => publishLiveVersion());
+    view.unmount();
+    await act(async () => finishFirst({ families: { bitcoin: true, evm: false, spark: false } }));
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
   });
 
   it('shows the failure of a reload when a live event arrives meanwhile, then loads once in the background', async () => {
@@ -960,7 +1249,7 @@ describe('PasskeyDesk', () => {
     expect(getHistory).toHaveBeenCalledTimes(2);
   });
 
-  it('shows the payments wallet-api still sends from its account answer and opens one', async () => {
+  it('shows the payments wallet-api still sends from its account answer as history rows and opens one', async () => {
     const queued = {
       txid: 'q1',
       prepareId: 'prep-q1',
@@ -982,11 +1271,71 @@ describe('PasskeyDesk', () => {
     }));
     open();
     await renderDesk();
-    const list = await screen.findByTestId('passkey-outgoing');
-    expect(list).toHaveTextContent('Being sent');
+    // Queued by wallet-api and not yet seen by the chain sync: a pending row of the history, no list of its own.
+    const row = await screen.findByRole('button', { name: /Sent Bitcoin.*Being sent/ });
+    expect(row).toHaveTextContent('-0.00005 BTC');
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
     mockNavigate.mockClear();
-    fireEvent.click(within(list).getByRole('button'));
+    fireEvent.click(row);
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1', { state: { payment: true } });
+  });
+
+  it('shows every state of a payment wallet-api names in the history, and each row opens its transaction page', async () => {
+    const base = {
+      prepareId: 'prep',
+      amount: 5000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: null,
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+      replacesTxid: null,
+      cancellation: null,
+    };
+    const cancellation = { txid: 'x1', state: 'pending', fee: 392, refund: 4_608, reason: null };
+    mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      // The broadcast payment is seen by the chain sync already: its unconfirmed row names wallet-api's status.
+      history: [
+        { txid: 'b1', confirmed: false, time: null, netAmount: -5141, direction: 'outgoing' },
+        { txid: 't1', confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' },
+      ],
+      outgoing: [
+        { ...base, txid: 'q1', status: 'queued' },
+        { ...base, txid: 'n1', status: 'broadcast' },
+        { ...base, txid: 'b1', status: 'broadcast' },
+        { ...base, txid: 'c1', status: 'broadcast', cancellation },
+        { ...base, txid: 'r1', status: 'rejected' },
+        { ...base, txid: 'f1', status: 'failed', prepareId: null },
+        { ...base, txid: 'x1', status: 'broadcast', replacesTxid: 'c1' },
+        { ...base, txid: 'd1', status: 'confirmed' },
+      ],
+    }));
+    open();
+    await renderDesk();
+    await click('Show more');
+    const states: [string, string][] = [
+      ['q1', 'Being sent'],
+      ['n1', 'Sent, waiting for confirmation'],
+      ['c1', 'Cancelling…'],
+      ['r1', 'Refused by the Bitcoin network'],
+      ['f1', 'Could not be sent'],
+      ['b1', 'Sent, waiting for confirmation'],
+    ];
+    const rows = await screen.findAllByRole('button', { name: /Sent Bitcoin/ });
+    expect(rows).toHaveLength(states.length);
+    // Neither the replacement of a cancellation nor a confirmed payment of wallet-api is a row of its own.
+    expect(screen.queryByText('Unconfirmed')).not.toBeInTheDocument();
+    for (const [index, [txid, state]] of states.entries()) {
+      expect(rows[index]).toHaveTextContent(state);
+      mockNavigate.mockClear();
+      fireEvent.click(rows[index]);
+      expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${txid}`, { state: { payment: true } });
+    }
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
   });
 
   // Opaque links: the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on. A transaction opens with
@@ -1041,7 +1390,7 @@ describe('PasskeyDesk', () => {
       mockNavigate.mockClear();
       fireEvent.click(screen.getByRole('button', { name: /Received Bitcoin/ }));
       expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${ROW_ID}`);
-      fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
+      fireEvent.click(await screen.findByRole('button', { name: /Sent, waiting for confirmation/ }));
       // The payment hands over its Bitcoin page, so the merged history never shows its entry of the same opaque id.
       expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
       expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/t1|p1/);
@@ -1056,9 +1405,8 @@ describe('PasskeyDesk', () => {
       await renderDesk();
       expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Received Bitcoin/ })).not.toBeInTheDocument();
-      const list = await screen.findByTestId('passkey-outgoing');
-      expect(list).toHaveTextContent('Sent, waiting for confirmation');
-      expect(within(list).queryByRole('button')).not.toBeInTheDocument();
+      expect(await screen.findByText('Sent, waiting for confirmation')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Sent, waiting for confirmation/ })).not.toBeInTheDocument();
     });
 
     it('opens by txid as before while either switch is off', async () => {
@@ -1078,15 +1426,15 @@ describe('PasskeyDesk', () => {
       mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
       await renderDesk();
       mockNavigate.mockClear();
-      fireEvent.click(within(await screen.findByTestId('passkey-outgoing')).getByRole('button'));
+      fireEvent.click(await screen.findByRole('button', { name: /Sent, waiting for confirmation/ }));
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/p1', { state: { payment: true } });
     });
 
-    it('opens a cancellable payment by the historyId, from its row and from its pending history row', async () => {
+    it('opens a cancellable payment by the historyId from its pending history row', async () => {
       const cancelDefault = FeatureFlags.walletBitcoinCancel;
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
       try {
-        // The payment's unconfirmed row of the Bitcoin history carries the same historyId as its outgoing row.
+        // The payment's unconfirmed row of the Bitcoin history carries the same historyId as wallet-api's payment.
         withRows(
           [
             {
@@ -1102,22 +1450,22 @@ describe('PasskeyDesk', () => {
         );
         open();
         const first = await renderDesk();
-        const list = await screen.findByTestId('passkey-outgoing');
+        // One row: the history's own row names wallet-api's status, no second row of the payment.
+        const rows = await screen.findAllByRole('button', { name: /Sent Bitcoin/ });
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toHaveTextContent('Sent, waiting for confirmation');
         // The home page offers no Cancel payment: it is on the payment's transaction page only.
         expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
         mockNavigate.mockClear();
-        fireEvent.click(within(list).getByRole('button'));
-        expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
-        mockNavigate.mockClear();
-        fireEvent.click(screen.getByRole('button', { name: /Sent Bitcoin/ }));
+        fireEvent.click(rows[0]);
         expect(mockNavigate).toHaveBeenCalledWith(`/wallet/tx/${SENDING_ID}`, { state: { payment: true } });
         expect(mockNavigate.mock.calls.map(([to]) => to).join(' ')).not.toMatch(/p1/);
         first.unmount();
 
         withRows([], [{ ...sending('p1'), cancellable: true }]);
         await renderDesk();
-        const without = await screen.findByTestId('passkey-outgoing');
-        expect(within(without).queryByRole('button')).not.toBeInTheDocument();
+        expect(await screen.findByText('Sent, waiting for confirmation')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Sent Bitcoin/ })).not.toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
       } finally {
         (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = cancelDefault;
@@ -1125,7 +1473,7 @@ describe('PasskeyDesk', () => {
     });
   });
 
-  it("counts a cancelled payment once: no Outgoing payments row, only its replacement in the history, wallet-api's balance", async () => {
+  it("counts a cancelled payment once: only its replacement in the history, wallet-api's balance", async () => {
     const original = {
       txid: 'o1',
       prepareId: 'prep-o1',
@@ -1219,14 +1567,15 @@ describe('PasskeyDesk', () => {
       );
       open();
       await renderDesk();
-      await screen.findByTestId('passkey-outgoing');
-      expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
-      // The history rows ("Sent"), not the row of Outgoing payments ("Sent, waiting for confirmation").
-      const rows = await screen.findAllByRole('button', { name: /^Sent(?!,)/ });
+      // The pending entry is the payment: it names wallet-api's status, and no second row of the payment is added.
+      const rows = await screen.findAllByRole('button', { name: /^Sent/ });
       expect(rows).toHaveLength(2);
-      expect(rows[0]).toHaveTextContent('Pending');
+      expect(rows[0]).toHaveTextContent('Sent, waiting for confirmation');
+      expect(rows[0]).not.toHaveTextContent('Pending');
+      expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
       mockNavigate.mockClear();
-      // The pending entry is the payment of Outgoing payments: its Bitcoin page, the only place of Cancel payment.
+      // The pending entry opens the payment's Bitcoin page, the only place of Cancel payment.
       fireEvent.click(rows[0]);
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { payment: true } });
       mockNavigate.mockClear();
@@ -1264,11 +1613,10 @@ describe('PasskeyDesk', () => {
       }));
       open();
       await renderDesk();
-      const list = await screen.findByTestId('passkey-outgoing');
-      expect(within(list).queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
-      expect(within(list).getAllByRole('button')).toHaveLength(1);
+      const row = await screen.findByRole('button', { name: /Sent, waiting for confirmation/ });
+      expect(screen.queryByRole('button', { name: 'Cancel payment' })).not.toBeInTheDocument();
       mockNavigate.mockClear();
-      fireEvent.click(within(list).getByRole('button'));
+      fireEvent.click(row);
       expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c1', { state: { payment: true } });
     } finally {
       (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
@@ -1636,10 +1984,10 @@ describe('PasskeyDesk', () => {
     };
 
     // One payment whose prepare answer carries `fiat`; resolves with the review the panel was asked to confirm.
-    async function reviewOfPayment(): Promise<Record<string, unknown>> {
+    async function reviewOfPayment(answered: Record<string, unknown> = fiat): Promise<Record<string, unknown>> {
       mockPasskeySend.mockImplementationOnce(async (input: unknown, check: ReviewCheck) => {
         const prepared = preparedFor(input);
-        await check({ ...prepared, prepare: { ...prepared.prepare, fiat } }, CHANGE);
+        await check({ ...prepared, prepare: { ...prepared.prepare, fiat: answered } }, CHANGE);
         return { txid: 'declined' };
       });
       const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
@@ -1692,6 +2040,28 @@ describe('PasskeyDesk', () => {
       await expect(props.fiat?.load('150000', 'chf', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
       expect(getBtcValue).toHaveBeenCalledWith('150000', 'chf', 'BitcoinRegtest');
       expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
+    });
+
+    // SEC-277: the review keeps only the values that are the verified sats (100 sent, 141 fee) at one price.
+    it.each<[string, () => void]>([
+      ['a PRF wallet', () => open()],
+      [
+        'a password wallet',
+        () =>
+          open(ring(), {
+            token: 'password-token',
+            password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+          }),
+      ],
+    ])('on: %s gets no value of prepare that does not fit the verified sats', async (_wallet, openWallet) => {
+      FeatureFlags.walletFiatValues = true;
+      localStorage.setItem('dfx.wallet.currency', 'CHF');
+      openWallet();
+      await renderDesk({}, '/wallet/send');
+      // CHF 0.08 for 100 sats prices 141 sats at about CHF 0.11, not 0.01; EUR fits.
+      const review = await reviewOfPayment({ ...fiat, chf: { amount: '0.08', fee: '0.01' } });
+      expect(review).toMatchObject({ amount: '100', fee: '141', fiat: { eur: fiat.eur, stale: false } });
+      expect(review.fiat).not.toHaveProperty('chf');
     });
 
     it('off: no fiat for the send page, no request, and the review without the values of prepare', async () => {
@@ -2093,11 +2463,11 @@ describe('PasskeyDesk', () => {
       outgoing: [queued],
     }));
     await sendFromPanel();
-    expect(await screen.findByTestId('passkey-outgoing')).toHaveTextContent('Being sent');
+    expect(await screen.findByText('Being sent')).toBeInTheDocument();
 
     // The older answer arrives last, without the payment: the desk keeps the newer one.
     await act(async () => older[0].resolve(await account(2)({ receiveAddresses: mockReceiveAddresses })));
-    expect(screen.getByTestId('passkey-outgoing')).toHaveTextContent('Being sent');
+    expect(screen.getByText('Being sent')).toBeInTheDocument();
 
     // An older load that fails after a newer one reports nothing either.
     holdOnce();
@@ -2111,7 +2481,7 @@ describe('PasskeyDesk', () => {
     await act(async () => older[1].reject(new Error('late failure')));
     expect(screen.queryByTestId('passkey-chart-error')).not.toBeInTheDocument();
     expect(totalButton()).toHaveTextContent('12.00 CHF');
-    expect(screen.getByTestId('passkey-outgoing')).toBeInTheDocument();
+    expect(screen.getByText('Being sent')).toBeInTheDocument();
   });
 
   it('asks wallet-api nothing more for a load whose config answers after a newer load started', async () => {
@@ -3633,9 +4003,9 @@ describe('PasskeyDesk', () => {
     expect(renewed.wipe).not.toHaveBeenCalled();
     expect(within(dialog).getByText('This device now asks for the password at the next sign-in.')).toBeInTheDocument();
 
-    // The button under the form; the header button closes the same way.
+    // The X at the top left, the sheet's only Close.
     await act(async () => {
-      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     });
     expect(screen.queryByRole('dialog', { name: 'Change password' })).not.toBeInTheDocument();
 
@@ -4504,7 +4874,7 @@ describe('PasskeyDesk', () => {
     const dialog = screen.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     expect(within(dialog).getByTestId('passkey-exit-restore')).not.toHaveTextContent('MetaMask');
     await act(async () => {
-      fireEvent.click(within(dialog).getAllByRole('button', { name: 'Close' })[1]);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     first.unmount();
@@ -5373,7 +5743,9 @@ describe('PasskeyDesk with the portfolio', () => {
     const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
     await click(/^Bitcoin/, row);
     const panel = within(row).getByTestId('passkey-asset-address');
-    expect(panel).toHaveTextContent('Bitcoin Regtest');
+    // The icon of the asset stands in for the label (walletAssetIcons) and carries it as its name.
+    expect(within(panel).getByRole('img', { name: 'Bitcoin Regtest' })).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Something went wrong');
     expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
   });
 
