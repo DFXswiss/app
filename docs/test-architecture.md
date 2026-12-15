@@ -2556,7 +2556,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `e2e-stack/specs/hardware-key.spec.ts` outside its describe "API switch hardwareKeyLogin off" runs in that position.
   That describe runs against `api-switch-off` (`e2e-stack/compose.yml`), a third process of the same image on the same
   database with `LOC_HARDWARE_KEY_LOGIN=off`, which the API honours in `loc` only and which turns the switch off for that
-  process: the position DEV, STG and PRD run. Its staff login gives the role token itself, and `useSwitchOffApi`
+  process. Its staff login gives the role token itself, and `useSwitchOffApi`
   (`specs/fixtures/hardware-key-switch-off.ts`) sends the page's API requests there (`http://localhost:3000`, except
   `/v1/wallet`). Covered there, each case first checking that the API answers `required: false` for its role token:
   - the pass-through: a Support role token opens `/support/dashboard` without a screen of the gate, no challenge
@@ -2696,7 +2696,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   non-admin role runs with the switch on only: the gate proves first (by itself), then the page's role check refuses.
   The gate of another staff area runs on `api` (switch on), its pass-through on `api-switch-off` (switch off). All of
   them need an API that serves the hardware-key routes. A green run does not prove:
-  - the switch-off position as the DEV, STG and PRD environment files configure it: `api-switch-off` runs the `loc`
+  - the switch-off position as an environment file of the API would configure it: `api-switch-off` runs the `loc`
     file with only this switch turned off, so every other setting of those files is not exercised;
   - the browser's own WebAuthn: the stand-in replaces `navigator.credentials`, so the browser's prompt, its handling
     of `allowCredentials` and `excludeCredentials` and its client data are not exercised;
