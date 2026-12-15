@@ -1403,6 +1403,45 @@ describe('passkey-reload', () => {
       expect(mockLogout).not.toHaveBeenCalled();
     });
 
+    // Review 2 on dfa12e69, defect 1 (Invariant C): the marker and the reload proof name an end the stored entry does not
+    // have; the reload opens nothing, the entry goes (its session after the delay) and the sign-in shows.
+    it('a reload whose marker and proof name another end than the stored entry opens nothing and removes it', async () => {
+      const x = plant('closed-tab');
+      window.localStorage.setItem(RELOAD_MARKER, String(x + 777));
+      onOpen.reloadedEntry.mockReturnValue(x + 777);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(mockCredentials).not.toHaveBeenCalled();
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      await endsOnlyLater();
+      await settle(() => mockLogout.mock.calls.length > 0);
+      expect(mockLogout.mock.calls).toEqual([['closed-tab']]);
+    });
+
+    // Invariant C for the offline copy: only the copy of the entry whose end the marker and the proof both name.
+    it('shows the offline copy only of the entry whose end the marker and the reload proof both name', async () => {
+      const x = plant('copied');
+      const display: WalletDisplay = {
+        v: DISPLAY_VERSION,
+        accountId: 'account-1',
+        syncedAt: 1_000,
+        currency: 'CHF',
+        network: 'regtest',
+        total: 1,
+      };
+      mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, display);
+      mockDeviceUnlockUntil.mockResolvedValue(new Date(Date.now() + 60_000));
+      const shown = async (marker: number, proof: number) => {
+        window.localStorage.setItem(RELOAD_MARKER, String(marker));
+        onOpen.reloadedEntry.mockReturnValue(proof);
+        return restoreWalletDisplay();
+      };
+      expect(await shown(x, x)).toEqual({ display, entry: 'copied', end: x });
+      expect(await shown(x + 777, x + 777)).toBeUndefined();
+      expect(await shown(x, x + 777)).toBeUndefined();
+      expect(await shown(x + 777, x)).toBeUndefined();
+    });
+
     it('an entry without its marker is still removed and never opened', async () => {
       const session = prfSession();
       await keepOpenPasskey(session);
@@ -1561,6 +1600,94 @@ describe('passkey-reload', () => {
         expect(stored()?.token).toBe('unreadable');
         expect(mockLogout).not.toHaveBeenCalled();
         expect(delay.pending()).toBe(0);
+      });
+
+      // Review 2 on dfa12e69, defect 1 (Invariant C): a keep that leaves the store alone or fails claims no entry, so its
+      // pagehide writes no mark and a reload of this tab opens nothing of the closed tab's entry.
+      describe('a keep that claims no entry', () => {
+        async function keepThenReload(fail: () => void): Promise<{ session: OpenPasskey; claimed: number }> {
+          await openedBesideAHoldingTab('closed-tab-a');
+          fail();
+          const session = prfSession();
+          const keeping = keepOpenPasskey(session);
+          const claimed = Number(window.localStorage.getItem(RELOAD_MARKER));
+          await keeping;
+          return { session, claimed };
+        }
+
+        async function expectNothingOpens(claimed: number): Promise<void> {
+          // This page's marker is gone, the closed tab's entry stays, and pagehide writes no mark.
+          expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+          expect(stored()?.token).toBe('closed-tab-a');
+          hide(false);
+          expect(onOpen.markOpenTab).not.toHaveBeenCalled();
+          expect(onOpen.clearOpenTabMark).toHaveBeenCalled();
+          // Even a reload proof for the end this page had claimed opens nothing of it.
+          onOpen.reloadedEntry.mockReturnValue(claimed);
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          expect(mockCredentials).not.toHaveBeenCalled();
+          expect(stored()).toBeUndefined();
+        }
+
+        it('when its first store read fails', async () => {
+          const { claimed } = await keepThenReload(() => mockStore.get.mockRejectedValueOnce(new Error('read')));
+          await expectNothingOpens(claimed);
+        });
+
+        it('when its second store read throws', async () => {
+          const { claimed } = await keepThenReload(() =>
+            mockStore.get
+              .mockImplementationOnce(async (namespace: string, key: string) =>
+                mockStoreData.get(`${namespace}/${key}`),
+              )
+              .mockRejectedValueOnce(new Error('read')),
+          );
+          await expectNothingOpens(claimed);
+        });
+
+        it('still ends its own open session at once when it locks', async () => {
+          const { session } = await keepThenReload(() => mockStore.get.mockRejectedValueOnce(new Error('read')));
+          setOpenPasskey(session);
+          setOpenPasskey(undefined);
+          await settle(() => mockLogout.mock.calls.length > 0);
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+          expect(stored()?.token).toBe('closed-tab-a');
+        });
+      });
+
+      // Remark (a) of Review 2 on dfa12e69: a lock without a token in a page that keeps its own session leaves another
+      // tab's marker.
+      it("a lock without a token leaves another tab's marker while this page keeps its own session", async () => {
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        const other = String(Date.now() + 7_200_000);
+        window.localStorage.setItem(RELOAD_MARKER, other);
+        await forgetOpenPasskey();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(other);
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      // Remark (b) of Review 2 on dfa12e69: with a session of its own, a lock without a token names only that session,
+      // never the entry whose marker it saw (another tab's, whose marker went meanwhile).
+      it("a lock without a token in a page with its own session leaves another tab's entry", async () => {
+        await openedBesideAHoldingTab('closed-tab-a');
+        let secretAnswer: (value: unknown) => void = () => undefined;
+        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        const session = prfSession();
+        const keeping = keepOpenPasskey(session);
+        await settle(() => mockReloadSecret.mock.calls.length > 0);
+        // Another tab keeps its entry meanwhile; this page's keep leaves the store alone.
+        plant('tab-q');
+        secretAnswer({ secret: SECRET });
+        await keeping;
+        const removing = forgetOpenPasskey();
+        // Tab Q signs out: its marker goes, its own removal has not run yet.
+        window.localStorage.removeItem(RELOAD_MARKER);
+        await removing;
+        await settle();
+        expect(stored()?.token).toBe('tab-q');
+        expect(delay.pending()).toBe(0);
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
       });
 
       it('writes nothing over an entry when another tab set its marker while the reload secret was fetched', async () => {
@@ -2549,11 +2676,14 @@ describe('passkey-reload', () => {
       it('a lock held through every check leaves an entry whose end passed as well', async () => {
         onOpen.walletHeldByATab.mockResolvedValue(true);
         plant('held-ended');
-        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+        const ended = String(Date.now() - 1);
+        window.localStorage.setItem(RELOAD_MARKER, ended);
         start();
         await settle(() => onOpen.walletHeldByATab.mock.calls.length > LOCK_RECHECKS);
         await settle();
         expect(stored()?.token).toBe('held-ended');
+        // This page follows nothing of that tab's entry: no timer for an end that passed, so its marker stays as well.
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(ended);
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
