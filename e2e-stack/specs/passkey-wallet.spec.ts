@@ -302,7 +302,7 @@ test.describe('Passkey wallet with wallet-api', () => {
   // after a reload.
   test('a payment shows up live, without a page reload, first unconfirmed, then confirmed', async ({ page }) => {
     test.setTimeout(300_000);
-    await installPrfAuthenticator(page);
+    const device = await installPrfAuthenticator(page);
     await openWallet(page);
     const appLive = followSwitch('walletLiveUpdates');
     const apiLive = followWalletApiFeature(await walletApiFeatures(), 'liveUpdates');
@@ -315,6 +315,30 @@ test.describe('Passkey wallet with wallet-api', () => {
       await registerWallet(page, 'E2E live wallet');
       const offAddress = await openReceiveAddress(page);
       await backToDesk(page, 'Receive');
+      // A settled desk first: while wallet-api answers the account with `complete: false` the desk asks again every 5 s,
+      // up to 12 times (ACCOUNT_RETRY_MS, ACCOUNT_RETRIES of passkey-desk.tsx), and such a retry would show the payment
+      // without live updates. So the account is synced, a Reload data gets the answer `complete: true` (no retry
+      // follows it), and a pending retry timer of before has run, before the payment is sent.
+      const account = await waitFor(
+        'wallet-api to store the passkey',
+        async () => walletAccountOfCredential(await device.onlyCredentialId()),
+        (row) => row !== undefined,
+      );
+      await waitForAccountSynced(account!.wallet_account_id);
+      const complete = page.waitForResponse(
+        async (response) =>
+          response.request().method() === 'POST' &&
+          /\/v1\/wallet\/bitcoin\/[^/]+\/account$/.test(new URL(response.url()).pathname) &&
+          ((await response.json().catch(() => ({}))) as { complete?: boolean }).complete === true,
+        { timeout: 60_000 },
+      );
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
+      await page.getByRole('button', { name: 'Reload data' }).click();
+      await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
+      await page.keyboard.press('Escape');
+      await complete;
+      await page.waitForTimeout(6_000);
       const payment = page
         .getByRole('region', { name: 'History' })
         .getByRole('button')

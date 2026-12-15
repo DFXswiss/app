@@ -8,6 +8,7 @@ import {
   openWalletAt,
 } from './hosted-wallet';
 import {
+  expectDesk,
   expectNoSettingsEntry,
   installPrfAuthenticator,
   registerPasswordWallet,
@@ -229,6 +230,16 @@ export async function newWallet(
     expect(((await list.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
     await expect(page.getByRole('list', { name: 'Wallets' })).toHaveCount(0);
     await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
+    // The sheet covers the whole screen (passkey-sheet.tsx, a modal dialog): it is closed, and Settings behind it, so
+    // a case that goes on without the further wallets (the display currency) reaches the desk.
+    const sheets = page.getByRole('dialog', { name: /^(Wallets|Settings)$/ });
+    for (let step = 0; step < 3 && (await sheets.count()) > 0; step += 1) {
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(300);
+    }
+    await expect(page.getByRole('dialog', { name: 'Wallets' })).toHaveCount(0);
+    await expect(sheets).toHaveCount(0);
+    await expectDesk(page);
   }
   return { walletAccountId: account!.wallet_account_id, sent, origin, on: app && api };
 }
