@@ -725,9 +725,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   the customer KYC flow creates that open step.
 - **The full-stack tax residence spec SQL-inserts an open TaxResidence step.**
   `e2e-stack/specs/kyc-tax-residence.spec.ts` inserts a `kyc_step` named `TaxResidence` in status `InProgress` by
-  SQL on a synthetic account, so that the customer fills in the real form and the real API stores the
-  self-certification. A green run does **not** prove that the KYC flow or the invitation job of the API opens that
-  step, nor that the gate refuses a quote without it.
+  SQL on a synthetic account for its declaration cases, so that the customer fills in the real form and the real API
+  stores the self-certification; it also writes the account type, the date of birth and an organization row by SQL.
+  Its quote-gate case writes the setting `taxResidenceCutOffDate` by SQL; there the real API refuses the quote with
+  `TaxResidenceRequired` and opens the step when the customer clicks "Declare tax residence". A green run does
+  **not** prove that the KYC flow or the invitation job of the API opens that step for an account without a quote.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
