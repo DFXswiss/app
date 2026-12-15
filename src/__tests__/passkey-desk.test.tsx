@@ -189,7 +189,7 @@ import PasskeyDesk, {
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
-import { followWalletConfig } from '../components/home/wallet/passkey-speed-up-state';
+import { followWalletConfig, speedUpEnabled } from '../components/home/wallet/passkey-speed-up-state';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -1375,6 +1375,25 @@ describe('PasskeyDesk', () => {
       }
     },
   );
+
+  it("switches wallet-api's bitcoinSpeedUp off when the wallet screen cannot read wallet-api's config", async () => {
+    // An earlier read (for example of the transaction page) switched the speed-up on.
+    followWalletConfig({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true },
+    } as Parameters<typeof followWalletConfig>[0]);
+    expect(speedUpEnabled()).toBe(true);
+    // Every read of this screen fails: a failed read counts as off, as without the feature.
+    mockGetConfig.mockRejectedValue(new Error('config offline'));
+    try {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
+      await waitFor(() => expect(speedUpEnabled()).toBe(false));
+    } finally {
+      followWalletConfig(undefined);
+    }
+  });
 
   it('opens a payment wallet-api calls cancellable on its transaction page, with no Cancel payment at home', async () => {
     const original = FeatureFlags.walletBitcoinCancel;
