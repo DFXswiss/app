@@ -105,6 +105,10 @@ const addedHomeKeys = [
   'Record a diagnostic',
   'You will sign in again',
   'Advanced',
+  // The support row of the settings (switch walletSettingsGroups).
+  'Support',
+  'Support for your questions',
+  'FAQ on docs.dfx.swiss, opens in a new tab',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',
@@ -184,7 +188,6 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Outgoing payments',
   'Being sent',
   'Sent, waiting for confirmation',
   'Refused by the Bitcoin network',
@@ -427,6 +430,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Legacy (1…)',
     'Passphrase (optional)',
     'Descriptor',
+    'Support',
     ...sameEverywhere,
   ],
   fr: [
@@ -444,6 +448,7 @@ const unchangedTranslations: Record<string, string[]> = {
     '{{count}} transactions',
     'Taproot (bc1p…)',
     'Total',
+    'Support',
     ...sameEverywhere,
   ],
   it: [

@@ -13,9 +13,12 @@
  * whose switch `walletManagement` is off, so wallet-api refuses the list (403 `WalletFeatureDisabled`) and the page
  * says the accounts could not be loaded; Back returns to the wallet.
  *
- * Trezor: the visitor connects a Trezor with "Connect with USB". The real Trezor Connect 10 of the page's signer
- * (src/hardware/device-transport.ts, coreMode `auto`) runs its calls in Trezor Suite, the one part replaced
- * (fixtures/trezor-suite.ts, as in trezor-suite.spec.ts):
+ * The page starts with the device selection; each chosen device opens its guide with the connect button, and Back
+ * returns to the selection.
+ *
+ * Trezor: the visitor chooses the Trezor and connects it with "Connect with USB" in its guide. The real Trezor
+ * Connect 10 of the page's signer (src/hardware/device-transport.ts, coreMode `auto`) runs its calls in Trezor Suite,
+ * the one part replaced (fixtures/trezor-suite.ts, as in trezor-suite.spec.ts):
  * - with Suite desktop, the stand-in answers the account key of a test seed (`getPublicKey` of m/84'/1'/0' for
  *   regtest, then of m/0' with `_v9_compat` for the master fingerprint); the page sends wallet-api exactly one
  *   `POST wallet/wallets/xpub` with that key and its origin, and shows wallet-api's answer: with `walletManagement` off
@@ -35,10 +38,16 @@
  * Nothing is planted, and no request to the API or wallet-api is answered by the test.
  */
 
-import type { Page, Request } from '@playwright/test';
+import type { Locator, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestAccountTpub } from './fixtures/bip84';
-import { expectDesk, installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  openSettingsGroup,
+  openWallet,
+  registerWallet,
+} from './fixtures/passkey-wallet';
 import {
   serveSuiteDesktop,
   serveSuiteWebRefusingHandshake,
@@ -62,6 +71,7 @@ function recordWalletRequests(page: Page): { sent: string[]; requests: Request[]
 /** Settings › Hardware wallets of the open wallet, with the list load error of wallet-api's local environment. */
 async function openHardwareWallets(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: /^Hardware wallets/ }).click();
   await expect(page).toHaveURL(/\/wallet\/hardware(\?|$)/);
   await expect(page.getByRole('heading', { level: 1, name: 'Hardware wallets' })).toBeVisible({ timeout: 30_000 });
@@ -69,6 +79,14 @@ async function openHardwareWallets(page: Page): Promise<void> {
   await expect(
     page.getByRole('alert').filter({ hasText: 'Your hardware wallet accounts could not be loaded. Try again later.' }),
   ).toBeVisible({ timeout: 30_000 });
+}
+
+/** Chooses the Trezor in the device selection; answers its guide, which holds the connect button and its answers. */
+async function chooseTrezor(page: Page): Promise<Locator> {
+  await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: 'Trezor', exact: true }).click();
+  const guide = page.getByRole('region', { name: 'Connect your Trezor' });
+  await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+  return guide;
 }
 
 const isXpubPost = (request: Request) =>
@@ -93,12 +111,21 @@ test.describe('Hardware wallets with wallet-api', () => {
 
     await openHardwareWallets(page);
 
-    const devices = page.getByRole('list', { name: 'Devices' });
+    // The page starts with the device selection; nothing connects before the visitor chooses a device.
+    const devices = page.getByRole('group', { name: 'Devices' });
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
-      await expect(devices.getByRole('heading', { name: device, exact: true })).toBeVisible();
+      await expect(devices.getByRole('button', { name: device, exact: true })).toBeVisible();
     }
-    // Chromium reaches every device over USB (WebHID, WebUSB); nothing connects before the visitor chooses one.
-    await expect(devices.getByRole('button', { name: 'Connect with USB' })).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'Connect with USB' })).toHaveCount(0);
+    // Chromium reaches every device over USB (WebHID, WebUSB): each chosen device gets its guide with the connect
+    // button, and Back returns to the selection.
+    for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
+      await devices.getByRole('button', { name: device, exact: true }).click();
+      const guide = page.getByRole('region', { name: `Connect your ${device}` });
+      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(devices).toBeVisible();
+    }
     await expect(page.getByText('Hardware wallets are not available in this version of the wallet yet.')).toHaveCount(
       0,
     );
@@ -123,7 +150,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await openHardwareWallets(page);
     const { sent, requests } = recordWalletRequests(page);
 
-    const trezor = page.locator('[data-hardware-device="trezor"]');
+    const trezor = await chooseTrezor(page);
     const answered = page.waitForResponse((response) => isXpubPost(response.request()), { timeout: 60_000 });
     await trezor.getByRole('button', { name: 'Connect with USB' }).click();
 
@@ -164,7 +191,7 @@ test.describe('Hardware wallets with wallet-api', () => {
     await openHardwareWallets(page);
     const { sent } = recordWalletRequests(page);
 
-    const trezor = page.locator('[data-hardware-device="trezor"]');
+    const trezor = await chooseTrezor(page);
     await trezor.getByRole('button', { name: 'Connect with USB' }).click();
 
     await expect(trezor.getByRole('alert')).toHaveText(

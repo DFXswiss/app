@@ -12,7 +12,7 @@
  *
  * The browser of this file has no camera: Add wallet opens the camera at once, and the page answers "No camera was
  * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
- * passkey-wallets.spec.ts. Paste reads the real clipboard of the browser.
+ * passkey-wallets-scan.spec.ts. Paste reads the real clipboard of the browser.
  *
  * The password case runs a passkey without PRF (fixtures/passkey-wallet.ts): it needs wallet-api's `passwordWallet` on
  * in the harness, as the password steps of the app do.
@@ -48,7 +48,7 @@ import {
   walletAddresses,
   walletRow,
 } from './fixtures/further-wallets';
-import { loginWallet } from './fixtures/passkey-wallet';
+import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
@@ -188,6 +188,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     const { walletAccountId, sent } = await newWallet(page, 'E2E recognise kept key', password, true);
     // Sign out locks the wallet; the passkey sign-in opens it again with the key this device kept, without the password.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await loginWallet(page);
@@ -288,6 +289,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const { walletAccountId, sent } = await newWallet(page, 'E2E names kept key', password, true);
       const key = await addKey(page, walletAccountId, name);
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
       await page.getByRole('button', { name: 'Sign out' }).click();
       await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
       await loginWallet(page);
@@ -306,6 +308,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const key = await addKey(page, walletAccountId, name);
 
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Security');
       await page.getByRole('button', { name: 'Change password' }).click();
       const change = page.getByRole('dialog', { name: 'Change password' });
       await change.getByLabel('Current password').fill(password);

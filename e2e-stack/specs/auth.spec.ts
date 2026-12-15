@@ -1227,8 +1227,8 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page
-  // names the devices and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
+  // /wallet/hardware (switch hardwareWallets, on in test.json). Before a passkey wallet is open the page offers the
+  // device selection and sends the visitor to open the wallet first. Connecting a device needs wallet-api in this
   // harness and the released hardware signers; docs/hardware-wallets.md names what this case does not prove yet.
   test('/wallet/hardware sends a visitor without an open wallet to open it first', async ({ page }) => {
     await ensurePasskeyPage();
@@ -1236,8 +1236,9 @@ test.describe('Auth area e2e', () => {
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/hardware?lang=en`);
 
     await expect(page.getByRole('heading', { name: 'Hardware wallets' })).toBeVisible({ timeout: 20000 });
+    const devices = page.getByRole('group', { name: 'Devices' });
     for (const device of ['Ledger', 'Trezor', 'BitBox02']) {
-      await expect(page.getByRole('heading', { name: device })).toBeVisible();
+      await expect(devices.getByRole('button', { name: device })).toBeVisible();
     }
     await expect(page.getByText('Open your wallet first to add a hardware wallet.')).toBeVisible();
     await page.getByRole('button', { name: 'Open wallet' }).click();

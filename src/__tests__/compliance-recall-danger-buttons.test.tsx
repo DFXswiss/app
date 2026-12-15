@@ -61,6 +61,9 @@ jest.mock('react-hook-form', () => ({
 
 jest.mock('react-router-dom', () => ({
   useParams: () => ({ id: mockRouteId }),
+  // opened directly: the way back (useBackNavigation) opens the parent page
+  useLocation: () => ({ pathname: '/compliance/bank-tx/42/recall', key: 'default' }),
+  UNSAFE_DataRouterContext: jest.requireActual('react').createContext(undefined),
 }));
 
 jest.mock('src/components/error-hint', () => ({
@@ -130,8 +133,8 @@ describe('recall danger actions and outcomes', () => {
       }),
     );
     expect(await screen.findByText('Recall created successfully')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+    // the way back is the header's (CONTRIBUTING.md, "Navigation: the way back"): no Back at the bottom
+    expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
   });
 
   it('does not submit the recall screen without a route id and keeps cancel available', () => {
@@ -141,7 +144,8 @@ describe('recall danger actions and outcomes', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create recall' }));
     expect(mockCreateRecall).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+    // opened directly, Cancel leads to the transaction it belongs to, never nowhere
+    expect(mockNavigate).toHaveBeenCalledWith('/compliance/bank-tx/42', { replace: true });
   });
 
   it('shows Error and non-Error failures from the recall screen', async () => {

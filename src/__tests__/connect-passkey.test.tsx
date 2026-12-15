@@ -20,7 +20,7 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 let mockParams: { txid?: string } = {};
 // The page the form shows on: /login by default; the wallet-page cases set a /wallet path.
 let mockPathname = '/login';
-// The history state of the page: a tap on a payment of Outgoing payments (or its pending history row) hands
+// The history state of the page: a tap on the history row of a payment wallet-api still sends or could not send hands
 // `{ payment: true }` to the transaction page.
 let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
@@ -378,7 +378,8 @@ describe('ConnectPasskey', () => {
   });
 
   // walletBusinessHistory and walletBitcoinCancel on, with wallet-api serving the merged history: the
-  // payment page of Outgoing payments (with Cancel payment) stays reachable, and a history entry keeps its own page.
+  // payment page a payment's history row hands off to (with Cancel payment) stays reachable, and a history entry keeps
+  // its own page.
   describe('the transaction page with the merged history served', () => {
     const TXID = 'a'.repeat(64);
     const NOT_FOUND = { statusCode: 404, code: 'HistoryEntryNotFound', message: 'HistoryEntryNotFound' };
@@ -482,7 +483,7 @@ describe('ConnectPasskey', () => {
       expect(screen.queryByTestId('tx-detail')).not.toBeInTheDocument();
     });
 
-    it('shows the history entry of the same opaque id without the hand-off of Outgoing payments', async () => {
+    it("shows the history entry of the same opaque id without the hand-off of a payment's history row", async () => {
       mockParams = { txid: OPAQUE };
       mockPathname = `/wallet/tx/${OPAQUE}`;
       renderPasskey();
@@ -544,12 +545,15 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
 
-    it('leaves the wallet to the other tab with Close', async () => {
+    // Leaving the wallet to the other tab is the way back of the header (CONTRIBUTING.md, "Navigation: the way back").
+    it('offers Use here and no Close of its own when another tab holds the wallet', async () => {
       mockClaim.mockResolvedValueOnce('busy');
       await renderReady();
       await click('Log in');
-      await click('Close');
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Use here' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(mockOnCancel).not.toHaveBeenCalled();
       expect(mockTakeOver).not.toHaveBeenCalled();
     });
 
@@ -644,20 +648,21 @@ describe('ConnectPasskey', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/wallet', { replace: true });
   });
 
-  it('shows preparing with Close while the platform check is open', async () => {
+  // No ceremony runs while the platform is checked: the way back of the header leaves /login (CONTRIBUTING.md,
+  // "Navigation: the way back"), so the screen has no Close at its bottom.
+  it('shows preparing without a Close of its own while the platform check is open', async () => {
     renderPasskey();
     // The look for a kept session (none here) ends; the platform check stays open.
     await act(async () => undefined);
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     expect(screen.getByTestId('passkey-dfx-spinner')).toBeInTheDocument();
     expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'preparing');
-    expect(screen.getByRole('button', { name: 'Close' })).toHaveClass('border-dfxGray-500');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(mockCheckPasskeyPlatform).toHaveBeenCalledWith('loc');
   });
 
-  // On a wallet page Close starts the wallet over, so it shows only where a ceremony can be given up.
+  // Cancel gives a running ceremony up (on a wallet page it starts the wallet over); a screen without one has none.
   describe('on a wallet page', () => {
     beforeEach(() => {
       mockPathname = '/wallet';
@@ -682,19 +687,19 @@ describe('ConnectPasskey', () => {
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
     });
 
-    it('keeps Close while a login runs, and it gives the login up', async () => {
+    it('keeps Cancel while a login runs, and it gives the login up', async () => {
       mockLogin.mockReturnValue(new Promise(() => undefined));
       await renderReady();
       await click('Log in');
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(mockOnCancel).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the Close of the non-wallet pages on the same screens', async () => {
+    it('shows no Close or Cancel on the same screens outside the wallet either (the header leads back)', async () => {
       mockPathname = '/login';
       await renderReady({ available: false, prf: 'unknown' });
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     });
   });
 
@@ -710,7 +715,7 @@ describe('ConnectPasskey', () => {
   it('shows the platform block', async () => {
     await renderReady({ available: false, reason: 'no-webauthn', prf: 'unknown' });
     expect(screen.getByText('This browser has no passkey support')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
   });
 
   it('shows the operating system hint with and without a version', async () => {
@@ -1081,7 +1086,7 @@ describe('ConnectPasskey', () => {
     expect(screen.getByTestId('desk')).toBeInTheDocument();
   });
 
-  it('wipes a login result that arrives after Close', async () => {
+  it('wipes a login result that arrives after Cancel', async () => {
     const ring = keys();
     let finish: (value: OpenPasskey) => void = () => undefined;
     mockLogin.mockReturnValue(new Promise((resolve) => (finish = resolve)));
@@ -1089,7 +1094,7 @@ describe('ConnectPasskey', () => {
     await click('Log in');
     expect(mockLogin).toHaveBeenCalledTimes(1);
     const before = getOpenPasskey();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     await act(async () => finish(session(ring)));
@@ -1106,13 +1111,13 @@ describe('ConnectPasskey', () => {
     expect(screen.getByTestId('desk')).toBeInTheDocument();
   });
 
-  it('stays on the login card when a login fails after Close', async () => {
+  it('stays on the login card when a login fails after Cancel', async () => {
     let fail: (error: unknown) => void = () => undefined;
     mockLogin.mockReturnValue(new Promise((_resolve, reject) => (fail = reject)));
     await renderReady();
     await click('Log in');
     expect(mockLogin).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
     await act(async () => fail(new Error('late')));
@@ -1638,7 +1643,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
       }),
     );
     await loginLocked({ id: 'seed' });
-    await click('Close');
+    await click('Cancel');
     const late = unlocked();
     await act(async () => finish(late));
     expect(late.keys?.wipe).toHaveBeenCalledTimes(1);
@@ -1671,7 +1676,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
       }),
     );
     await loginLocked({ id: 'seed' });
-    await click('Close');
+    await click('Cancel');
     await act(async () => finish(undefined));
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
@@ -2025,7 +2030,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     );
     type('Password', GOOD);
     await click('Unlock');
-    await click('Cancel');
+    await click('Back');
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
 
     const late = unlocked();
@@ -2151,7 +2156,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     );
     type('Password', GOOD);
     await click('Unlock');
-    await click('Cancel');
+    await click('Back');
     // The screen waits for the cancelled step instead of showing a Log in button that would do nothing.
     expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
@@ -2214,7 +2219,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     );
     await renderReady();
     await click('Log in');
-    await click('Close');
+    await click('Cancel');
     await act(async () => answer({ seedProtection: 'password', walletSeed: null }));
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
   });
@@ -2264,7 +2269,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
 
     it('ends the locked session and gives the claim back on Cancel', async () => {
       await loginLocked(null);
-      await click('Cancel');
+      await click('Back');
       expect(mockEndSession).toHaveBeenCalledTimes(1);
       expect(mockEndSession).toHaveBeenCalledWith(locked());
       expect(mockRelease).toHaveBeenCalledTimes(1);
@@ -2276,7 +2281,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
       mockUnlockWithPassword.mockReturnValueOnce(answer.promise);
       type('Password', GOOD);
       await click('Unlock');
-      await click('Cancel');
+      await click('Back');
       expect(mockEndSession).not.toHaveBeenCalled();
       expect(mockRelease).toHaveBeenCalledTimes(1);
 
@@ -2294,7 +2299,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
       mockUnlockWithPassword.mockReturnValueOnce(answer.promise);
       type('Password', GOOD);
       await click('Unlock');
-      await click('Cancel');
+      await click('Back');
       await act(async () => answer.reject(new Error('offline')));
       expect(mockEndSession).toHaveBeenCalledTimes(1);
       expect(mockEndSession).toHaveBeenCalledWith(locked());
@@ -2480,7 +2485,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
         }
         await renderReady();
         await click('Log in');
-        await click('Close');
+        await click('Cancel');
         await act(async () =>
           answer.resolve(step === 'seed state' ? { seedProtection: 'password', walletSeed: null } : undefined),
         );
@@ -2494,7 +2499,7 @@ describe('ConnectPasskey with a passkey without PRF', () => {
       const answer = held<OpenPasskey | undefined>();
       mockUnlockFromDevice.mockReturnValueOnce(answer.promise);
       await loginLocked({ id: 'seed' });
-      await click('Close');
+      await click('Cancel');
       const late = unlocked();
       await act(async () => answer.resolve(late));
       expect(mockEndSession).toHaveBeenCalledTimes(1);
@@ -2672,8 +2677,8 @@ describe('passkey ceremony helpers', () => {
     expect(screen.getByText('The wallet is not available on this host.')).toBeInTheDocument();
     expect(screen.queryByText('This browser has no passkey support')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Log in' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    // nothing to give up here: the way back of the header leaves the screen
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
   });
 
   it('does not open the wallet on a seed mismatch and offers another try', async () => {
@@ -2861,9 +2866,11 @@ describe('ConnectPasskey after a reload', () => {
       return 0 as unknown as ReturnType<typeof setTimeout>;
     }) as typeof setTimeout);
     try {
-      await renderReady();
+      const view = await renderReady();
       expect(mockClaim).toHaveBeenCalledTimes(1);
-      await click('Close');
+      // the screen leaves with the way back of the header (no Cancel: no ceremony runs while the session is restored)
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      view.unmount();
       await act(async () => release());
     } finally {
       spy.mockRestore();
@@ -2924,20 +2931,15 @@ describe('ConnectPasskey after a reload', () => {
     expect(screen.getByTestId('desk')).toBeInTheDocument();
   });
 
-  it('wipes a kept wallet that arrives after Close and opens nothing', async () => {
+  // No ceremony runs while a kept session is restored: the screen offers no Cancel, also outside the wallet, and the
+  // way back of the header leaves it (the test below: a kept wallet that arrives after it left is wiped).
+  it('offers no Cancel while a kept session is restored outside the wallet', async () => {
     const kept = deferred<OpenPasskey | undefined>();
     mockRestore.mockReturnValue(kept.promise);
     await renderReady();
-    await click('Close');
-    expect(mockOnCancel).toHaveBeenCalledTimes(1);
-
-    const ring = keys();
-    await act(async () => kept.resolve(session(ring)));
-    expect(ring.wipe).toHaveBeenCalledTimes(1);
-    expect(getOpenPasskey()).toBeUndefined();
-    expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
-    // The entry stays for the next load (passkey-reload.ts), so its session is not ended on wallet-api.
-    expect(mockEndSession).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    expect(mockOnCancel).not.toHaveBeenCalled();
   });
 
   // On a wallet page Close starts the wallet over, which would only run the same check again: none while it runs.
@@ -2955,7 +2957,7 @@ describe('ConnectPasskey after a reload', () => {
     // A login the visitor starts afterwards is a ceremony again and can be given up.
     mockLogin.mockReturnValue(new Promise(() => undefined));
     await click('Log in');
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockOnCancel).toHaveBeenCalledTimes(1);
     mockPathname = '/login';
   });
@@ -2995,7 +2997,7 @@ describe('ConnectPasskey after a reload', () => {
     expect(mockLogin).not.toHaveBeenCalled();
 
     // Cancel leaves the password step; the entry stays for the next load, so the kept session is not ended.
-    await click('Cancel');
+    await click('Back');
     expect(screen.queryByRole('heading', { name: 'Unlock your wallet' })).not.toBeInTheDocument();
     expect(mockEndSession).not.toHaveBeenCalled();
     expect(mockRelease).toHaveBeenCalled();

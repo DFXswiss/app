@@ -192,7 +192,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
     render(<PasskeyImportsSheet session={session(fakeImports())} onClose={onClose} />);
     expect(await screen.findByText('Savings')).toBeTruthy();
     expect(screen.getByText('This passkey cannot open this wallet.')).toBeTruthy();
-    fireEvent.click(screen.getAllByText('Close').at(-1) as HTMLElement);
+    // the X at the top left, the sheet's only Close (CONTRIBUTING.md, "Navigation: the way back")
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -298,7 +299,7 @@ describe('imported wallets sheet (M-03 part B)', () => {
     // While the password is checked the sheet stays open and takes no second submit.
     expect(field.disabled).toBe(true);
     fireEvent.keyDown(field, { key: 'Enter' });
-    fireEvent.click(screen.getAllByText('Close').at(-1) as HTMLElement);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).not.toHaveBeenCalled();
     expect(mockOpenImportsWithPassword).toHaveBeenCalledTimes(1);
 

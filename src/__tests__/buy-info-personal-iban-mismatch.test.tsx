@@ -14,6 +14,7 @@ const mockIsUserLoading = jest.fn();
 const mockGetPersonalIbans = jest.fn();
 const mockWalletInitialized = jest.fn();
 const mockCloseServices = jest.fn();
+const mockCanClose = true;
 const mockCurrencies = [{ name: 'CHF' }, { name: 'EUR' }, { name: 'USD' }, { name: 'GBP' }];
 let mockFiatCurrencies: { name: string }[] | undefined = [{ name: 'EUR' }, { name: 'CHF' }];
 
@@ -156,7 +157,8 @@ jest.mock('src/components/quote-error-hint', () => ({
 
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { BUY: 'buy', SELL: 'sell', SWAP: 'swap', PAYMENT: 'payment', CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
+  // a partner redirect: Close hands the customer back to the partner (shown only then)
+  useAppHandlingContext: () => ({ closeServices: mockCloseServices, canClose: mockCanClose, isEmbedded: false }),
 }));
 jest.mock('src/contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollToTop: jest.fn() }),

@@ -1,11 +1,10 @@
 // Component tests for OnboardingFeeEditor: the buttons, which values reach the hook, the in-flight
-// and account-switch guards, the free amount input with its range rule and suggested amounts, the
+// and account-switch guards, the free amount input with its range rule, the
 // switched-off 404, and what the clerk sees when the API refuses or the clerk has no verified name.
 
 const mockStaffName: { name?: string; isLoading: boolean; error?: string } = { name: 'JR', isLoading: false };
 const mockSetOnboardingFee = jest.fn();
 const mockRemoveOnboardingFee = jest.fn();
-const mockGetOnboardingFeeAmounts = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   UserRole: { PARTNER: 'Partner' },
@@ -15,7 +14,6 @@ jest.mock('src/hooks/onboarding-fee.hook', () => ({
   useOnboardingFee: () => ({
     setOnboardingFee: mockSetOnboardingFee,
     removeOnboardingFee: mockRemoveOnboardingFee,
-    getOnboardingFeeAmounts: mockGetOnboardingFeeAmounts,
   }),
 }));
 
@@ -78,15 +76,9 @@ function amountInput(): HTMLInputElement {
   return screen.getByLabelText('Amount (CHF)') as HTMLInputElement;
 }
 
-// The suggested amounts offered through the datalist the amount input points to.
-function suggestions(): string[] {
-  const list = document.getElementById(amountInput().getAttribute('list') as string) as HTMLElement;
-  return Array.from(list.querySelectorAll('option'), (option) => option.value);
-}
-
 async function openSet(): Promise<void> {
   openSetButton();
-  await waitFor(() => expect(suggestions()).toEqual(['400', '800']));
+  await screen.findByLabelText('Amount (CHF)');
 }
 
 function openRemove(): void {
@@ -116,7 +108,6 @@ describe('OnboardingFeeEditor', () => {
   beforeEach(() => {
     mockSetOnboardingFee.mockReset();
     mockRemoveOnboardingFee.mockReset();
-    mockGetOnboardingFeeAmounts.mockReset().mockResolvedValue([400, 800]);
     mockStaffName.name = 'JR';
     mockStaffName.isLoading = false;
     mockStaffName.error = undefined;
@@ -131,7 +122,7 @@ describe('OnboardingFeeEditor', () => {
     expect(screen.queryByText('Remove the onboarding fee of this account?')).not.toBeInTheDocument();
   });
 
-  it('opens the set form with the clerk name, a free amount input with the suggestions and an address label that shows status and usedRef', async () => {
+  it('opens the set form with the clerk name, a free amount input without suggestions and an address label that shows status and usedRef', async () => {
     render(element({ users: [referred, unreferred] }));
     await openSet();
 
@@ -140,7 +131,8 @@ describe('OnboardingFeeEditor', () => {
     expect(amountInput()).toHaveAttribute('inputmode', 'numeric');
     expect(amountInput()).toHaveValue('');
     expect(amountInput()).toBeEnabled();
-    expect(suggestions()).toEqual(['400', '800']);
+    expect(amountInput()).not.toHaveAttribute('list');
+    expect(document.querySelector('datalist')).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: '0xabc (NA, 194-687)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: '0xdef (Active, -)' })).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
@@ -155,7 +147,7 @@ describe('OnboardingFeeEditor', () => {
     expect(saveButton()).toBeDisabled();
   });
 
-  it('enables Save for an amount that is not among the suggestions', async () => {
+  it('enables Save for any whole CHF amount in range', async () => {
     render(element());
     await openSet();
     selectAddress('0xabc');
@@ -186,7 +178,7 @@ describe('OnboardingFeeEditor', () => {
     expect(screen.queryByText(AMOUNT_HINT)).not.toBeInTheDocument();
   });
 
-  it('saves a typed amount that is not among the suggestions as a number and shows it formatted', async () => {
+  it('saves a typed amount as a number and shows it formatted', async () => {
     mockSetOnboardingFee.mockResolvedValue(undefined);
     const onChanged = jest.fn();
     render(element({ onChanged }));
@@ -551,118 +543,6 @@ describe('OnboardingFeeEditor', () => {
     expect(screen.getByText('This account has no address.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-  });
-
-  it('keeps the amount input usable while the suggestions load and fills the datalist once they arrive', async () => {
-    const deferred = createDeferred<number[]>();
-    mockGetOnboardingFeeAmounts.mockReturnValue(deferred.promise);
-    render(element());
-    openSetButton();
-
-    expect(amountInput()).toBeEnabled();
-    expect(suggestions()).toEqual([]);
-    selectAddress('0xabc');
-    expect(saveButton()).toBeDisabled();
-    typeAmount('14000');
-    expect(saveButton()).toBeEnabled();
-
-    await act(async () => {
-      deferred.resolve([400, 800]);
-      await deferred.promise;
-    });
-
-    expect(suggestions()).toEqual(['400', '800']);
-    expect(amountInput()).toHaveValue('14000');
-    expect(saveButton()).toBeEnabled();
-  });
-
-  it('shows the error message and still saves a typed amount when the suggestions cannot be loaded', async () => {
-    mockGetOnboardingFeeAmounts.mockRejectedValue(new Error('boom'));
-    mockSetOnboardingFee.mockResolvedValue(undefined);
-    const onChanged = jest.fn();
-    render(element({ onChanged }));
-    openSetButton();
-    selectAddress('0xabc');
-
-    expect(await screen.findByText('boom')).toBeInTheDocument();
-    expect(suggestions()).toEqual([]);
-    expect(amountInput()).toBeEnabled();
-    expect(saveButton()).toBeDisabled();
-
-    typeAmount('14000');
-    expect(saveButton()).toBeEnabled();
-    fireEvent.click(saveButton());
-
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    expect(mockSetOnboardingFee).toHaveBeenCalledWith(88001, { amount: 14000, address: '0xabc' });
-  });
-
-  it('falls back to a generic message when loading the amounts rejects without a message', async () => {
-    mockGetOnboardingFeeAmounts.mockRejectedValue({ statusCode: 500 });
-    render(element());
-    openSetButton();
-    selectAddress('0xabc');
-
-    expect(await screen.findByText('Failed to load the onboarding fee amounts')).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-  });
-
-  it('says the API is switched off when loading the amounts hits a bare 404', async () => {
-    mockGetOnboardingFeeAmounts.mockRejectedValue({ statusCode: 404 });
-    render(element());
-    openSetButton();
-
-    expect(await screen.findByText(ONBOARDING_FEE_API_OFF)).toBeInTheDocument();
-    expect(saveButton()).toBeDisabled();
-  });
-
-  it('ignores a successful amount load that finishes after unmount', async () => {
-    const deferred = createDeferred<number[]>();
-    mockGetOnboardingFeeAmounts.mockReturnValue(deferred.promise);
-    const { unmount } = render(element());
-    openSetButton();
-    await waitFor(() => expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1));
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    unmount();
-
-    await act(async () => {
-      deferred.resolve([400]);
-      await deferred.promise;
-    });
-
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(mockSetOnboardingFee).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-
-  it('ignores a failed amount load that finishes after unmount', async () => {
-    const deferred = createDeferred<number[]>();
-    mockGetOnboardingFeeAmounts.mockReturnValue(deferred.promise);
-    const { unmount } = render(element());
-    openSetButton();
-    await waitFor(() => expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1));
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    unmount();
-
-    await act(async () => {
-      deferred.reject(new Error('late'));
-      await deferred.promise.catch(() => undefined);
-    });
-
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(mockSetOnboardingFee).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-
-  it('does not fetch the amounts again when the form is reopened', async () => {
-    render(element());
-    await openSet();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-    openSetButton();
-
-    expect(mockGetOnboardingFeeAmounts).toHaveBeenCalledTimes(1);
-    expect(suggestions()).toEqual(['400', '800']);
   });
 
   it('opens the remove confirmation and cancels without calling the API', () => {

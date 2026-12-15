@@ -171,12 +171,29 @@ export async function loginWallet(page: Page): Promise<void> {
   await expectDesk(page);
 }
 
+/** A group of the passkey wallet settings that opens in place while the switch walletSettingsGroups is on. */
+export type SettingsGroup = 'Security' | 'Export' | 'Help';
+
 /**
- * Settings › Use another passkey: ends the open wallet in this browser, also for the next load (the session a reload
- * would open is removed), and the login form shows.
+ * Opens a group of the open Settings sheet, as a visitor does before using one of its entries. A group that is open
+ * already, or that is an open group because the switch walletSettingsGroups is off, stays as it is.
+ */
+export async function openSettingsGroup(page: Page, group: SettingsGroup): Promise<void> {
+  const sheet = page.getByRole('dialog', { name: 'Settings' });
+  await expect(sheet).toBeVisible({ timeout: 30_000 });
+  const toggle = sheet.getByRole('button', { name: group, exact: true });
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
+
+/**
+ * Settings › Help › Use another passkey: ends the open wallet in this browser, also for the next load (the session a
+ * reload would open is removed), and the login form shows.
  */
 export async function signOutWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Help');
   await page.getByRole('button', { name: 'Use another passkey' }).click();
   await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
 }
@@ -194,18 +211,22 @@ export function countPasskeySignIns(page: Page): () => number {
 }
 
 /**
- * The desk loads the wallet when it opens and when the visitor asks for it: Settings › Reload data. A payment
- * that arrives later shows up after such a reload. Reloads, as a visitor would, until `shown` is visible; each
- * round waits for «Data reloaded.» and closes the sheet again.
+ * The desk loads the wallet when it opens, when the visitor asks for it (Settings › Reload data) and through its
+ * live updates: on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when
+ * the window gets the focus and when the tab becomes visible again. A state that no event announces shows, while the
+ * stream is up, only after such a load (Reload data, or a focus or a tab that becomes visible again). Reloads, as a
+ * visitor would, until `shown` is visible, so a case does not depend on which of these brings it first; each round
+ * waits for «Data reloaded.» and closes the sheet again.
  */
 export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();
   for (;;) {
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
+    await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
     if (await shown.isVisible()) return;
     if (Date.now() - started > timeoutMs) {
       await expect(shown, `still not shown after reloading for ${timeoutMs} ms`).toBeVisible({ timeout: 1 });
@@ -226,6 +247,7 @@ export function walletPage(page: Page, title: string): Locator {
  */
 export async function recoveryWords(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: 'Export recovery phrase' }).click();
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   await expect(warnings).toHaveCount(6);
@@ -236,7 +258,7 @@ export async function recoveryWords(page: Page): Promise<string> {
   const mnemonic = (await words.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim()).join(' ');
   await page.getByRole('button', { name: 'Done' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: 'Export recovery phrase' })).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0);
   return mnemonic;
 }
 

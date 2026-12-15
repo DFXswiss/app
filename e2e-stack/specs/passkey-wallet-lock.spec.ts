@@ -22,6 +22,7 @@ import {
   expectDesk,
   installPrfAuthenticator,
   loginWallet,
+  openSettingsGroup,
   openWallet,
   PASSKEY_PAGE_ORIGIN,
   registerWallet,
@@ -152,6 +153,7 @@ test.describe('Passkey wallet lock and sign-out with wallet-api (M-07)', () => {
     expect(await tokenStatus(token)).toBe(200);
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('Log in with your passkey')).toBeVisible();

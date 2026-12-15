@@ -44,6 +44,7 @@ import {
   shootReceive,
   walletPage,
 } from './helpers/passkey-spec';
+import { openSettingsGroup } from './helpers/passkey-wallet';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -709,11 +710,26 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
+      // More than the balance (0.0015 BTC) is refused at the amount step itself (exceedsBalance, switch
+      // walletFiatAmount, on in test.json): the inline message, Continue disabled, wallet-api not asked.
+      const continueButton = amount.getByRole('button', { name: 'Continue', exact: true });
+      const sendCount = () =>
+        page.evaluate(() => (window as unknown as HistoryWindow).__dfxHandbookPasskeySendCount ?? 0);
       await fillAmount(amount, '0.009');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
+        'Your balance is not enough for this (including the network fee).',
+      );
+      await expect(continueButton).toBeDisabled();
+      expect(await sendCount()).toBe(0);
+      // The whole balance passes the amount step but leaves nothing for the fee: wallet-api refuses it (the mock
+      // answers InsufficientFunds), and the review shows its sentence.
+      await fillAmount(amount, '0.0015');
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+      await continueButton.click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
+      expect(await sendCount()).toBe(1);
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
       await expect(notice).not.toContainText('InsufficientFunds');
       const name =
@@ -1096,6 +1112,7 @@ test.describe('Passkey wallet', () => {
   test('shows and hides recovery words from the fixed authenticator output', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     // Six warnings, each confirmed on its own; the passkey is asked for the words only after that.
     const dialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
@@ -1126,6 +1143,7 @@ test.describe('Passkey wallet', () => {
   test('reloads the wallet-api data', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: /Check addresses/ })).toHaveCount(0);
@@ -1135,6 +1153,7 @@ test.describe('Passkey wallet', () => {
   test('shows the passkeys of this wallet-api account', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 1.', { exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-credential.png', { fullPage: true });
@@ -1143,6 +1162,7 @@ test.describe('Passkey wallet', () => {
   test('records a diagnostic', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Record a diagnostic' }).click();
     await expect(page.getByText('Diagnostic recorded.', { exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-desk-diagnostic.png', { fullPage: true });
@@ -1579,6 +1599,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const wordsDialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
     await expect(page).toHaveScreenshot('passkey-wallet-words-warnings.png');

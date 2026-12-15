@@ -15,6 +15,7 @@ import {
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
+import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { CANCEL_PAYMENT, offersCancel, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import { rememberWalletConfig } from './passkey-transaction-gate';
@@ -460,6 +461,8 @@ interface Fact {
   label: string;
   value: string;
   pending?: boolean;
+  // The network of a transaction on the blockchain: marked with the chain icon (switch walletOnchainIcon).
+  onchain?: boolean;
 }
 
 // Pending or confirmed, with the confirmation count wallet-api reports. The count is not derived here.
@@ -528,7 +531,7 @@ function TxFacts({
       facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
     }
   }
-  facts.push({ label: t('Network'), value: t(bitcoinLabel(network)) });
+  facts.push({ label: t('Network'), value: t(bitcoinLabel(network)), onchain: true });
   if (typeof row.height === 'number') facts.push({ label: t('Block height'), value: String(row.height) });
 
   return (
@@ -547,7 +550,10 @@ function TxFacts({
             className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3"
           >
             <dt className="text-dfxGray-800">{fact.label}</dt>
-            <dd className={`text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>{fact.value}</dd>
+            <dd className={`text-right font-semibold ${fact.pending ? 'text-[#8A5A00]' : ''}`}>
+              {fact.value}
+              {fact.onchain && <PasskeyOnchainIcon className="ml-1" />}
+            </dd>
           </div>
         ))}
         {recipients.map((recipient) => (

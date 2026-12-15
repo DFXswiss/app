@@ -260,6 +260,33 @@ describe('PasskeyTxDetail', () => {
     );
   });
 
+  describe('chain icon of the network line', () => {
+    const original = FeatureFlags.walletOnchainIcon;
+    afterEach(() => {
+      FeatureFlags.walletOnchainIcon = original;
+    });
+
+    it('marks the network of the transaction as on-chain while walletOnchainIcon is on', async () => {
+      FeatureFlags.walletOnchainIcon = true;
+      open();
+      await renderDetail('in1');
+      const icons = screen.getAllByRole('img', { name: 'On-chain' });
+      // Only the network line carries it.
+      expect(icons).toHaveLength(1);
+      expect(fact('Network')).toContainElement(icons[0]);
+      expect(fact('Network')).toHaveTextContent(/^Bitcoin$/);
+      expect(icons[0]).toHaveAttribute('title', 'On-chain');
+    });
+
+    it('marks nothing while walletOnchainIcon is off', async () => {
+      FeatureFlags.walletOnchainIcon = false;
+      open();
+      await renderDetail('in1');
+      expect(fact('Network')).toHaveTextContent(/^Bitcoin$/);
+      expect(screen.queryByRole('img', { name: 'On-chain' })).toBeNull();
+    });
+  });
+
   it('omits a fee wallet-api did not report', async () => {
     mockGetAccount.mockImplementation(answer([{ ...outgoing, fee: null }]));
     open();
