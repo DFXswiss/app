@@ -100,6 +100,17 @@ import PasskeyWalletsSheet, {
   unsupportedMessage,
   walletMessage,
 } from '../components/home/wallet/passkey-wallets-sheet';
+import { FeatureFlags } from '../config/feature-flags';
+
+// The cases of this file keep the names of watch-only wallets on the device: they set the switch walletDataCentral off
+// themselves. Its names on wallet-api are tested in passkey-wallets-sheet.test.tsx.
+const dataCentralDefault = FeatureFlags.walletDataCentral;
+beforeEach(() => {
+  FeatureFlags.walletDataCentral = false;
+});
+afterAll(() => {
+  FeatureFlags.walletDataCentral = dataCentralDefault;
+});
 
 const WIF = 'cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy';
 const MNEMONIC = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';

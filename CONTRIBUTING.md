@@ -426,8 +426,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
   off.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
-  is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
-  row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
+  is only on the payment's transaction page, which a tap on the payment's row in the history opens; the home screen
+  shows none in either position. When it is off, the transaction page shows no Cancel
   payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
@@ -450,6 +450,18 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
+  wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
+  in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
+  `GET /v1/wallet/settings` and saved with `POST /v1/wallet/settings` (switch `walletSettings`); the desk shows CHF until
+  that answer. While wallet-api has `walletSettings` off (403 `WalletFeatureDisabled`) or a save fails, a choice stays in
+  the memory of the tab; while it has `walletNames` off, a new wallet is added without its name and the sheet says that
+  names are not available yet. Every wallet screen builds its client first (`wallet-client.ts`), which deletes
+  `dfx.wallet.labels.v1`, `dfx.wallet.currency` and every `<credential key>.legacy-<timestamp>` copy without uploading
+  them, and the cleanup of the earlier app's passkey entries writes no copy. When it is off, the names and the currency
+  stay on the device and that cleanup keeps its copy, as before, and no request goes to the settings route or carries a
+  name. `src/__tests__/wallet-client.test.ts`, `src/__tests__/passkey-cache-legacy.test.ts`,
+  `src/__tests__/passkey-wallets-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions.
 - `walletOfflineView` (owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized
   on"): when it is off, the desk keeps no display copy, shows no offline view and behaves as before, and a display copy
   an earlier build kept (`wallet-display-cache` / `current` in the IndexedDB store `dfx-wallet`) is removed at the
@@ -475,16 +487,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
-  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments and the transaction page,
+  history entry (`h-` and 22 base64url characters), from the history (also the rows of payments wallet-api still sends
+  or could not send) and the transaction page,
   which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so its
   transaction page with Cancel payment is not reachable from it and no URL holds its txid; the cancel request itself still names the
   txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
   replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
   switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
   (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
-  while a tap on a payment of Outgoing payments, or on the pending history row of such a payment, opens the payment's
-  Bitcoin page (with Cancel payment) under the same id; the tab forgets that tap once the page is left, and a
-  history row of a payment that left Outgoing payments opens its merged entry. It has
+  while a tap on the row of a payment wallet-api still sends or could not send opens the payment's Bitcoin page (with
+  Cancel payment) under the same id; the tab forgets that tap once the page is left, and the history row of a payment
+  wallet-api no longer lists as such (confirmed or cancelled) opens its merged entry. It has
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
@@ -552,6 +565,26 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
   from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
   entries and nothing else.
+- `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
+  `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
+  loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
+  when the window gets the focus or the tab becomes visible, and, while wallet-api's `GET /v1/wallet/config` answers
+  `features.liveUpdates: true` (DFXswiss/wallet-api#171), it reads wallet-api's event stream while the tab is visible
+  and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
+  (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
+  [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
+  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
+  `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
+  loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
+  the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
+  icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
+  without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
+  icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
+  of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
+  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1366,7 +1399,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.28 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.29 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1476,6 +1509,15 @@ loads it. Trezor Connect runs every call in Trezor Suite (the desktop app, or Su
 device, and makes its own backend calls for the device flow. Nothing else: the wallet files may not load it, and wallet data (accounts, addresses,
 balances, history, prepared payments) still comes only from wallet-api. The signer hands Trezor Connect every previous
 transaction of a payment (`refTxs`), so it fetches no wallet data to sign.
+
+A third exception, for the live updates of the passkey wallet (switch `walletLiveUpdates`), is drawn as narrowly and
+declared in pull request #2026 for the owner's decision: wallet-api's event route `GET <api>/v1/wallet/events`
+(DFXswiss/wallet-api#171) answers server-sent events, which `EventSource` cannot read with the session token in a
+header, and `WalletApi` of `@dfx.swiss/core` has no streaming call yet. The one module `src/util/wallet-event-stream.ts`
+reads that route with `fetch` and a `ReadableStream`: it takes no URL, reaches only that route of wallet-api, sends only
+the wallet session token in the `Authorization` header (never in the URL) and hands the wallet only the names and data
+of the events. The wallet files may import only `openWalletEventStream` and `WalletStreamRefused` from it (the test's
+allowlist names them). It goes away once `WalletApi` offers the stream.
 
 There is no exception for Spark (owner decision of 2026-12-01). Spark (DFXswiss/packages#275) is merged and switched
 off by configuration. A task of its own makes it rule-conforming, so that its traffic runs through wallet-api and its
@@ -1802,7 +1844,9 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
   kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
   An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
-  split file no page loaded yet fails to open until the network is back. The next start
+  split file no page loaded yet fails to open until the network is back. Offline, the start page does not wait for
+  the languages of the DFX API, and the app's own loads of the start (languages, countries, info banner,
+  `src/hooks/retried-load.hook.ts`) run again by themselves once the browser is online, without a reload. The next start
   after a deploy runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
@@ -2857,8 +2901,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
-`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs

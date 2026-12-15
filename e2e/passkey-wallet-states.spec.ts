@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page, type Route } from './visual/fixtures';
+import { expect, imagesLoaded, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
   DESK_RECEIVED,
   DESK_SENT,
@@ -25,7 +25,8 @@ import { installDeskAuthenticator } from './passkey-desk-authenticator';
 // wallet-api prepares as a real PSBT the SDK verifies and signs (preparing, review, sent, already submitted); the sheet
 // states while an action runs or after it failed; and the transaction page. Every state is listed in
 // e2e/visual/passkey-catalog.json. The wallet-api answers are fixtures (see helpers/passkey-wallet.ts); these shots do
-// not prove a signature, a wallet-api answer or a broadcast.
+// not prove a signature, a wallet-api answer or a broadcast. The rename states of a watch-only wallet need the switch
+// walletDataCentral, on in test.json, which this gate builds with.
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -311,7 +312,8 @@ test.describe('Passkey wallet home states', () => {
     await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
 
     await expandAsset(page, 'Bitcoin');
-    await expect(row.getByTestId('passkey-asset-address')).toContainText('Bitcoin Regtest');
+    // The icon of the asset stands in for the network label over the address and carries it as its name.
+    await expect(row.getByTestId('passkey-asset-address').getByRole('img', { name: 'Bitcoin Regtest' })).toBeVisible();
     // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
     await expect(row.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
   });
@@ -757,16 +759,21 @@ test.describe('Passkey transaction page', () => {
   });
 });
 
-test.describe('Passkey outgoing payments', () => {
-  test('lists the payments wallet-api still sends or could not send on the home page', async ({ page }) => {
+test.describe('Passkey payments in the history', () => {
+  test('shows the payments wallet-api still sends or could not send as rows of the history', async ({ page }) => {
     const queued = deskOutgoing('9'.repeat(64), 'queued');
     await openLoadedWallet(page, {
       account: { unresolvedPayment: queued, outgoing: [queued, deskOutgoing('8'.repeat(64), 'rejected')] },
     });
-    const list = page.getByTestId('passkey-outgoing');
-    await expect(list.getByText('Being sent', { exact: true })).toBeVisible();
-    await expect(list.getByText('Refused by the Bitcoin network', { exact: true })).toBeVisible();
+    // There is no list of its own: each payment is a row of the history with wallet-api's status.
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    const history = page.getByRole('region', { name: 'History' });
+    await expect(history.getByRole('button', { name: /Being sent/ })).toBeVisible();
+    await expect(history.getByRole('button', { name: /Refused by the Bitcoin network/ })).toBeVisible();
     await shot(page, 'passkey-home-outgoing.png');
+    // A tap on the row opens the payment's transaction page.
+    await history.getByRole('button', { name: /Being sent/ }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Being sent' })).toBeVisible();
   });
 });
 
@@ -1321,7 +1328,8 @@ test.describe('Passkey cancel payment', () => {
   test('offers Cancel payment on the transaction page of a payment wallet-api can cancel, not on the home page', async ({
     page,
   }) => {
-    // The payment is in Outgoing payments and, unconfirmed, in the Bitcoin history.
+    // The payment is wallet-api's and, unconfirmed, in the Bitcoin history: one row of the history, with wallet-api's
+    // status, and no list of its own.
     const pending: typeof DESK_RECEIVED = {
       txid: TXID,
       confirmed: false,
@@ -1329,9 +1337,12 @@ test.describe('Passkey cancel payment', () => {
       fee: 282,
       direction: 'outgoing',
     };
-    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] } });
-    const list = page.getByTestId('passkey-outgoing');
-    const row = list.getByRole('button', { name: /Sent, waiting for confirmation/ });
+    // Keep payment belongs to the prepared review: wallet-api answers the cancellation.
+    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] }, cancel: 'ok' });
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    const history = page.getByRole('region', { name: 'History' });
+    const row = history.getByRole('button', { name: /Sent, waiting for confirmation/ });
+    await expect(row).toHaveCount(1);
     await expect(row).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     // The page scrolls inside its container: the state is in the picture only once it is scrolled into view.
@@ -1339,7 +1350,7 @@ test.describe('Passkey cancel payment', () => {
     await expect(row).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancel.png');
 
-    // A tap on the payment opens its transaction page, the only place of Cancel payment.
+    // A tap on the payment's history row opens its transaction page, the only place of Cancel payment.
     await row.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
     await page.getByRole('button', { name: 'Cancel payment' }).click();
@@ -1347,9 +1358,9 @@ test.describe('Passkey cancel payment', () => {
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
-    // Its pending row in the history opens the same page.
+    // Back home, the row opens the same page again.
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
-    await page.getByRole('button', { name: /Sent Bitcoin/ }).click();
+    await history.getByRole('button', { name: /Sent, waiting for confirmation/ }).click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${TXID}`));
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
   });
@@ -1436,16 +1447,17 @@ test.describe('Passkey cancel payment', () => {
     });
   }
 
-  test('shows a payment being cancelled on the home page, and no longer a cancelled one', async ({ page }) => {
+  test('shows a payment being cancelled in the history, and no longer a cancelled one', async ({ page }) => {
     const cancelling = sent({ txid: '5'.repeat(64), cancellable: false, cancellation: cancellation('pending') });
     const cancelled = sent({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') });
     await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
-    const list = page.getByTestId('passkey-outgoing');
-    const cancellingRow = list.getByText('Cancelling…', { exact: true });
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    const history = page.getByRole('region', { name: 'History' });
+    const cancellingRow = history.getByRole('button', { name: /Cancelling…/ });
     await expect(cancellingRow).toBeVisible();
-    // A cancelled payment never reaches the chain: Outgoing payments no longer lists it.
-    await expect(list.getByRole('listitem')).toHaveCount(1);
-    await expect(list.getByText('Cancelled', { exact: true })).toHaveCount(0);
+    // A cancelled payment never reaches the chain: the history shows no row of it.
+    await expect(history.getByRole('button', { name: /Sent Bitcoin/ })).toHaveCount(1);
+    await expect(history.getByText('Cancelled', { exact: true })).toHaveCount(0);
     await cancellingRow.scrollIntoViewIfNeeded();
     await expect(cancellingRow).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancelling.png');
@@ -1517,17 +1529,32 @@ const HARDWARE_WALLETS = {
 };
 
 // /wallet/hardware (switch hardwareWallets, on in test.json). The pinned @dfx.swiss/react has the wallet management
-// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api. The
-// states of a connected device (connecting, pairing, a connect error, the address check) need a device, which the
-// visual run has none of; e2e/visual/passkey-catalog.json lists them as unreachable.
+// calls, so an open wallet offers the devices this Chromium reaches and lists the device accounts of wallet-api.
+// The page starts with the device selection in the design of the login screen's wallet selection; a chosen device
+// opens its guide with the steps and the connect button. The states of a connected device (connecting, pairing, a
+// connect error, the connected guide, the address check) need a device, which the visual run has none of;
+// e2e/visual/passkey-catalog.json lists them as unreachable.
+const DESKTOP = { width: 1280, height: 720 };
+
+// The device logos are pictures of the app: each shot waits until they are loaded and decoded.
+async function hardwareShot(page: Page, name: string): Promise<void> {
+  await imagesLoaded(page);
+  await shot(page, name);
+}
+
 test.describe('Hardware wallets', () => {
-  test('shows the hardware wallets before the wallet is open', async ({ page }) => {
+  test('shows the device selection before the wallet is open', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await installLoginRoutes(page);
     await page.goto('/wallet/hardware?lang=en');
     await expect(page.getByText('Open your wallet first to add a hardware wallet.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'BitBox02' })).toBeVisible();
-    await shot(page, 'passkey-hardware-closed.png');
+    await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
+    await expect(page.getByRole('button', { name: 'BitBox02' })).toBeVisible();
+    await hardwareShot(page, 'passkey-hardware-closed.png');
+
+    await page.setViewportSize(DESKTOP);
+    await expect(page.getByRole('button', { name: 'BitBox02' })).toBeVisible();
+    await hardwareShot(page, 'passkey-hardware-closed-desktop.png');
   });
 
   test('opens the hardware wallets of an open wallet from the settings, with its device accounts', async ({ page }) => {
@@ -1537,15 +1564,53 @@ test.describe('Hardware wallets', () => {
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
-    await shot(page, 'passkey-hardware-open.png');
+    await expect(page.getByRole('group', { name: 'Devices' }).getByRole('button')).toHaveCount(3);
+    await hardwareShot(page, 'passkey-hardware-open.png');
+
+    await page.setViewportSize(DESKTOP);
+    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+    await hardwareShot(page, 'passkey-hardware-open-desktop.png');
+    await page.setViewportSize(MOBILE);
 
     // Receive shows the address wallet-api derived; without a connected device it cannot be checked here.
     await page.getByRole('button', { name: 'Receive', exact: true }).click();
     await expect(page.getByTestId('hardware-receive-address')).toHaveText(
       'bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9pz3cppk',
     );
-    await shot(page, 'passkey-hardware-receive.png');
+    await hardwareShot(page, 'passkey-hardware-receive.png');
+  });
+
+  test('guides through connecting the chosen device, and Back returns to the selection', async ({ page }) => {
+    await openLoadedWallet(page);
+    await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /Hardware wallets/ }).click();
+    await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
+
+    for (const [device, file] of [
+      ['Ledger', 'passkey-hardware-guide-ledger.png'],
+      ['Trezor', 'passkey-hardware-guide-trezor.png'],
+      ['BitBox02', 'passkey-hardware-guide-bitbox.png'],
+    ]) {
+      await page.getByRole('group', { name: 'Devices' }).getByRole('button', { name: device }).click();
+      const guide = page.getByRole('region', { name: `Connect your ${device}` });
+      await expect(guide.getByRole('list', { name: 'Steps' }).getByRole('listitem').first()).toHaveText(
+        `Connect your ${device} with your computer`,
+      );
+      await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+      await hardwareShot(page, file);
+      if (device === 'Ledger') {
+        await page.setViewportSize(DESKTOP);
+        await expect(guide.getByRole('button', { name: 'Connect with USB' })).toBeVisible();
+        await hardwareShot(page, 'passkey-hardware-guide-ledger-desktop.png');
+        await page.setViewportSize(MOBILE);
+      }
+      await page.getByRole('button', { name: 'Back' }).click();
+      await expect(page.getByRole('group', { name: 'Devices' })).toBeVisible();
+    }
+    // Back from the selection leaves the page for the wallet.
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/);
   });
 
   test('says when the device accounts cannot be loaded', async ({ page }) => {
@@ -1558,7 +1623,7 @@ test.describe('Hardware wallets', () => {
     await expect(
       page.getByText('Your hardware wallet accounts could not be loaded. Try again later.', { exact: true }),
     ).toBeVisible();
-    await shot(page, 'passkey-hardware-load-error.png');
+    await hardwareShot(page, 'passkey-hardware-load-error.png');
   });
 
   test.describe('in a browser without device access', () => {
@@ -1569,9 +1634,20 @@ test.describe('Hardware wallets', () => {
       await installLoginRoutes(page);
       await page.goto('/wallet/hardware?lang=en');
       await expect(
-        page.getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
+        page.getByRole('group', { name: 'Devices' }).getByText('Not available in this browser', { exact: true }),
       ).toHaveCount(3);
-      await shot(page, 'passkey-hardware-unsupported.png');
+      await hardwareShot(page, 'passkey-hardware-unsupported.png');
+
+      await page
+        .getByRole('group', { name: 'Devices' })
+        .getByRole('button', { name: /^Ledger/ })
+        .click();
+      await expect(
+        page
+          .getByRole('region', { name: 'Connect your Ledger' })
+          .getByText('Firefox cannot connect to a hardware wallet. Open the wallet in Chrome, Edge or Brave.'),
+      ).toBeVisible();
+      await hardwareShot(page, 'passkey-hardware-unsupported-guide.png');
     });
   });
 });
@@ -1868,6 +1944,106 @@ test.describe('Passkey wallet list', () => {
     );
     await expect(remove.getByRole('button', { name: 'Remove', exact: true })).toBeEnabled();
     await shot(page, 'passkey-wallets-remove-refused.png');
+  });
+
+  // With the switch walletDataCentral (on in test.json) the name of a watch-only wallet lives on wallet-api. The list
+  // names the account key "Cold storage"; the sheet renames it with POST wallet/wallets/:id/name.
+  const NAMED_WALLETS = {
+    items: WALLETS.items.map((item) =>
+      item.id === '3f0c1c5e-2d1b-4e0a-9a51-6d5c4c3b2a10' ? { ...item, name: 'Cold storage' } : item,
+    ),
+  };
+
+  async function openRename(page: Page, name: (route: Route) => Promise<void>) {
+    const dialog = await openWallets(page, (route) => fulfillJson(route, NAMED_WALLETS));
+    await page.route('**/v1/wallet/wallets/*/name', name);
+    await dialog.getByRole('button', { name: /Cold storage/ }).click();
+    await page.getByRole('button', { name: 'Rename wallet' }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename wallet' });
+    await expect(rename.getByLabel('Name')).toHaveValue('Cold storage');
+    return rename;
+  }
+
+  test('shows a named watch-only wallet with Rename wallet, the rename and a rename while it runs', async ({
+    page,
+  }) => {
+    const dialog = await openWallets(page, (route) => fulfillJson(route, NAMED_WALLETS));
+    await expect(dialog.getByRole('button', { name: /Cold storage/ })).toContainText('Extended public key · 0.5 BTC');
+    await dialog.getByRole('button', { name: /Cold storage/ }).click();
+    const detail = page.getByRole('dialog', { name: 'Wallet' });
+    await expect(detail.getByRole('button', { name: 'Rename wallet' })).toBeVisible();
+    await shot(page, 'passkey-wallets-detail-rename.png');
+
+    await page.route('**/v1/wallet/wallets/*/name', () => new Promise<void>(() => undefined));
+    await detail.getByRole('button', { name: 'Rename wallet' }).click();
+    const rename = page.getByRole('dialog', { name: 'Rename wallet' });
+    await expect(rename.getByLabel('Name')).toHaveValue('Cold storage');
+    await shot(page, 'passkey-wallets-rename.png');
+
+    await rename.getByLabel('Name').fill('Vault');
+    await rename.getByRole('button', { name: 'Save' }).click();
+    await expect(rename.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    await expect(rename.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await shot(page, 'passkey-wallets-renaming.png');
+  });
+
+  test('shows a rename wallet-api refuses while its wallet names are off', async ({ page }) => {
+    const rename = await openRename(page, (route) =>
+      fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'Disabled' }, 403),
+    );
+    await rename.getByLabel('Name').fill('Vault');
+    await rename.getByRole('button', { name: 'Save' }).click();
+    await expect(rename.getByRole('alert')).toHaveText('Wallet names are not available yet.');
+    await shot(page, 'passkey-wallets-rename-disabled.png');
+  });
+
+  test('shows a name wallet-api refuses', async ({ page }) => {
+    const rename = await openRename(page, (route) =>
+      fulfillJson(route, { statusCode: 400, code: 'WalletNameInvalid', message: 'WalletNameInvalid' }, 400),
+    );
+    await rename.getByLabel('Name').fill('Vault');
+    await rename.getByRole('button', { name: 'Save' }).click();
+    await expect(rename.getByRole('alert')).toHaveText('Enter a name of 1 to 64 characters.');
+    await shot(page, 'passkey-wallets-rename-invalid.png');
+  });
+
+  test('shows a key as the new name, refused on the device', async ({ page }) => {
+    const rename = await openRename(page, (route) => route.abort());
+    await rename.getByLabel('Name').fill('cVt4o7BGAig1UXywgGSmARhxMdzP5qvQsxKkSsc1XEkw3tDTQFpy');
+    await rename.getByRole('button', { name: 'Save' }).click();
+    await expect(rename.getByRole('alert')).toHaveText(
+      'The name looks like a key or recovery words. It was not saved. Choose another name.',
+    );
+    await shot(page, 'passkey-wallets-rename-secret.png');
+  });
+
+  test('shows a new wallet whose name wallet-api did not store', async ({ page }) => {
+    const ADDED_ID = '6c2d9f14-8a3b-4e7c-b5d0-3f1a2e9c8b47';
+    const added = walletEntry(ADDED_ID, 'address', { watchOnly: true, readOnlyReason: 'WatchOnly' });
+    let created = false;
+    const dialog = await openWallets(page, (route) =>
+      fulfillJson(route, created ? { items: [...WALLETS.items, added] } : WALLETS),
+    );
+    await page.route('**/v1/wallet/wallets/addresses', (route) => {
+      created = true;
+      return fulfillJson(route, added);
+    });
+    await page.route('**/v1/wallet/wallets/*/name', (route) =>
+      fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'Disabled' }, 403),
+    );
+    await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Add wallet' }).click();
+    const add = page.getByRole('dialog', { name: 'Add wallet' });
+    // Add wallet opens on the scanner; the kinds are behind Choose type, as in the cases above.
+    await add.getByRole('button', { name: 'Choose type' }).click();
+    await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
+    await add.getByLabel('Name').fill('Shop till');
+    await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
+    await add.getByRole('button', { name: 'Add wallet' }).click();
+    const list = page.getByRole('dialog', { name: 'Wallets' });
+    await expect(list.getByRole('alert')).toHaveText('Wallet names are not available yet.');
+    await expect(list.getByRole('list', { name: 'Wallets' }).getByRole('button')).toHaveCount(4);
+    await shot(page, 'passkey-wallets-name-not-saved.png');
   });
 
   test('shows the Add wallet screen, the field typed by hand and a text that cannot be added', async ({ page }) => {

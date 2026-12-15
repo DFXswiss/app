@@ -13,6 +13,7 @@ import {
   type PasskeyBitcoinHistoryRow,
 } from './passkey-bitcoin';
 import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
+import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import { CANCEL_PAYMENT, offersCancel, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
@@ -184,17 +185,30 @@ export default function PasskeyTxDetail({
   const keys = open?.keys;
   const onUnknownRef = useRef(onUnknown);
   onUnknownRef.current = onUnknown;
+  // A live event of wallet-api (passkey-live.ts) reads the transaction again in the background: confirmation, a
+  // replacement or the state of the payment change on the open page, and a failed read keeps what it shows.
+  const live = useLiveVersion();
+  const liveSeen = useRef(live);
+  // The id of the last run: a background read keeps only a page shown for the same id.
+  const viewId = useRef<string>();
 
   useEffect(() => {
     const session = getOpenPasskey();
     if (!session) return;
+    const liveRun = liveSeen.current !== live;
+    liveSeen.current = live;
     // A new token, key ring or id re-runs this effect, which cancels the answer of the old one.
     let cancelled = false;
-    const quiet = background.current;
+    // The poll while the transaction waits for a block and a live event read in the background.
+    const sameId = viewId.current === id;
+    viewId.current = id;
+    const quiet = (background.current || liveRun) && sameId;
     background.current = false;
-    // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer.
+    // A reload of the shown transaction (after the review of Cancel payment closed) keeps the page until the answer, and
+    // so does a background read of any shown page of this id (also «not found» or a failed load): no loading state.
     setView((current) =>
-      current.status === 'found' && (current.row.txid === id || current.row.historyId === id)
+      (current.status === 'found' && (current.row.txid === id || current.row.historyId === id)) ||
+      (quiet && current.status !== 'loading')
         ? current
         : { status: 'loading' },
     );
@@ -234,8 +248,13 @@ export default function PasskeyTxDetail({
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
       .catch(() => {
-        // A failed read in the background keeps the page; the next one tries again.
-        if (!cancelled && !quiet) setView({ status: 'error' });
+        // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
+        // transaction reports the failure.
+        if (!cancelled) {
+          setView((current) =>
+            quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
+          );
+        }
       })
       .finally(() => {
         if (!cancelled) setLoaded(attempt);
@@ -243,7 +262,7 @@ export default function PasskeyTxDetail({
     return () => {
       cancelled = true;
     };
-  }, [token, keys, id, attempt, refresh]);
+  }, [token, keys, id, attempt, refresh, live]);
 
   function refreshView(): void {
     background.current = true;
