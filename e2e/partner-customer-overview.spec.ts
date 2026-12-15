@@ -154,11 +154,6 @@ async function installSyntheticApi(
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET') seenGets.push(path);
 
-    if (request.method() === 'GET' && path === '/v1/partner/onboardingFee/amounts') {
-      await fulfillJson(route, { amounts: [400, 800, 1200] });
-      return;
-    }
-
     if (request.method() === 'GET' && path === '/v1/partner/customers') {
       await fulfillJson(route, customers.body, customers.status);
       return;
@@ -235,11 +230,19 @@ async function installSyntheticApi(
   return { unexpectedRequests, seenGets };
 }
 
-// The suggested amounts load with their own request; the screenshot waits for them as the last part of the page.
+// The assign form is the top of the screen; the screenshot waits for its amount input. StyledInput neither ties its
+// label to the input (no htmlFor) nor puts its `name` on the DOM input, so getByLabel finds nothing: the field is
+// found from its label (the nearest ancestor that holds an input), as in partner-onboarding-fee.spec.ts.
 async function gotoScreen(page: Page): Promise<void> {
   await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
   await page.waitForLoadState('networkidle');
-  await expect(page.getByRole('group', { name: 'Suggested amounts' })).toBeVisible({ timeout: 20000 });
+  const amountInput = page
+    .getByText('Onboarding fee (CHF)', { exact: true })
+    .first()
+    .locator('xpath=ancestor::*[.//input][1]')
+    .locator('input')
+    .first();
+  await expect(amountInput).toBeVisible({ timeout: 20000 });
 }
 
 function customerItem(page: Page, address: string) {

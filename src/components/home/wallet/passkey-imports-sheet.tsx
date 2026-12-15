@@ -240,8 +240,6 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+*]:border-t focus-visible:outline focus-visible:outline-2';
   const primary =
     'min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
-  const secondary =
-    'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
   const small = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
 
   let content: JSX.Element;
@@ -370,9 +368,6 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
         </p>
       )}
       {content}
-      <button className={`${secondary} mt-5`} disabled={blocked} onClick={close}>
-        {t('Close')}
-      </button>
     </PasskeySheet>
   );
 }

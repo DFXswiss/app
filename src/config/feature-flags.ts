@@ -49,6 +49,10 @@ export const FEATURE_FLAG_NAMES = [
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
+  'walletPullToRefresh', // passkey wallet home of the installed app: a reload button and pull down to reload; off means neither
+  'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
+  'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
+  'walletSettingsGroups', // passkey wallet settings: Security, Export and Help collapsed like Advanced, and a Support row; off means open groups, no row
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

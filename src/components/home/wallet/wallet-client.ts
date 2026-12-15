@@ -137,9 +137,9 @@ export function walletDataRoutes() {
 // wallet-api switch `sessionReloadSecret`), which passkey-reload.ts holds in memory only, and until when a password
 // account stays unlocked on this device ("Keep the wallet unlocked"), read from the device store without a request.
 //
-// The activity signal (`POST wallet/session/activity`, SEC-260, wallet-api README "What counts as use"): sent only after
-// activity of the user (passkey-reload.ts), it is the only request besides the sign-in that keeps the session's reload
-// secret within wallet-api's idle limit. The pinned @dfx.swiss/core has no WalletApi method for it, so it goes through
+// The activity signal (`POST wallet/session/activity`, SEC-260, wallet-api README "What counts as use"): sent when a
+// sign-in opens the wallet and after activity of the user (passkey-reload.ts), it is the only request besides the sign-in
+// that keeps the session's reload secret and password seed within wallet-api's idle limit. The pinned @dfx.swiss/core has no WalletApi method for it, so it goes through
 // the same DfxHttpClient on the same versioned URL, with the session token and below `wallet/`, like walletDataRoutes.
 export function reloadDevice(): {
   store: KeyValueStore;

@@ -91,7 +91,7 @@ import {
   subscribeWalletLockReason,
   type WalletLockReason,
 } from './passkey-lock';
-import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
+import { WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
@@ -244,7 +244,6 @@ export default function ConnectPasskey(
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
-  const onWalletPage = isWalletArea(location.pathname);
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -892,12 +891,13 @@ export default function ConnectPasskey(
     onCancel();
   }
 
-  // On a wallet page Close starts the wallet over (it never leaves the wallet), so it is offered only while a
-  // ceremony runs and can be given up. A screen without one (the platform check, a browser or host the wallet
-  // cannot use) would only show itself again, so it has no Close there. Elsewhere (/login) Close leaves the form.
+  // A running ceremony is given up with Cancel, an action of its own: on a wallet page it starts the wallet over (it
+  // never leaves the wallet). A screen without one has no button for leaving it (CONTRIBUTING.md, "Navigation: the
+  // way back"): on /login the way back of the header leaves the form, and on a wallet page the sign-in is the start of
+  // the wallet, so the platform check or a browser or host the wallet cannot use would only show itself again.
   function closeButton(ceremony: boolean): JSX.Element | null {
-    if (onWalletPage && !ceremony) return null;
-    return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Close')} onClick={cancel} />;
+    if (!ceremony) return null;
+    return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
   function preparing(ceremony = true): JSX.Element {
@@ -1069,8 +1069,7 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; Close (outside the wallet pages, as for every screen without a running ceremony)
-  // leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
+  // ceremony that was asked for; the way back of the header (outside the wallet pages) leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
   // view as well: Use here then signs in with the passkey, so each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (

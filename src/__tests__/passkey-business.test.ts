@@ -203,6 +203,22 @@ describe('businessRow', () => {
     expect(businessRow(entry({ kind }), t, 'en-US')).toMatchObject({ type, title });
   });
 
+  it.each([
+    ['send', true],
+    ['receive', true],
+    ['self', true],
+    ['buy', false],
+    ['sell', false],
+    ['swap', false],
+    ['deposit', false],
+    ['payout', false],
+    ['referral', false],
+  ] as const)('marks a %s as a transaction on the blockchain: %s', (kind, onchain) => {
+    const row = businessRow(entry({ kind }), t, 'en-US');
+    expect(row.onchain === true).toBe(onchain);
+    if (!onchain) expect(row).not.toHaveProperty('onchain');
+  });
+
   it('shows a bank payout of the fiat balance by its fiat leg', () => {
     const row = businessRow(
       entry({

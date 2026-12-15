@@ -11,6 +11,7 @@ import {
   fulfillJson,
   installLoginRoutes,
   openDesk,
+  openSettingsGroup,
   registerThroughGuidance,
   type DeskHistoryRow,
   type DeskRouteOptions,
@@ -312,7 +313,8 @@ test.describe('Passkey wallet home states', () => {
     await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
 
     await expandAsset(page, 'Bitcoin');
-    await expect(row.getByTestId('passkey-asset-address')).toContainText('Bitcoin Regtest');
+    // The icon of the asset stands in for the network label over the address and carries it as its name.
+    await expect(row.getByTestId('passkey-asset-address').getByRole('img', { name: 'Bitcoin Regtest' })).toBeVisible();
     // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
     await expect(row.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
   });
@@ -580,6 +582,7 @@ test.describe('DFX Ultra states', () => {
   async function openUltra(page: Page): Promise<Locator> {
     await openLoadedWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
     const ultra = region(page, 'DFX Ultra');
     await expect(ultra.getByRole('button', { name: 'Choose your setup' })).toBeVisible();
@@ -617,6 +620,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await overrideAccount(page, failAccount);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     // wallet-api's sentence, never its code.
     const alert = page.getByRole('dialog', { name: 'Settings' }).getByRole('alert');
@@ -630,6 +634,7 @@ test.describe('Passkey sheet states', () => {
     await openLoadedWallet(page);
     await page.route('**/v1/wallet/**/credentials', () => undefined);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByRole('button', { name: 'Reload data' })).toBeDisabled();
     await shot(page, 'passkey-settings-busy.png');
@@ -637,6 +642,7 @@ test.describe('Passkey sheet states', () => {
 
   async function confirmWords(page: Page): Promise<void> {
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const boxes = page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
@@ -1162,6 +1168,7 @@ test.describe('Passkey business history', () => {
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await expect(settings.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+    await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     await expect(settings.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
     await expect(settings.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
@@ -1173,6 +1180,7 @@ test.describe('Passkey business history', () => {
     business.mode.getCoinTrackingExport = 'fail';
     await page.getByRole('button', { name: 'Settings' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
+    await openSettingsGroup(page, 'Export');
     await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
     await expect(settings.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-export-error.png');
@@ -1355,6 +1363,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // Back home, the row opens the same page again.
@@ -1560,6 +1569,7 @@ test.describe('Hardware wallets', () => {
     await openLoadedWallet(page);
     await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByRole('region', { name: 'Your hardware wallet accounts' })).toBeVisible();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
@@ -1583,6 +1593,7 @@ test.describe('Hardware wallets', () => {
     await openLoadedWallet(page);
     await page.route(HARDWARE_WALLETS_ROUTE, (route) => fulfillJson(route, HARDWARE_WALLETS));
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(page.getByText('Bitcoin account f23a9c01', { exact: true })).toBeVisible();
 
@@ -1618,6 +1629,7 @@ test.describe('Hardware wallets', () => {
       fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Failed' }, 500),
     );
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Hardware wallets/ }).click();
     await expect(
       page.getByText('Your hardware wallet accounts could not be loaded. Try again later.', { exact: true }),
