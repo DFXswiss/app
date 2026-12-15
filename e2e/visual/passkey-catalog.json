@@ -6,7 +6,8 @@
     "passkey-wallet-states.spec.ts",
     "passkey-offline.spec.ts",
     "wallet-entry.spec.ts",
-    "passkey-imports.spec.ts"
+    "passkey-imports.spec.ts",
+    "passkey-email.spec.ts"
   ],
   "routes": {
     "/wallet": "desk-home",
@@ -2539,6 +2540,84 @@
       "source": "src/components/home/wallet/passkey-revoke-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-revoke-unknown",
       "description": "Block passkey when the imports could not be checked"
+    },
+    {
+      "id": "email-login",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login",
+      "description": "The login step of an e-mail account: address and password, no passkey"
+    },
+    {
+      "id": "email-login-invalid",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-invalid",
+      "description": "The login step refuses an address of the wrong shape and an empty password"
+    },
+    {
+      "id": "email-login-failed",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-failed",
+      "description": "wallet-api refused the address or the password (401 EmailLoginFailed)"
+    },
+    {
+      "id": "email-login-rate-limited",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-rate-limited",
+      "description": "Too many attempts, with the retry time wallet-api names (429 EmailLoginRateLimited)"
+    },
+    {
+      "id": "email-login-feature-off",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-login-feature-off",
+      "description": "wallet-api has the e-mail login switched off (403 WalletFeatureDisabled)"
+    },
+    {
+      "id": "email-signed-out",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-signed-out",
+      "description": "After Sign out of an e-mail account: the login step with its address and the reason"
+    },
+    {
+      "id": "email-create",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create",
+      "description": "The create step: address, password, repeat and wallet name"
+    },
+    {
+      "id": "email-create-invalid",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-invalid",
+      "description": "The create step refuses a short password and an address of the wrong shape"
+    },
+    {
+      "id": "email-create-taken",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-taken",
+      "description": "The address has a wallet already (409 EmailTaken)"
+    },
+    {
+      "id": "email-create-busy",
+      "source": "src/components/home/wallet/passkey-email.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-create-busy",
+      "description": "The create step while the device secures the wallet (Argon2id)"
+    },
+    {
+      "id": "email-settings",
+      "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-settings",
+      "description": "Settings of an e-mail account: Change password and Sign out, no passkey entry"
+    },
+    {
+      "id": "email-password-change",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-password-change",
+      "description": "The password change of an e-mail account, confirmed by the current password"
+    },
+    {
+      "id": "email-reload-unlock",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-reload-unlock",
+      "description": "A reload of an e-mail account without the device unlock: enter the password"
     }
   ]
 }
