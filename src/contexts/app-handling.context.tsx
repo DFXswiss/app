@@ -16,10 +16,11 @@ import {
   readInviteKey,
   removeInviteKey,
   removeStoredInvite,
+  removeStoredInviteParam,
   storeInviteKey,
 } from '../util/pending-invite';
 import { isKnownReturnTarget } from '../util/return-target';
-import { storageRemove } from '../util/safe-storage';
+import { storageGet, storageRemove } from '../util/safe-storage';
 import { isSafeRedirectUri, relativeUrl, url } from '../util/utils';
 import { useBalanceContext } from './balance.context';
 
@@ -28,6 +29,8 @@ const HAND_OFF_BUSY_MS = 3000;
 // An older version kept the address and signature of a launch in this tab's session store to sign in again with them
 // (SEC-084); nothing reads it any more.
 const LEGACY_LAUNCH_CREDENTIALS_KEY = 'dfx.srv.launchCredentials';
+// The SDK keeps the session it sends as the Bearer token under this key.
+const SESSION_TOKEN_KEY = 'dfx.authenticationToken';
 
 // --- INTERFACES --- //
 // CAUTION: params need to be added to index-widget.tsx
@@ -229,9 +232,21 @@ interface AppHandlingContextInterface {
   /**
    * The key a sign-in sends as `inviteKey`: waits for a registration of this visit's invite that still runs, so a
    * sign-in that starts before the DFX API answered carries the key too; after a failed one, the key kept before.
+   * `replacesSession`: the sign-in replaces a session in one flow; it sends only the key of this page load's own
+   * invitation (SEC-275).
    */
-  inviteKeyForSignIn: () => Promise<string | undefined>;
+  inviteKeyForSignIn: (replacesSession?: boolean) => Promise<string | undefined>;
+  /**
+   * What a sign-in sends next to its credentials (`wallet`, with `invite` in its place, `refcode` and
+   * `recommendationCode`), read when it is sent, so a sign-in that started before a logout sends no invite the logout
+   * ended. `replacesSession`: the sign-in replaces a live session (the connect flow logs out and signs in at once, a mail
+   * sign-in or the passkey wallet over another account's session); it sends only what this page load's own link or
+   * widget brought, never what an earlier visit or another identity stored (SEC-275).
+   */
+  signInParams: (replacesSession?: boolean) => SignInParams;
 }
+
+export type SignInParams = Pick<AppParams, 'wallet' | 'invite' | 'refcode' | 'recommendationCode'>;
 
 interface AppHandlingContextProps extends PropsWithChildren {
   isWidget: boolean;
@@ -263,6 +278,16 @@ export function removeNonStorageParams(params: AppParams): AppParams {
   return copy;
 }
 
+// What a sign-in sends next to its credentials (SEC-275).
+function signInParamsOf(params: AppParams): SignInParams {
+  return {
+    wallet: params.wallet,
+    invite: params.invite,
+    refcode: params.refcode,
+    recommendationCode: params.recommendationCode,
+  };
+}
+
 // The parameters without the values an earlier visit stored that this visit has not changed since (SEC-075).
 function withoutRestoredParams(params: AppParams, restored: AppParams): AppParams {
   return Object.fromEntries(
@@ -286,6 +311,10 @@ function removeBankAccount(params: AppParams): AppParams {
 function withoutDeviceInvite(params: AppParams): AppParams {
   if (!isPendingInviteOn() || !('invite' in params)) return params;
 
+  return withoutInvite(params);
+}
+
+function withoutInvite(params: AppParams): AppParams {
   const copy = { ...params };
 
   delete copy.invite;
@@ -308,7 +337,13 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const { isUsedByIframe, sendMessage } = useIframe();
   const { readBalances } = useBalanceContext();
   const { isInitialized: isSessionInitialized, isLoggedIn, availableBlockchains } = useSessionContext();
-  const { isInitialized: isAuthInitialized, session } = useAuthContext();
+  const {
+    isInitialized: isAuthInitialized,
+    isLoggedIn: isAuthLoggedIn,
+    session,
+    getAuthToken,
+    setAuthToken,
+  } = useAuthContext();
   const { createPendingInvite, getPendingInviteStatus } = usePendingInviteApi();
   const sessionAccount = useRef<{ account?: number } | undefined>(undefined);
   const restoredParams = useRef<AppParams | undefined>(undefined);
@@ -323,6 +358,12 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // the current key at once, for a sign-in that runs before the next render, and the running registration of the invite
   const inviteKeyRef = useRef(pendingInvite.key);
   const registration = useRef<Promise<void> | undefined>(undefined);
+  // the DFX session the invitation was kept for (SEC-275), and how often an invitation ended, so that a registration
+  // still running when its invitation ends keeps no key
+  const inviteSession = useRef<{ identity?: string } | undefined>(undefined);
+  const invitationsEnded = useRef(0);
+  // what an earlier visit left on the device: the key of its pending invite (SEC-275)
+  const earlierInviteKey = useRef(pendingInvite.key);
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [hasSession, setHasSession] = useState(false);
@@ -342,13 +383,28 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const search = (window as Window).location.search;
   const query = new URLSearchParams(search);
   // the same test as loadQueryParams: only parameters it would store count as the address's own
-  const [urlHasStorableParams] = useState(() =>
-    paramsIsNotEmpty(
-      removeBankAccount(
-        removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
-      ),
+  const [urlStoreParams] = useState(() =>
+    removeBankAccount(
+      removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
     ),
   );
+  const urlHasStorableParams = paramsIsNotEmpty(urlStoreParams);
+  // what an earlier visit left in the store, read before this page load stores anything (SEC-275); a widget does not
+  // read the host page's store (SEC-076)
+  const [earlierStoredParams] = useState(() => (props.params ? undefined : storeQueryParams.get()));
+  // SEC-275: what this page load's own address or widget attributes brought for a sign-in: the wallet, ref code and
+  // recommendation code, the invitation as long as no sign-in carried it and no other identity took over, and the key
+  // the DFX API returned for it. A sign-in that replaces a session sends only these: what an earlier visit or another
+  // identity stored never reaches the next account.
+  const [linkSignInParams] = useState(() => signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params))));
+  const urlInvite = linkSignInParams.invite;
+  const linkInvite = useRef(urlInvite);
+  const linkInviteKey = useRef<string | undefined>(undefined);
+  // what a sign-in sends, read when it is sent: a sign-in that started before a logout sends no invite it ended
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const inviteRef = useRef(params.invite);
+  inviteRef.current = params.invite;
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -367,20 +423,37 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     const account = session?.account;
     const accountChanged = sessionAccount.current && sessionAccount.current.account !== account;
     if (accountChanged && !urlHasStorableParams) {
-      // An invitation is the link the visitor came with, not the earlier account's: it outlives the change of the
-      // account as it outlives a logout (clearCustomerSessionState). A widget leaves the host page's storage alone.
-      if (!props.params) {
-        const stored = storeQueryParams.get();
-        const invite = stored ? withoutDeviceInvite(withoutSwitchedOffParams(stored)).invite : undefined;
-        storeQueryParams.remove();
-        if (invite !== undefined) storeQueryParams.set({ invite });
-      }
+      // A widget leaves the host page's storage alone. The invitation ends with the change as well (below).
+      if (!props.params) storeQueryParams.remove();
       const restored = restoredParams.current;
       restoredParams.current = undefined;
-      if (restored) setParams((p) => withoutRestoredParams(p, { ...restored, invite: undefined }));
+      if (restored) setParams((p) => withoutRestoredParams(p, restored));
     }
     sessionAccount.current = { account };
   }, [isAuthInitialized, session?.account]);
+
+  // SEC-275: an invitation belongs to the browser before the sign-in that carries it, never to an account. Every change
+  // of the DFX session after the start - the sign-in that carried it (it is used once), a switch to another account or
+  // address, a logout - ends it, also one this page load's address brought. Only a sign-in that replaces a live session
+  // (the connect flow's logout and sign-in) still sends what this page load's own link brought (signInParams); what an
+  // earlier visit or another identity stored never reaches another account.
+  // A session that has already expired at the start is no session the invitation was kept for: the SDK keeps it set
+  // with isLoggedIn false and ends it with no change the app sees. What an earlier visit stored for a sign-in ends at
+  // once, and what this page load's own address brought waits for the first sign-in that opens a session.
+  useEffect(() => {
+    if (!isAuthInitialized) return;
+
+    if (!inviteSession.current && session && !isAuthLoggedIn) {
+      endEarlierInvitation();
+      inviteSession.current = { identity: undefined };
+      return;
+    }
+
+    const identity = session && JSON.stringify([session.account, session.address]);
+    // a session that ends without another one is a logout (see clearCustomerSessionState)
+    if (inviteSession.current && inviteSession.current.identity !== identity) endInvitation(identity !== undefined);
+    inviteSession.current = { identity };
+  }, [isAuthInitialized, session?.account, session?.address]);
 
   // runs once on mount, when redirectUri is still unset, and before init reads the stored parameters; a widget
   // does not take the redirect URI an earlier widget left in the host page's session store (see loadQueryParams)
@@ -432,19 +505,75 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function clearCustomerSessionState() {
-    // An invitation is the link the visitor came with, not session state: a logout keeps it for the next sign-in.
-    // A widget or library instance takes no invite from the host page's storage: it keeps only its own attribute.
-    const stored = props.params ? undefined : storeQueryParams.get();
-    const invite = stored ? withoutDeviceInvite(withoutSwitchedOffParams(stored)).invite : undefined;
+    // A logout ends the invitation (SEC-275), also one whose session never changed in the SDK (an expired one).
+    endInvitation(false);
     storeQueryParams.remove();
-    if (invite !== undefined) storeQueryParams.set({ invite });
     storeRedirectUri.remove();
     // The widget's attributes are the host page's configuration, not customer session state: keep
-    // them (minus the one-shot credentials) so a forced logout returns to the configured flow.
-    const widgetParams =
-      props.params && withoutSwitchedOffParams(removeNonStorageParams(extractWidgetParams(props.params)));
-    setParams({ ...(invite !== undefined && { invite }), ...widgetParams });
+    // them (minus the one-shot credentials and the invitation, which ended) so a forced logout returns to the
+    // configured flow.
+    const widgetParams = props.params && withoutInvite(removeNonStorageParams(extractWidgetParams(props.params)));
+    setParams({ ...widgetParams });
     setRedirectUri(undefined);
+  }
+
+  // SEC-275: the invitation ends - the stored `invite`, the key of the pending invite and the invite of this visit in
+  // memory. A widget leaves the host page's storage alone (SEC-076): its key and invite live in memory only. A logout
+  // (`final` false) keeps only this page load's own invitation for a sign-in that replaces the session in one flow
+  // (`signInParams`): the connect flow logs out and signs in the next account at once. A sign-in or a switch to
+  // another identity ends that as well.
+  function endInvitation(final: boolean) {
+    invitationsEnded.current++;
+    if (final) {
+      linkInvite.current = undefined;
+      linkInviteKey.current = undefined;
+    }
+    if (!props.params) {
+      removeStoredInviteParam();
+      removeInviteKey();
+    }
+    inviteRef.current = undefined;
+    inviteKeyRef.current = undefined;
+    setPendingInvite({ pending: false });
+    setParams((p) => ('invite' in p ? withoutInvite(p) : p));
+  }
+
+  // SEC-275: the first session seen had already expired, so it is not the one the invitation was kept for. What an
+  // earlier visit stored ends: the key of its pending invite and its stored `invite`, and, with the dead token removed
+  // through the SDK, its other stored parameters - `wallet`, `refcode` and `recommendationCode` among them, which a
+  // sign-in sends - also where this page load's address keeps the account change (above) from dropping them, as a
+  // trade reset that merges the stored parameters does. What this page load's address brought stays for the next
+  // sign-in, and a reload of this visit then sees no session and keeps what this visit stored. A widget brings only its
+  // own mount's parameters and leaves the host page's storage and session alone (SEC-076).
+  function endEarlierInvitation() {
+    if (props.params) return;
+
+    if (earlierInviteKey.current) forgetInviteKey(earlierInviteKey.current);
+    // only the token this page read: a session another tab signed in meanwhile stays
+    const token = getAuthToken();
+    if (token && storageGet('localStorage', SESSION_TOKEN_KEY) === token) {
+      setAuthToken(undefined);
+      endEarlierStoredParams();
+    }
+    if (urlInvite !== undefined) return;
+
+    removeStoredInviteParam();
+    inviteRef.current = undefined;
+    setParams((p) => ('invite' in p ? withoutInvite(p) : p));
+  }
+
+  // The parameters an earlier visit stored under the expired session, minus those this page load's address brought
+  // with the same value, leave the store and the current parameters, whether init has loaded them already or not.
+  function endEarlierStoredParams() {
+    if (!earlierStoredParams) return;
+
+    const earlier = Object.fromEntries(
+      Object.entries(earlierStoredParams).filter(([key, value]) => urlStoreParams[key as keyof AppParams] !== value),
+    ) as AppParams;
+    const rest = withoutRestoredParams({ ...storeQueryParams.get() }, earlier);
+    if (Object.keys(rest).length) storeQueryParams.set(rest);
+    else storeQueryParams.remove();
+    setParams((p) => withoutRestoredParams(p, earlier));
   }
 
   function setParameters(params: Partial<AppParams>) {
@@ -525,10 +654,15 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   function registerInvite(invite: string) {
     if (registeredInvite.current === invite) return;
     registeredInvite.current = invite;
+    const ended = invitationsEnded.current;
 
     registration.current = createPendingInvite(invite)
       .then(({ key }) => {
         if (!isInviteKey(key)) return;
+        // this page load's own invitation keeps its key for a sign-in that replaces the session, also after a logout
+        if (linkInvite.current === invite) linkInviteKey.current = key;
+        // an invitation that ended while the DFX API answered keeps no key (SEC-275)
+        if (invitationsEnded.current !== ended) return;
         if (!props.params) storeInviteKey(key);
         inviteKeyRef.current = key;
         setPendingInvite({ key, pending: true });
@@ -537,10 +671,19 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   // The key a sign-in sends: it waits for a registration of this visit's invite that is still running; a failed one
-  // lets the sign-in go on with the key kept before, if any.
-  async function inviteKeyForSignIn(): Promise<string | undefined> {
+  // lets the sign-in go on with the key kept before, if any. A sign-in that replaces a session sends only the key of
+  // this page load's own invitation (SEC-275).
+  async function inviteKeyForSignIn(replacesSession?: boolean): Promise<string | undefined> {
     await registration.current;
-    return inviteKeyRef.current;
+    return replacesSession ? linkInviteKey.current : inviteKeyRef.current;
+  }
+
+  // What a sign-in sends, read when it is sent. A sign-in that replaces a live session sends only what this page load's
+  // own link or widget brought, never what an earlier visit or another identity stored (SEC-275).
+  function signInParams(replacesSession?: boolean): SignInParams {
+    return replacesSession
+      ? { ...linkSignInParams, invite: linkInvite.current }
+      : { ...signInParamsOf(paramsRef.current), invite: inviteRef.current };
   }
 
   // A key kept from an earlier visit counts only while the DFX API reports its invite as pending; a redeemed, expired
@@ -820,6 +963,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       invitePending: pendingInvite.pending,
       inviteRedeemed,
       inviteKeyForSignIn,
+      signInParams,
     }),
     [
       props.isWidget,

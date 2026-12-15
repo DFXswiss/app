@@ -318,7 +318,9 @@ export async function followWalletReload(): Promise<boolean> {
 /**
  * Reloads the page as a visitor does and waits until `reopened` holds, following the reload of the open wallet
  * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the login form
- * shows and «Log in» signs in with the passkey once.
+ * shows and «Log in» signs in with the passkey once. A kept wallet also needs activity of the user within the idle limit
+ * of a reload (SEC-260, 15 minutes, passkey-reload.ts); the cases reload a few minutes after their sign-in and clicks,
+ * well within it.
  */
 export async function reloadOpenWallet(page: Page, reopened: () => Promise<void>): Promise<void> {
   const kept = await followWalletReload();
