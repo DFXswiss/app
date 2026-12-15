@@ -18,9 +18,8 @@
  * chainReceipts it needs and never skips (followBusinessHistory of fixtures/business-history.ts). While all are on it
  * runs the function; otherwise it proves the function unreachable and ends there. The harness builds only test.json, so
  * the off branch of walletBusinessHistory does not run, and while a wallet-api feature is off the cases prove only its
- * 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows the app
- * switch walletOpaqueTxIds and wallet-api's opaqueHistoryIds (openEntry); the off branch of walletOpaqueTxIds does not
- * run either, for the same reason (DFXswiss/app#2107). The DFX API's switch walletHistoryGrant is not followed: the link
+ * 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows wallet-api's
+ * opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link
  * case needs it on to get the grant, because the harness can neither read nor vary its position
  * (fixtures/business-history.ts, DFXswiss/app#2107).
  *

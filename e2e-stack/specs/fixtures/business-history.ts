@@ -22,11 +22,10 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
  * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
  * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh). The switches they depend on: the
- * app switches `walletBusinessHistory`, `walletOpaqueTxIds` and `walletReload` (src/config/features/test.json, the set of
- * the harness builds), the wallet-api features `dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds` and
+ * app switches `walletBusinessHistory` and `walletReload` (src/config/features/test.json, the set of the harness builds), the wallet-api features `dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds` and
  * `sessionReloadSecret` (src/config/environments/<env>.ts of DFXswiss/wallet-api) and the DFX API's switch
  * `walletHistoryGrant` of the history-grant routes (src/config/environments/<env>.ts of DFXswiss/backend).
- * followBusinessHistory, followOpaqueTxLinks and followWalletReload read the app switches from the set and the wallet-api
+ * followBusinessHistory, followOpaqueHistoryIds and followWalletReload read the app switches from the set and the wallet-api
  * features from GET /v1/wallet/config, and each case follows what it finds.
  *
  * `walletHistoryGrant` is the exception: the cases that make the link (expectLinked, and the refusal case, which
@@ -218,22 +217,24 @@ export function btc(sats: number): string {
 }
 
 /**
- * Follows the opaque transaction links, which decide the form of a history entry's id in the address bar: the app
- * switch `walletOpaqueTxIds` of the harness builds (fixtures/feature-switches.ts) and wallet-api's feature
- * `opaqueHistoryIds`, from `features` of GET /v1/wallet/config of wallet-api in ENV (a wallet-api that names no such
- * feature runs without it), as CONTRIBUTING.md ("Feature configuration", walletOpaqueTxIds) and passkey-tx-links.spec.ts
- * describe. Both positions are recorded on the case (`walletOpaqueTxIds=on|off`, `wallet-api:opaqueHistoryIds=on|off`).
- * Returns true only while both are on.
+ * Follows wallet-api's feature `opaqueHistoryIds`, which decides the form of a merged history entry's id: the position
+ * wallet-api of ENV runs with, from `features` of its GET /v1/wallet/config (a wallet-api that names no such feature runs
+ * without it), recorded on the case as `wallet-api:opaqueHistoryIds=on|off`. A row of the merged history always opens
+ * /wallet/tx/<entry id> with the id wallet-api answers (businessRow and openHistoryRow of the app); the app switch
+ * `walletOpaqueTxIds` shapes only the Bitcoin history and wallet-api's payment rows, so it does not decide this form.
  */
-export async function followOpaqueTxLinks(): Promise<boolean> {
-  const appOn = testSwitch('walletOpaqueTxIds');
-  recordPosition('walletOpaqueTxIds', appOn);
+export async function followOpaqueHistoryIds(): Promise<boolean> {
   const config = await walletApiGet('/v1/wallet/config', ENV);
   expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
   const value = (config.body as { features?: Record<string, unknown> }).features?.opaqueHistoryIds ?? false;
   if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} answers opaqueHistoryIds with no boolean`);
   recordPosition('wallet-api:opaqueHistoryIds', value);
-  return appOn && value;
+  return value;
+}
+
+/** The id of a chain transaction's entry while `opaqueHistoryIds` is off: c-<network>-<txid>, carrying the txid. */
+export function chainEntryId(txid: string): RegExp {
+  return new RegExp(`^c-[A-Za-z0-9]+-${txid}$`);
 }
 
 /**
@@ -279,14 +280,14 @@ function isEntryRead(method: string, pathname: string): boolean {
 }
 
 /**
- * Opens the history entry `row` and waits for its page titled `title`, under the id of its link (followOpaqueTxLinks):
- * wallet-api's opaque id (h- and 22 base64url characters) only while the app's `walletOpaqueTxIds` and wallet-api's
- * `opaqueHistoryIds` are both on; otherwise the form from before the opaque links, for a chain transaction its txid
- * (CONTRIBUTING.md, "Feature configuration", walletOpaqueTxIds). The page reads exactly that entry from wallet-api. With
- * `txid`, also waits for that chain transaction under «Chain transactions». Returns the entry's id.
+ * Opens the history entry `row` and waits for its page titled `title`, under the entry id wallet-api answers
+ * (followOpaqueHistoryIds): its opaque id (h- and 22 base64url characters) exactly while `opaqueHistoryIds` is on;
+ * otherwise its other id, for a chain transaction c-<network>-<txid> (chainEntryId), never the bare txid. The page reads
+ * exactly that entry from wallet-api. With `txid`, also waits for that chain transaction under «Chain transactions».
+ * Returns the entry's id.
  */
 export async function openEntry(page: Page, row: Locator, title: string, txid?: string): Promise<string> {
-  const opaque = await followOpaqueTxLinks();
+  const opaque = await followOpaqueHistoryIds();
   const read = page.waitForResponse(
     (response) => isEntryRead(response.request().method(), new URL(response.url()).pathname),
     { timeout: 30_000 },
@@ -304,7 +305,7 @@ export async function openEntry(page: Page, row: Locator, title: string, txid?: 
     if (txid) expect(page.url()).not.toContain(txid);
   } else {
     expect(id).not.toMatch(HISTORY_ID);
-    if (txid) expect(id, 'a chain transaction opens under its txid without opaque links').toBe(txid);
+    if (txid) expect(id, 'the entry id of a chain transaction without opaque history ids').toMatch(chainEntryId(txid));
   }
   if (txid) {
     await expect(

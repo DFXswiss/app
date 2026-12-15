@@ -337,7 +337,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (!(await followBusinessHistory(page, HISTORY))) return;
     const { device } = await newDevWallet(page, 'E2E business first account');
     const { txid, row } = await receivePayment(page, 40_000);
-    // The entry's id in the form of its link: walletOpaqueTxIds and opaqueHistoryIds (openEntry follows and checks it).
+    // The entry's id in the form opaqueHistoryIds gives it (openEntry follows and checks it).
     const foreignId = await openEntry(page, row, 'Received', txid);
     const foreignPath = `/v1/wallet/history/${encodeURIComponent(foreignId)}`;
     await page.getByRole('button', { name: 'Back', exact: true }).click();
