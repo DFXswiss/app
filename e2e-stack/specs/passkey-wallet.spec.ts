@@ -310,7 +310,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Its transaction page while it is unconfirmed: not yet in a block.
     await received.click();
-    await expect(page).toHaveURL(/\/wallet\/tx\/[^/]+$/);
+    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}$`));
     await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
     const facts = page.locator('dl');
     await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();

@@ -269,7 +269,15 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
   test('chart and asset list say they are not available while wallet-api refuses the portfolio, and come back on a reload', async ({
     page,
   }) => {
-    test.setTimeout(600_000);
+    // The waits of the outage case plus up to 61 s until the page's own portfolio requests left wallet-api's window.
+    test.setTimeout(660_000);
+    // The times of the page's own portfolio requests (both portfolio routes), until the loop below starts.
+    const ownPortfolioRequests: number[] = [];
+    let recordOwn = true;
+    page.on('request', (request) => {
+      if (recordOwn && new URL(request.url()).pathname.startsWith('/v1/wallet/portfolio'))
+        ownPortfolioRequests.push(Date.now());
+    });
     await paidWallet(page, 'E2E portfolio refused wallet', 50_000);
     await waitForSyncJobSuccess(PORTFOLIO_JOB, undefined, ENV);
     // The page's own portfolio request, as the desk sends it on a reload of the data.
@@ -281,6 +289,17 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 30_000 });
     const sample = await portfolioRequest;
     const headers = await sample.allHeaders();
+
+    // wallet-api's limiter is a sliding window that records only the requests it allows. The page's own portfolio
+    // requests (the desk load, each Reload data above) would sit in it next to the loop's: one of them leaving the
+    // window between the loop's end and the Reload data below would free a slot, and that reload would get 200. So
+    // the loop starts only once the last of them is more than a minute old, and the window holds the loop's alone.
+    for (;;) {
+      const quietUntil = Math.max(...ownPortfolioRequests) + 61_000;
+      if (Date.now() >= quietUntil) break;
+      await page.waitForTimeout(quietUntil - Date.now());
+    }
+    recordOwn = false;
 
     // The account uses up wallet-api's budget of portfolio requests (60 a minute per account, both portfolio routes
     // together): wallet-api answers 429 PortfolioRateLimited, a refusal of its own, not an outage. The requests leave
