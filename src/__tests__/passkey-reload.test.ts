@@ -1494,6 +1494,17 @@ describe('passkey-reload', () => {
         });
       }
 
+      // The marker is the reload proof's, the idle entry has another end: the marker names no entry kept elsewhere.
+      it('an idle entry whose end is not the one the proof names (switch on)', async () => {
+        const end = plant('idle-other-end');
+        window.localStorage.setItem(RELOAD_MARKER, String(end + 777));
+        window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - RELOAD_IDLE_MS));
+        onOpen.reloadedEntry.mockReturnValue(end + 777);
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        await settle(() => stored() === undefined);
+        expectNothingLeft();
+      });
+
       it('the retry of a removal whose device part failed (switch on)', async () => {
         const { end } = await leftByReload();
         mockReloadSecret.mockImplementationOnce(async () => {
@@ -1512,7 +1523,7 @@ describe('passkey-reload', () => {
         expectNothingLeft();
       });
 
-      it("leaves the time of activity of an entry another tab keeps when it removes another entry", async () => {
+      it('leaves the time of activity of an entry another tab keeps when it removes another entry', async () => {
         const { token } = await leftByReload();
         // Another tab signed in meanwhile: its marker; the removal of the reload's entry by token leaves its time.
         const other = String(Date.now() + 7_200_000);
