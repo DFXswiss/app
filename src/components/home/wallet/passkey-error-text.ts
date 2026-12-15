@@ -88,8 +88,10 @@ export const PASSKEY_ERROR_CANCEL_DESCENDANTS =
 export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
   'This payment is too small to cancel: the network fee would take all of it.';
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
+// @dfx.swiss/wallet's `cancel-mismatch`: the prepared cancellation does not pay back to this wallet, or the payment it
+// replaces is not proven (another payment, other inputs, another fee, or not signed by this wallet; SEC-276).
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
-  'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
+  'The cancellation could not be verified on this device. Nothing was signed.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -102,8 +104,6 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
-  // passkey-send-review.ts, proveCancelledPayment (SEC-276).
-  'The payment to cancel could not be verified on this device. Nothing was signed.',
   PASSKEY_ERROR_PASSWORD_WRONG,
   PASSKEY_ERROR_PASSWORD_TOO_SHORT,
   PASSKEY_ERROR_PASSWORD_RATE_LIMITED,
@@ -299,7 +299,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.29 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.34 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -311,8 +311,13 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
   'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,
   'confirm-required': null,
+  // The passkey confirmation of a payment (wallet-api feature transactionPasskeyConfirmation, `confirmTransaction` of
+  // BitcoinSend), which this app does not switch on: thrown only with it, as is `credential-required`.
+  'confirmation-mismatch': null,
+  'confirmation-required': null,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
+  'credential-required': null,
   'csprng-unavailable': null,
   'embedded-context': PASSKEY_ERROR_FRAMED,
   'foreign-input': PASSKEY_ERROR_PAYMENT_MISMATCH,
@@ -427,6 +432,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'private-key-wrong-network': null,
   'seed-protection-mismatch': null,
   'wallet-locked': null,
+  // WalletManagement.rename() of a wallet that keeps its name in its ciphertext (wallet-api feature walletNames); this
+  // app does not call it.
+  'wallet-name-not-supported': null,
   'wallet-not-found': null,
   'wallet-payment-pending': null,
   'wallet-seed-exists': null,

@@ -1419,12 +1419,28 @@ test.describe('Passkey cancel payment', () => {
   test('refuses a cancellation whose signed payment the device cannot prove, before anything is signed', async ({
     page,
   }) => {
-    await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'unproven' });
-    await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
+    const pending: typeof DESK_RECEIVED = {
+      txid: TXID,
+      confirmed: false,
+      netAmount: -50282,
+      fee: 282,
+      direction: 'outgoing',
+    };
+    // The payment carries the txid of the signed payment wallet-api sends, but its signature is not valid: the wallet
+    // package refuses it (`cancel-mismatch`), as it would a payment this wallet did not sign.
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'unproven',
+    });
+    await page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button', { name: /Sent, waiting for confirmation/ })
+      .click();
+    await expect(page).toHaveURL(/\/wallet\/tx\/[0-9a-f]{64}/);
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     const review = page.getByTestId('passkey-cancel-payment');
     await expect(review.getByRole('alert')).toHaveText(
-      'The payment to cancel could not be verified on this device. Nothing was signed.',
+      'The cancellation could not be verified on this device. Nothing was signed.',
     );
     await expect(review.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     await showCancelCard(page);

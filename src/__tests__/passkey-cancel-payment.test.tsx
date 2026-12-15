@@ -48,8 +48,6 @@ jest.mock('../contexts/settings.context', () => ({
 
 import { ApiException } from '@dfx.swiss/core';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { RawTx } from '@scure/btc-signer';
-import { sha256x2 } from '@scure/btc-signer/utils';
 import {
   CANCEL_CONFIRM,
   CANCEL_EXPIRED,
@@ -74,7 +72,7 @@ import {
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
-import { CANCEL_PAYMENT_UNPROVEN, FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
+import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTxDetail, {
   CANCELLATION_TEXTS,
@@ -136,7 +134,9 @@ function account(row = payment()) {
 // payment's reported fee of 282 sats allows less: max(282 + 11, ⌊282 × 110 ÷ 109⌋ + 1) + 110 = 403.
 const REFUND_ADDRESS = `bcrt1q${'r'.repeat(38)}`;
 const INPUT = { txid: 'c'.repeat(64), vout: 1 };
-function prepared(fee: number, change: Record<string, unknown> = {}) {
+// `replaced` is the payment the SDK proved from the signed payment wallet-api sends (DFXswiss/wallet-api#173): its fee
+// and the lower bound of its vsize; without it the cancellation is in the interim mode.
+function prepared(fee: number, change: Record<string, unknown> = {}, replaced?: { fee: bigint; vsize: number }) {
   return {
     blockchain: 'BitcoinRegtest',
     prepare: { prepareId: 'cancel-prep', replacesTxid: TXID, refund: 100_000 - fee, fee, originalFee: 282, ...change },
@@ -145,36 +145,14 @@ function prepared(fee: number, change: Record<string, unknown> = {}) {
       outputs: [{ address: REFUND_ADDRESS }],
       fee: BigInt(fee),
     },
+    ...(replaced ? { replaced } : {}),
   };
 }
 
-// The signed payment wallet-api sends with the prepared cancellation (DFXswiss/wallet-api#173): it spends INPUT, pays
-// 40 000 sats and the change and `fee` sats of fee; the prepared cancellation names its txid.
-function signedPayment(fee: number) {
-  const tx = {
-    version: 2,
-    segwitFlag: true,
-    inputs: [
-      {
-        txid: Uint8Array.from(Buffer.from(INPUT.txid, 'hex')),
-        index: INPUT.vout,
-        finalScriptSig: new Uint8Array(),
-        sequence: 0xfffffffd,
-      },
-    ],
-    outputs: [
-      { amount: BigInt(40_000), script: Uint8Array.from([0x00, 0x14, ...Array<number>(20).fill(1)]) },
-      { amount: BigInt(60_000 - fee), script: Uint8Array.from([0x00, 0x14, ...Array<number>(20).fill(2)]) },
-    ],
-    witnesses: [[new Uint8Array(72).fill(0x30), new Uint8Array(33).fill(0x02)]],
-    lockTime: 0,
-  };
-  const stripped = RawTx.encode({ ...tx, segwitFlag: false, witnesses: undefined });
-  return {
-    replacesTxid: Buffer.from(sha256x2(stripped).reverse()).toString('hex'),
-    originalFee: fee,
-    originalTransaction: Buffer.from(RawTx.encode(tx)).toString('hex'),
-  };
+// The payment of 40 000 sats and its change, paid from INPUT with `fee` sats of fee, as the SDK proved it: one input,
+// two P2WPKH outputs, 140 vB with 68-byte signatures.
+function provenPayment(fee: number) {
+  return { fee: BigInt(fee), vsize: 140 };
 }
 const PREPARED = prepared(392);
 const FEES = { rates: { fast: 3, normal: 2, slow: 1 } };
@@ -381,7 +359,8 @@ describe('Cancel payment on the transaction page', () => {
     expect(screen.queryByTestId('passkey-cancel-payment')).not.toBeInTheDocument();
     await settle();
 
-    // The SDK refuses a replacement that does not pay back to this wallet (and releases it itself).
+    // The SDK refuses a replacement that does not pay back to this wallet, or whose signed payment does not prove the
+    // payment it replaces (and releases it itself).
     mockPrepare.mockRejectedValueOnce(Object.assign(new Error('mismatch'), { code: 'cancel-mismatch' }));
     await openReview();
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_MISMATCH);
@@ -417,8 +396,8 @@ describe('Cancel payment on the transaction page', () => {
 
   it('cancels a payment sent far above Fast and shows the fee it paid, proven from the signed payment', async () => {
     // Sent at 50 sat/vB (7050 sats over 141 vB) while Fast is 3: wallet-api asks 7050 + 11 = 7061 for the replacement.
-    const sent = signedPayment(7050);
-    mockPrepare.mockResolvedValueOnce(prepared(7061, sent));
+    const sent = [{ originalFee: 7050 }, provenPayment(7050)] as const;
+    mockPrepare.mockResolvedValueOnce(prepared(7061, ...sent));
     await renderPage();
     await openReview();
     const value = (label: string) => screen.getByText(label, { selector: 'dt' }).nextElementSibling;
@@ -429,16 +408,16 @@ describe('Cancel payment on the transaction page', () => {
     // The row stays while the cancellation is sent.
     expect(value(CANCEL_PAID_FEE_LABEL)).toHaveTextContent('0.0000705 BTC');
     await settle();
-    expect(mockSend).toHaveBeenCalledWith(prepared(7061, sent));
+    expect(mockSend).toHaveBeenCalledWith(prepared(7061, ...sent));
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
 
-  it('refuses a cancellation whose signed payment does not prove the payment, and releases it', async () => {
-    // wallet-api reports a higher fee for the payment than its signed transaction pays.
-    mockPrepare.mockResolvedValueOnce(prepared(7061, { ...signedPayment(7050), originalFee: 9000 }));
+  it('refuses an unproven cancellation whose reported fee of the payment is no fee, and releases it', async () => {
+    // No signed payment, and wallet-api reports a fee of the payment that is no whole number of sats.
+    mockPrepare.mockResolvedValueOnce(prepared(392, { originalFee: 282.5 }));
     await renderPage();
     await openReview();
-    expect(screen.getByRole('alert')).toHaveTextContent(CANCEL_PAYMENT_UNPROVEN);
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_CANCEL_MISMATCH);
     expect(screen.queryByText(CANCEL_NEW_FEE_LABEL)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: CANCEL_CONFIRM })).not.toBeInTheDocument();
     expect(mockRelease).toHaveBeenCalledWith('cancel-prep');
@@ -1021,7 +1000,6 @@ describe('the texts of Cancel payment', () => {
       CANCEL_REFUND_LABEL,
       CANCEL_NEW_FEE_LABEL,
       CANCEL_PAID_FEE_LABEL,
-      CANCEL_PAYMENT_UNPROVEN,
       FEE_RATE_TOO_HIGH,
       'Cancelled',
       'Cancelling…',

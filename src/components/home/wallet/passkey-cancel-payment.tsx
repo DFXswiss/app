@@ -19,8 +19,9 @@ export const CANCEL_KEEP = 'Keep payment';
 export const CANCEL_RETRY = 'Try again';
 export const CANCEL_REFUND_LABEL = 'Refund to your wallet';
 export const CANCEL_NEW_FEE_LABEL = 'New network fee';
-// The fee of the payment it cancels, shown only when this device proved it from the signed payment wallet-api sends
-// with the prepared cancellation (checkCancelFee, SEC-276); wallet-api's own figure (`originalFee`) is never shown.
+// The fee of the payment it cancels, shown only when @dfx.swiss/wallet proved it on this device from the signed payment
+// wallet-api sends with the prepared cancellation (`replaced`, SEC-276); wallet-api's own figure (`originalFee`) is never
+// shown.
 export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
@@ -125,13 +126,13 @@ export default function PasskeyCancelPayment({
     sendRef.current
       .cancelPayment(txid, async (prepared) => {
         // The device's own limit of the replacement's fee (checkCancelFee); a refusal here throws out of confirm, so
-        // the SDK releases the prepared cancellation and nothing is shown or signed. It returns the payment's fee when
-        // it proved it from the signed payment.
-        const paid = checkCancelFee(prepared, await sendRef.current.fees());
+        // the SDK releases the prepared cancellation and nothing is shown or signed. The payment's fee is shown only
+        // when the SDK proved it from the signed payment (`replaced`).
+        checkCancelFee(prepared, await sendRef.current.fees());
         return new Promise<boolean>((resolve) => {
           if (!alive) return resolve(false);
           decision.current = resolve;
-          setStep({ status: 'review', prepared, paidFee: paid?.fee });
+          setStep({ status: 'review', prepared, paidFee: prepared.replaced?.fee });
         });
       })
       .then(() => {

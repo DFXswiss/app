@@ -382,7 +382,6 @@ describe('texts', () => {
         'The network fee rate of this payment is above the current fast rate.',
         'The network fee of this payment is too high for its amount.',
         'The prepared payment pays to an address type this wallet cannot size.',
-        'The payment to cancel could not be verified on this device. Nothing was signed.',
       ],
     ],
     [

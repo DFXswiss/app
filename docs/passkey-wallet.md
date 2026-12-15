@@ -164,10 +164,13 @@ Gebühr; das Gerät prüft, dass sie ausschliesslich an diese Wallet zurückzahl
 übersteigt, und signiert sie erst dann.
 **Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
 zurückkommt), **New network fee** und, wenn das Gerät sie nachgewiesen hat, **Network fee paid so far**. Nachgewiesen
-ist die Gebühr der ursprünglichen Zahlung, wenn wallet-api deren signierte Transaktion mitschickt: ihr Hash ist die
-Transaktions-ID der gewählten Zahlung, sie gibt genau die Eingänge der Ersatz-Transaktion aus, deren Beträge das Gerät
-belegt hat, und ihre Gebühr (Eingänge minus Ausgänge) ist die, die wallet-api meldet; sonst lehnt das Gerät ab (**The
-payment to cancel could not be verified on this device. Nothing was signed.**). Die neue Gebühr darf höchstens das
+ist die Gebühr der ursprünglichen Zahlung, wenn wallet-api deren signierte Transaktion mitschickt und das Paket
+`@dfx.swiss/wallet` sie auf dem Gerät prüft: ihr Hash ist die Transaktions-ID der gewählten Zahlung, sie gibt genau die
+Eingänge der Ersatz-Transaktion aus, deren Beträge das Gerät belegt hat, die Wallet hat sie signiert (jeder Eingang
+trägt eine gültige Signatur des Schlüssels, dem der ausgegebene Betrag gehört), und ihre Gebühr (Eingänge minus
+Ausgänge) ist nicht negativ und die, die wallet-api meldet; sonst lehnt das Gerät ab (**The cancellation could not be
+verified on this device. Nothing was signed.**, derselbe Satz wie für eine Stornierung, die nicht an diese Wallet
+zurückzahlt). Die neue Gebühr darf höchstens das
 Grössere von zwei Grenzen sein: was eine Ersatz-Transaktion zum aktuellen schnellen Satz braucht, oder was die
 Ersatzregeln für genau diese Zahlung verlangen (ihre Gebühr plus 0,1 sat/vB der Ersatzgrösse, oder mehr als ihr eigener
 Satz) plus 1 sat/vB Reserve. Eine Zahlung mit einem eigenen Satz über dem schnellen bleibt so stornierbar. Schickt
