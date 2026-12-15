@@ -1847,8 +1847,9 @@ export function PasskeySendPanel({
     const fiatPrice = fiatUnit ? prices[fiatUnit] : undefined;
     const enteredBtc =
       fiatUnit && liveSats !== undefined && liveSats !== 'max' ? btcText(liveSats, separator) : undefined;
+    // Rounded down, so typing the shown balance never exceeds the balance in sats.
     const availableFiat =
-      fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit)) : undefined;
+      fiatUnit && availableSats !== undefined ? satsToFiat(availableSats, priceOf(fiatUnit), '.', 'down') : undefined;
     return (
       <SendStageFrame
         scrollRef={scrollRef}

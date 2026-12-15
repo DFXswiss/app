@@ -14,7 +14,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
 }));
 
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import {
   entrySats,
   entryUnits,
@@ -26,6 +26,7 @@ import {
   satsToFiat,
   switchEntryUnit,
   usablePrice,
+  useBtcPrices,
 } from '../components/home/wallet/passkey-fiat-amount';
 import type { FiatValueAnswer, SendFiat } from '../components/home/wallet/passkey-fiat-value';
 import type { WalletCurrency } from '../components/home/wallet/passkey-price';
@@ -134,6 +135,103 @@ describe('the conversion of a fiat amount', () => {
     expect(exceedsBalance('150001', undefined)).toBe(false);
     expect(exceedsBalance('150001', '')).toBe(false);
   });
+
+  it('rounds the balance down, so the shown balance typed back never exceeds it', () => {
+    // 149 995 sats at CHF 80 000 are CHF 119.996: half up would show 120.00, which is 150 000 sats.
+    expect(satsToFiat('149995', '80000')).toBe('120.00');
+    expect(satsToFiat('149995', '80000', '.', 'down')).toBe('119.99');
+    expect(satsToFiat('149995', '80000', ',', 'down')).toBe('119,99');
+    expect(exceedsBalance(fiatToSats('119.99', '80000'), '149995')).toBe(false);
+    expect(exceedsBalance(fiatToSats('120.00', '80000'), '149995')).toBe(true);
+    // A whole number of cents stays as it is.
+    expect(satsToFiat('150000', '80000', '.', 'down')).toBe('120.00');
+    // Any balance that is no whole number of cents: the floored value converts back to at most the balance.
+    for (const balance of ['1', '7', '12345', '149995', '149999', '2099999997690000']) {
+      for (const price of ['80000', '74000.37', '90000.01', '1']) {
+        const shown = satsToFiat(balance, price, '.', 'down') as string;
+        expect(exceedsBalance(fiatToSats(shown, price), balance)).toBe(false);
+      }
+    }
+  });
+});
+
+describe('the prices of one bitcoin', () => {
+  function deferredLoad() {
+    const pending: { currency: string; resolve: (answer: FiatValueAnswer) => void }[] = [];
+    const load = jest.fn(
+      (_sats: string, currency: string) =>
+        new Promise<FiatValueAnswer>((resolve) => {
+          pending.push({ currency, resolve });
+        }),
+    );
+    return { load, pending };
+  }
+
+  it('keeps the answers that arrive after the amount step was left and entered again', async () => {
+    const { load, pending } = deferredLoad();
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result, rerender } = renderHook(({ active }) => useBtcPrices(fiat, active), {
+      initialProps: { active: true },
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+    // Left and entered again before any answer: the requests on their way are not asked again.
+    rerender({ active: false });
+    rerender({ active: true });
+    expect(load).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      for (const { currency, resolve } of pending) resolve({ value: PRICES[currency.toUpperCase() as WalletCurrency] });
+    });
+    expect(result.current).toEqual({
+      CHF: { price: '80000', testValue: false },
+      EUR: { price: '74000', testValue: false },
+      USD: { price: '90000', testValue: false },
+    });
+  });
+
+  it('keeps the answers that arrive while the amount step is left', async () => {
+    const { load, pending } = deferredLoad();
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result, rerender } = renderHook(({ active }) => useBtcPrices(fiat, active), {
+      initialProps: { active: true },
+    });
+    rerender({ active: false });
+    await act(async () => {
+      for (const { currency, resolve } of pending) resolve({ value: PRICES[currency.toUpperCase() as WalletCurrency] });
+    });
+    rerender({ active: true });
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(Object.keys(result.current)).toEqual(['CHF', 'EUR', 'USD']);
+  });
+
+  it('asks a currency again on the next entry after its request failed', async () => {
+    const load = jest.fn(async (_sats: string, currency: string): Promise<FiatValueAnswer> => {
+      if (currency === 'usd' && load.mock.calls.length <= 3) throw new Error('PricesNotSynced');
+      return { value: PRICES[currency.toUpperCase() as WalletCurrency] };
+    });
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result, rerender } = renderHook(({ active }) => useBtcPrices(fiat, active), {
+      initialProps: { active: true },
+    });
+    await act(async () => undefined);
+    expect(result.current.USD).toBeUndefined();
+    rerender({ active: false });
+    rerender({ active: true });
+    await act(async () => undefined);
+    expect(load).toHaveBeenCalledTimes(4);
+    expect(result.current.USD).toEqual({ price: '90000', testValue: false });
+  });
+
+  it('drops the answers that arrive after the panel is gone', async () => {
+    const { load, pending } = deferredLoad();
+    const fiat: SendFiat = { currency: 'CHF', load, blockchain: 'BitcoinRegtest' };
+    const { result, unmount } = renderHook(() => useBtcPrices(fiat, true));
+    const before = result.current;
+    unmount();
+    await act(async () => {
+      for (const { resolve } of pending) resolve({ value: '80000' });
+    });
+    expect(before).toEqual({});
+  });
 });
 
 describe('the send amount in fiat', () => {
@@ -178,14 +276,18 @@ describe('the send amount in fiat', () => {
     });
   }
 
-  async function renderPanel(fiat: SendFiat | undefined, send: SendPayment = jest.fn()): Promise<void> {
+  async function renderPanel(
+    fiat: SendFiat | undefined,
+    send: SendPayment = jest.fn(),
+    availableSats = '150000',
+  ): Promise<void> {
     render(
       <PasskeySendPanel
         loadFees={async () => FEES}
         send={send}
         onDone={jest.fn()}
         network="regtest"
-        availableSats="150000"
+        availableSats={availableSats}
         fiat={fiat}
       />,
     );
@@ -349,6 +451,47 @@ describe('the send amount in fiat', () => {
     type('Amount (CHF)', '120');
     expect(screen.queryByTestId('passkey-amount-over-balance')).not.toBeInTheDocument();
     expect(continueButton()).toBeEnabled();
+  });
+
+  it('shows a balance that is no whole number of cents rounded down, and that amount can be sent', async () => {
+    await renderPanel({ currency: 'CHF', load: valueRoute(), blockchain: 'BitcoinRegtest' }, jest.fn(), '149995');
+    await openAmount();
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    // CHF 119.996: shown as 119.99, never as 120.00 (150 000 sats, more than the balance).
+    expect(screen.getByText('Available ≈ CHF 119.99')).toBeInTheDocument();
+    type('Amount (CHF)', '119.99');
+    expect(screen.queryByTestId('passkey-amount-over-balance')).not.toBeInTheDocument();
+    expect(continueButton()).toBeEnabled();
+    type('Amount (CHF)', '120');
+    expect(screen.getByTestId('passkey-amount-over-balance')).toBeInTheDocument();
+    expect(continueButton()).toBeDisabled();
+  });
+
+  it('keeps the currencies in the chip when the amount step is left and entered again before the prices arrive', async () => {
+    const pending: { currency: string; resolve: (answer: FiatValueAnswer) => void }[] = [];
+    const load = jest.fn((sats: string, currency: string) =>
+      sats === SATS_PER_BTC
+        ? new Promise<FiatValueAnswer>((resolve) => {
+            pending.push({ currency, resolve });
+          })
+        : Promise.resolve({ value: '1.00' }),
+    );
+    await renderPanel({ currency: 'CHF', load, blockchain: 'BitcoinRegtest' });
+    await openAmount();
+    // Change goes back to the address; entering it again opens the amount step anew.
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    await act(async () => undefined);
+    await openAmount();
+    await act(async () => {
+      for (const { currency, resolve } of pending) resolve({ value: PRICES[currency.toUpperCase() as WalletCurrency] });
+    });
+    expect(load.mock.calls.filter(([sats]) => sats === SATS_PER_BTC)).toHaveLength(3);
+    fireEvent.click(chip('BTC, switch to sats'));
+    fireEvent.click(chip('sats, switch to CHF'));
+    fireEvent.click(chip('CHF, switch to EUR'));
+    fireEvent.click(chip('EUR, switch to USD'));
+    expect(chip('USD, switch to BTC')).toBeInTheDocument();
   });
 
   it('sends everything in fiat as in BTC', async () => {

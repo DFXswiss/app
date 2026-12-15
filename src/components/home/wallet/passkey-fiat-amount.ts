@@ -58,12 +58,19 @@ export function fiatToSats(input: string, price: string | undefined, separator =
   return new BigNumber(fiat).shiftedBy(8).dividedBy(rate).integerValue(BigNumber.ROUND_HALF_UP).toFixed(0);
 }
 
-// Whole sats in fiat at `price`, rounded half up to 2 decimals, as the field writes it ('12.35', '12,35'). Undefined
-// for anything that is no whole number of sats or without a usable price.
-export function satsToFiat(sats: string, price: string | undefined, separator = '.'): string | undefined {
+// Whole sats in fiat at `price` with 2 decimals, as the field writes it ('12.35', '12,35'): rounded half up, or with
+// `rounding` 'down' rounded down (the balance: any amount up to the shown value converts back to at most the balance).
+// Undefined for anything that is no whole number of sats or without a usable price.
+export function satsToFiat(
+  sats: string,
+  price: string | undefined,
+  separator = '.',
+  rounding: 'half-up' | 'down' = 'half-up',
+): string | undefined {
   const rate = usablePrice(price);
   if (!/^\d+$/.test(sats) || rate === undefined) return undefined;
-  const text = new BigNumber(sats).times(rate).shiftedBy(-8).toFixed(2, BigNumber.ROUND_HALF_UP);
+  const mode = rounding === 'down' ? BigNumber.ROUND_DOWN : BigNumber.ROUND_HALF_UP;
+  const text = new BigNumber(sats).times(rate).shiftedBy(-8).toFixed(2, mode);
   return separator === '.' ? text : text.replace('.', separator);
 }
 
@@ -113,42 +120,57 @@ export interface BtcPrice {
 
 // The prices of one bitcoin in the display currencies, asked once per currency while `active` (the amount step with
 // the switch on) and kept while the panel lives: the BTC amount of a fiat entry never moves under the user's hands.
-// A currency whose answer failed has no price and is not offered.
+// A currency whose answer failed has no price and is not offered. An answer that arrives after the amount step was left
+// is kept as well (only an unmount drops it), so leaving and re-entering the step before the answers never loses a
+// currency: a request still on its way is not asked again, and its answer counts when it comes.
 export function useBtcPrices(fiat: SendFiat | undefined, active: boolean): Partial<Record<WalletCurrency, BtcPrice>> {
-  const [prices, setPrices] = useState<Partial<Record<WalletCurrency, BtcPrice>>>({});
+  // Keyed by currency and blockchain, so an answer for another blockchain is never a price of this one.
+  const [prices, setPrices] = useState<Record<string, BtcPrice>>({});
   const askedRef = useRef(new Set<string>());
+  const mountedRef = useRef(true);
   const loadRef = useRef(fiat?.load);
   loadRef.current = fiat?.load;
   const blockchain = fiat?.blockchain;
   const on = active && fiat !== undefined;
+  const keyOf = (currency: WalletCurrency): string => `${currency}:${blockchain ?? ''}`;
 
   useEffect(() => {
-    if (!on) return undefined;
-    let alive = true;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!on) return;
     for (const currency of WALLET_CURRENCIES) {
       const key = `${currency}:${blockchain ?? ''}`;
       if (askedRef.current.has(key)) continue;
       askedRef.current.add(key);
       (loadRef.current as NonNullable<typeof loadRef.current>)(SATS_PER_BTC, fiatKey(currency), blockchain).then(
         (answer) => {
-          if (!alive || usablePrice(answer?.value) === undefined) {
-            if (!alive) askedRef.current.delete(key);
+          if (!mountedRef.current) return;
+          if (usablePrice(answer?.value) === undefined) {
+            // No price now: a later entry into the amount step may ask again.
+            askedRef.current.delete(key);
             return;
           }
           setPrices((current) => ({
             ...current,
-            [currency]: { price: answer.value, testValue: answer.testValue === true },
+            [key]: { price: answer.value, testValue: answer.testValue === true },
           }));
         },
         () => {
-          if (!alive) askedRef.current.delete(key);
+          if (mountedRef.current) askedRef.current.delete(key);
         },
       );
     }
-    return () => {
-      alive = false;
-    };
   }, [on, blockchain]);
 
-  return prices;
+  const shown: Partial<Record<WalletCurrency, BtcPrice>> = {};
+  for (const currency of WALLET_CURRENCIES) {
+    const price = prices[keyOf(currency)];
+    if (price !== undefined) shown[currency] = price;
+  }
+  return shown;
 }
