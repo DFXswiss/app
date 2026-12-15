@@ -36,7 +36,11 @@ import {
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
-import { confirmTransactionWithPasskey, type TransactionGateAuth } from './passkey-transaction-gate';
+import {
+  confirmTransactionWithPasskey,
+  refuseWithoutPasskey,
+  type TransactionGateAuth,
+} from './passkey-transaction-gate';
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
@@ -54,9 +58,11 @@ type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'accountId' | 'keys' |
 export type WalletSeedState = Awaited<ReturnType<PasswordWallet['state']>>;
 
 // wallet-api answers register/finish and authenticate/finish with only the session token and the account
-// id; it does not name the passkey that opened the session. A result that does carry a non-empty
-// credentialId keeps it, any other result opens the session without one. Revoke and the recovery-word
-// export then pass no id and the SDK pins the only allowed (revoke) or only active (export) credential.
+// id; it does not name the passkey that opened the session. @dfx.swiss/wallet names it in `credentialId` of
+// its result (the passkey it used in the ceremony), and the session keeps it: the passkey confirmation of a
+// transaction is pinned to it. A result without a non-empty credentialId opens the session without one;
+// revoke and the recovery-word export then pass no id and the SDK pins the only allowed (revoke) or only
+// active (export) credential, and the transaction gate refuses every payment (transactionGate).
 function credentialIdOf(result: WalletApiAuthResult): string | undefined {
   const id: unknown = 'credentialId' in result ? result.credentialId : undefined;
   return typeof id === 'string' && id ? id : undefined;
@@ -237,9 +243,12 @@ export function createWalletClient() {
   // The passkey gate of every transaction (switch walletPasskeyPerTransaction, passkey-transaction-gate.ts): BitcoinSend
   // runs it after the final review and before it signs. The ceremony is the session's passkey, for a PRF wallet and a
   // password wallet alike; no PRF output is asked and no password. Off, BitcoinSend gets no gate and sends nothing more.
+  // Both ceremonies are pinned to the passkey that opened the session. A session that does not know it (kept over a
+  // reload by an earlier version) refuses every payment with a text that says how to open the wallet again.
   function transactionGate(session: OpenPasskey): { confirmTransaction?: TransactionConfirmer } {
     if (!FeatureFlags.walletPasskeyPerTransaction) return {};
     const credentialId = credentialBytesOf(session);
+    if (!credentialId) return { confirmTransaction: refuseWithoutPasskey };
     const gateAuth: TransactionGateAuth = {
       confirmTransaction: (payment) => auth.transactionConfirmation(session.token, payment, credentialId),
       confirmOnDevice: () => auth.deviceConfirmation(credentialId),

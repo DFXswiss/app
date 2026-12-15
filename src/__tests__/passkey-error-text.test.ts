@@ -415,6 +415,7 @@ describe('texts', () => {
       [
         'Not confirmed with your passkey. Nothing was sent.',
         'Your passkey could not confirm this. Nothing was sent. Please try again.',
+        'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
       ],
     ],
   ];

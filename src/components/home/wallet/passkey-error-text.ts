@@ -96,6 +96,10 @@ export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'Not confirmed with your pas
 export const PASSKEY_ERROR_CONFIRMATION_FAILED =
   'Your passkey could not confirm this. Nothing was sent. Please try again.';
 export const PASSKEY_ERROR_CONFIRMATION_REQUIRED = 'Please confirm this payment with your passkey. Nothing was sent.';
+// A session that does not know the passkey it was opened with (kept over a reload by an earlier version): the gate
+// confirms only with that passkey, so it refuses the payment until the wallet is opened with the passkey again.
+export const PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY =
+  'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -113,6 +117,7 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_PASSWORD_RATE_LIMITED,
   PASSKEY_ERROR_CONFIRMATION_CANCELLED,
   PASSKEY_ERROR_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
   // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device
   // does not accept.
   'The receive address is not known yet. Please try again in a few seconds.',
@@ -321,11 +326,16 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'ceremony-superseded': PASSKEY_ERROR_NOT_CONFIRMED,
   'chain-unavailable': PASSKEY_ERROR_UNAVAILABLE,
   'confirm-required': null,
+  // The passkey confirmation was begun for another payment than the one this device signs (DFXswiss/packages#351):
+  // no ceremony ran, nothing was signed, and the payment was released.
+  'confirmation-mismatch': PASSKEY_ERROR_CONFIRMATION_FAILED,
   // BitcoinSend with the passkey gate (switch walletPasskeyPerTransaction) refuses to sign a payment its gate did not
   // confirm (DFXswiss/packages#351): nothing was signed or sent.
   'confirmation-required': PASSKEY_ERROR_CONFIRMATION_FAILED,
   'credential-ambiguous': PASSKEY_ERROR_DID_NOT_UNLOCK,
   'credential-mismatch': PASSKEY_ERROR_DID_NOT_UNLOCK,
+  // A confirmation without the passkey of the session: refused before anything is sent.
+  'credential-required': PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
   'csprng-unavailable': null,
   'embedded-context': PASSKEY_ERROR_FRAMED,
   'foreign-input': PASSKEY_ERROR_PAYMENT_MISMATCH,

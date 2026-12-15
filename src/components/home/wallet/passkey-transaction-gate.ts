@@ -1,5 +1,5 @@
 import type { WalletTransactionConfirmation } from '@dfx.swiss/core';
-import type { SubmittableBitcoinPayment } from '@dfx.swiss/wallet';
+import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
 import { passkeyErrorCode } from './passkey-error-text';
 
 // The passkey confirmation of every transaction of the passkey wallet (switch walletPasskeyPerTransaction, wallet-api
@@ -15,15 +15,17 @@ import { passkeyErrorCode } from './passkey-error-text';
 // The texts of a ceremony that did not confirm the payment (passkey-error-text.ts repeats them, a test pins them).
 export const PASSKEY_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
 export const PASSKEY_CONFIRMATION_FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
+// A session without the passkey it was opened with: kept over a page reload by an earlier version of the app, which did
+// not keep that passkey. Every sign-in with the passkey since keeps it.
+export const PASSKEY_CONFIRMATION_NO_PASSKEY =
+  'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.';
 
 // What the gate needs of the wallet client: the ceremony wallet-api binds to the prepared payment (`POST
-// prepare/:prepareId/confirm/begin`, then the assertion of the session's passkey), and a ceremony of this device alone
-// for a wallet-api whose switch is off.
+// prepare/:prepareId/confirm/begin`, then the assertion of the session's passkey, refused unless its challenge is bound
+// to exactly this `prepareId` and `txid`), and a ceremony of this device alone for a wallet-api whose switch is off.
+// Both are pinned to the passkey of the session.
 export interface TransactionGateAuth {
-  confirmTransaction(payment: {
-    blockchain: SubmittableBitcoinPayment['blockchain'];
-    prepareId: string;
-  }): Promise<WalletTransactionConfirmation>;
+  confirmTransaction(payment: ConfirmableBitcoinPayment): Promise<WalletTransactionConfirmation>;
   confirmOnDevice(): Promise<void>;
 }
 
@@ -35,15 +37,21 @@ const CANCELLED = new Set([
   'TimeoutError',
 ]);
 
-// The gate itself: the confirmation wallet-api checks at submit, or, while wallet-api's switch is off (its begin answers
-// 403 WalletFeatureDisabled), a confirmation of this device alone and no field at submit. A cancelled ceremony and every
-// other failure end in a text of their own; BitcoinSend then releases the prepared payment and signs nothing.
+// The gate itself, for the payment BitcoinSend hands it: its blockchain, prepareId and the txid this device computed
+// from the PSBT it checked. It answers the confirmation wallet-api checks at submit, or, while wallet-api's switch is
+// off (its begin answers 403 WalletFeatureDisabled), a confirmation of this device alone and no field at submit. A
+// cancelled ceremony and every other failure end in a text of their own; BitcoinSend then releases the prepared payment
+// and signs nothing.
 export async function confirmTransactionWithPasskey(
   auth: TransactionGateAuth,
-  payment: SubmittableBitcoinPayment,
+  payment: ConfirmableBitcoinPayment,
 ): Promise<WalletTransactionConfirmation | undefined> {
   try {
-    return await auth.confirmTransaction({ blockchain: payment.blockchain, prepareId: payment.prepare.prepareId });
+    return await auth.confirmTransaction({
+      blockchain: payment.blockchain,
+      prepareId: payment.prepareId,
+      txid: payment.txid,
+    });
   } catch (error) {
     if (passkeyErrorCode(error) !== 'WalletFeatureDisabled') throw gateError(error);
   }
@@ -55,10 +63,16 @@ export async function confirmTransactionWithPasskey(
   }
 }
 
+// The gate of a session that does not know its passkey: it confirms nothing, so the payment is released unsigned.
+export async function refuseWithoutPasskey(): Promise<never> {
+  throw new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
+}
+
 // No `cause`: the screen shows the code of a cause before an app text (passkeyErrorText), and these texts say what
 // happened to the payment, which a ceremony's own code does not.
 function gateError(error: unknown): Error {
   const code = passkeyErrorCode(error) ?? (error as { name?: unknown } | null)?.name;
+  if (code === 'credential-required') return new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
   return new Error(
     typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,
   );

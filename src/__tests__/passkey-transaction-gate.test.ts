@@ -1,13 +1,16 @@
 import {
   PASSKEY_ERROR_CONFIRMATION_CANCELLED,
   PASSKEY_ERROR_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   passkeyErrorText,
 } from '../components/home/wallet/passkey-error-text';
 import {
   PASSKEY_CONFIRMATION_CANCELLED,
   PASSKEY_CONFIRMATION_FAILED,
+  PASSKEY_CONFIRMATION_NO_PASSKEY,
   confirmTransactionWithPasskey,
+  refuseWithoutPasskey,
   type TransactionGateAuth,
 } from '../components/home/wallet/passkey-transaction-gate';
 
@@ -15,10 +18,8 @@ import {
 // payment, the ceremony of this device alone while wallet-api's switch is off, and the texts of a cancelled and a
 // failed ceremony, which say that nothing was sent.
 
-const payment = {
-  blockchain: 'BitcoinRegtest',
-  prepare: { prepareId: 'p-1', expiresAt: 'x', psbt: 'y', txid: 't' },
-} as never;
+// What BitcoinSend hands the gate: the prepared payment and the txid it computed from the PSBT it checked.
+const payment = { blockchain: 'BitcoinRegtest' as const, prepareId: 'p-1', txid: 'ab'.repeat(32) };
 const confirmation = { challengeId: 'c', response: { id: 'AQID' } } as never;
 
 function gateAuth(overrides: Partial<Record<keyof TransactionGateAuth, jest.Mock>> = {}) {
@@ -40,7 +41,12 @@ describe('confirmTransactionWithPasskey', () => {
   it('answers wallet-api’s confirmation of exactly the prepared payment', async () => {
     const auth = gateAuth();
     await expect(confirmTransactionWithPasskey(auth, payment)).resolves.toBe(confirmation);
-    expect(auth.confirmTransaction).toHaveBeenCalledWith({ blockchain: 'BitcoinRegtest', prepareId: 'p-1' });
+    // The txid goes to the ceremony, which refuses a challenge that is not bound to exactly this transaction.
+    expect(auth.confirmTransaction).toHaveBeenCalledWith({
+      blockchain: 'BitcoinRegtest',
+      prepareId: 'p-1',
+      txid: 'ab'.repeat(32),
+    });
     expect(auth.confirmOnDevice).not.toHaveBeenCalled();
   });
 
@@ -55,6 +61,8 @@ describe('confirmTransactionWithPasskey', () => {
     ['the package’s cancelled ceremony', { code: 'ceremony-cancelled' }, PASSKEY_CONFIRMATION_CANCELLED],
     ['a timed out ceremony', { name: 'TimeoutError' }, PASSKEY_CONFIRMATION_CANCELLED],
     ['another passkey', { code: 'credential-mismatch' }, PASSKEY_CONFIRMATION_FAILED],
+    ['a challenge of another payment', { code: 'confirmation-mismatch' }, PASSKEY_CONFIRMATION_FAILED],
+    ['no passkey of the session', { code: 'credential-required' }, PASSKEY_CONFIRMATION_NO_PASSKEY],
     ['a refused begin', { statusCode: 410, code: 'PrepareExpired' }, PASSKEY_CONFIRMATION_FAILED],
     ['no answer', new Error('network'), PASSKEY_CONFIRMATION_FAILED],
     ['nothing at all', undefined, PASSKEY_CONFIRMATION_FAILED],
@@ -75,9 +83,15 @@ describe('confirmTransactionWithPasskey', () => {
     await expect(confirmTransactionWithPasskey(auth, payment)).rejects.toThrow(text);
   });
 
+  it('refuses every payment of a session that does not know its passkey', async () => {
+    await expect(refuseWithoutPasskey()).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+  });
+
   it('shows the gate’s texts as they are, and wallet-api’s refusals of a submit without a valid confirmation', () => {
     expect(PASSKEY_CONFIRMATION_CANCELLED).toBe(PASSKEY_ERROR_CONFIRMATION_CANCELLED);
     expect(PASSKEY_CONFIRMATION_FAILED).toBe(PASSKEY_ERROR_CONFIRMATION_FAILED);
+    expect(PASSKEY_CONFIRMATION_NO_PASSKEY).toBe(PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY);
+    expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_NO_PASSKEY))).toBe(PASSKEY_CONFIRMATION_NO_PASSKEY);
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_CANCELLED))).toBe(PASSKEY_CONFIRMATION_CANCELLED);
     expect(passkeyErrorText(new Error(PASSKEY_CONFIRMATION_FAILED))).toBe(PASSKEY_CONFIRMATION_FAILED);
     expect(passkeyErrorText({ statusCode: 403, code: 'TransactionConfirmationRequired' })).toBe(

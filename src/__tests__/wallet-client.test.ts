@@ -112,6 +112,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { PASSKEY_CONFIRMATION_NO_PASSKEY } from '../components/home/wallet/passkey-transaction-gate';
 import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -884,10 +885,8 @@ describe('createWalletClient', () => {
   });
 
   describe('the passkey gate of every transaction (switch walletPasskeyPerTransaction)', () => {
-    const payment = {
-      blockchain: 'BitcoinRegtest',
-      prepare: { prepareId: 'p-1', expiresAt: 'x', psbt: 'y', txid: 't' },
-    } as never;
+    // What BitcoinSend hands its gate: the prepared payment and the txid computed from the checked PSBT.
+    const payment = { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) };
     const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
     const gateOf = (call: number) =>
       (mockSendCreated.mock.calls[call][0] as { confirmTransaction?: (payment: unknown) => Promise<unknown> })
@@ -913,7 +912,7 @@ describe('createWalletClient', () => {
       }
       expect(mockAuth.transactionConfirmation).toHaveBeenCalledWith(
         'wallet-token',
-        { blockchain: 'BitcoinRegtest', prepareId: 'p-1' },
+        { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) },
         credentialBytes('AQID'),
       );
       expect(mockAuth.deviceConfirmation).not.toHaveBeenCalled();
@@ -926,9 +925,34 @@ describe('createWalletClient', () => {
       mockAuth.transactionConfirmation.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
       mockAuth.deviceConfirmation.mockResolvedValue(undefined);
       const client = createWalletClient();
-      client.bitcoinSend({ ...session, credentialId: undefined }, keys);
+      client.bitcoinSend(session, keys);
       await expect(gateOf(0)?.(payment)).resolves.toBeUndefined();
-      expect(mockAuth.deviceConfirmation).toHaveBeenCalledWith(undefined);
+      // Pinned to the passkey of the session, as the bound ceremony.
+      expect(mockAuth.deviceConfirmation).toHaveBeenCalledWith(credentialBytes('AQID'));
+    });
+
+    it('refuses every payment of a session that does not know its passkey, with a text that says what to do', async () => {
+      FeatureFlags.walletPasskeyPerTransaction = true;
+      const client = createWalletClient();
+      client.bitcoinSend({ ...session, credentialId: undefined }, keys);
+      client.importSend({ ...session, credentialId: undefined }, { keys: { opened: true } } as never);
+      for (const call of [0, 1]) {
+        await expect(gateOf(call)?.(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+      }
+      expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      expect(mockAuth.deviceConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('keeps the passkey the package names in its result for the session', async () => {
+      mockAuth.login.mockResolvedValue({
+        token: 'wallet-token',
+        accountId: 'account-1',
+        credentialId: 'AQID',
+        families: { bitcoin: true, evm: false, spark: false },
+        state: 'locked',
+        addresses: [],
+      });
+      expect((await createWalletClient().login()).credentialId).toBe('AQID');
     });
   });
 
