@@ -504,7 +504,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.3');
     // The field's bounds are wallet-api's limits; the floor of a replacement is wallet-api's word alone.
     expect(screen.getByText('1 to 100 sat/vB')).toBeInTheDocument();
-    expect(screen.queryByText(/The lowest possible fee rate/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs at least/)).not.toBeInTheDocument();
   });
 
   it('prepares at the lowest rate wallet-api names for a rate the customer applied, says so, and only once', async () => {
@@ -534,7 +534,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect.objectContaining({ feeRateSatPerVb: 2.1 }),
     );
     expect(
-      screen.getByText('The lowest possible fee rate for this speed-up is 2.1 sat/vB. The figures below use it.'),
+      screen.getByText(
+        'This speed-up needs at least 2.1 sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+      ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.1');
 
@@ -550,7 +552,71 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect.objectContaining({ feeRateSatPerVb: 30 }),
     );
     expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW);
-    expect(screen.queryByText(/The lowest possible fee rate/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/needs at least/)).not.toBeInTheDocument();
+  });
+
+  // wallet-api reports the rate of the prepared fee (`feeRateOf(fee, vsize)`): the fee is rounded up to whole satoshis and
+  // the rate to 0.1 again, so it may be a step above the requested rate. The field, the note, the applied check and the
+  // confirmation keep the requested rate; the row «New fee rate» shows the reported one.
+  it('keeps the requested floor in the field, the note and the confirmation when wallet-api reports a higher rate', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 1.1 }))
+      .mockResolvedValueOnce(prepared({ feeRate: 1.2, fee: 156, additionalFee: 15, remaining: 59_844 }, 'su-4'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(
+      within(review).getByText(
+        'This speed-up needs at least 1.1 sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('1.1');
+    expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('1.2 sat/vB');
+    expect(within(review).queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // The confirmation prepares again at the requested rate, not at the reported one.
+    mockPrepareSpeedUp.mockReset();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSpeedUp).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 1.1, maxFee: 156 }),
+    );
+  });
+
+  it('keeps the applied rate of an incoming review when the package rate wallet-api reports is higher', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [
+          {
+            txid: PARENT,
+            confirmed: false,
+            height: null,
+            time: null,
+            netAmount: 60_000,
+            fee: null,
+            direction: 'incoming',
+            speedUp: { possible: true },
+          },
+        ],
+        [],
+      ),
+    );
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    await renderPage(PARENT);
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRate: 6.1, fee: 1_100, additionalFee: 1_100 }, 'cp-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '6' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('6');
+    expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('6.1 sat/vB');
+    expect(within(review).queryByText(CUSTOM_APPLY_HINT)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
   });
 
   it.each([

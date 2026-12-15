@@ -41,9 +41,11 @@ export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again 
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
 export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
 export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
-// A rate the customer applied below what a replacement must pay: wallet-api names the lowest one (`min` of FeeRateTooLow).
+// A rate the customer applied below what a replacement must pay: wallet-api names the lowest one (`min` of FeeRateTooLow),
+// and the review prepares at it (the field shows it). The row «New fee rate» shows the rate wallet-api reports for the
+// prepared fee, which it rounds up to whole satoshis and the rate to 0.1 again, so it may be a step above: both are true.
 export const SPEED_UP_RATE_RAISED =
-  'The lowest possible fee rate for this speed-up is {{rate}} sat/vB. The figures below use it.';
+  'This speed-up needs at least {{rate}} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.';
 export const SPEED_UP_CONFIRM = 'Speed up';
 export const SPEED_UP_KEEP = 'Keep as it is';
 export const SPEED_UP_RETRY = 'Try again';

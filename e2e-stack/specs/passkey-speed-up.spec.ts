@@ -32,6 +32,7 @@ import {
   CHF_PER_BTC,
   confirmSpeedUp,
   createWallet,
+  expectPreparedAt,
   ENV,
   fundConfirmed,
   kindName,
@@ -69,19 +70,21 @@ const BOUNDS = { min: 0.1, max: 1000 };
 
 /**
  * Types `rate` into the review, below the replacement's floor: wallet-api answers `FeeRateTooLow` with the lowest rate
- * (`minimumSpeedUpRate`: the rate paid now, rounded up to 0.1, plus 0.1), and the review prepares at that rate and
- * says so, without an alert. Returns that rate.
+ * (`minimumSpeedUpRate`: the rate paid now, rounded up to 0.1, plus 0.1), and the review prepares at that rate, shows
+ * it in the field and says so, without an alert. «New fee rate» is the rate wallet-api reports for the prepared fee: the
+ * floor or a step above it (fees are whole satoshis; with 141 vB at 1.1 sat/vB the fee of 156 sat reports 1.2). Returns
+ * the floor.
  */
 async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
-  await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+  const field = review.getByLabel('Fee rate (sat/vB)');
+  await field.fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
-  const note = review.getByText(
-    /^The lowest possible fee rate for this speed-up is \d+(?:\.\d)? sat\/vB\. The figures below use it\.$/,
-  );
+  const note = review.getByText(/^This speed-up needs at least \d+(?:\.\d)? sat\/vB\. /);
   await expect(note).toBeVisible({ timeout: 30_000 });
-  const floor = rateOfShown(await reviewValue(review, 'New fee rate').textContent());
+  const floor = Number(await field.inputValue());
   expect(floor).toBeGreaterThan(rate);
   await expect(note).toHaveText(TEXT.lowestRate(String(floor)));
+  await expectPreparedAt(review, floor);
   await expect(review.getByRole('alert')).toHaveCount(0);
   return floor;
 }
@@ -409,7 +412,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // The maximum is allowed, after the high-fee confirmation.
       await review.getByLabel('Fee rate (sat/vB)').fill(String(bounds.max));
       await review.getByRole('button', { name: 'Apply' }).click();
-      await expect(reviewValue(review, 'New fee rate')).toContainText(`${bounds.max} sat/vB`, { timeout: 30_000 });
+      await expectPreparedAt(review, bounds.max);
       const highFee = review.getByLabel(TEXT.highFeeConfirm);
       await expect(highFee).toBeVisible();
       await expect(confirm).toBeDisabled();

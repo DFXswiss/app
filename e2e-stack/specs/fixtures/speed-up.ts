@@ -65,7 +65,8 @@ export const TEXT = {
   noFunds: 'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
   insufficient: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
   lowestRate: (rate: string) =>
-    `The lowest possible fee rate for this speed-up is ${rate} sat/vB. The figures below use it.`,
+    `This speed-up needs at least ${rate} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.`,
+  applyHint: 'Apply the fee rate to update the payment.',
   testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
   senderReplaced:
@@ -353,17 +354,29 @@ export async function reviewBounds(review: Locator): Promise<{ min: number; max:
 }
 
 /**
- * Types `rate` into the review, applies it and waits until the review shows it as the new rate (a new prepare), or
- * until the review names a refusal; ticks the high-fee box when the review asks for it.
+ * Waits until the review shows a prepare at `rate` (the field shows it and the apply hint is gone) whose «New fee rate»
+ * is `rate` or a step above it, or until it names a refusal. «New fee rate» is the rate wallet-api reports for the
+ * prepared fee: the fee is rounded up to whole satoshis and the rate to 0.1 again (`feeRateOf(fee, vsize)`), and a child
+ * reports the rate of the parent and the child together, so it is never below the requested rate but may be above it.
+ */
+export async function expectPreparedAt(review: Locator, rate: number): Promise<void> {
+  await expect(async () => {
+    if (await review.getByRole('alert').isVisible()) return;
+    await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveValue(String(rate), { timeout: 1_000 });
+    await expect(review.getByText(TEXT.applyHint, { exact: true })).toHaveCount(0, { timeout: 1_000 });
+    const shown = rateOfShown(await reviewValue(review, 'New fee rate').textContent({ timeout: 1_000 }));
+    expect(shown).toBeGreaterThanOrEqual(rate);
+  }).toPass({ timeout: 30_000 });
+}
+
+/**
+ * Types `rate` into the review, applies it and waits for the new prepare (expectPreparedAt) or a refusal; ticks the
+ * high-fee box when the review asks for it.
  */
 export async function applyReviewRate(review: Locator, rate: number): Promise<void> {
   await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
-  await expect(
-    reviewValue(review, 'New fee rate')
-      .filter({ hasText: new RegExp(`^${String(rate).replace('.', '[.,]')} sat/vB$`) })
-      .or(review.getByRole('alert')),
-  ).toBeVisible({ timeout: 30_000 });
+  await expectPreparedAt(review, rate);
   const highFee = review.getByLabel(TEXT.highFeeConfirm);
   if (await highFee.isVisible()) await highFee.check();
 }

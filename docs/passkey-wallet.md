@@ -231,8 +231,10 @@ kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon blei
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
 **Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt eine Rate unter dem, was ein Ersatz
-mindestens zahlen muss, nennt wallet-api die tiefste mögliche Rate, und die Prüfung rechnet mit ihr: **The lowest possible
-fee rate for this speed-up is 2.1 sat/vB. The figures below use it.**), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+mindestens zahlen muss, nennt wallet-api die tiefste mögliche Rate, und die Prüfung rechnet mit ihr: **This speed-up needs at least 2.1 sat/vB.
+The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly
+higher.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die wallet-api auf ganze Satoshis aufrundet; sie
+kann deshalb einen Schritt über der gewählten Rate liegen), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
 **Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Die neue Gesamtgebühr
 und der Betrag stehen auch in der Anzeigewährung, aber nur, wenn die Werte von wallet-api genau zu den geprüften Sats
 passen; sonst steht keiner der beiden Werte. Die Rate lässt sich in
