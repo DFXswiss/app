@@ -83,14 +83,25 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
     // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
     const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
-    await login(WalletType.PASSKEY, address, Blockchain.BITCOIN, async (_address, message) => {
-      try {
-        return await signer.sign('bitcoin', address, message);
-      } catch (error) {
-        if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
-        throw error;
-      }
-    });
+    // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
+    // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
+    const replacesSession = isLoggedIn && !isOwnSession(keys);
+    await login(
+      WalletType.PASSKEY,
+      address,
+      Blockchain.BITCOIN,
+      async (_address, message) => {
+        try {
+          return await signer.sign('bitcoin', address, message);
+        } catch (error) {
+          if (error instanceof LoginMessageMismatchError) throw new Error(DFX_LOGIN_MISMATCH);
+          throw error;
+        }
+      },
+      undefined,
+      undefined,
+      replacesSession,
+    );
     if (due) invitationCarried.current = true;
   }
 
