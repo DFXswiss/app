@@ -8,8 +8,9 @@
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `bitcoinCancel` on, with the Chromium
  * virtual authenticator; the chain is the regtest chain of the harness (Bitcoin Core with full RBF). The home screen
- * offers no Cancel payment: a payment's row of Outgoing payments opens its transaction page, which offers it while
- * wallet-api says the payment can be cancelled (fixtures/passkey-send-flow.ts, openCancelPayment).
+ * offers no Cancel payment: the payment's history row (there is no list of outgoing payments of its own) opens its
+ * transaction page, which offers it while wallet-api says the payment can be cancelled (fixtures/passkey-send-flow.ts,
+ * openCancelPayment).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *

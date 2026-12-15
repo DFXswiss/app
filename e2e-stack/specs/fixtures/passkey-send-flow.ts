@@ -311,28 +311,37 @@ export async function doneToDesk(page: Page, done: Locator): Promise<void> {
 }
 
 /**
- * From the payment's page (Bitcoin page or merged entry, both have Back) to the home screen and back through the first
- * row of Outgoing payments: the hand-off that opens the Bitcoin page with wallet-api's current answer.
+ * The history row of a payment wallet-api still sends, by the status wallet-api names under its date (as
+ * passkey-cancel.spec.ts). There is no list of outgoing payments of its own: the history row names wallet-api's status.
+ */
+export function paymentRow(
+  page: Page,
+  status: string | RegExp = /Being sent|Sent, waiting for confirmation|Cancelling…/,
+): Locator {
+  return page.getByRole('region', { name: 'History' }).getByRole('button').filter({ hasText: status });
+}
+
+/**
+ * From the payment's page (Bitcoin page or merged entry, both have Back) to the home screen and back through the
+ * payment's history row: the hand-off that opens the Bitcoin page with wallet-api's current answer. The account holds
+ * one payment wallet-api still sends; its cancelling replacement is no row of its own.
  */
 export async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
-  const row = page.getByTestId('passkey-outgoing').getByRole('listitem').first().getByRole('button').first();
+  const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
 }
 
 /**
  * Opens Cancel payment as a visitor does (as passkey-cancel.spec.ts): the home screen offers no Cancel payment; the
- * payment's row of Outgoing payments opens its Bitcoin page, which offers Cancel payment once wallet-api says the
- * payment can be cancelled. Until then the visitor goes back and opens the payment again. Returns the cancel step,
- * right after the tap (it then shows the prepared cancellation or wallet-api's refusal).
+ * payment's history row opens its Bitcoin page, which offers Cancel payment once wallet-api says the payment can be
+ * cancelled. Until then the visitor goes back and opens the payment again. Returns the cancel step, right after the tap
+ * (it then shows the prepared cancellation or wallet-api's refusal).
  */
 export async function openCancelPayment(page: Page): Promise<Locator> {
-  const row = page
-    .getByTestId('passkey-outgoing')
-    .getByRole('button')
-    .filter({ hasText: 'Sent, waiting for confirmation' });
+  const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   await row.click();
