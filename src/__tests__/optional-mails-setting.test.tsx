@@ -135,6 +135,40 @@ describe('OptionalMailsSetting', () => {
     expect(mockGetMailPreference).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the screen once that the first read ended with the stored value, not before', async () => {
+    const read = deferred<{ optionalMails: boolean }>();
+    mockGetMailPreference.mockReturnValue(read.promise);
+    const onLoaded = jest.fn();
+    const { rerender } = render(<OptionalMailsSetting onLoaded={onLoaded} />);
+    expect(onLoaded).not.toHaveBeenCalled();
+
+    await act(async () => read.resolve({ optionalMails: true }));
+
+    expect(screen.getByRole('checkbox', { name: LABEL })).toBeChecked();
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+    rerender(<OptionalMailsSetting onLoaded={onLoaded} />);
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the screen that the first read ended when it failed', async () => {
+    mockGetMailPreference.mockRejectedValue(new Error('Unauthorized'));
+    const onLoaded = jest.fn();
+
+    render(<OptionalMailsSetting onLoaded={onLoaded} />);
+
+    expect(await screen.findByText('Unauthorized')).toBeInTheDocument();
+    expect(onLoaded).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the screen nothing while the session has not logged in', () => {
+    mockIsLoggedIn = false;
+    const onLoaded = jest.fn();
+
+    render(<OptionalMailsSetting onLoaded={onLoaded} />);
+
+    expect(onLoaded).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])('shows the stored preference optionalMails = %p, described by the note', async (value) => {
     const checkbox = await renderLoaded(value);
 

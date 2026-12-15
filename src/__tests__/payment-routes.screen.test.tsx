@@ -633,6 +633,18 @@ describe('PaymentRoutesScreen route lists', () => {
     expect(screen.getByText('You have no payment routes yet')).toBeInTheDocument();
   });
 
+  // GET /v1/route lists a sell route only while it is active and its chain sellable; the links of the account are
+  // listed regardless and must show (full-stack case payment-links.spec.ts "/routes: Download QR code ...").
+  it('shows the payment links of an account without a listed buy, sell or swap route', () => {
+    setContext({ paymentRoutes: { buy: [], sell: [], swap: [] }, paymentLinks: [link()] });
+
+    renderScreen();
+
+    expect(screen.queryByText('You have no payment routes yet')).not.toBeInTheDocument();
+    expect(screen.getByText('Payment Links')).toBeInTheDocument();
+    expect(linkCard('Shop')).toBeInTheDocument();
+  });
+
   it('shows only the actions while the routes are not known yet', () => {
     setContext({ paymentRoutes: undefined, paymentLinks: undefined });
 

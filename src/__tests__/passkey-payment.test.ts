@@ -175,8 +175,38 @@ describe('passkey payment', () => {
       changeAddress: own(0),
       destination: DEPOSIT,
       amount: BigInt(12345),
+      // The shown balance counts unconfirmed outputs, so a sell may spend them too.
+      includeUnconfirmed: true,
       feeRate: 'normal',
     });
+  });
+
+  it('signs a sell that pays for an unconfirmed parent within the fast rate, and refuses more', async () => {
+    setOpenPasskey(session);
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    // The whole balance is an unconfirmed output whose parent (200 vB) pays nothing: 705 sats for the payment's own
+    // 141 vB plus 1000 sats (5 sat/vB × 200 vB) for the parent are within the fast rate; one sat more is not.
+    // A sell of 20,000 sats, so the fee stays within MAX_FEE_SHARE.
+    const withParent = (fee: number, parent: number, ancestorVsize = 200) => {
+      const sample = prepared([30000], fee, 3, 20000) as { prepare: Record<string, unknown> };
+      sample.prepare.packageFee = { fee: parent, ancestorCount: 1, ancestorVsize };
+      return sample;
+    };
+    let sample = withParent(1705, 1000);
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(sample);
+      return { txid: 'sent-cpfp' };
+    });
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).resolves.toBe('sent-cpfp');
+    // The same fee without the parent's part: above the fast rate for the payment alone.
+    sample = prepared([30000], 1705, 3, 20000) as typeof sample;
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // A parent's part above the fast rate over the parent's vsize.
+    sample = withParent(1706, 1001);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
+    // The payment's own part above the fast rate over its vsize.
+    sample = withParent(1706, 1000);
+    await expect(sendPasskeyPayment(DEPOSIT, '0.0002', loadFees)).rejects.toThrow(FEE_RATE_TOO_HIGH);
   });
 
   it('refuses a sell payment whose PSBT pays above the fast rate or whose fee is out of proportion', async () => {
@@ -348,6 +378,8 @@ describe('passkey payment', () => {
       changeAddress: own(2),
       amount: 'max',
       feeRate: 'slow',
+      // Send everything means the whole shown balance, unconfirmed outputs included.
+      includeUnconfirmed: true,
     });
     // BitcoinSend derives the blockchain from the ring; the request carries none.
     expect(mockSend.mock.calls[0][0]).not.toHaveProperty('blockchain');
@@ -367,6 +399,19 @@ describe('passkey payment', () => {
     await passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: 'slow' }, async () => true);
     expect(mockSend.mock.calls[1][0]).toMatchObject({ feeRate: 'slow' });
     expect(mockSend.mock.calls[1][0]).not.toHaveProperty('feeRateSatPerVb');
+  });
+
+  it("sends the Ultra rate as feeRateSatPerVb, wallet-api's next-block rate unchanged (switch walletUltraFee)", async () => {
+    setOpenPasskey(session);
+    mockSend.mockImplementation(async () => ({ txid: 'txid-ultra' }));
+    await expect(
+      passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { ultra: 37 } }, async () => true),
+    ).resolves.toEqual({ txid: 'txid-ultra' });
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ amount: BigInt(5000), feeRateSatPerVb: 37 });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('feeRate');
+    // No integer is assumed: a fractional next-block rate goes on as it is.
+    await passkeySend({ destination: 'bc1qdest', amount: '5000', feeRate: { ultra: 1.5 } }, async () => true);
+    expect(mockSend.mock.calls[1][0]).toMatchObject({ feeRateSatPerVb: 1.5 });
   });
 
   it('converts the sats string to bigint, keeps max and rejects anything else', async () => {

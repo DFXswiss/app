@@ -223,7 +223,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 
 // Register and log in on the page host, then keep the account in this tab so the rest of the
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
-// stays behind ?feature=Passkey.
+// shows with the switch walletEntryPoints, otherwise with ?feature=Passkey, and never when embedded.
 // `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
@@ -236,23 +236,21 @@ export default function ConnectPasskey(
   const { txid } = useParams();
   const location = useLocation();
   const onWalletPage = isWalletArea(location.pathname);
-  const handOff = location.state as { cancel?: unknown; payment?: unknown } | null;
-  // Cancel payment of the home screen's Outgoing payments opens the transaction page with its review.
-  const startCancel = handOff?.cancel === true;
-  // A tap on a payment of Outgoing payments opens its Bitcoin transaction page (sending status, Cancel payment), also
-  // when the merged history resolves its id (wallet-api resolves the opaque id of a Bitcoin row, mempool rows too).
+  const handOff = location.state as { payment?: unknown } | null;
+  // A tap on a payment that wallet-api still sends (its row in Outgoing payments, or its pending row in the history)
+  // opens its Bitcoin transaction page (sending status, Cancel payment), also when the merged history resolves its id
+  // (wallet-api resolves the opaque id of a Bitcoin row, mempool rows too). That page is the only place of Cancel payment.
   const payment = handOff?.payment === true;
-  // Both hand-offs name a Bitcoin payment, so its page is the Bitcoin transaction page from the first render on, also
-  // with the merged history: the review must start before the hand-off leaves the history entry. This tab keeps that
-  // id in memory only, so the page stays the same after the hand-off is gone.
+  // The hand-off names a Bitcoin payment, so its page is the Bitcoin transaction page from the first render on, also
+  // with the merged history. This tab keeps that id in memory only, so the page stays the same after the hand-off is
+  // gone.
   const [paymentTxid, setPaymentTxid] = useState<string>();
-  // Read once: the history entry loses it, so Back, Forward or a reload never opens the review (and prepares) again.
-  // The transaction page read it when it mounted; a wallet that was still locked opens the page without the review.
+  // Read once: the history entry loses it, so Back, Forward or a reload leave no hand-off in the browser history.
   useEffect(() => {
-    if ((!startCancel && !payment) || !txid) return;
+    if (!payment || !txid) return;
     setPaymentTxid(txid);
     navigate(walletTxPath(txid), { replace: true, state: null });
-  }, [startCancel, payment, txid]);
+  }, [payment, txid]);
   // Only while its page stays: ConnectPasskey stays mounted across the /wallet routes, and the remembered id is also the
   // id of the payment's merged-history row, which must open its history entry once the visitor left the page.
   useEffect(() => {
@@ -913,14 +911,13 @@ export default function ConnectPasskey(
       <PasskeyTxDetail
         key={txid}
         id={txid}
-        startCancel={startCancel}
         onBack={() => navigate(WALLET_ROOT)}
         onUnknown={() => navigate(WALLET_ROOT, { replace: true })}
       />
     );
     return (
       <StyledVerticalStack gap={2} center full>
-        {startCancel || payment || paymentTxid === txid ? (
+        {payment || paymentTxid === txid ? (
           bitcoinPage
         ) : (
           <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
@@ -986,6 +983,7 @@ export default function ConnectPasskey(
         onRememberChange={setRememberDevice}
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
         onCancel={cancelPassword}
+        accountId={lockedSessionRef.current?.accountId}
       />
     );
   }
