@@ -21,6 +21,7 @@
   "walletFiatAmount": false,
   "languageFromAccount": false,
   "walletBitcoinCancel": true,
+  "walletDataCentral": false,
   "walletOfflineView": true,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": true,
