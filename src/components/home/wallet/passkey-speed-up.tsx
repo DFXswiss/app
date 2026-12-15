@@ -3,8 +3,8 @@ import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '
 import { useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
-import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
-import { formatFiatValue, reviewFiat } from './passkey-fiat-value';
+import { passkeyErrorCode, speedUpErrorMessage } from './passkey-error-text';
+import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { getOpenPasskey } from './passkey-session';
@@ -37,9 +37,13 @@ export const SPEED_UP_PREPARING = 'Preparing the speed-up…';
 export const SPEED_UP_SENDING = 'Sending the speed-up…';
 export const SPEED_UP_SENT = 'The speed-up was sent. Its status is shown on this page.';
 export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again submits this same speed-up again.';
-export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. The transaction is still waiting for confirmation.';
+// A refused submit changes nothing about the transaction, whatever state it is in now (it may also have been confirmed).
+export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
 export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
 export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
+// A rate the customer applied below what a replacement must pay: wallet-api names the lowest one (`min` of FeeRateTooLow).
+export const SPEED_UP_RATE_RAISED =
+  'The lowest possible fee rate for this speed-up is {{rate}} sat/vB. The figures below use it.';
 export const SPEED_UP_CONFIRM = 'Speed up';
 export const SPEED_UP_KEEP = 'Keep as it is';
 export const SPEED_UP_RETRY = 'Try again';
@@ -102,7 +106,7 @@ export function lowestReplacementRate(error: unknown): number | undefined {
 function refusedText(error: unknown): string {
   const code = passkeyErrorCode(error) as string;
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return SPEED_UP_EXPIRED;
-  if (SPEED_UP_STALE_CODES.includes(code)) return passkeyErrorMessage(error);
+  if (SPEED_UP_STALE_CODES.includes(code)) return speedUpErrorMessage(error);
   return SPEED_UP_NOT_SENT;
 }
 
@@ -138,17 +142,31 @@ export function sameSpeedUp(next: PreparedBitcoinSpeedUp, shown: PreparedBitcoin
   );
 }
 
-// The lowest rate a replacement may choose: the rate of the version it replaces plus 0.1 sat/vB (wallet-api answers a
-// lower one with FeeRateTooLow). A child has no such floor.
+// The rates the field accepts: wallet-api's limits of the prepare (`feeRateLimits`), else of `GET fees`. The lowest rate
+// a replacement may pay is wallet-api's word alone: it answers a lower one with FeeRateTooLow and names it (`min`), and
+// the review then prepares at that rate (no arithmetic of the app).
 export function speedUpRateBounds(
   prepared: PreparedBitcoinSpeedUp,
   fees: Pick<WalletBitcoinFees, 'custom'> | undefined,
 ): { min: number; max: number } {
-  const limits = prepared.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
-  if (prepared.direction !== 'outgoing') return limits;
-  const floor = (Math.round(prepared.prepare.currentFeeRate * 10) + 1) / 10;
-  return { min: Math.max(limits.min, floor), max: limits.max };
+  return prepared.prepare.feeRateLimits ?? fees?.custom ?? { min: 0.1, max: 1000 };
 }
+
+// The review's figures in the display currency: wallet-api's values of the prepare (`fiat`) only while they are the
+// checked sats at one price (withPrepareFiat, SEC-277), the amount being what the device proved for a payment and the
+// child's output for an incoming transaction, the fee the new total fee. A pair that does not fit shows no fiat line.
+export function speedUpFiat(
+  prepared: PreparedBitcoinSpeedUp,
+  currency: WalletCurrency | undefined,
+): ReturnType<typeof reviewFiat> {
+  if (!currency) return undefined;
+  const p = prepared.prepare;
+  const amount = prepared.direction === 'outgoing' ? prepared.amount.toString() : p.amount;
+  return reviewFiat(withPrepareFiat({ amount, fee: p.fee }, p).fiat, currency);
+}
+
+// A sentence above the figures, with the values of its placeholders.
+type Note = { text: string; values?: Record<string, string | number> };
 
 type Step =
   | { status: 'preparing' }
@@ -194,7 +212,7 @@ export default function PasskeySpeedUp({
   const [entry, setEntry] = useState('');
   const [entryError, setEntryError] = useState(false);
   const [highFeeChecked, setHighFeeChecked] = useState(false);
-  const [note, setNote] = useState<string>();
+  const [note, setNote] = useState<Note>();
   const heading = useRef<HTMLHeadingElement>(null);
   const highFeeId = useId();
   const separator = decimalSeparator(locale);
@@ -233,15 +251,17 @@ export default function PasskeySpeedUp({
       });
       return;
     }
-    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+    setStep({ status: 'error', message: speedUpErrorMessage(error) });
   }
 
-  // Prepares the speed-up at `rate` and shows it. `suggested`: the rate is the app's suggestion, so a FeeRateTooLow of
-  // wallet-api prepares once more at the lowest rate it names.
-  async function prepare(rate: number, suggested: boolean): Promise<void> {
+  // Prepares the speed-up at `rate` and shows it, with `shownNote` once it is shown. A FeeRateTooLow of wallet-api
+  // prepares once more at the lowest rate it names: silently for the app's suggestion (`suggested`), with a note that
+  // names it for a rate the customer applied. Only once: a second FeeRateTooLow is shown as the refusal it is.
+  async function prepare(rate: number, suggested: boolean, shownNote?: Note, raise = true): Promise<void> {
     const ctx = context.current as Context;
     setStep({ status: 'preparing' });
     setEntryError(false);
+    setNote(undefined);
     await releasePreview();
     try {
       const prepared = await sendRef.current.prepareSpeedUp(target, {
@@ -256,12 +276,19 @@ export default function PasskeySpeedUp({
       preview.current = prepared;
       setEntry(feeRateText(rate, separator));
       setHighFeeChecked(false);
+      setNote(shownNote);
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!alive.current) return;
       const min = lowestReplacementRate(error);
-      if (suggested && min !== undefined && min > rate) {
-        await prepare(sendableFeeRate(min), false);
+      if (raise && min !== undefined && min > rate) {
+        const lowest = sendableFeeRate(min);
+        await prepare(
+          lowest,
+          false,
+          suggested ? shownNote : { text: SPEED_UP_RATE_RAISED, values: { rate: feeRateText(lowest, separator) } },
+          false,
+        );
         return;
       }
       failed(error);
@@ -312,7 +339,6 @@ export default function PasskeySpeedUp({
       setEntryError(true);
       return;
     }
-    setNote(undefined);
     void prepare(rate, false);
   }
 
@@ -339,10 +365,13 @@ export default function PasskeySpeedUp({
       if (alive.current) onSentRef.current();
     } catch (error) {
       if (!alive.current) return;
-      if (passkeyErrorCode(error) === 'send-cancelled' && changed) {
-        // Declined on this device because the new prepare is not the shown one (and released): show the new figures.
-        setNote(SPEED_UP_CHANGED);
-        await prepare(rate, false);
+      const code = passkeyErrorCode(error);
+      if ((code === 'send-cancelled' && changed) || code === 'speed-up-mismatch') {
+        // Declined on this device because the new prepare is not the shown one, or refused by the device's check (a fee
+        // above the shown one, `maxFee`, or a real mismatch); either way it is released and nothing was signed. Prepare
+        // once more at the same rate: what the device accepts is shown with its new figures and signed only after the
+        // customer confirms them (with `maxFee` the newly shown fee); a real mismatch is refused again and named.
+        await prepare(rate, false, { text: SPEED_UP_CHANGED });
         return;
       }
       failed(error);
@@ -383,7 +412,7 @@ export default function PasskeySpeedUp({
       </h2>
       {note && (
         <p role="status" className="pt-3 text-dfxGray-800">
-          {t(note)}
+          {t(note.text, note.values)}
         </p>
       )}
       {step.status === 'preparing' && (
@@ -484,8 +513,9 @@ function SpeedUpFigures({
   const outgoing = prepared.direction === 'outgoing';
   const rateText = (value: number) => t('{{rate}} sat/vB', { rate: feeRateText(value, separator) });
   // wallet-api's values in the display currency, only while it sent some (switch walletFiatValues, which alone reads a
-  // display currency): display only.
-  const fiat = context.currency ? reviewFiat(p.fiat, context.currency) : undefined;
+  // display currency) and they are the checked sats at one price (speedUpFiat): display only. Only the new total fee
+  // and the amount carry a value; the additional fee and what stays have none of wallet-api's.
+  const fiat = speedUpFiat(prepared, context.currency);
   const money = (value: string) => formatFiatValue(value, context.currency as WalletCurrency, locale);
   // The recipient and the amount this device proved from the replaced version it signed (`destination`, `amount` of
   // the checked speed-up), never wallet-api's figures.

@@ -1412,7 +1412,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.29 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.35 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1630,35 +1630,6 @@ wallet moved to wallet-api came from such assumptions (#1709, #1710 and #1714 on
   what earlier versions — of this app or of a package that uses the same key —
   stored there, and handle that shape: a legacy entry under the same key as the
   SDK's `CredentialCache` broke registration until it was migrated.
-
-### A switch exists only once, in the backend
-
-**Binding owner rule of 2026-12-15.** A feature switch never exists twice across repositories. When a feature spans the
-backend and this app, its switch lives only in the backend (wallet-api for wallet features), and the app follows it: it
-reads the backend's state, for wallet-api `features` of `GET /v1/wallet/config` through `isWalletFeatureEnabled` of
-`@dfx.swiss/core`, where an absent switch, an unloaded or a failed config count as off. The app has no switch of its
-own for such a feature, neither in `FEATURE_FLAG_NAMES` nor in `src/config/features/`. `isWalletFeatureEnabled` is
-therefore one of the named imports of `@dfx.swiss/core` the [Wallet client rule](#wallet-client-rule) allows the
-wallet files (`src/__tests__/passkey-wallet-api-only.test.ts`): it only reads wallet-api's own config answer and calls
-no service.
-
-- Speed up (wallet-api `bitcoinSpeedUp`, DFXswiss/wallet-api#172: an outgoing payment by a replacement with a higher
-  fee, an incoming one by a child that pays for its parent). `passkey-speed-up-state.ts` keeps the state of the last
-  read config (`followWalletConfig`, read by `speedUpEnabled`); the transaction page and the wallet screen hand every
-  config they read to it, and a failed read switches it off. While it is on, the transaction page offers Speed up where
-  wallet-api says a speed-up is possible (`speedUp.possible`), for a PRF and a password account alike, and shows
-  wallet-api's reason instead where it helps; only the click opens the review, no route, query parameter, history
-  state or stored value does. A replacement wallet-api marks as a speed-up (`replacementKind`) stays the payment to its
-  recipient, a child (`parentTxid`) is one transfer to the wallet itself. While it is off (also absent, not loaded yet
-  or failed), no Speed up and no reason shows anywhere, no request goes to
-  `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/speed-up` or `.../incoming/:txid/speed-up`, a pending incoming
-  entry of the merged history opens its own page, and every replacement is shown as a cancellation, as before.
-  `src/__tests__/passkey-speed-up.test.tsx`, `src/__tests__/passkey-speed-up-state.test.ts`,
-  `src/__tests__/passkey-outgoing.test.tsx`, `src/__tests__/passkey-desk.test.tsx`,
-  `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/passkey-tx-breakdown.test.ts` test it on, off, absent
-  and with no config read. The full-stack specs `e2e-stack/specs/passkey-speed-up.spec.ts`,
-  `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`, `passkey-speed-up-history.spec.ts` and
-  `passkey-speed-up-switch.spec.ts` need a wallet-api whose environment has `bitcoinSpeedUp` on.
 
 ## Passkey wallet: permanent RP ID and frozen derivations
 

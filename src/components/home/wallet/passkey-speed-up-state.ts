@@ -6,18 +6,21 @@ import {
 } from '@dfx.swiss/core';
 import { useSyncExternalStore } from 'react';
 import {
-  PASSKEY_ERROR_CANCEL_DESCENDANTS,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  PASSKEY_ERROR_SPEED_UP_CHAIN,
+  PASSKEY_ERROR_SPEED_UP_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
-  PASSKEY_ERROR_UNCONFIRMED_CHAIN,
 } from './passkey-error-text';
 
 // Speed up an unconfirmed transaction of the passkey wallet (wallet-api's switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172):
-// what the account answer says about it. The app has no switch of its own (CONTRIBUTING.md, "A switch exists only once,
-// in the backend"): it follows `features.bitcoinSpeedUp` of wallet-api's `GET /v1/wallet/config`. While that is off,
+// what the account answer says about it. The app has no switch of its own (the owner's rule of 2026-12-15, a declared
+// deviation of DFXswiss/app#2030 from "Feature configuration"): it follows `features.bitcoinSpeedUp` of wallet-api's
+// `GET /v1/wallet/config`. While that is off,
 // absent, not read yet or its read failed, every function here answers as if wallet-api had sent nothing of the speed-up,
 // so nothing existing changes.
 
@@ -80,16 +83,24 @@ export const CHILD_TEXTS: Record<ChildState, string> = {
   failed: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
 };
 
-// Why wallet-api says a transaction cannot be sped up (`speedUp.reason`), where a sentence helps the customer: the page
-// shows it instead of the button. Every other reason shows nothing (already confirmed, a cancellation on its way, a
-// payment still being sent, a transaction the wallet did not send, and the like): the page says enough already.
+// Why wallet-api says a transaction cannot be sped up (`speedUp.reason` of an outgoing or a history row), as the
+// sentence the page shows instead of the button. The page asks for it only on an unconfirmed row that is no
+// cancellation and no child of this wallet (passkey-tx-detail.tsx). The reasons of such a row (wallet-api
+// speedUpRefusal, the version limit of outgoingView, historyWithSpeedUp) without a sentence are those the page already
+// shows: PaymentAlreadyConfirmed (a faster version is in a block: «Faster transaction»), PaymentCancelled (the
+// cancellation is in a block), CancelPending (the cancellation on its way) and PaymentNotBroadcast (the payment or its
+// speed-up is still being sent: «Sending…», «Speeding up…»); ParentConfirmed only comes with a confirmed row.
 export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
+  // A payment that is not broadcast (rejected or failed), or one with more than 25 versions.
+  SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
+  // An unconfirmed outgoing transaction that was not sent through wallet-api for this account.
+  PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
   SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
-  InsufficientFunds: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
   OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
-  TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
   PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
-  PaymentSpentOnward: PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PaymentSpentOnward: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   ParentReplaced: PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
   // An incoming row whose unconfirmed outputs are all spent or reserved by live prepared payments (wallet-api#172).
   OutputAlreadySpent: PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,

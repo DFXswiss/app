@@ -318,7 +318,8 @@ describe('Cancel payment on the transaction page', () => {
     const NEWER = 'd'.repeat(64);
     const spedUp = (currentTxid: string) => account(payment({ currentTxid }));
     afterEach(() => {
-      followWalletConfig(undefined);
+      // The page is still mounted here (this hook runs before the cleanup of the rendered page): its re-render is an act.
+      act(() => followWalletConfig(undefined));
     });
 
     it('cancels the live version, and after a refusal that names a newer one reloads and cancels that one', async () => {

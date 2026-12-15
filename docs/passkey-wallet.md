@@ -215,18 +215,22 @@ beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
   Betrag schon jetzt weitersenden: Unbestätigte Eingänge lassen sich direkt weitersenden.)
 
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
-**Speed up**, neben **Cancel payment**, nie auf der Startseite. Wo der Grund dagegen hilft, steht er statt des Knopfs,
-zum Beispiel **Your balance is not enough for the higher network fee.** für eine Zahlung, die alles gesendet hat, oder
-**The amount of this transaction was already sent on. It can no longer be sped up.** Nur der Klick öffnet die Prüfung;
+**Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
+werden, steht der Grund statt des Knopfs (ausser die Seite sagt ihn schon selbst: bestätigt, storniert, eine Stornierung
+oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.** für eine Zahlung, die alles gesendet hat, oder
+**The amount of this transaction is already used by another payment, so it cannot be sped up now.** Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
-**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate, nie unter dem, was ein Ersatz mindestens
-zahlen muss), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
-**Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Die Rate lässt sich in
+**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt eine Rate unter dem, was ein Ersatz
+mindestens zahlen muss, nennt wallet-api die tiefste mögliche Rate, und die Prüfung rechnet mit ihr: **The lowest possible
+fee rate for this speed-up is 2.1 sat/vB. The figures below use it.**), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+**Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Die neue Gesamtgebühr
+und der Betrag stehen auch in der Anzeigewährung, aber nur, wenn die Werte von wallet-api genau zu den geprüften Sats
+passen; sonst steht keiner der beiden Werte. Die Rate lässt sich in
 den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
 signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet
-wallet-api inzwischen andere Zahlen vor, zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
+wallet-api inzwischen andere Zahlen vor (auch eine höhere Gebühr), zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
 them and confirm again.**). **Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
 submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht.

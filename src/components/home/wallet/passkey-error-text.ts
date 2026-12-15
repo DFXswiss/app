@@ -91,17 +91,43 @@ export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The 
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
 // Speed up (wallet-api's switch bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
-// of a speed-up and the device's own check (DFXswiss/packages#350).
-export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction can no longer be sped up.';
+// of a speed-up and the device's own check (DFXswiss/packages#350). Each text is true in every case wallet-api answers
+// its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts).
+// SpeedUpNotPossible (a replacement, a payment that is not broadcast, rejected or failed, more than 25 versions, versions
+// that cannot be read), PaymentNotReplaceable, ParentNotFound, OutputNotSpendable.
+export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction cannot be sped up.';
 export const PASSKEY_ERROR_SPEED_UP_CONFIRMED =
   'This transaction is already confirmed. It does not need to be sped up.';
 export const PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW =
   'The new fee rate must be higher than the current one. Choose a higher fee rate.';
-export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS = 'Your balance is not enough for the higher network fee.';
+// SpeedUpSendsEverything: the version to replace has no change and the wallet has no further confirmed coin worth more
+// than the cost of spending it; a speed-up never lowers the amount.
+export const PASSKEY_ERROR_SPEED_UP_NO_FUNDS =
+  'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.';
+// InsufficientFunds of a speed-up: the change and the confirmed coins do not cover the higher fee, or they would need
+// more inputs than one transaction may have.
+export const PASSKEY_ERROR_SPEED_UP_FUNDS =
+  'The higher network fee cannot be paid from the confirmed coins of this wallet.';
+// ParentReplaced: the transaction left the mempool, replaced by its sender or dropped.
 export const PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED =
-  'The sender replaced this transaction. It can no longer be sped up.';
+  'This transaction is no longer waiting in the Bitcoin network: the sender replaced it or it was dropped. It cannot be sped up.';
+// OutputAlreadySpent: every output of the transaction at this wallet is spent by another payment or reserved by a
+// prepared payment that is not sent yet.
 export const PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT =
-  'The amount of this transaction was already sent on. It can no longer be sped up.';
+  'The amount of this transaction is already used by another payment, so it cannot be sped up now.';
+// PaymentSpentOnward: another payment of the account, queued, broadcast or only prepared, spends an output of it.
+export const PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD =
+  'Another payment from this wallet uses part of this transaction, so it cannot be sped up now.';
+// PaymentNotFound of a speed-up: an unconfirmed outgoing transaction that was not sent through wallet-api for this account.
+export const PASSKEY_ERROR_SPEED_UP_NOT_FOUND =
+  'This transaction was not sent from this app, so it cannot be sped up here.';
+// PsbtTooLarge of a speed-up: the coins it would add (outgoing) or the transaction it pays for (incoming) do not fit
+// the size of one prepared transaction.
+export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =
+  'The speed-up would be too large for one transaction of this wallet. It cannot be prepared.';
+// TooManyUnconfirmedAncestors of a speed-up: the replacement or the child would have too many unconfirmed ancestors.
+export const PASSKEY_ERROR_SPEED_UP_CHAIN =
+  'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.';
 export const PASSKEY_ERROR_SPEED_UP_TOO_SMALL = 'This incoming amount is too small to pay for a faster confirmation.';
 export const PASSKEY_ERROR_SPEED_UP_RATE_PAID = 'This transaction already pays this fee rate.';
 // PaymentSpedUp: another version of the payment takes its place, in the mempool (a cancel request names an older
@@ -313,12 +339,13 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
-  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350). PaymentSpentOnward means what
-  // PaymentHasDescendants means for a cancellation; ParentIsOutgoingPayment only follows a request of the wrong route,
-  // which this app does not build, so the general sentence shows and the code goes to the diagnostic.
+  // The speed-up routes (wallet-api feature bitcoinSpeedUp, DFXswiss/packages#350). PaymentSpentOnward also counts a
+  // payment that is only prepared, so it has its own text; ParentIsOutgoingPayment only follows a request of the wrong
+  // route, which this app does not build, so the general sentence shows and the code goes to the diagnostic. Codes the
+  // send or cancel flow answers too and that mean something else for a speed-up are in SPEED_UP_ERROR_TEXTS.
   SpeedUpNotPossible: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PaymentAlreadyConfirmed: PASSKEY_ERROR_SPEED_UP_CONFIRMED,
-  PaymentSpentOnward: PASSKEY_ERROR_CANCEL_DESCENDANTS,
+  PaymentSpentOnward: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   FeeRateTooLow: PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW,
   SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
@@ -660,6 +687,24 @@ export function passkeyLoginErrorText(error: unknown): string | undefined {
 
 export function passkeyErrorMessage(error: unknown): string {
   return passkeyErrorText(error) ?? PASSKEY_ERROR_FALLBACK;
+}
+
+// The codes wallet-api answers a speed-up with that the send or cancel flow answers too, where the text of that flow is
+// not true for a speed-up: a speed-up never changes the amount (PsbtTooLarge, InsufficientFunds), may be a child of an
+// incoming transaction (TooManyUnconfirmedAncestors), and its PaymentNotFound names a transaction this app did not send.
+export const SPEED_UP_ERROR_TEXTS: Readonly<Record<string, string>> = {
+  PsbtTooLarge: PASSKEY_ERROR_SPEED_UP_TOO_LARGE,
+  InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
+  PaymentNotFound: PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
+};
+
+// The text of an error of the speed-up: its own text where the code means something else there, else the common one.
+export function speedUpErrorMessage(error: unknown): string {
+  const code = passkeyErrorCode(error);
+  return code !== undefined && Object.prototype.hasOwnProperty.call(SPEED_UP_ERROR_TEXTS, code)
+    ? SPEED_UP_ERROR_TEXTS[code]
+    : passkeyErrorMessage(error);
 }
 
 // The code of the last error that showed the fallback, for the next diagnostic; never shown on the screen.

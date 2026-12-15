@@ -1371,7 +1371,8 @@ describe('PasskeyDesk', () => {
         fireEvent.click(unknown);
         expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-x');
       } finally {
-        followWalletConfig(undefined);
+        // The desk is still mounted: its re-render is an act.
+        act(() => followWalletConfig(undefined));
       }
     },
   );
@@ -1391,7 +1392,7 @@ describe('PasskeyDesk', () => {
       await waitFor(() => expect(mockGetConfig).toHaveBeenCalled());
       await waitFor(() => expect(speedUpEnabled()).toBe(false));
     } finally {
-      followWalletConfig(undefined);
+      act(() => followWalletConfig(undefined));
     }
   });
 

@@ -62,16 +62,17 @@ export const TEXT = {
   refused: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
   childPending: 'A transaction that speeds up this payment is being sent. It waits for confirmation.',
   childConfirmed: 'This payment was confirmed together with the transaction that sped it up.',
-  noFunds: 'Your balance is not enough for the higher network fee.',
+  noFunds: 'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
-  senderReplaced: 'The sender replaced this transaction. It can no longer be sped up.',
-  alreadySpent: 'The amount of this transaction was already sent on. It can no longer be sped up.',
+  senderReplaced:
+    'This transaction is no longer waiting in the Bitcoin network: the sender replaced it or it was dropped. It cannot be sped up.',
+  alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
   ratePaid: 'This transaction already pays this fee rate.',
-  chain: 'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.',
+  chain: 'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.',
   rateRange: (min: string, max: string) => `Enter a fee rate from ${min} to ${max} sat/vB.`,
   highFeeConfirm: 'I have checked the network fee and want to pay it.',
-  notPossible: 'This transaction can no longer be sped up.',
+  notPossible: 'This transaction cannot be sped up.',
 } as const;
 
 /** A pattern that matches exactly one of `texts`. */

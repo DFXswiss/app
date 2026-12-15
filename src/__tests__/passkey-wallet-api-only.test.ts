@@ -117,8 +117,8 @@ const NETWORK_MODULES: RegExp[] = [
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
   // isWalletFeatureEnabled: a pure reading of wallet-api's own config answer (`features` of GET /v1/wallet/config), the
-  // one way the app follows a switch that lives only in wallet-api (CONTRIBUTING.md, "A switch exists only once, in the
-  // backend"); it calls no service.
+  // way the speed-up follows wallet-api's switch `bitcoinSpeedUp` (the owner's rule of 2026-12-15, declared as a deviation
+  // in DFXswiss/app#2030); it calls no service.
   '@dfx.swiss/core': new Set(['ApiException', 'isWalletFeatureEnabled']),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
   // Not the whole package: it also exports its own data paths (EsploraClient, DfxData, PricePolicy, Blocklists,

@@ -1,13 +1,15 @@
 import type { WalletBitcoinOutgoing, WalletConfig } from '@dfx.swiss/core';
 import { act, renderHook } from '@testing-library/react';
 import {
-  PASSKEY_ERROR_CANCEL_DESCENDANTS,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
+  PASSKEY_ERROR_SPEED_UP_CHAIN,
+  PASSKEY_ERROR_SPEED_UP_FUNDS,
   PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  PASSKEY_ERROR_SPEED_UP_NOT_FOUND,
   PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED,
+  PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
-  PASSKEY_ERROR_UNCONFIRMED_CHAIN,
 } from '../components/home/wallet/passkey-error-text';
 import {
   childOf,
@@ -134,15 +136,27 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     setSpeedUp(true);
     const text = (reason: string) => speedUpReasonText({ possible: false, reason });
     expect(text('SpeedUpSendsEverything')).toBe(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
-    expect(text('InsufficientFunds')).toBe(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
+    expect(text('InsufficientFunds')).toBe(PASSKEY_ERROR_SPEED_UP_FUNDS);
     expect(text('OutputBelowCost')).toBe(PASSKEY_ERROR_SPEED_UP_TOO_SMALL);
-    expect(text('TooManyUnconfirmedAncestors')).toBe(PASSKEY_ERROR_UNCONFIRMED_CHAIN);
+    expect(text('TooManyUnconfirmedAncestors')).toBe(PASSKEY_ERROR_SPEED_UP_CHAIN);
     expect(text('PaymentNotReplaceable')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
-    expect(text('PaymentSpentOnward')).toBe(PASSKEY_ERROR_CANCEL_DESCENDANTS);
+    expect(text('PaymentSpentOnward')).toBe(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
     expect(text('ParentReplaced')).toBe(PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED);
     expect(text('OutputAlreadySpent')).toBe(PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT);
-    // Nothing for a confirmed one, a cancellation on its way, an unknown reason, a property of every object.
-    for (const reason of ['PaymentAlreadyConfirmed', 'ParentConfirmed', 'CancelPending', 'Brand new', 'toString']) {
+    // A payment that is not broadcast or has more than 25 versions, and one this app did not send.
+    expect(text('SpeedUpNotPossible')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE);
+    expect(text('PaymentNotFound')).toBe(PASSKEY_ERROR_SPEED_UP_NOT_FOUND);
+    // Nothing where the page says why itself (confirmed, cancelled, a cancellation or the payment on its way), for an
+    // unknown reason and a property of every object.
+    for (const reason of [
+      'PaymentAlreadyConfirmed',
+      'ParentConfirmed',
+      'PaymentCancelled',
+      'CancelPending',
+      'PaymentNotBroadcast',
+      'Brand new',
+      'toString',
+    ]) {
       expect(text(reason)).toBeUndefined();
     }
     expect(speedUpReasonText({ possible: false })).toBeUndefined();

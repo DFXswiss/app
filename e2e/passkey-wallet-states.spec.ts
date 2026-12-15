@@ -1610,7 +1610,7 @@ test.describe('Passkey speed up', () => {
     [
       'refused',
       'passkey-tx-speed-up-submit-refused.png',
-      'The speed-up was not sent. The transaction is still waiting for confirmation.',
+      'The speed-up was not sent. Nothing changed for this transaction.',
     ],
     [
       'expired',
@@ -1636,7 +1636,9 @@ test.describe('Passkey speed up', () => {
       speedUp: { statusCode: 422, code: 'SpeedUpSendsEverything', message: 'SpeedUpSendsEverything', retryable: false },
     });
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
-    await expect(review(page).getByRole('alert')).toHaveText('Your balance is not enough for the higher network fee.');
+    await expect(review(page).getByRole('alert')).toHaveText(
+      'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
+    );
     await showSpeedUpCard(page);
     await shot(page, 'passkey-tx-speed-up-error.png');
   });

@@ -1,8 +1,8 @@
 /**
  * wallet-api's switch `bitcoinSpeedUp` and the guard of the review against everything but the click, against the real
  * wallet-api (DFXswiss/wallet-api#172). The app has no switch of its own: it follows `features.bitcoinSpeedUp` of
- * wallet-api's `GET /v1/wallet/config` (CONTRIBUTING.md, "A switch exists only once, in the backend"), and so does this
- * case: it reads that answer of the harness's wallet-api in DEV and checks the position it finds.
+ * wallet-api's `GET /v1/wallet/config` (the owner's rule of 2026-12-15, declared as a deviation in DFXswiss/app#2030),
+ * and so does this case: it reads that answer of the harness's wallet-api in DEV and checks the position it finds.
  *
  * - Off: the transaction page of a waiting payment shows no Speed up and sends no request to wallet-api's speed-up
  *   routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`).
