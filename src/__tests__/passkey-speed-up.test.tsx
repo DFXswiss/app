@@ -1621,6 +1621,22 @@ describe('the helpers of the review', () => {
     expect(sameSpeedUp(prepared(fiatPair('29.01', '500.00'), 'x') as never, shown, 'CHF')).toBe(false);
     // Without a display currency no value is shown, so none is compared.
     expect(sameSpeedUp(prepared(fiatPair('29.01', '500.00'), 'x') as never, shown)).toBe(true);
+    // The hint that a value is a test value is shown with the values: another flag is another review.
+    const tested = prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, testValue: true } }) as never;
+    expect(
+      sameSpeedUp(
+        prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, testValue: false } }, 'x') as never,
+        tested,
+        'CHF',
+      ),
+    ).toBe(false);
+    expect(
+      sameSpeedUp(
+        prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, testValue: true } }, 'x') as never,
+        tested,
+        'CHF',
+      ),
+    ).toBe(true);
     expect(shownFigures(shown, 'CHF').map((figure) => figure.label)).toEqual([
       SPEED_UP_CURRENT_RATE,
       SPEED_UP_NEW_RATE,
