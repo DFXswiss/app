@@ -80,9 +80,11 @@ tests:
   - Whether a public test network or a provider's sandbox counts as a simulator
     or as a real provider is not decided here; the owner decides that.
   - The app on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` talks to the API of
-    the same environment (`scripts/build.sh dev` and `stg`). That API is an
-    internal service of the environment, not an external provider; the
-    providers behind it must be covered there by the API under the same rule.
+    the same environment (`scripts/build.sh dev` and `stg`) and to the wallet
+    API of the same environment (`walletEnvForHost` in
+    `src/components/home/wallet/passkey-host.ts`). Both are internal services
+    of the environment, not external providers; the providers behind them must
+    be covered there by those services under the same rule.
   - The external providers of this repository are the third-party services the
     browser reaches directly: wallet connectors and their relays (WalletConnect,
     browser, mobile and hardware wallets), the chain RPC endpoints the app
@@ -93,39 +95,48 @@ tests:
     [The DFX feature configuration model](#the-dfx-feature-configuration-model)
     describes them, with the owner's decision still open there; this
     interpretation does not decide it.
-  - A feature switch never differs between `stg.json` and `prd.json` for want
-    of a provider (see
+  - A feature switch never differs between `stg.json` and `prd.json`, also not
+    for want of a provider (see
     [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
     and its test in `src/__tests__/feature-flags.test.ts`): a provider that is
     absent on Develop or Staging is covered by its mock or simulator, never by
     a switch that differs; Staging must reach the mock where Production reaches
     the real provider.
 
-The Develop and Staging part of this rule is not met yet. The deviations below
-are open; each is fixed in a pull request of its own, and changing what a
-person can see needs the owner's order:
+The Develop and Staging part of this rule is not met yet; the points below are
+open bugs, not granted deviations (none can be granted under this section).
+Each is fixed in a pull request of its own, and changing what a person can see
+needs the owner's order:
 
 - The same mainnets in every build: `src/wagmi.config.ts` and
-  `src/hooks/web3.hook.ts` name the same chains and RPC endpoints for every
-  environment, so nothing keeps the builds of Develop and Staging off mainnet
-  RPCs. Recommendation: per-environment chain lists, once the owner has decided
-  on the test networks.
+  `src/hooks/web3.hook.ts` name the same chains and use the same RPC endpoints
+  for every environment (the endpoints of most chains come from the chain
+  definitions of the wagmi package), so nothing keeps the builds of Develop and
+  Staging off mainnet RPCs. What must hold: the builds of Develop and Staging
+  reach no mainnet, and Staging shows no network that Production does not;
+  how is left to the owner's decision on the test networks.
 - WalletConnect: one project ID for every build, and the wallet list comes from
   the real WalletConnect explorer API
   (`src/hooks/wallets/wallet-connect.hook.ts`); there is no mock of the relay
   for Develop and Staging.
-- KYC SDK: the SumSub WebSDK (`src/screens/kyc.screen.tsx`) runs with the token
-  the API of the environment hands out; whether Develop and Staging get a
-  sandbox is set by that API.
+- KYC: the SumSub WebSDK (`src/screens/kyc.screen.tsx`) runs with the token
+  the API of the environment hands out, and for other ident sessions the same
+  screen frames the session URL that API hands out; whether Develop and
+  Staging get a sandbox is set by that API.
 - Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map tiles
   (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
   from the real services in the Develop and Staging builds too, whenever a
   payment page shows the map.
 - Geolocation: wherever the KYC screen uses `src/hooks/geo-location.hook.ts`,
   it asks the real geolocation service, in the Develop and Staging builds too.
-- Tests: Jest and the full-stack harness mock their providers; whether every
-  visual and full-stack case blocks every third-party host of the browser has
-  not been checked.
+- Web fonts: `src/Main.lib.tsx` and `src/Main.widget.tsx` load
+  `fonts.googleapis.com` from the browser in every build, the Develop and
+  Staging builds included; whether a host that only serves static assets
+  counts as a provider is open.
+
+Not yet checked for the test suites: Jest and the full-stack harness mock their
+providers, but whether every visual and full-stack case blocks every
+third-party host of the browser has not been checked.
 
 ### Mocks cover every known provider response
 
