@@ -15,11 +15,11 @@
  * - the loc app (http://localhost:3001, the loc relying party, as pwa-shell.spec.ts): an offline start of `/wallet`
  *   shows the wallet's login form and an offline start of `/` the start page with its tiles; back online without a
  *   reload, the page asks the DFX API for the languages and the countries again and gets them, and the screen stays;
- * - a PRF wallet on the DEV build (http://localhost:3003; with the switch set prd the STG build on http://localhost:3002,
- *   fixtures/hosted-wallet.ts featurePair, as passkey-reload.spec.ts: wallet-api's `loc` environment keeps
- *   `sessionReloadSecret` off, so only the pair keeps a PRF wallet's reload entry and display copy): a reload while the
- *   browser is offline shows the offline view ("Last synchronized on") from the kept state, and back online, without a
- *   reload, the wallet opens again from wallet-api.
+ * - a PRF wallet on the build of the feature pair (fixtures/hosted-wallet.ts featurePair, as passkey-reload.spec.ts; a
+ *   PRF wallet keeps its reload entry and display copy only where wallet-api has its feature `sessionReloadSecret` on,
+ *   whose position in the pair passkey-reload.spec.ts reads at runtime): a reload while the browser is offline shows the
+ *   offline view ("Last synchronized on") from the kept state, and back online, without a reload, the wallet opens
+ *   again from wallet-api.
  *
  * Not covered end to end here: a password account. Its reload keeps the display copy only while "Keep the wallet
  * unlocked on this device" is kept, and the harness of develop has no helper for a password account's reload yet (the

@@ -31,10 +31,11 @@ export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
 });
 
 /**
- * The build and wallet-api pair of the cases that need wallet-api features the loc app's wallet-api does not offer:
- * with the switch set `test` the DEV pair, whose wallet-api has every feature on; with the switch set `prd` the STG pair,
- * whose wallet-api runs the switches of Production (wallet-api's stg.ts equals prd.ts), so those cases meet exactly the
- * wallet-api Production runs. The STG and DEV builds use the switch set of the run either way.
+ * The build and wallet-api pair of the cases that need a wallet-api feature beyond the loc app's wallet-api: the DEV
+ * pair with the switch set `test`, the STG pair with the switch set `prd`, so a run of the set `prd` meets the wallet-api
+ * environment that equals Production's. Which wallet-api features that pair has on is never assumed here: each case
+ * reads the position of the feature it needs at runtime (walletApiFeatures(), followWalletApiFeature()). The STG and DEV
+ * builds use the switch set of the run either way.
  */
 export function featurePair(): HostedEnv {
   return switchSet() === 'prd' ? 'stg' : 'dev';

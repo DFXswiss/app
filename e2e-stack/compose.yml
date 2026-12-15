@@ -299,8 +299,9 @@ services:
       retries: 20
       start_period: 10s
 
-  # wallet-api of the loc app. With the switch set `test` (the default) in its local environment (ENVIRONMENT=loc):
-  # Bitcoin on, Spark and EVM off, LNURL and ENS lookups off (403 LookupDisabled), BitcoinRegtest answered. The
+  # wallet-api of the loc app. With the switch set `test` (the default) in its local environment (ENVIRONMENT=loc),
+  # answering BitcoinRegtest; which of its features (Bitcoin, Spark, EVM, LNURL and ENS lookups, ...) are on is not
+  # stated here: the specs read them at runtime (GET /v1/wallet/config, walletApiFeatures()). The
   # relying party is `localhost` on http://localhost:3001, the page the passkey specs open
   # (passkey-virtual-authenticator.ts); in loc its CORS allows that origin and http://localhost:3000. With the switch
   # set `prd` it runs wallet-api's `stg` environment, whose switches equal Production's (wallet-api's own tests keep

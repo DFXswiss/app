@@ -1,18 +1,16 @@
 /**
- * Opaque transaction links of the passkey wallet against the real wallet-api (app switch `walletOpaqueTxIds`, in
- * test.json; wallet-api feature `opaqueHistoryIds`, DFXswiss/wallet-api#146). While both are on, a
+ * Opaque transaction links of the passkey wallet against the real wallet-api (app switch `walletOpaqueTxIds`; wallet-api
+ * feature `opaqueHistoryIds`, DFXswiss/wallet-api#146; both positions read at runtime). While both are on, a
  * transaction opens as /wallet/tx/<historyId>, wallet-api's opaque id of its history entry, never with its txid, and an
  * old /wallet/tx/<txid> link opens no transaction page but the wallet home (the merged history answers
  * HistoryEntryNotFound for it, and the Bitcoin page does not look it up).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in its
- * `dev` environment (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev), because
- * wallet-api's `loc` environment keeps `opaqueHistoryIds` off and has no way to switch it on. The first case checks
- * both wallet-api environments before any screen. The cases follow the app switches of test.json
- * (fixtures/feature-switches.ts) and assert no position of their own: the link case runs while `walletOpaqueTxIds` is
- * on and is skipped while it is off; the txid links of the switch off are the transaction links of
- * passkey-wallet.spec.ts and the unit tests (passkey-desk, passkey-tx-detail, passkey-bitcoin).
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (its wallet-api,
+ * sync service and database behind its front-api and wallet link), not on the loc app. The first case reads the
+ * position of `opaqueHistoryIds` in the pair's wallet-api and in the loc app's at runtime before any screen, and fails
+ * when either names no such feature. The cases follow the app switches of the switch set of the run
+ * (fixtures/feature-switches.ts) and assert no position of their own: while `walletOpaqueTxIds` and wallet-api's
+ * `opaqueHistoryIds` are on the link case proves the opaque links, otherwise it proves the txid links.
  *
  * While `walletBusinessHistory` is on, the desk shows wallet-api's merged history (wallet-api in DEV serves it, its
  * feature `dfxHistory`), whose rows open the merged entry page (a received payment titled «Received», its txid under
@@ -51,7 +49,13 @@ import {
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo } from './fixtures/regtest';
-import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, walletDb } from './fixtures/wallet-api';
+import {
+  waitFor,
+  waitForChainTip,
+  walletAccountOfCredential,
+  walletApiFeatures,
+  walletDb,
+} from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -65,10 +69,6 @@ const ENV = featurePair();
 
 /** wallet-api's opaque id of a history entry: h- and 22 base64url characters. */
 const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
-
-function features(body: unknown): Record<string, boolean> | undefined {
-  return (body as { features?: Record<string, boolean> }).features;
-}
 
 /** The last path segment of the page's URL, decoded. */
 function lastSegment(page: Page): string {
@@ -89,12 +89,10 @@ async function openInApp(page: Page, path: string): Promise<void> {
 
 test.describe('Passkey wallet transaction links with wallet-api', () => {
   test('wallet-api of the pair runs opaqueHistoryIds in a position, the one of the loc app as it runs it', async () => {
-    const pair = await walletApiGet('/v1/wallet/config', ENV);
-    expect(pair.status).toBe(200);
-    followWalletApiFeature({ opaqueHistoryIds: false, ...features(pair.body) }, 'opaqueHistoryIds');
-    const loc = await walletApiGet('/v1/wallet/config');
-    expect(loc.status).toBe(200);
-    expect(typeof (features(loc.body)?.opaqueHistoryIds ?? false)).toBe('boolean');
+    // GET /v1/wallet/config names every feature of wallet-api; followWalletApiFeature fails when it names no
+    // opaqueHistoryIds (a wallet-api without the feature), so neither position is assumed.
+    followWalletApiFeature(await walletApiFeatures(ENV), 'opaqueHistoryIds');
+    followWalletApiFeature(await walletApiFeatures(), 'opaqueHistoryIds');
   });
 
   test('a received payment opens by its opaque history id, and its old txid link opens the wallet home', async ({
@@ -105,12 +103,8 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     const title = merged ? 'Received' : 'Received Bitcoin';
     // Opaque links while the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds are on; otherwise the payment
     // opens under its txid, which the case then proves (the off position of walletOpaqueTxIds).
-    const opaque =
-      followSwitch('walletOpaqueTxIds') &&
-      followWalletApiFeature(
-        { opaqueHistoryIds: false, ...features((await walletApiGet('/v1/wallet/config', ENV)).body) },
-        'opaqueHistoryIds',
-      );
+    const appOpaque = followSwitch('walletOpaqueTxIds');
+    const opaque = followWalletApiFeature(await walletApiFeatures(ENV), 'opaqueHistoryIds') && appOpaque;
     test.setTimeout(600_000);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
