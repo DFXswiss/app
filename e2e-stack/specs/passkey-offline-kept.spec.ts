@@ -63,6 +63,10 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 /** The wallet-api of the DEV build, which these cases run against (header). */
 const ENV = 'dev';
 const OFFLINE_LINE = /^Last synchronized on .+/;
+/** The idle limit of a kept entry (SEC-260, RELOAD_IDLE_MS of passkey-reload.ts). */
+const IDLE_MS = 15 * 60_000;
+/** Where the open wallet stores the time of the user's last activity (RELOAD_ACTIVE of passkey-reload.ts). */
+const RELOAD_ACTIVE = 'dfx.wallet.reload.active.v1';
 
 /**
  * Registers a new PRF wallet on the DEV build and returns origin, address and whether this build keeps it for the
@@ -134,18 +138,29 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await page.clock.install();
     const { kept } = await keptWallet(page, 'E2E offline idle wallet');
     if (!kept) return expectNoKeptOfflineView(page);
-    // The last activity with the open wallet is just before this reload (keptWallet opened Receive and went back).
     await reloadIntoOfflineView(page);
 
-    // 14 minutes later the entry is not idle yet: the view stays. A key in the view is no activity of the entry.
-    await page.clock.runFor('14:00');
+    // The entry's idle end is the last activity the app stored (dfx.wallet.reload.active.v1, written by the open wallet
+    // before the reload) plus 15 minutes. The clock is paused once the view shows and then run from that stored time,
+    // not from the reload, so the real time the reload and the failed restore took does not count.
+    const last = Number(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_ACTIVE));
+    expect(last).toBeGreaterThan(0);
+    const now = await page.evaluate(() => Date.now());
+    await page.clock.pauseAt(now + 1_000);
+    const elapsed = now + 1_000 - last;
+    expect(elapsed, 'the view showed within 14 minutes of the last activity').toBeLessThan(IDLE_MS - 60_000);
+
+    // At the last activity + 14 minutes the entry is not idle yet: the view stays. A key in the view is no activity of
+    // the entry.
+    await page.clock.runFor(IDLE_MS - 60_000 - elapsed);
     await expect(page.getByTestId('passkey-offline')).toBeVisible();
     expect(await keptReloadEntry(page)).toBeDefined();
     await page.keyboard.press('Shift');
 
-    // Two minutes after the key, but more than 15 minutes after the last activity before the reload, the entry is idle:
-    // the view ends and the login form shows; the marker, the entry and its copy are gone.
-    await page.clock.runFor('02:00');
+    // A minute and a half later, past the last activity + 15 minutes, the entry is idle although the key was only 90
+    // seconds ago: the view ends and the login form shows; the marker, the entry and its copy are gone.
+    await page.clock.runFor(90_000);
+    await page.clock.resume();
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
