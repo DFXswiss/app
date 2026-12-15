@@ -303,6 +303,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
   // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
   // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.
+  // wallet-api#176: no confirmation key of the e-mail account yet; the wallet client signs the account in again and
+  // confirms once more (wallet-client.ts), so the general sentence shows only when that fails too.
+  ConfirmationKeyMissing: null,
   EmailInvalid: PASSKEY_ERROR_EMAIL_INVALID,
   EmailLoginFailed: PASSKEY_ERROR_EMAIL_LOGIN_FAILED,
   EmailLoginRateLimited: PASSKEY_ERROR_RATE_LIMITED,

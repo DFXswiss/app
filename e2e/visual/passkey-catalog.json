@@ -2649,6 +2649,12 @@
       "source": "src/components/home/wallet/passkey-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-reload-unlock",
       "description": "A reload of an e-mail account without the device unlock: enter the password"
+    },
+    {
+      "id": "email-confirm-password",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "unreachable": "Shown only by the password gate of packages#356 when an e-mail account confirms a payment; the installed @dfx.swiss/wallet has no such gate, so no visitor reaches it until the version bump, which brings its baseline.",
+      "description": "The password prompt of an e-mail account's payment confirmation"
     }
   ]
 }

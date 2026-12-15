@@ -17,6 +17,8 @@ import {
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
+import PasskeyConfirmPassword from './passkey-confirm-password';
+import { cancelConfirmationPassword } from './passkey-confirm-request';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
   passkeyEmailErrorText,
@@ -351,6 +353,11 @@ export default function ConnectPasskey(
     setPasswordNotice(undefined);
     setPasswordError(undefined);
     setView('idle');
+  }, [open]);
+
+  // A confirmation prompt never outlives its session: a lock or sign-out cancels it, and its payment is released.
+  useEffect(() => {
+    if (!open) cancelConfirmationPassword();
   }, [open]);
 
   // A new lock shows its e-mail step again, also after the visitor left the one of an earlier lock.
@@ -1012,6 +1019,7 @@ export default function ConnectPasskey(
         ) : (
           <PasskeyBusinessDetail key={txid} id={txid} onBack={() => navigate(WALLET_ROOT)} fallback={bitcoinPage} />
         )}
+        <PasskeyConfirmPassword />
       </StyledVerticalStack>
     );
   }
@@ -1033,6 +1041,8 @@ export default function ConnectPasskey(
           onCancel={onCancel}
           onRevoked={() => setNotice('The passkey wallet was revoked.')}
         />
+        {/* The password prompt of an e-mail account's payment confirmation (shows only while the gate asks). */}
+        <PasskeyConfirmPassword />
       </StyledVerticalStack>
     );
   }

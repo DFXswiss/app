@@ -1434,7 +1434,11 @@
     "Enter the password of your e-mail wallet.": "Saisissez le mot de passe de votre wallet e-mail.",
     "Use e-mail and password instead": "Utiliser plutôt e-mail et mot de passe",
     "E-mail and password": "E-mail et mot de passe",
-    "Locks the wallet. Your e-mail address and password open it again.": "Verrouille le wallet. Votre adresse e-mail et votre mot de passe l'ouvrent à nouveau."
+    "Locks the wallet. Your e-mail address and password open it again.": "Verrouille le wallet. Votre adresse e-mail et votre mot de passe l'ouvrent à nouveau.",
+    "Confirm the payment": "Confirmer le paiement",
+    "Enter the password of your wallet to confirm this payment.": "Saisissez le mot de passe de votre wallet pour confirmer ce paiement.",
+    "Your wallet signs in again to confirm payments. Enter its e-mail address as well.": "Votre wallet se reconnecte pour confirmer les paiements. Saisissez aussi son adresse e-mail.",
+    "Confirm": "Confirmer"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'achat dans ce wallet n'est pas encore disponible.",

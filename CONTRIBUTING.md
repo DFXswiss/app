@@ -1865,13 +1865,20 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   too, names the account), and the settings of such an account show "Change password" through
   `POST /v1/wallet/email/password` and Sign out, without the passkey status, "Use another passkey" and Block passkey.
   The device keeps neither the address nor the password.
-- Where the wallet asks for the passkey to confirm something (a payment, a sell, a cancellation, any signing, or the
-  opening of the app), an e-mail account has none: `WalletApiAuth.transactionConfirmation` and `deviceConfirmation`
-  of `@dfx.swiss/wallet` answer `credential-required` for it. Such a step asks an e-mail account for its password
-  instead and checks it on the device with `PasswordWallet.slotKeyFromPassword(password)`; a wrong password signs
-  nothing, releases the prepared payment and says so. Neither the confirmation of every payment (DFXswiss/app#2035)
-  nor the passkey on every opening (DFXswiss/app#2033) is on `develop` yet; whichever of them and this change merges
-  later carries the e-mail case.
+- Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
+  its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
+  answer `credential-required`). It confirms through the password gate of packages#356: the gate begins the
+  confirmation (`bitcoinConfirmBegin`), asks the wallet password through the prompt
+  (`src/components/home/wallet/passkey-confirm-password.tsx`, request in `passkey-confirm-request.ts`), signs the
+  challenge with an Ed25519 key it derives from the password on the device and answers `{ challengeId, signature }`. A
+  wrong password shows on the prompt; closing the prompt (X, Escape, a click beside it), a lock or a sign-out cancels
+  it, and the gate's rejection releases the prepared payment, nothing signed. On 409 `ConfirmationKeyMissing` the
+  wallet client signs the account in again with its address (asked for when the tab knows none) and the password just
+  entered, which sends the key, ends that extra session at once and confirms once more (`wallet-client.ts`,
+  `emailConfirmation`). Until the release of packages#356 is pinned the installed package has no such gate, so an
+  e-mail session signs as before; the version bump imports the gate in place of `provideEmailConfirmationGate`. The
+  passkey on every opening (DFXswiss/app#2033) is not on `develop`; whichever of it and this change merges later lets
+  an e-mail account open with its e-mail login step instead.
 - Before the config is in, when it fails or does not name the feature, and while the feature or the app's
   `passwordWallet` is off: nothing of it shows, the wallet client builds no e-mail account and no request goes to the
   e-mail routes.
