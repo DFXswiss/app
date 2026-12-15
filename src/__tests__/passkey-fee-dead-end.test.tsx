@@ -30,11 +30,11 @@ import PasskeyWalletPage from '../components/home/wallet/passkey-wallet-page';
 import {
   CHANGE_AMOUNT,
   FEE_FALLBACK_NOTE,
-  isFeeOrAmountRefusal,
   isLowerFeeRefusal,
   lowerFeeChoice,
   PasskeySendPanel,
   PREPARE_FAILED_CHOICE_HINT,
+  refusalRemedy,
   type SendFees,
   type SendInput,
   type SendPayment,
@@ -123,12 +123,14 @@ afterEach(() => {
 
 describe('the helpers', () => {
   it('names the refusals another fee or amount can resolve, and those a lower fee can', () => {
-    const resolvable = ['FeeExceedsAmount', 'InsufficientFunds', 'FeeRateOutOfRange', 'AmountBelowDust', 'PsbtTooLarge'];
-    for (const code of resolvable) {
-      expect(isFeeOrAmountRefusal(refusal(code, 'x'))).toBe(true);
+    for (const code of ['FeeExceedsAmount', 'InsufficientFunds', 'FeeRateOutOfRange', 'invalid-fee-rate']) {
+      expect(refusalRemedy(refusal(code, 'x'))).toBe('fee');
     }
-    expect(isFeeOrAmountRefusal(refusal('TooManyUnconfirmedAncestors', 'x'))).toBe(false);
-    expect(isFeeOrAmountRefusal(new Error('down'))).toBe(false);
+    for (const code of ['AmountBelowDust', 'TooManyInputs', 'PsbtTooLarge']) {
+      expect(refusalRemedy(refusal(code, 'x'))).toBe('amount');
+    }
+    expect(refusalRemedy(refusal('TooManyUnconfirmedAncestors', 'x'))).toBeUndefined();
+    expect(refusalRemedy(new Error('down'))).toBeUndefined();
     expect(isLowerFeeRefusal(refusal('FeeExceedsAmount', 'x'))).toBe(true);
     expect(isLowerFeeRefusal(refusal('InsufficientFunds', 'x'))).toBe(true);
     expect(isLowerFeeRefusal(refusal('AmountBelowDust', 'x'))).toBe(false);
@@ -295,6 +297,18 @@ describe('a refused prepare keeps every way on (16:05 and 15:54 UTC)', () => {
     expect(screen.getByRole('button', { name: 'Enter' })).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: 'Back' })[0]);
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Change amount, without the fee choice, for a refusal only the amount resolves', async () => {
+    const send = jest.fn<ReturnType<SendPayment>, Parameters<SendPayment>>(async () => {
+      throw refusal('PsbtTooLarge', 'This amount needs too many coins for one payment. Please send a smaller amount.');
+    });
+    await renderSend(send);
+    enterAmount('1000');
+    await continueTo('passkey-send-review-error');
+    expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: CHANGE_AMOUNT }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('1000');
   });
 
   it('keeps the screen of a refusal no fee or amount resolves as it was', async () => {

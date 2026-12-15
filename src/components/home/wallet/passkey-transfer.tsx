@@ -84,27 +84,28 @@ export function defaultFeeChoice(ultraFee: boolean): FeeChoice {
   return ultraFee ? 'fast' : 'normal';
 }
 
-// Refusals of a prepare that another fee or another amount can resolve: the review then keeps the fee choice and a way
-// to change the amount, never only Back (DFXswiss/app#2110). FeeExceedsAmount and InsufficientFunds depend on the fee
-// as much as on the amount; a refused rate on the rate; the amount-only ones (dust, too many coins) on the amount.
-const FEE_OR_AMOUNT_REFUSALS: readonly string[] = [
+// Refusals of a prepare that another fee or another amount can resolve: the review then keeps a way to change the
+// amount, and for those that depend on the fee also the fee choice, never only Back (DFXswiss/app#2110).
+// FeeExceedsAmount and InsufficientFunds depend on the fee as much as on the amount, a refused rate on the rate; dust and
+// too many coins on the amount only.
+const FEE_REFUSALS: readonly string[] = [
   'FeeExceedsAmount',
   'InsufficientFunds',
   'insufficient-funds',
   'FeeRateOutOfRange',
   'invalid-fee-rate',
-  'AmountBelowDust',
-  'amount-below-dust',
-  'TooManyInputs',
-  'PsbtTooLarge',
 ];
+const AMOUNT_REFUSALS: readonly string[] = ['AmountBelowDust', 'amount-below-dust', 'TooManyInputs', 'PsbtTooLarge'];
 
 // The refusals a lower fee can resolve: the preselected fee falls back from them (lowerFeeChoice).
 const LOWER_FEE_REFUSALS: readonly string[] = ['FeeExceedsAmount', 'InsufficientFunds', 'insufficient-funds'];
 
-export function isFeeOrAmountRefusal(error: unknown): boolean {
+// What can resolve a refused prepare: another fee or the amount ('fee'), the amount only ('amount'), or neither.
+export function refusalRemedy(error: unknown): 'fee' | 'amount' | undefined {
   const code = passkeyErrorCode(error);
-  return code !== undefined && FEE_OR_AMOUNT_REFUSALS.includes(code);
+  if (code === undefined) return undefined;
+  if (FEE_REFUSALS.includes(code)) return 'fee';
+  return AMOUNT_REFUSALS.includes(code) ? 'amount' : undefined;
 }
 
 export function isLowerFeeRefusal(error: unknown): boolean {
@@ -1651,9 +1652,9 @@ export function PasskeySendPanel({
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
-  // A refused prepare that another fee or amount can resolve (isFeeOrAmountRefusal): the review keeps the fee choice
-  // and Change amount, so the screen is never a dead end.
-  const [prepareResolvable, setPrepareResolvable] = useState(false);
+  // What can resolve a refused prepare (refusalRemedy): the review keeps Change amount and, for 'fee', the fee choice,
+  // so the screen is never a dead end.
+  const [prepareRemedy, setPrepareRemedy] = useState<'fee' | 'amount'>();
   // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
   const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
   // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
@@ -1933,7 +1934,7 @@ export function PasskeySendPanel({
         setRefreshingReview(false);
         setReviewStale(false);
         setCustomError(undefined);
-        setPrepareResolvable(false);
+        setPrepareRemedy(undefined);
         if (fallbackFrom !== undefined && typeof rate === 'string') setFeeFallback({ from: fallbackFrom, to: rate });
         setStage('review');
         return new Promise<boolean>((resolve) => {
@@ -1980,7 +1981,7 @@ export function PasskeySendPanel({
       } else {
         setReview(undefined);
         setPrepareFinal(paymentRefusal(caught)?.retryable === false);
-        setPrepareResolvable(isFeeOrAmountRefusal(caught));
+        setPrepareRemedy(refusalRemedy(caught));
         setStage('review-error');
       }
     }
@@ -2250,9 +2251,10 @@ export function PasskeySendPanel({
     // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
     // applied without going back: Back and Continue would prepare the refused rate again.
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
-    // A refusal another fee or amount can resolve keeps the fee choice too, with Change amount at the amount: the
-    // screen is never a dead end (DFXswiss/app#2110).
-    const feeRetry = stage === 'review-error' && prepareResolvable;
+    // A refusal another fee or amount can resolve keeps the fee choice too, and every refusal the amount can resolve
+    // keeps Change amount at the amount: the screen is never a dead end (DFXswiss/app#2110).
+    const feeRetry = stage === 'review-error' && prepareRemedy === 'fee';
+    const amountRetry = stage === 'review-error' && prepareRemedy !== undefined;
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
     // confirmed until Apply prepares it with the rate in the field. After wallet-api refused a rate (reviewStale) the
@@ -2505,7 +2507,7 @@ export function PasskeySendPanel({
                 {shownAmount(satsAmount)}
               </p>
             ) : null}
-            {feeRetry ? (
+            {amountRetry ? (
               // The amount step with the amount kept, as Back does; named for what it is for on this screen.
               <button
                 type="button"
