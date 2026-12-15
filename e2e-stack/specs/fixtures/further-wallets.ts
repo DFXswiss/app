@@ -42,6 +42,34 @@ export async function walletAddresses(walletId: string): Promise<string[]> {
   return rows.map((row) => row.address);
 }
 
+export type SeedImport = { id: string; purpose: string; descriptors: number };
+
+/**
+ * The imports wallet-api keeps for the account, oldest first. Recovery words added through Add wallet are one of them:
+ * `@dfx.swiss/wallet` adds them through the flow of `ImportedWallets.add` (a ciphertext of purpose `imported-seed` with
+ * four account descriptors), never as a row of `account_wallet`.
+ */
+export async function accountSeedImports(walletAccountId: string): Promise<SeedImport[]> {
+  return walletDb<SeedImport>(
+    `SELECT s.id::text, s.purpose,
+            (SELECT count(*)::int FROM btc_wallet_descriptor d WHERE d.encrypted_secret_id = s.id) AS descriptors
+       FROM encrypted_secret s WHERE s.wallet_account_id = $1 ORDER BY s.created_at`,
+    [walletAccountId],
+    FURTHER_WALLETS_ENV,
+  );
+}
+
+/** The addresses wallet-api watches for the descriptors of one import. */
+export async function seedImportAddresses(importId: string): Promise<string[]> {
+  const rows = await walletDb<{ address: string }>(
+    `SELECT w.address FROM btc_watched_address w JOIN btc_wallet_descriptor d ON d.id = w.descriptor_id
+      WHERE d.encrypted_secret_id = $1`,
+    [importId],
+    FURTHER_WALLETS_ENV,
+  );
+  return rows.map((row) => row.address);
+}
+
 /** Records the body and URL of every request the page sends, to check that no secret leaves it. */
 export function recordRequests(page: Page): string[] {
   const sent: string[] = [];

@@ -2102,7 +2102,9 @@ export function PasskeySendPanel({
             <p className="passkey-send-done-amount font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
               {shownAmount(review.amount)}
             </p>
-            {doneFiat ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat') : null}
+            {doneFiat
+              ? fiatLine(doneFiat.amount, doneFiat.testValue, 'pt-1', 'passkey-send-done-fiat', doneFiat.stale)
+              : null}
           </div>
           {result.alreadySubmitted ? (
             <p className="text-sm leading-[1.43] text-dfxBlue-800">{t('This payment was already submitted.')}</p>
@@ -2224,6 +2226,14 @@ export function PasskeySendPanel({
                 >
                   {formatFiatValue(shownFiat.fee, (fiat as SendFiat).currency, locale)}
                 </span>
+                {shownFiat.stale ? (
+                  <span
+                    className="text-sm font-normal leading-[1.43] text-dfxGray-800"
+                    data-testid="passkey-review-fee-fiat-stale"
+                  >
+                    {t(PRICES_NOT_CURRENT)}
+                  </span>
+                ) : null}
               </span>
             ) : (
               <span key="fee">{`${review.fee} ${t('sats')}`}</span>
@@ -2275,7 +2285,9 @@ export function PasskeySendPanel({
                 <p className="passkey-review-value font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
                   {shownAmount(review.amount)}
                 </p>
-                {shownFiat ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat') : null}
+                {shownFiat
+                  ? fiatLine(shownFiat.amount, shownFiat.testValue, 'pt-1', 'passkey-review-fiat', shownFiat.stale)
+                  : null}
               </div>
             ) : null}
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">

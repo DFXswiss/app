@@ -22,8 +22,9 @@
  * then where they land: wallet-api's value route, its outbox (`btc_outgoing_transaction`) and the mempool.
  *
  * A stale price: while the price source fails, wallet-api's stored price ages past its 60 seconds and the value route
- * answers `stale: true`; the case asserts the mark «Prices are not current.» the app shows on the amount step's value
- * for such an answer (DFXswiss/app#2106).
+ * answers `stale: true`; the case asserts the mark «Prices are not current.» the app shows for such an answer on the
+ * amount step's value, on the values of the amount and the fee on «Check the payment» (prepare's `fiat.stale`) and on
+ * the value on «Payment sent», and sends the payment (DFXswiss/app#2106).
  *
  * Not covered here (docs/test-architecture.md; the harness cannot reach them yet, DFXswiss/app#2107): the values on
  * mainnet (the harness runs regtest, whose values wallet-api always marks `testValue`), and the loc app (the harness
@@ -98,7 +99,10 @@ async function fiatValuesOn(page: Page): Promise<boolean> {
   const apiOn = await walletApiFeatureOn('fiatValues');
   if (appOn && apiOn) return true;
   if (!apiOn) {
-    await expectWalletFeatureDisabled('GET', `/v1/wallet/prices/btc/value?sats=15000&currency=chf&blockchain=${REGTEST}`);
+    await expectWalletFeatureDisabled(
+      'GET',
+      `/v1/wallet/prices/btc/value?sats=15000&currency=chf&blockchain=${REGTEST}`,
+    );
   }
   const step = await openSendAmount(page, await receiverAddress());
   const amountFiat = step.getByTestId('passkey-amount-fiat');
@@ -299,9 +303,10 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
 
   test('without a fresh price the value is marked as not current', async ({ page }) => {
     test.setTimeout(600_000);
-    await fundedWallet(page, 'E2E stale price wallet');
+    const { accountId } = await fundedWallet(page, 'E2E stale price wallet');
     if (!(await fiatValuesOn(page))) return;
-    const step = await openSendAmount(page, await receiverAddress());
+    const destination = await receiverAddress();
+    const step = await openSendAmount(page, destination);
     const amountFiat = step.getByTestId('passkey-amount-fiat');
     await fillAmount(step, 15_000);
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
@@ -325,6 +330,25 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         await expect(amountFiat).toContainText(`CHF ${chfOf(16_000)}`, { timeout: 30_000 });
         // The mark of a stale value, as the portfolio chart writes it (DFXswiss/app#2106).
         await expect(amountFiat.getByTestId('passkey-amount-fiat-stale')).toHaveText('Prices are not current.');
+
+        // «Check the payment»: prepare's `fiat` carries `stale` of the oldest price, so the values of the amount and of
+        // the fee carry the same mark.
+        await step.getByRole('button', { name: 'Continue', exact: true }).click();
+        const review = await preparedReview(page, accountId);
+        const fee = await reviewFeeSats(review);
+        const reviewFiat = review.getByTestId('passkey-review-fiat');
+        await expect(reviewFiat).toContainText(`CHF ${chfOf(16_000)}`);
+        await expect(reviewFiat.getByTestId('passkey-review-fiat-stale')).toHaveText('Prices are not current.');
+        await expect(review.getByTestId('passkey-review-fee-fiat')).toContainText(`CHF ${chfOf(fee)}`);
+        await expect(review.getByTestId('passkey-review-fee-fiat-stale')).toHaveText('Prices are not current.');
+
+        // «Payment sent»: the value of the amount of the review, with the mark; the payment goes out at its sats.
+        const done = await confirmAndSend(page, review);
+        const doneFiat = done.getByTestId('passkey-send-done-fiat');
+        await expect(doneFiat).toContainText(`CHF ${chfOf(16_000)}`);
+        await expect(doneFiat.getByTestId('passkey-send-done-fiat-stale')).toHaveText('Prices are not current.');
+        const [sent] = await broadcastPayments(accountId);
+        expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });
       });
     } finally {
       await expect

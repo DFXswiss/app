@@ -71,8 +71,20 @@ describe('the fiat value helpers', () => {
   });
 
   it('reads the values of the display currency from fiat of the prepare answer', () => {
-    expect(reviewFiat(FIAT, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
-    expect(reviewFiat({ ...FIAT, testValue: true }, 'EUR')).toEqual({ amount: '11.67', fee: '0.11', testValue: true });
+    expect(reviewFiat(FIAT, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false, stale: false });
+    expect(reviewFiat({ ...FIAT, testValue: true }, 'EUR')).toEqual({
+      amount: '11.67',
+      fee: '0.11',
+      testValue: true,
+      stale: false,
+    });
+    // A price that is not current (DFXswiss/app#2106): wallet-api's `stale` of the oldest price.
+    expect(reviewFiat({ ...FIAT, stale: true }, 'CHF')).toEqual({
+      amount: '10.88',
+      fee: '0.10',
+      testValue: false,
+      stale: true,
+    });
     expect(reviewFiat(FIAT, 'USD')).toBeUndefined();
     expect(reviewFiat(undefined, 'EUR')).toBeUndefined();
   });
@@ -100,6 +112,7 @@ describe('the fiat value helpers', () => {
       amount: '11.67',
       fee: '0.11',
       testValue: false,
+      stale: false,
     });
     // An amount valued far below the sats of the fee's value: both lines go.
     const amountLow = { ...FIAT, eur: { amount: '1.00', fee: '0.11' } };
@@ -224,7 +237,7 @@ describe('the fiat value helpers', () => {
     const kept = withPrepareFiat(review, { fiat }).fiat;
     expect(kept).toEqual(FIAT);
     expect(Object.prototype.hasOwnProperty.call(kept, key)).toBe(false);
-    expect(reviewFiat(kept, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
+    expect(reviewFiat(kept, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false, stale: false });
   });
 
   it('ignores a key of the answer that is no known currency and no metadata', () => {
@@ -237,7 +250,7 @@ describe('the fiat value helpers', () => {
     const inherited = Object.create({ chf: { amount: '99.99', fee: '0.01' }, testValue: true }) as typeof FIAT;
     expect(reviewFiat(inherited, 'CHF')).toBeUndefined();
     const ownChf = Object.assign(Object.create({ testValue: true }), { chf: FIAT.chf }) as typeof FIAT;
-    expect(reviewFiat(ownChf, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
+    expect(reviewFiat(ownChf, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false, stale: false });
   });
 });
 
@@ -518,6 +531,34 @@ describe('fiat values in the send flow', () => {
     const done: SendProgress = { status: 'done', input: INPUT, review: testReview, result: { txid: 'b'.repeat(64) } };
     await renderPanel({ currency: 'CHF' }, jest.fn(), done);
     expect(screen.getByTestId('passkey-send-done-fiat-test')).toHaveTextContent(TEST_VALUE_HINT);
+  });
+
+  it('marks the values of a stale price on Check the payment and Payment sent as not current (DFXswiss/app#2106)', async () => {
+    const staleReview: SendReview = { ...REVIEW, fiat: { ...FIAT, stale: true } };
+    const send: SendPayment = (_input, confirm) => confirm(staleReview).then(() => ({ txid: 'a'.repeat(64) }));
+    const view = await renderPanel({ currency: 'CHF' }, send);
+    enterAddress();
+    typeAmount('15000');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    });
+    expect(screen.getByTestId('passkey-review-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-review-fiat-stale')).toHaveTextContent(PRICES_NOT_CURRENT);
+    expect(screen.getByTestId('passkey-review-fee-fiat')).toHaveTextContent('≈ CHF 0.10');
+    expect(screen.getByTestId('passkey-review-fee-fiat-stale')).toHaveTextContent(PRICES_NOT_CURRENT);
+    view.unmount();
+
+    const done: SendProgress = { status: 'done', input: INPUT, review: staleReview, result: { txid: 'b'.repeat(64) } };
+    const doneView = await renderPanel({ currency: 'CHF' }, jest.fn(), done);
+    expect(screen.getByTestId('passkey-send-done-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.getByTestId('passkey-send-done-fiat-stale')).toHaveTextContent(PRICES_NOT_CURRENT);
+    doneView.unmount();
+
+    // A current price carries no mark on either screen.
+    const freshDone: SendProgress = { status: 'done', input: INPUT, review: REVIEW, result: { txid: 'c'.repeat(64) } };
+    await renderPanel({ currency: 'CHF' }, jest.fn(), freshDone);
+    expect(screen.getByTestId('passkey-send-done-fiat')).toHaveTextContent('≈ CHF 10.88');
+    expect(screen.queryByTestId('passkey-send-done-fiat-stale')).not.toBeInTheDocument();
   });
 
   it('shows the value of the amount on Payment sent, and none without the switch', async () => {

@@ -27,9 +27,10 @@ import {
  * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, whose features
  * `fiatValues`, `customFeeRate`, `bitcoinCancel` and `passwordWallet` the cases need; their positions are those of its
  * GET /v1/wallet/config (walletApiFeatureOn), and those of the app's switches come from src/config/features/
- * (followAppSwitch). The helpers: a funded wallet of a PRF account or of a password account (a passkey without PRF), the review of a payment, and the rows wallet-api
- * keeps of prepared and sent payments, and the way to Cancel payment. Used by passkey-btc-amount.spec.ts,
- * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts and passkey-cancel-cases.spec.ts.
+ * (followAppSwitch). The helpers: a funded wallet of a PRF account or of a password account (a passkey without PRF),
+ * the review of a payment, the rows wallet-api keeps of prepared and sent payments, and the way to Cancel payment. Used
+ * by passkey-btc-amount.spec.ts, passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts,
+ * passkey-custom-fee-entry.spec.ts and passkey-cancel-cases.spec.ts.
  *
  * What the helpers plant: a payment from the funding wallet of the regtest chain to the wallet's receive address and the
  * block that confirms it. Everything else runs through the screen.
@@ -523,7 +524,9 @@ export async function cancelOn(page: Page, requests: readonly string[]): Promise
   const appOn = followAppSwitch('walletBitcoinCancel');
   const apiOn = await walletApiFeatureOn('bitcoinCancel');
   if (appOn && apiOn) return true;
-  if (!apiOn) await expectWalletFeatureDisabled('POST', `/v1/wallet/bitcoin/${REGTEST}/outgoing/${'0'.repeat(64)}/cancel`);
+  if (!apiOn) {
+    await expectWalletFeatureDisabled('POST', `/v1/wallet/bitcoin/${REGTEST}/outgoing/${'0'.repeat(64)}/cancel`);
+  }
   const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
   await row.click();

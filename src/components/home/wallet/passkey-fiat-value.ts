@@ -134,16 +134,22 @@ export function formatFiatValue(value: string, currency: WalletCurrency, locale:
   return `≈ ${formatMoney(Number(value), currency, locale)}`;
 }
 
-// The amount and fee of a prepared payment in the display currency with wallet-api's test-value mark, or undefined
-// when wallet-api sent none for that currency. Both are read only as own properties of `fiat`.
+// The amount and fee of a prepared payment in the display currency with wallet-api's test-value mark and its mark of
+// a price that is not current (`stale` of the oldest price, DFXswiss/app#2106), or undefined when wallet-api sent none
+// for that currency. All are read only as own properties of `fiat`.
 export function reviewFiat(
   fiat: PrepareFiat | undefined,
   currency: WalletCurrency,
-): { amount: string; fee: string; testValue: boolean } | undefined {
+): { amount: string; fee: string; testValue: boolean; stale: boolean } | undefined {
   const key = fiatKey(currency);
   const values = fiat && hasOwn(fiat, key) ? fiat[key] : undefined;
   if (!fiat || !values) return undefined;
-  return { amount: values.amount, fee: values.fee, testValue: hasOwn(fiat, 'testValue') && fiat.testValue === true };
+  return {
+    amount: values.amount,
+    fee: values.fee,
+    testValue: hasOwn(fiat, 'testValue') && fiat.testValue === true,
+    stale: hasOwn(fiat, 'stale') && fiat.stale === true,
+  };
 }
 
 // The value of `sats` (the whole sats of the typed amount) in the display currency for the amount step: asked
