@@ -1,0 +1,387 @@
+/**
+ * More cases of the merged business history of the passkey wallet and of the link of the DFX account, next to
+ * passkey-business-history.spec.ts, on the same stack: the DEV build of the app on http://localhost:3003, wallet-api in
+ * DEV with its sync service (switches dfxHistory, businessReceipts and chainReceipts on in its dev environment), the DFX
+ * API of the harness (switch walletHistoryGrant on in its loc environment) and the regtest chain
+ * (fixtures/business-history.ts). Each case opens its own wallets and depends on no other case.
+ *
+ * - The link is made once: a later DFX login of the same wallet finds the link active and asks the DFX API for no
+ *   second grant.
+ * - A wallet-api without the link key (wallet-api-dev-unlinked, compose.yml, reached through wallet-link-dev's
+ *   alternate upstream, whileWalletApiDevUnlinked) answers the link with 503 DfxLinkNotConfigured: the app revokes the
+ *   grant the DFX API issued (DELETE /v1/historyGrant/:id) and shows no error; the buy page stays usable.
+ * - The receipt of a chain entry: a payment the wallet sent, its entry page and its chain receipt.
+ * - A DFX business entry: the visitor's buy order on the wallet's own buy page (Payment Information, then "Click here
+ *   once you have issued the transfer") is a waiting transaction of the DFX account; after the link, wallet-api's sync
+ *   service reads it with the grant and the merged history shows it as «Bought», with its entry page and its receipt.
+ * - Another account's entry answers 404 HistoryEntryNotFound and opens the wallet home, not the entry.
+ * - A reload on an entry page opens the same entry again after the login.
+ * - A password account (a passkey without PRF) gets the same link, history, entry page and receipt as a PRF account
+ *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+ * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.
+ *
+ * Owns no route: /wallet, /wallet/tx/:txid and /wallet/buy are claimed by auth.spec.ts (registry/auth-account.ts).
+ *
+ * What the tests plant: nothing in wallet-api. In the DFX API only the starting state of the buy order case, as
+ * passkey-wallet.spec.ts does for the wallet's own buy page: the KYC level, personal data and deposit limit of the
+ * account the wallet's sign-in opened (no public endpoint sets them) and the IBAN added through the API. The order, the
+ * grant, the link, the sync and the history are made by the app, the DFX API, wallet-api and its sync service.
+ */
+
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+import {
+  callsOf,
+  DFX_LINK,
+  dfxLinkRow,
+  downloadReceipt,
+  ENV,
+  expectLinked,
+  GRANT_DELETE,
+  GRANT_POST,
+  historyGrant,
+  historyGrantsOfAccount,
+  historyRegion,
+  leaveBuy,
+  LINK_HINT,
+  newDevWallet,
+  openBuy,
+  openEntry,
+  openInApp,
+  receivePayment,
+  recordLinkCalls,
+  registerDevWallet,
+  waitForCalls,
+  waitForLinkSynced,
+} from './fixtures/business-history';
+import { queryRows, waitForRow } from './fixtures/db';
+import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete, trackRow } from './fixtures/factories';
+import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import {
+  expectDesk,
+  loginWallet,
+  openReceiveAddress,
+  openSendAmount,
+  reloadUntilShown,
+  signOutWallet,
+  walletPage,
+} from './fixtures/passkey-wallet';
+import { pdfText, pdfTexts } from './fixtures/pdf-text';
+import { blockCount, mineBlocks, receiverAddress } from './fixtures/regtest';
+import { TEST_IBAN } from './fixtures/test-data';
+import {
+  outgoingTransactions,
+  setPriceMockMode,
+  setWalletApiReachable,
+  waitFor,
+  waitForAccountSynced,
+  waitForChainTip,
+  waitForSyncJobSuccess,
+  whileWalletApiDevUnlinked,
+} from './fixtures/wallet-api';
+
+// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/** The chain receipt of `txid`: its title, its direction and the txid (joined, since a wrapped txid is drawn in pieces). */
+function expectChainReceipt(pdf: Buffer, txid: string, direction: 'Incoming payment' | 'Outgoing payment'): void {
+  const text = pdfText(pdf);
+  expect(text).toContain('Transaction receipt');
+  expect(text).toContain(direction);
+  expect(pdfTexts(pdf).join('')).toContain(txid);
+}
+
+/** The width the page's content takes, against the width of the screen. */
+async function overflowsHorizontally(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+}
+
+test.describe('Passkey wallet: merged history and DFX link cases with wallet-api', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+    await setPriceMockMode('ok');
+  });
+
+  test.afterAll(async () => {
+    await cleanupCreatedData();
+  });
+
+  test('the DFX account is linked only once: the next DFX login asks DFX for no second grant', async ({ page }) => {
+    test.setTimeout(420_000);
+    const { walletAccountId } = await newDevWallet(page, 'E2E business link once wallet');
+    const calls = recordLinkCalls(page);
+
+    await openBuy(page);
+    const grantId = await expectLinked(calls, walletAccountId);
+    await leaveBuy(page);
+
+    // The next sign-in of the same wallet, and its next DFX login of a buy.
+    await signOutWallet(page);
+    await loginWallet(page);
+    await openBuy(page);
+    // wallet-api answers the link as active, so the app stops there: no second grant, no second link.
+    const reads = await waitForCalls(calls, 'GET', DFX_LINK, 2);
+    expect(reads[1].status).toBe(200);
+    expect(reads[1].body).toMatchObject({ state: 'active' });
+    expect(callsOf(calls, 'POST', GRANT_POST)).toHaveLength(1);
+    expect(callsOf(calls, 'PUT', DFX_LINK)).toHaveLength(1);
+    expect(callsOf(calls, 'DELETE', GRANT_DELETE)).toHaveLength(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    // At DFX the account holds exactly the one grant of the first login, still active; at wallet-api the link is active.
+    const grant = await historyGrant(grantId);
+    expect(grant).toBeDefined();
+    const grants = await historyGrantsOfAccount(grant!.userDataId);
+    expect(grants.map((row) => row.id)).toEqual([grantId]);
+    expect(grants[0].revoked).toBeNull();
+    expect((await dfxLinkRow(walletAccountId))?.state).toBe('active');
+  });
+
+  test('a wallet-api without the link key refuses the link with 503 DfxLinkNotConfigured, and the app revokes the grant without an error', async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    const { walletAccountId } = await newDevWallet(page, 'E2E business unlinked wallet');
+    const calls = recordLinkCalls(page);
+
+    await whileWalletApiDevUnlinked(async () => {
+      await openBuy(page);
+      // wallet-api read no link (none), the DFX API issued a grant, and wallet-api refused to store it.
+      const [saved] = await waitForCalls(calls, 'PUT', DFX_LINK);
+      expect(saved.status).toBe(503);
+      expect(saved.body).toMatchObject({ code: 'DfxLinkNotConfigured' });
+      expect(callsOf(calls, 'GET', DFX_LINK)[0]?.body).toMatchObject({ state: 'none' });
+      const posts = callsOf(calls, 'POST', GRANT_POST);
+      expect(posts).toHaveLength(1);
+      expect(posts[0].status).toBe(201);
+      const grantId = (posts[0].body as { id: number }).id;
+
+      // The app revokes exactly that grant at the DFX API with the same DFX session, so no unused grant stays active.
+      const [revoked] = await waitForCalls(calls, 'DELETE', GRANT_DELETE);
+      expect(revoked.path).toBe(`/v1/historyGrant/${grantId}`);
+      expect(revoked.status).toBeGreaterThanOrEqual(200);
+      expect(revoked.status).toBeLessThan(300);
+      await waitFor(
+        `the DFX API to mark history grant ${grantId} revoked`,
+        () => historyGrant(grantId),
+        (row) => row?.revoked != null,
+        30_000,
+      );
+
+      // No screen of its own and no error: the buy page stays open and usable.
+      await expect(walletPage(page, 'Buy').getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
+      await expect(page.getByRole('alert')).toHaveCount(0);
+      await expect(page.getByText(LINK_HINT)).toHaveCount(0);
+    });
+    // Nothing is linked at wallet-api.
+    expect(await dfxLinkRow(walletAccountId)).toBeUndefined();
+  });
+
+  test('a sent payment opens its entry page and downloads its chain receipt', async ({ page }) => {
+    test.setTimeout(600_000);
+    const { walletAccountId } = await newDevWallet(page, 'E2E business send wallet');
+    await receivePayment(page, 200_000);
+    await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
+    // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
+    await waitForAccountSynced(walletAccountId, 90_000, ENV);
+
+    const destination = await receiverAddress();
+    const amount = await openSendAmount(page, destination);
+    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    const review = page.getByTestId('passkey-send-review');
+    await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+    // Until the sync service has read the addresses Send asked about, prepare answers 409 AccountSyncPending with Try
+    // again; the visitor waits and tries again, a bounded number of times (as passkey-fiat-values.spec.ts does).
+    const confirm = review.getByRole('button', { name: 'Confirm and send' });
+    const prepareError = page.getByTestId('passkey-send-review-error');
+    for (let attempt = 0; ; attempt += 1) {
+      await expect(confirm.or(prepareError)).toBeVisible({ timeout: 30_000 });
+      if (await confirm.isVisible()) break;
+      await expect(prepareError).toContainText('still being synchronised');
+      expect(attempt, 'prepare still refused after the account was synced').toBeLessThan(5);
+      await waitForAccountSynced(walletAccountId, 90_000, ENV);
+      await page.getByRole('button', { name: 'Try again' }).click();
+    }
+    await confirm.click();
+    const done = page.getByTestId('passkey-send-done');
+    await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    const [sent] = await waitFor(
+      'the payment to be broadcast',
+      () => outgoingTransactions(walletAccountId, ENV),
+      (rows) => rows[0]?.status === 'broadcast',
+    );
+    await done.getByRole('button', { name: 'Done' }).click();
+    await expectDesk(page);
+
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount(), 60_000, ENV);
+    const row = historyRegion(page)
+      .getByRole('button')
+      .filter({ hasText: 'Sent' })
+      .filter({ hasNotText: 'yourself' })
+      .filter({ hasText: '−' });
+    await reloadUntilShown(page, row.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
+
+    await openEntry(page, row, 'Sent', sent.txid);
+    await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+    expectChainReceipt(await downloadReceipt(page), sent.txid, 'Outgoing payment');
+  });
+
+  test("a buy order on the wallet's own buy page shows as a DFX entry of the merged history, with its receipt", async ({
+    page,
+  }) => {
+    test.setTimeout(900_000);
+    const { walletAccountId } = await newDevWallet(page, 'E2E business buy wallet');
+    // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+    const address = await openReceiveAddress(page);
+    const calls = recordLinkCalls(page);
+
+    // The first DFX login of a buy links the DFX account.
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await expectLinked(calls, walletAccountId);
+    await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+
+    // Starting state of a tradable account (as passkey-wallet.spec.ts, "own buy and sell pages"): KYC, personal data,
+    // a deposit limit and an IBAN of the account the wallet's sign-in opened; the reload starts the DFX session again.
+    const user = await waitForRow<{ id: number; userDataId: number }>(
+      `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
+      [address],
+      30_000,
+    );
+    trackRow('user_data', user.userDataId);
+    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
+    await ensurePersonalDataComplete(user.userDataId, {});
+    const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
+    expect(jwt).toBeTruthy();
+    await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet history BA' });
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+
+    // The visitor's order: the quote, then the confirmation of the transfer.
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const buy = walletPage(page, 'Buy');
+    await expect(buy.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+    const confirmed = page.waitForResponse(
+      (response) =>
+        /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
+        response.request().method() === 'PUT',
+      { timeout: 30_000 },
+    );
+    await buy.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+    expect((await confirmed).ok()).toBe(true);
+    await buy.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    await expectDesk(page);
+    // The link of the first login stays the only one.
+    expect(callsOf(calls, 'POST', GRANT_POST)).toHaveLength(1);
+
+    // wallet-sync-dev reads the DFX account with the grant (every 5 minutes, every 30 s while a transaction of the last
+    // day is open); the merged history then holds the order as a buy of the DFX account.
+    await waitForLinkSynced(walletAccountId);
+    const row = historyRegion(page).getByRole('button').filter({ hasText: 'Bought' });
+    await reloadUntilShown(page, row, 420_000);
+
+    await openEntry(page, row, 'Bought');
+    // The state DFX reports for the order, as the app's transaction screen names it.
+    await expect(page.getByText('Waiting for payment', { exact: true })).toBeVisible();
+    await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
+    const pdf = await downloadReceipt(page);
+    expect(pdfText(pdf)).toContain('Receipt of a DFX transaction');
+  });
+
+  test("another account's entry answers not found and opens the wallet home", async ({ page }) => {
+    test.setTimeout(480_000);
+    const { device } = await newDevWallet(page, 'E2E business first account');
+    const { txid, row } = await receivePayment(page, 40_000);
+    const foreignId = await openEntry(page, row, 'Received', txid);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+
+    // A second account on the same device: the first one's passkey is gone, the visitor creates a new wallet.
+    await signOutWallet(page);
+    await device.clear();
+    await registerDevWallet(page, device, 'E2E business second account');
+
+    const answered = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' && new URL(response.url()).pathname === `/v1/wallet/history/${foreignId}`,
+      { timeout: 30_000 },
+    );
+    await openInApp(page, `/wallet/tx/${foreignId}`);
+    const answer = await answered;
+    expect(answer.status()).toBe(404);
+    expect(await answer.json()).toMatchObject({ code: 'HistoryEntryNotFound' });
+    // The page shows no entry of the other account: the wallet home replaces the link.
+    await expect(page).toHaveURL(/\/wallet\/?(\?.*)?$/, { timeout: 30_000 });
+    await expectDesk(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Received' })).toHaveCount(0);
+    await expect(page.getByText(txid, { exact: true })).toHaveCount(0);
+  });
+
+  test('a reload on the entry page opens the same entry again after the login', async ({ page }) => {
+    test.setTimeout(420_000);
+    await newDevWallet(page, 'E2E business reload wallet');
+    const { txid, row } = await receivePayment(page, 50_000);
+    const id = await openEntry(page, row, 'Received', txid);
+
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'Log in' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+    expect(new URL(page.url()).pathname).toBe(`/wallet/tx/${id}`);
+    await expect(page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true })).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('a password account links its DFX account and shows the payment, its entry page and its receipt', async ({
+    page,
+  }) => {
+    test.setTimeout(720_000);
+    const { walletAccountId } = await newDevWallet(page, 'E2E business password wallet', 'password');
+    const { txid, row } = await receivePayment(page, 60_000);
+    await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
+
+    // The same DFX login of a buy links the account of a password wallet, with the same calls as for a PRF wallet.
+    const calls = recordLinkCalls(page);
+    await openBuy(page);
+    await expectLinked(calls, walletAccountId);
+    await leaveBuy(page);
+    await waitForLinkSynced(walletAccountId);
+
+    await reloadUntilShown(page, row, 60_000);
+    await openEntry(page, row, 'Received', txid);
+    expectChainReceipt(await downloadReceipt(page), txid, 'Incoming payment');
+  });
+});
+
+test.describe('Passkey wallet: merged history on a phone-width screen', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+    await setPriceMockMode('ok');
+  });
+
+  test('on a phone-width screen the history opens the entry page and its receipt downloads', async ({ page }) => {
+    test.setTimeout(420_000);
+    await newDevWallet(page, 'E2E business phone wallet');
+    const { txid, row } = await receivePayment(page, 70_000);
+    await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
+    expect(await overflowsHorizontally(page)).toBe(false);
+
+    await openEntry(page, row, 'Received', txid);
+    expect(await overflowsHorizontally(page)).toBe(false);
+    // Below the facts on a short screen the visitor scrolls to the button; the click scrolls it into view.
+    expectChainReceipt(await downloadReceipt(page), txid, 'Incoming payment');
+
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(row).toBeVisible({ timeout: 30_000 });
+  });
+});
