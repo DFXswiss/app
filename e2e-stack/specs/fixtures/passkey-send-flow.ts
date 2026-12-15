@@ -24,8 +24,8 @@ import {
  * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, the one
  * wallet-api of the harness with `fiatValues`, `customFeeRate`, `bitcoinCancel` and `passwordWallet` on: a funded wallet
  * of a PRF account or of a password account (a passkey without PRF), the review of a payment, and the rows wallet-api
- * keeps of prepared and sent payments. Used by passkey-btc-amount.spec.ts, passkey-fiat-values.spec.ts,
- * passkey-custom-fee.spec.ts and passkey-cancel.spec.ts.
+ * keeps of prepared and sent payments, and the way to Cancel payment. Used by passkey-btc-amount.spec.ts,
+ * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts and passkey-cancel-cases.spec.ts.
  *
  * What the helpers plant: a payment from the funding wallet of the regtest chain to the wallet's receive address and the
  * block that confirms it. Everything else runs through the screen.
@@ -37,50 +37,51 @@ export const ENV = 'dev';
 /** The password of the password accounts of these specs. Regtest play money, not a credential. */
 export const WALLET_PASSWORD = 'e2e send flow password 7';
 
-export type FeeRates = { fast: number; normal: number; slow: number };
+export type FeeRates = { fast: number; normal: number };
 
 /**
- * The rates of Fast, Normal and Slow as «Check the payment» shows them. They are wallet-api's: its fallback rates
- * (3, 2, 1 sat/vB) while the regtest node has no fee estimates, and the node's estimates once enough blocks with
- * payments were mined (the funding wallet pays 20 sat/vB, so a long run ends at 20, 20, 20). No case assumes either.
+ * The rates of Fast and Normal as «Check the payment» shows them (test.json has walletUltraFee on: Fast is preselected,
+ * there is no Slow, and Ultra shows only while wallet-api sends its next-block rate). They are wallet-api's: its
+ * fallback rates while the regtest node has no fee estimates, and the node's estimates once enough blocks with payments
+ * were mined. No case assumes either.
  */
 export async function reviewRates(review: Locator): Promise<FeeRates> {
   const group = review.getByRole('group', { name: 'Network fee' });
   const rate = async (label: string) => {
     const text = (await group.getByRole('button', { name: new RegExp(`^${label}`) }).textContent()) ?? '';
-    const value = Number(/(\d+) sat\/vB/.exec(text)?.[1]);
-    expect(Number.isInteger(value) && value > 0, `${label}: ${text}`).toBe(true);
+    const value = Number(/(\d+(?:\.\d+)?) sat\/vB/.exec(text)?.[1]);
+    expect(Number.isFinite(value) && value > 0, `${label}: ${text}`).toBe(true);
     return value;
   };
-  return { fast: await rate('Fast'), normal: await rate('Normal'), slow: await rate('Slow') };
-}
-
-/** wallet-api's highest custom rate for these rates: five times Fast, at least 10 and at most 1000 sat/vB. */
-export function customMax(rates: FeeRates): number {
-  return Math.min(1000, Math.max(10, 5 * rates.fast));
+  return { fast: await rate('Fast'), normal: await rate('Normal') };
 }
 
 /**
- * wallet-api's current Slow rate, read where its sync service stores the node's estimates (`btc_fee_estimate`), by its
- * rule (fee-estimates.ts: the estimate for 144 blocks, rounded up, never above Normal and Fast); 1 sat/vB, its fallback,
- * while there are none. For a case that must size a coin before any screen shows a rate.
+ * wallet-api's bounds of a custom rate as the open Custom field names them ("1 to 15 sat/vB"), before anything is
+ * typed. wallet-api derives them from its rates (five times Fast, at least 10, at most 1000; 1000 while its feature
+ * nextBlockFee is on); the cases read them from the screen instead of assuming either rule.
  */
-export async function slowRate(): Promise<number> {
-  const [row] = await walletDb<{ estimates: Record<string, number> | null }>(
-    `SELECT estimates FROM btc_fee_estimate WHERE blockchain = $1`,
-    [REGTEST],
-    ENV,
-  );
-  const estimates = Object.entries(row?.estimates ?? {})
-    .map(([target, rate]) => [Number(target), rate] as const)
-    .filter(([target, rate]) => Number.isInteger(target) && target > 0 && Number.isFinite(rate) && rate > 0)
-    .sort((a, b) => a[0] - b[0]);
-  if (estimates.length === 0) return 1;
-  const pick = (target: number) => {
-    const found = estimates.find(([candidate]) => candidate >= target) ?? estimates[estimates.length - 1];
-    return Math.max(1, Math.ceil(found[1] - 0.05));
-  };
-  return Math.min(pick(1), pick(6), pick(144));
+export async function customBounds(review: Locator): Promise<{ min: number; max: number; text: string }> {
+  const hint = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
+  await expect(hint, 'wallet-api in DEV names the bounds of a custom fee rate').toBeVisible({ timeout: 10_000 });
+  const text = ((await hint.textContent()) ?? '').trim();
+  const [min, max] = (text.match(/\d+(?:\.\d)?/g) ?? []).map(Number);
+  expect(Number.isFinite(min) && Number.isFinite(max) && max > min, `bounds ${text}`).toBe(true);
+  return { min, max, text };
+}
+
+/**
+ * Taps the unit chip of the amount step until the amount field is the one labelled `label` (for example
+ * 'Amount (BTC)', 'Amount (sats)', 'Betrag (BTC)'). With walletFiatAmount (test.json) the chip goes BTC, sats, then the
+ * display currencies wallet-api has a price for, then BTC again; a switch keeps the sats the text names.
+ */
+export async function switchAmountUnit(step: Locator, label: string): Promise<Locator> {
+  const field = step.getByLabel(label, { exact: true });
+  for (let tap = 0; tap < 8 && (await field.count()) === 0; tap += 1) {
+    await step.locator('button.passkey-amount-unit').click();
+  }
+  await expect(field).toBeVisible();
+  return field;
 }
 
 /** The prices of the price mock (images/price-mock/server.mjs) in hundredths, per BTC. */
@@ -307,4 +308,43 @@ export function preparedPayments(accountId: string): Promise<Prepared[]> {
 export async function doneToDesk(page: Page, done: Locator): Promise<void> {
   await done.getByRole('button', { name: 'Done' }).click();
   await expectDesk(page);
+}
+
+/**
+ * From the payment's page (Bitcoin page or merged entry, both have Back) to the home screen and back through the first
+ * row of Outgoing payments: the hand-off that opens the Bitcoin page with wallet-api's current answer.
+ */
+export async function reopenPayment(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectDesk(page);
+  const row = page.getByTestId('passkey-outgoing').getByRole('listitem').first().getByRole('button').first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.click();
+}
+
+/**
+ * Opens Cancel payment as a visitor does (as passkey-cancel.spec.ts): the home screen offers no Cancel payment; the
+ * payment's row of Outgoing payments opens its Bitcoin page, which offers Cancel payment once wallet-api says the
+ * payment can be cancelled. Until then the visitor goes back and opens the payment again. Returns the cancel step,
+ * right after the tap (it then shows the prepared cancellation or wallet-api's refusal).
+ */
+export async function openCancelPayment(page: Page): Promise<Locator> {
+  const row = page
+    .getByTestId('passkey-outgoing')
+    .getByRole('button')
+    .filter({ hasText: 'Sent, waiting for confirmation' });
+  await reloadUntilShown(page, row);
+  await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  await row.click();
+  const cancel = page.getByRole('button', { name: 'Cancel payment' });
+  await expect(async () => {
+    try {
+      await expect(cancel).toBeVisible({ timeout: 10_000 });
+    } catch (error) {
+      await reopenPayment(page);
+      throw error;
+    }
+  }).toPass({ timeout: 90_000 });
+  await cancel.click();
+  return page.getByTestId('passkey-cancel-payment');
 }
