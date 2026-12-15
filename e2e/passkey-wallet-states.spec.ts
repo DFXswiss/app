@@ -187,7 +187,7 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  // The switch walletPortfolio is on in test.json: the card shows the pre-computed portfolio chart at once, and
+  // wallet-api's feature portfolioHistory is on in the mocked config: the card shows the pre-computed portfolio chart at once, and
   // the asset list follows the actions.
   test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
@@ -338,8 +338,8 @@ test.describe('Passkey wallet home states', () => {
   });
 });
 
-// The balance chart of a build with the switch walletPortfolio off. The visual gate builds
-// with test.json, where the switch is on, so these shots switch the portfolio off with the handbook flag of
+// The balance chart of a wallet-api with its feature portfolioHistory off. The mocked config has the feature
+// on, so these shots switch the portfolio off with the handbook flag of
 // passkey-desk.tsx, which exists only outside production builds and can only switch off.
 test.describe('Passkey wallet home states with the portfolio off', () => {
   test.beforeEach(async ({ page }) => {
@@ -1095,7 +1095,7 @@ async function openBusinessEntry(page: Page, name: RegExp, heading: string): Pro
 
 test.describe('Passkey business history', () => {
   // The business history shots are about the history, the exports and the entry pages, not the
-  // portfolio above them: they keep the balance-chart desk of the switch walletPortfolio off (switched
+  // portfolio above them: they keep the balance-chart desk of the portfolio off (switched
   // off with the handbook flag of passkey-desk.tsx, which exists only outside production builds and can only switch
   // off), so the history stays inside the 844 px of the phone shot.
   test.beforeEach(async ({ page }) => {
@@ -1657,7 +1657,7 @@ test.describe('Hardware wallets', () => {
 test.describe('Passkey wallet list', () => {
   // The wallet list shots are about the settings and the wallets sheet, not the desk behind them: like the
   // password shots of passkey-login.spec.ts they keep the balance chart of a build with the portfolio off
-  // (switch walletPortfolio off with the handbook flag of passkey-desk.tsx, which exists only outside
+  // (switched off with the handbook flag of passkey-desk.tsx, which exists only outside
   // production builds and can only switch off).
   test.beforeEach(async ({ page }) => {
     await page.addInitScript(() => {

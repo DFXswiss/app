@@ -156,7 +156,7 @@ the npm package `@dfx.swiss/services-react`.
 The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
 switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
 is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
-example the handbook overrides of `walletPortfolio` and `realunitCustomerExport` below). The Playwright configurations
+example the handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
 (`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
 `playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`, and the harness images
 (`e2e-stack/images/frontend/Dockerfile`, `e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`,
@@ -286,7 +286,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
 three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
-switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
@@ -443,13 +443,16 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
-- `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
-  asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
-  and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
-  chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
-  `src/__tests__/passkey-desk.test.tsx` tests
-  both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart of a build with the switch off; a production build ignores it.
+- The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
+  feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
+  wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
+  (`src/components/home/wallet/wallet-features.ts`, the one reader of wallet-api's features). While that answer has it
+  off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
+  wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
+  403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
+  and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
+  switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
+  the feature off; a production build ignores it.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the

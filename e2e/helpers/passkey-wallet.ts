@@ -79,10 +79,20 @@ export const DESK_CHALLENGE = {
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  features?: Record<string, boolean>;
 }
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, evm: false, spark: false } };
+
+// The features every config of the mocked wallet-api answers unless the fixture names its own: portfolioHistory on,
+// as its portfolio routes answer (portfolioRoute). A case that needs the balance chart switches the portfolio off with
+// the handbook override.
+export const DESK_FEATURES: Record<string, boolean> = { portfolioHistory: true };
+
+export function deskConfig(config: WalletConfigFixture = BITCOIN_ONLY): WalletConfigFixture {
+  return { ...config, features: { ...DESK_FEATURES, ...config.features } };
+}
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -440,7 +450,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, deskConfig(options.config));
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);

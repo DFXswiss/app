@@ -2,6 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { FeatureFlags } from '../../../config/feature-flags';
 import type { PasskeyTx } from './passkey-wallet-history';
+import { walletFeatureOn } from './wallet-features';
 
 // Display and request helpers for the passkey Bitcoin account. Balances, fees, input selection,
 // destination checks and the unsigned payment come from wallet-api; nothing here computes them.
@@ -229,9 +230,10 @@ export interface TxLinkConfig {
 }
 
 // Transaction pages carry wallet-api's opaque history id instead of the txid only while both switches are on: the app's
-// `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds`. Either one off keeps the txid in the URL as before.
+// `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds` (wallet-features.ts). Either one off keeps the txid in the URL
+// as before.
 export function opaqueTxLinks(config: TxLinkConfig): boolean {
-  return FeatureFlags.walletOpaqueTxIds && config.features?.opaqueHistoryIds === true;
+  return FeatureFlags.walletOpaqueTxIds && walletFeatureOn(config, 'opaqueHistoryIds');
 }
 
 // The id of the page /wallet/tx/<id> of a transaction, or undefined for one that opens no page. With opaque links only

@@ -141,6 +141,7 @@ import PasskeyImportsSheet, {
   subscribeImportPayments,
 } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
+import { walletFeatureOn } from './wallet-features';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -263,8 +264,8 @@ interface RegistryState {
 
 declare global {
   interface Window {
-    // Handbook and visual gate only (never in a production build): shows the balance chart of a build with the
-    // switch walletPortfolio off. It can only switch the portfolio off, never on.
+    // Handbook and visual gate only (never in a production build): shows the balance chart of a wallet-api with its
+    // feature portfolioHistory off. It can only switch the portfolio off, never on.
     __dfxHandbookPortfolioOff?: boolean;
   }
 }
@@ -393,11 +394,13 @@ export default function PasskeyDesk({
   const [historyReload, setHistoryReload] = useState(0);
   // The source whose answers the chart cache holds; a newer source starts without them.
   const cachedSource = useRef<ChartSource | undefined>(undefined);
-  // The pre-computed portfolio replaces the balance chart and the account's asset row while its switch is on and
-  // wallet-api has not answered that the portfolio is switched off there (403 WalletFeatureDisabled).
+  // The pre-computed portfolio replaces the balance chart and the account's asset row while wallet-api has its feature
+  // portfolioHistory on: its config says so (the account load below reads it, so nothing is read before that answer),
+  // and it has not answered a portfolio read with 403 WalletFeatureDisabled. The app has no switch of its own for it.
+  const [portfolioFeature, setPortfolioFeature] = useState(false);
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
-  const portfolioOn = FeatureFlags.walletPortfolio && !handbookOff && !portfolioDisabled;
+  const portfolioOn = portfolioFeature && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
   const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<WalletPortfolioHistory>>();
   const [registry, setRegistry] = useState<RegistryState>();
@@ -635,6 +638,7 @@ export default function PasskeyDesk({
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
+    setPortfolioFeature(walletFeatureOn(config, 'portfolioHistory'));
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
@@ -961,8 +965,8 @@ export default function PasskeyDesk({
   }, [chartSource, currentSymbol, period, balanceChartRead]);
 
   // The portfolio of the session in the chosen currency, its history for the chosen period and the registry,
-  // each read from wallet-api as soon as the session is open: none waits for the discovery above, and the
-  // screen never waits for them. A cached answer of the same session paints at once and is replaced by the
+  // each read from wallet-api as soon as its config has the feature portfolioHistory on: none waits for the discovery
+  // above, and the screen never waits for them. A cached answer of the same session paints at once and is replaced by the
   // fresh one; an answer of a session that is no longer open is dropped.
   // 403 WalletFeatureDisabled: wallet-api has the portfolio off, so the screen shows the balance chart instead.
   function portfolioFailed(error: unknown): void {
