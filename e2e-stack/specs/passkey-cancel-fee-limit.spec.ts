@@ -140,13 +140,24 @@ async function walletWithUnconfirmedPayment(
 }
 
 /**
- * From the payment's page back to the home screen and in again through its row of Outgoing payments, which reads
- * wallet-api's answer again.
+ * The payment's row in the history, which names wallet-api's status (there is no list of outgoing payments of its own),
+ * as passkey-cancel.spec.ts finds it.
+ */
+function paymentRow(
+  page: Page,
+  status: string | RegExp = /Being sent|Sent, waiting for confirmation|Cancelling…/,
+): Locator {
+  return page.getByRole('region', { name: 'History' }).getByRole('button').filter({ hasText: status });
+}
+
+/**
+ * From the payment's page back to the home screen and in again through its history row, which reads wallet-api's
+ * answer again.
  */
 async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
-  const row = page.getByTestId('passkey-outgoing').getByRole('listitem').first().getByRole('button').first();
+  const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
 }
@@ -171,14 +182,11 @@ function cancelPrepareAnswer(page: Page): Promise<Record<string, unknown>> {
 }
 
 /**
- * Opens the payment's Bitcoin page from Outgoing payments and taps Cancel payment, as a visitor does, once wallet-api
- * says the payment can be cancelled. Returns the cancel card, which then prepares the cancellation.
+ * Opens the payment's transaction page from its history row and taps Cancel payment, as a visitor does, once
+ * wallet-api says the payment can be cancelled. Returns the cancel card, which then prepares the cancellation.
  */
 async function startCancel(page: Page): Promise<Locator> {
-  const row = page
-    .getByTestId('passkey-outgoing')
-    .getByRole('button')
-    .filter({ hasText: 'Sent, waiting for confirmation' });
+  const row = paymentRow(page, 'Sent, waiting for confirmation').first();
   await reloadUntilShown(page, row);
   await row.click();
   const cancel = page.getByRole('button', { name: 'Cancel payment' });

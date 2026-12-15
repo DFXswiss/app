@@ -82,6 +82,11 @@ Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermöge
 die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
 Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
 Vermögenswerte auf anderen Netzwerken klappen nicht auf.
+Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
+des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
+Name (zum Beispiel **Testnet4**). In der aufgeklappten Bitcoin-Zeile steht das Bitcoin-Symbol statt des
+Netzwerknamens über der Adresse; andere Zeilen behalten dort den Namen ihrer Adresse, etwa **Ethereum & EVM** für einen
+Token auf Ethereum.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
 Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
@@ -108,14 +113,19 @@ zeigt seinen Status unter dem Datum.
 
 ![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-darwin.png)
 
-Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen über dem Verlauf unter **Outgoing payments**,
-mit dem Status von wallet-api: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
-angenommen), **Sent, waiting for confirmation**, **Refused by the Bitcoin network** oder **Could not be sent**. Die
-Liste kommt aus der Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem
-Neuladen oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht im
-Verlauf, nicht in dieser Liste. Ein Eintrag öffnet seine Transaktionsseite mit demselben Status.
+Zahlungen, die wallet-api noch sendet oder nicht senden konnte, stehen im Verlauf als **Sent Bitcoin**, mit dem Status
+von wallet-api unter dem Datum: **Being sent** (wallet-api hält die signierte Zahlung, das Netzwerk hat sie noch nicht
+angenommen), **Sent, waiting for confirmation**, **Cancelling…** (gelb, der Vorgang läuft noch), **Refused by the
+Bitcoin network** oder **Could not be sent** (rot, die Zahlung ist nicht angekommen). Eine eigene Liste dafür gibt es
+nicht. Hat der Verlauf die Zahlung schon (ihre unbestätigte Zeile), nennt diese Zeile den Status von wallet-api statt
+**Unconfirmed** oder **Pending**; sonst steht die Zahlung als eigene Zeile oben im Verlauf. Der Status kommt aus der
+Kontoantwort von wallet-api (`unresolvedPayment`, `outgoing`) und ist deshalb auch nach einem Neuladen oder einer neuen
+Anmeldung da; die App hält dafür nichts selbst fest. Eine bestätigte Zahlung steht mit ihrer eigenen Zeile im Verlauf.
+Ein Tippen auf die Zeile öffnet die Transaktionsseite der Zahlung mit demselben Status.
+Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen diese Zahlungen trotzdem als Zeilen über
+**Loading transactions…** bzw. **Could not load transactions.**
 
-![Startseite mit Outgoing payments: eine Zahlung wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
+![Startseite mit zwei Zahlungen im Verlauf: eine wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
 
 ![Transaktionsseite einer Zahlung, die wallet-api noch sendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sending-chromium-linux.png)
 
@@ -127,9 +137,10 @@ höherer Netzwerkgebühr, die dieselben Coins ausgibt und den Betrag an deine ei
 Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
 
 Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht auf der Transaktionsseite der Zahlung
-**Cancel payment**. Die Startseite selbst bietet **Cancel payment** nicht an: tippe auf die Zahlung unter **Outgoing
-payments** oder auf ihre ausstehende Zeile im Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
-Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurückzahlt, und signiert sie.
+**Cancel payment**. Die Startseite selbst bietet **Cancel payment** nicht an: tippe auf die Zeile der Zahlung im
+Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
+Gebühr; das Gerät prüft, dass sie ausschliesslich an diese Wallet zurückzahlt und ihre Gebühr die Grenze unten nicht
+übersteigt, und signiert sie erst dann.
 **Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
 zurückkommt), **New network fee** und, wenn das Gerät sie nachgewiesen hat, **Network fee paid so far**. Nachgewiesen
 ist die Gebühr der ursprünglichen Zahlung, wenn wallet-api deren signierte Transaktion mitschickt: ihr Hash ist die
@@ -140,7 +151,9 @@ Grössere von zwei Grenzen sein: was eine Ersatz-Transaktion zum aktuellen schne
 Ersatzregeln für genau diese Zahlung verlangen (ihre Gebühr plus 0,1 sat/vB der Ersatzgrösse, oder mehr als ihr eigener
 Satz) plus 1 sat/vB Reserve. Eine Zahlung mit einem eigenen Satz über dem schnellen bleibt so stornierbar. Schickt
 wallet-api die signierte Transaktion nicht mit, rechnet das Gerät mit der gemeldeten Gebühr (höchstens 1000 sat/vB) und
-zeigt sie nicht an. Darüber lehnt das Gerät ab, bevor die Stornierung angezeigt wird (**The network fee rate of this
+zeigt sie nicht an; eine Zahlung, deren eigene Gebühr darüber liegt (etwa weil sie unbestätigte Vorgänger mitbezahlt
+hat), kann dann nicht storniert werden, bis wallet-api die signierte Transaktion mitschickt (DFXswiss/wallet-api#173).
+Darüber lehnt das Gerät ab, bevor die Stornierung angezeigt wird (**The network fee rate of this
 payment is above the current fast rate.**). **Cancel payment** signiert und sendet (**Sending the
 cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
@@ -161,13 +174,13 @@ expired. Nothing was sent. Cancel payment prepares a new one.**
 
 ![Abgelaufene Stornierung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-expired-chromium-linux.png)
 
-Auf der Startseite steht eine Zahlung, deren Stornierung läuft, als **Cancelling…** (deutsch: Stornierung läuft); eine
-stornierte Zahlung steht nicht mehr in der Liste, und die Ersatz-Transaktion selbst nie. Im Verlauf steht nur die
-Ersatz-Transaktion mit ihrer Gebühr, und der Kontostand ist der von wallet-api.
+Im Verlauf steht eine Zahlung, deren Stornierung läuft, mit dem Status **Cancelling…** (deutsch: Stornierung läuft);
+ist sie storniert, steht im Verlauf nur noch die Ersatz-Transaktion mit ihrer Gebühr, und der Kontostand ist der von
+wallet-api.
 
 ![Startseite mit einer Zahlung, die storniert wird](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling-chromium-linux.png)
 
-![Startseite mit einer stornierbaren Zahlung unter Outgoing payments, ohne eigenes Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
+![Startseite mit einer stornierbaren Zahlung im Verlauf, ohne eigenes Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-cancel-chromium-linux.png)
 
 ![Prüfung der Stornierung mit Rückzahlung und neuer Netzwerkgebühr](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-cancel-review-chromium-linux.png)
 

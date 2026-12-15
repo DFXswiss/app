@@ -323,6 +323,12 @@ export function proveCancelledPayment(prepared: CancelFeeSummary): ProvenCancell
 // P2WPKH output with signatures of MIN_SIGNATURE_LENGTH): that bound trusts wallet-api's figure. Refused with the send
 // flow's text above the limit, and when the fast rate is not a usable number. Returns the proven payment, or undefined
 // when nothing about it is proven.
+// The proof narrows only (b). `fast` of (a) comes from the same wallet-api (fees()), so in either mode a forged `fast`
+// lets (a) reach HIGHEST_FEE_RATE × (vsize + LARGEST_OUTPUT_BYTES) + vsize (153 110 sats for one input).
+// Deviation until DFXswiss/wallet-api#173 (the signed payment with every cancellation): without the proof, an honest
+// payment whose own fee is above HIGHEST_FEE_RATE × (vsize + LARGEST_OUTPUT_BYTES), as when it paid a CPFP package
+// fee for unconfirmed parents (sent with includeUnconfirmed), is refused, though the proof would allow it. The cap
+// stays: raising it would let a forged `originalFee` raise the limit with it.
 export function checkCancelFee(
   prepared: CancelFeeSummary,
   fees: { rates: { fast: number } },

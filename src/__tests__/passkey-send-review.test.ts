@@ -466,9 +466,15 @@ describe('checkCancelFee from the payment it replaces', () => {
   // INPUT_AMOUNT each, a destination output and the change (or one output for a send of everything), at `rate` sat/vB
   // over the 72-byte vsize, with signatures of `signatureLength` bytes. Returns the prepared cancellation wallet-api
   // makes of it, with its signed transaction or (`withTransaction` false) without it, as before DFXswiss/wallet-api#173.
-  function payment(inputs: number, rate: number, options: { outputs?: 1 | 2; signatureLength?: number } = {}) {
+  // `packageFee` adds what a payment pays for unconfirmed parents (CPFP, sent with includeUnconfirmed) to its own fee.
+  function payment(
+    inputs: number,
+    rate: number,
+    options: { outputs?: 1 | 2; signatureLength?: number; packageFee?: number } = {},
+  ) {
     const outputs = options.outputs ?? 2;
-    const fee = feeForVsize(transactionVsize(inputs, outputs === 2 ? [22, 22] : [22]), rate);
+    const fee =
+      feeForVsize(transactionVsize(inputs, outputs === 2 ? [22, 22] : [22]), rate) + (options.packageFee ?? 0);
     const total = inputs * INPUT_AMOUNT;
     const values = outputs === 2 ? [15_000, total - 15_000 - fee] : [total - fee];
     const tx = signedPayment(
@@ -599,9 +605,14 @@ describe('checkCancelFee from the payment it replaces', () => {
     };
     refused(spending([outpoint(7), outpoint(1)]));
     refused(spending([outpoint(0), outpoint(0)]));
-    // The payment pays out more than the proven amounts of its inputs.
+    // The payment pays out more than the proven amounts of its inputs, and wallet-api reports exactly that negative fee:
+    // only the refusal of a negative fee stops it, not the comparison with the reported fee.
+    const paidOut = sent.tx.outputs.reduce((total, output) => total + output.amount, BigInt(0));
+    const negativeFee = Number(BigInt(2) - paidOut);
+    expect(negativeFee).toBeLessThan(0);
     refused({
       ...prepared,
+      prepare: { ...prepared.prepare, originalFee: negativeFee },
       summary: {
         ...prepared.summary,
         inputs: prepared.summary.inputs.map((input) => ({ ...input, amount: BigInt(1) })),
@@ -639,5 +650,19 @@ describe('checkCancelFee from the payment it replaces', () => {
         CANCEL_PAYMENT_UNPROVEN,
       );
     }
+  });
+
+  // A deviation until DFXswiss/wallet-api#173: a payment whose own fee includes a CPFP package fee can be above the cap
+  // of the reported fee; without the signed payment its honest cancellation is refused, with it the proof allows it.
+  it('refuses an honest cancellation above the cap of the reported fee until the signed payment proves it', () => {
+    // 1 input at 60 sat/vB over 141 vB (8460 sats) plus 165 000 sats for unconfirmed parents.
+    const sent = payment(1, 60, { packageFee: 165_000 });
+    expect(sent.fee).toBe(173_460);
+    // wallet-api asks 173 460 + ⌈0.1 × 110⌉ = 173 471 sats.
+    const fee = sent.walletApiFee(3);
+    expect(fee).toBe(173_471);
+    expect(checkCancelFee(sent.prepared(fee), rates(3))).toEqual({ fee: BigInt(173_460), vsize: 140 });
+    // Without it the reported fee counts at most 153 000 sats: the limit is 154 514 (see above).
+    expect(() => checkCancelFee(sent.prepared(fee, false), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
   });
 });

@@ -489,12 +489,20 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
-      // A proven cancellation replaces the payment of cancelledPayment: the outgoing payments carry its txid.
+      // A proven cancellation replaces the payment of cancelledPayment: the outgoing payments, and their rows in the
+      // history, carry its txid.
       const provenTxid = options.cancel === 'proven' && firstReceive ? cancelledPayment(firstReceive).getId() : '';
-      const outgoing = provenTxid
-        ? options.account?.outgoing?.map((row) => ({ ...row, txid: provenTxid }))
-        : options.account?.outgoing;
-      const listed = outgoing ? { ...options.account, outgoing } : options.account;
+      const outgoingTxids = new Set(options.account?.outgoing?.map((row) => row.txid));
+      const listed =
+        provenTxid && options.account
+          ? {
+              ...options.account,
+              outgoing: options.account.outgoing?.map((row) => ({ ...row, txid: provenTxid })),
+              history: options.account.history?.map((row) =>
+                outgoingTxids.has(row.txid) ? { ...row, txid: provenTxid } : row,
+              ),
+            }
+          : options.account;
       // After a cancellation was submitted, wallet-api reports it pending on its payment, which it no longer offers.
       const done = cancelled;
       const account =
