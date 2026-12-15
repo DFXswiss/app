@@ -1418,6 +1418,25 @@ describe('passkey-reload', () => {
       expect(mockLogout.mock.calls).toEqual([['closed-tab']]);
     });
 
+    // Invariant C with Invariant A: another tab signs in while the restore reads the store; its marker stays, and so does
+    // the entry the restore read, since a tab keeps an entry now.
+    it("a reload with another end leaves another tab's marker set while the store was read", async () => {
+      const x = plant('closed-tab');
+      window.localStorage.setItem(RELOAD_MARKER, String(x + 777));
+      onOpen.reloadedEntry.mockReturnValue(x + 777);
+      const other = String(Date.now() + 7_200_000);
+      mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+        window.localStorage.setItem(RELOAD_MARKER, other);
+        return mockStoreData.get(`${namespace}/${key}`);
+      });
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(mockCredentials).not.toHaveBeenCalled();
+      await settle();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(other);
+      expect(stored()?.token).toBe('closed-tab');
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
     // Invariant C for the offline copy: only the copy of the entry whose end the marker and the proof both name.
     it('shows the offline copy only of the entry whose end the marker and the reload proof both name', async () => {
       const x = plant('copied');
