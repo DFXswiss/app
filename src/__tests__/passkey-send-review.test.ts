@@ -591,6 +591,14 @@ describe('checkCancelFee from the payment it replaces', () => {
       ...prepared,
       summary: { ...prepared.summary, inputs: [prepared.summary.inputs[0], prepared.summary.inputs[0]] },
     });
+    // A signed payment with as many inputs as the replacement, with its own txid, that spends another outpoint than the
+    // replacement does, or one outpoint twice: an amount of it is not proven.
+    const spending = (outpoints: { txid: string; vout: number }[]) => {
+      const tx = { ...sent.tx, inputs: signedPayment(outpoints, [1]).inputs };
+      return sent.prepared(fee, true, { replacesTxid: txidOf(tx), originalTransaction: hexOf(RawTx.encode(tx)) });
+    };
+    refused(spending([outpoint(7), outpoint(1)]));
+    refused(spending([outpoint(0), outpoint(0)]));
     // The payment pays out more than the proven amounts of its inputs.
     refused({
       ...prepared,
