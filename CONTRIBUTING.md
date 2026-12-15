@@ -576,6 +576,18 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletPullToRefresh` (reload of the passkey wallet home without the settings): when it is on, the header of the
+  wallet home has a button "Reload wallet" beside Settings in every display mode, and in the installed app (display
+  mode `standalone`, or `navigator.standalone` of Safari on iOS) a pull down at the top of the home reloads as well,
+  with an indicator while it pulls and while it reloads (`passkey-pull-refresh.ts`, `passkey-pull-indicator.tsx`).
+  Both run the reload of "Reload data" in the settings (`run` and `reloadWallet` of `passkey-desk.tsx`): config,
+  account with its outgoing payments and history, portfolio and registry, and the merged history. A pull only starts
+  while the page and every box under the finger are at their top, stops the page's scroll only while it pulls, and is
+  ignored while a run or a payment of the desk holds it or a sheet is open; while it is on, the page keeps its
+  overscroll to itself (`overscroll-behavior-y: contain`). When it is off, the header has no such button, no touch is
+  followed and the page's overscroll stays as it was. It has no route and no request of its own;
+  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions, and
+  `e2e/passkey-pull-refresh.spec.ts` tests the button and a pull in the installed app.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every

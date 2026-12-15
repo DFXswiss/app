@@ -34,6 +34,11 @@ interface PasskeyWalletCardProps {
   // The user just came back from a page the settings opened; Settings takes the focus again.
   focusSettings?: boolean;
   onHome: () => void;
+  // Switch walletPullToRefresh: the reload button beside Settings, which starts the reload of «Reload data». Without it
+  // the header has no such button.
+  onReload?: () => void;
+  // The reload of the button (or of a pull) runs: its arrow spins.
+  reloading?: boolean;
 }
 
 const focus =
@@ -53,6 +58,8 @@ export default function PasskeyWalletCard({
   onSettings,
   focusSettings,
   onHome,
+  onReload,
+  reloading,
 }: PasskeyWalletCardProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const settings = useRef<HTMLButtonElement>(null);
@@ -88,9 +95,33 @@ export default function PasskeyWalletCard({
           <span className="h-4 w-px shrink-0 bg-white/20" aria-hidden="true" />
           <span className="text-[20px] font-semibold">{t('Wallet')}</span>
         </h1>
+        {onReload && (
+          <button
+            className={`ml-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/20 bg-white/10 disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 ${focus}`}
+            aria-label={t('Reload wallet')}
+            aria-busy={reloading === true}
+            data-testid="passkey-reload"
+            disabled={busy}
+            onClick={onReload}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className={`h-5 w-5 shrink-0 ${reloading ? 'motion-safe:animate-spin' : ''}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+              <path d="M20 4v4h-4" />
+            </svg>
+          </button>
+        )}
         <button
           ref={settings}
-          className={`relative ml-auto inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-base font-normal leading-normal disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
+          className={`relative ${onReload ? '' : 'ml-auto '}inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-md border border-white/20 bg-white/10 px-4 py-1 text-base font-normal leading-normal disabled:cursor-not-allowed disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800 [@container(max-width:359px)]:!w-11 [@container(max-width:359px)]:!p-0 ${focus}`}
           disabled={busy}
           onClick={onSettings}
         >
