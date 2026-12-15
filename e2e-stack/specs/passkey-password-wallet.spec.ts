@@ -13,7 +13,7 @@
  * the app switch passwordWallet and wallet-api's feature of the same name): while both are on it runs its function,
  * while one is off it proves that a passkey without PRF holds no wallet and ends there.
  *
- * Covered (docs/passkey-wallet-scenarios.md): PW-BR-002 and PW-PW-001 (create a password wallet with a passkey without
+ * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-BR-002 and PW-PW-001 (create a password wallet with a passkey without
  * PRF; wallet-api keeps the seed under the password, one passphrase slot and no plaintext), PW-PW-002 and the mismatch
  * (refused on the device, nothing stored), PW-PW-011 (a cancelled passkey dialog stores nothing, a new try works),
  * PW-PW-012 (Back, the way back of the set step and of the unlock step: nothing opens, the locked session ends on wallet-api; the
@@ -401,8 +401,8 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     expect(after.seeds[0].slots).toEqual([{ kind: 'passphrase', credential_id: null }]);
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await expect(sheet).toBeHidden();
-    // A password change reads the imported seeds and the wallet list whatever walletSeedImport and walletManagement say
-    // (the package collects every passphrase slot of the account); nothing else of either feature is sent.
+    // A password change reads the imported seeds whatever walletSeedImport says (declared in CONTRIBUTING.md); with
+    // walletManagement off it must send nothing to the wallet list, which is red until DFXswiss/app#2115 is fixed.
     expectNoRequestOfExcludedFeatures(requests, true);
 
     // The old password opens it no more, the new one opens the same wallet.

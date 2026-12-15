@@ -1,6 +1,5 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import { expectDesk, installPrfAuthenticator, type VirtualPasskeyDevice } from './passkey-wallet';
 import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from './wallet-api';
@@ -12,29 +11,18 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet on a hosted build of the app against its wallet-api behind front-api: with the
- * switch set `test` the DEV pair (http://localhost:3003), with the switch set `prd` the STG pair (http://localhost:3002)
- * (the switch set of the run: `E2E_SWITCH_SET`, scripts/up.sh, and fixtures/hosted-wallet.ts featurePair where the
- * harness has it).
+ * The harness runs the password wallet on the DEV build of the app (http://localhost:3003) against wallet-api in DEV
+ * behind front-api-dev.
  *
- * The cases follow every switch they depend on: the app switches as the switch set of the run holds them (the files are
- * in src/config/features/), the wallet-api features as that wallet-api's GET /v1/wallet/config names them. They run the
- * feature while it is on and prove it unreachable while it is off, never skip, and record each position on the case
- * (annotation `switch`, `<name>=on|off` and `wallet-api:<name>=on|off`, as fixtures/feature-switches.ts followSwitch does
- * where the harness has it). The helpers below read the set themselves so that these specs hold with and without that
- * harness mode; once it is on develop they give way to followSwitch and featurePair.
+ * The cases follow every switch they depend on: the app switches as the harness builds hold them
+ * (fixtures/feature-switches.ts, testSwitch), the wallet-api features as that wallet-api's GET /v1/wallet/config names
+ * them. They run the feature while it is on and prove it unreachable while it is off, never skip, and record each
+ * position on the case (annotation `switch`, `<name>=on|off` and `wallet-api:<name>=on|off`). Pull request #1962
+ * replaces switchOn by its followSwitch (and the pair by its featurePair).
  */
 
-/** The switch set of this run (E2E_SWITCH_SET, default `test`); any other value is an error, never a default. */
-export function switchSetOfRun(): 'test' | 'prd' {
-  const value = process.env.E2E_SWITCH_SET ?? '';
-  if (value === '' || value === 'test') return 'test';
-  if (value === 'prd') return 'prd';
-  throw new Error(`E2E_SWITCH_SET must be test or prd (got '${value}')`);
-}
-
-/** The hosted build and wallet-api pair of the password wallet: DEV with the switch set `test`, STG with `prd`. */
-export const PASSWORD_ENV = (switchSetOfRun() === 'prd' ? 'stg' : 'dev') as WalletApiEnv & ('stg' | 'dev');
+/** The hosted build and wallet-api pair of the password wallet. */
+export const PASSWORD_ENV = 'dev' satisfies WalletApiEnv;
 /** A password the wallet package accepts (at least 10 characters). */
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'staple battery horse 2';
@@ -54,19 +42,6 @@ export const KEEP_UNLOCKED = /^Keep the wallet unlocked on this device for 7 day
  */
 export const EXCLUDED_FEATURES = ['walletManagement', 'walletSeedImport', 'hardwareWallets', 'ultra'] as const;
 
-/** The switches of the set of this run: src/config/features/<set>.json of the checkout the builds use. */
-function switchesOfRun(): Readonly<Record<string, unknown>> {
-  const name = `${switchSetOfRun()}.json`;
-  const candidates = [
-    path.join('/work/app-source/features', name),
-    path.join(__dirname, '../../../src/config/features', name),
-    path.join(process.cwd(), 'src/config/features', name),
-  ];
-  const found = candidates.find((candidate) => fs.existsSync(candidate));
-  if (!found) throw new Error(`No switch set ${name} (looked in ${candidates.join(', ')})`);
-  return JSON.parse(fs.readFileSync(found, 'utf8')) as Record<string, unknown>;
-}
-
 /** Records a position on the running case (annotation `switch`), as the switch report of the harness reads it. */
 function recordPosition(description: string): void {
   const annotations = test.info().annotations;
@@ -76,12 +51,11 @@ function recordPosition(description: string): void {
 }
 
 /**
- * Whether the builds of this run have the app switch on, recorded on the running case (`<name>=on|off`). A switch the
- * set does not hold is an error, never a default.
+ * Whether the harness builds have the app switch on (fixtures/feature-switches.ts, testSwitch), recorded on the running
+ * case (`<name>=on|off`). A switch the set does not hold is an error, never a default.
  */
 export function switchOn(name: string): boolean {
-  const value = switchesOfRun()[name];
-  if (typeof value !== 'boolean') throw new Error(`The switch set ${switchSetOfRun()} holds no switch ${name}`);
+  const value = testSwitch(name);
   recordPosition(`${name}=${value ? 'on' : 'off'}`);
   return value;
 }
@@ -90,10 +64,7 @@ export function switchOn(name: string): boolean {
 export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 
 /** The wallet-api of the password pair itself, past front-api (compose.yml). */
-const PASSWORD_WALLET_API_URL =
-  switchSetOfRun() === 'prd'
-    ? (process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000')
-    : (process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000');
+const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
 /**
  * The position of a wallet-api feature in the wallet-api of the password pair, read from its GET /v1/wallet/config (the
@@ -425,16 +396,15 @@ export async function expectPasswordSettings(page: Page): Promise<void> {
  * The requests of a switched-off feature never leave the page (CONTRIBUTING.md, point 5 of the feature configuration
  * model): no wallet list (`/v1/wallet/wallets`) while walletManagement is off, no imported seed
  * (`/v1/wallet/imported-seeds`) while walletSeedImport is off, no Ultra route while ultra is off. `passwordChange`
- * admits the two reads a password change makes whatever the switches (`PasswordWallet.changePassword` of
- * `@dfx.swiss/wallet` collects every passphrase slot of the account and has no option to leave them out): `GET
- * /v1/wallet/imported-seeds` (named in CONTRIBUTING.md under walletSeedImport) and `GET /v1/wallet/wallets` (the private
- * keys of wallet management; wallet-api answers it 403 where its own switch is off, and the package skips that). No
- * write of either feature is admitted.
+ * admits the one read CONTRIBUTING.md declares for a password change (`walletSeedImport`, "Point 5 is not met for one
+ * request": `PasswordWallet.changePassword` of `@dfx.swiss/wallet` reads `GET /v1/wallet/imported-seeds` whatever the
+ * switch). Its read of `GET /v1/wallet/wallets` while walletManagement is off is not declared: the assertion stays and
+ * is red in a build with that switch off until DFXswiss/app#2115 is fixed. No write of either feature is admitted.
  */
 export function expectNoRequestOfExcludedFeatures(requests: string[], passwordChange = false): void {
   if (!switchOn('walletManagement')) {
     const wallets = requests.filter((request) => request.includes('/v1/wallet/wallets'));
-    expect(passwordChange ? wallets.filter((request) => request !== 'GET /v1/wallet/wallets') : wallets).toEqual([]);
+    expect(wallets, 'requests of wallet management while walletManagement is off (DFXswiss/app#2115)').toEqual([]);
   }
   if (!switchOn('walletSeedImport')) {
     const imports = requests.filter((request) => request.includes('/v1/wallet/imported-seeds'));

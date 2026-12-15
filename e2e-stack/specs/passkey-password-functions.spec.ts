@@ -3,7 +3,7 @@
  * "Password wallets are equal to PRF wallets": every function works for a password account as for a PRF account). The
  * device is the Chromium virtual authenticator WITHOUT the PRF extension (fixtures/password-wallet.ts); the account keeps
  * "Keep the wallet unlocked on this device" as the app proposes, unless a case says otherwise. Each case is the
- * password twin of the PRF case named in docs/passkey-wallet-scenarios.md and asserts the same outcome.
+ * password twin of the PRF case named by its scenario ID of the passkey wallet catalogue (#1964) and asserts the same outcome.
  *
  * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV) against its wallet-api
  * behind front-api. Each case follows the switches it depends on and records their positions (fixtures/password-wallet.ts,

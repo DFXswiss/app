@@ -13,11 +13,14 @@
  * view, and ends. A PRF account uses the virtual authenticator with PRF, a password account the one without
  * (fixtures/password-wallet.ts), with or without "Keep the wallet unlocked on this device" as the case says.
  *
- * Covered (docs/passkey-wallet-scenarios.md): PW-RL-008 and PW-XI-001 (a reload, and a new load, of /wallet,
+ * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 (a reload, and a new load, of /wallet,
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
  * transaction page keep the open wallet on the same page, without a passkey prompt; PRF and password), PW-RL-004
- * (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page), PW-RL-010 without
- * the 15 minutes (a new tab after the last one closed opens the kept wallet), the second tab (other-tab view), PW-RL-003
+ * (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page), PW-RL-010 (a new
+ * tab after the last one closed opens the kept wallet; more than 15 minutes later a PRF wallet asks for its passkey,
+ * because wallet-api refuses the reload secret of the live session past its idle limit, PW-RL-002, while a password
+ * wallet kept unlocked still opens), PW-RL-011 on the loc pair as its positions allow (a DFX logout on another page
+ * removes the entry and ends its session), the second tab (other-tab view), PW-RL-003
  * and PW-RL-006 for a password account (a session wallet-api ended: the login, the entry gone), PW-RL-009 (the idle lock
  * removes the entry: a reload shows the login), a reload with wallet-api unreachable (PRF and password kept: the copy
  * read-only; password not kept: the login, no copy; the wallet opens once wallet-api answers), a reload while the
@@ -33,24 +36,25 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: in wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its 12
- * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine.
+ * hours), as passkey-reload.spec.ts does, and the last use of a session 20 minutes back (`wallet_session.last_used_at`,
+ * as after 15 idle minutes); a payment from the funding wallet and the blocks the tests mine.
+ *
+ * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), the one pair whose DFX sign-in
+ * works in the harness; every other case runs on the password pair.
  *
  * Not covered here:
  * - a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007): wallet-link of the harness can only cut
  *   the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it meanwhile
  *   (DFXswiss/app#2108);
- * - a reload secret wallet-api refuses for a live session while its feature is on (PW-RL-002): passkey-wallet.spec.ts ›
- *   without a reload secret from wallet-api a reload asks for the passkey again;
- * - a DFX logout on another page (PW-RL-011): it needs a kept reload entry and a DFX session in one browser. The STG and
- *   DEV builds cannot sign in to DFX in the harness (their signer refuses the loc API's login text, DFXswiss/app#2091),
- *   and the loc app keeps no entry (its wallet-api refuses the reload secret and has no password wallet); tracked in
- *   DFXswiss/app#2108;
+ * - PW-RL-011 for a password account, and on the password pair: the hosted builds cannot sign in to DFX in the harness
+ *   (their signer refuses the loc API's login text, DFXswiss/app#2091; tracked in DFXswiss/app#2108);
  * - the wallet's own buy and sell pages after the DFX sign-in (walletTradePages on: the form; off: the hand-off to /buy
  *   and /sell), for the same reason (DFXswiss/app#2108); tradePageShows proves the page before the sign-in.
  */
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { authToken } from './fixtures/auth';
 import {
   allowHostedNames,
   controlledByWorker,
@@ -64,12 +68,14 @@ import {
   expectDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openWallet,
   registerWallet,
   reloadUntilShown,
   walletPage,
 } from './fixtures/passkey-wallet';
 import {
   expectWalletApiRefuses,
+  LOC_WALLET_API_URL,
   PASSWORD,
   PASSWORD_ENV,
   passwordWalletOn,
@@ -89,6 +95,7 @@ import {
   walletAccountOfCredential,
   walletDb,
 } from './fixtures/wallet-api';
+import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -487,6 +494,113 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
       );
     });
   }
+
+  // PW-RL-010 past the 15 minutes, and PW-RL-002: the tab closed, and a new tab more than 15 minutes later. wallet-api
+  // hands out the reload secret only within its idle limit (SEC-260; wallet-api README, "Reload secret"), counted from
+  // the sign-in for a session whose client sends no activity signal, as this app does not yet (DFXswiss/app#2058). After
+  // the 15 minutes the token check of the restore still passes (the session lives 12 hours) and the reload secret is
+  // refused with 401: a PRF wallet no longer opens without its passkey (E-07 holds), the entry goes and the login shows.
+  // A password wallet kept unlocked still opens: wallet-api limits the seed read only for a session that signals
+  // activity, so the deviation from E-07 that CONTRIBUTING.md ("Reload of the passkey wallet") names remains for it
+  // until then. The 15 minutes pass on both sides: the session's last use in wallet-api (`wallet_session.last_used_at`,
+  // the starting state the case plants) and the clock of the new tab.
+  for (const kind of ['prf', 'password kept'] as const) {
+    test(`${kind}: a new tab more than 15 minutes after the last one closed ${
+      kind === 'prf'
+        ? 'gets no reload secret for the live session; the entry goes and the login shows (PW-RL-002)'
+        : 'still opens the kept wallet without the password'
+    }`, async ({ page, context }) => {
+      test.setTimeout(300_000);
+      const opened = await openWalletOf(page, kind, `E2E reload idle tab ${kind}`);
+      if (!opened) return;
+      const { origin, accountId } = opened;
+      expect(await keptEntry(page)).toBeDefined();
+      await page.close();
+      await walletDb(
+        `UPDATE wallet_session SET last_used_at = now() - interval '20 minutes'
+         WHERE wallet_account_id = $1 AND revoked_at IS NULL`,
+        [accountId],
+        ENV,
+      );
+      await context.clock.install({ time: new Date(Date.now() + 20 * 60 * 1000) });
+      const next = await context.newPage();
+      await allowHostedNames(next);
+      const signIns = countPasskeySignIns(next);
+      const tokenChecks: number[] = [];
+      const secretAnswers: number[] = [];
+      next.on('response', (response) => {
+        const path = new URL(response.url()).pathname;
+        if (path.endsWith('/v1/wallet/credentials')) tokenChecks.push(response.status());
+        if (path.endsWith('/v1/wallet/session/reload-secret')) secretAnswers.push(response.status());
+      });
+      await next.goto(`${origin}/wallet?lang=en`);
+      if (kind === 'prf') {
+        await expect(next.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+        await expect(next.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+        expect(tokenChecks, 'the token check of the live session').toContain(200);
+        expect(secretAnswers, 'the reload secret after the idle limit').toContain(401);
+        await expect.poll(() => keptEntry(next), { timeout: 30_000 }).toBeUndefined();
+      } else {
+        await expectOpenOn(next, '/wallet', PAGES[0].shows);
+      }
+      expect(signIns()).toBe(0);
+    });
+  }
+
+  // PW-RL-011: a DFX logout on another page removes the kept entry and ends its session in wallet-api, also on a page
+  // that never opened the wallet. It needs a kept entry and a DFX session in one browser; the wallet's own DFX sign-in
+  // works only on the loc app in this harness (the hosted builds' signer refuses the loc API's login text,
+  // DFXswiss/app#2091), so this case runs on the loc pair and follows its positions: the app switch walletReload and the
+  // loc wallet-api's sessionReloadSecret, which a PRF wallet needs to be kept. While one is off it proves that the loc
+  // pair keeps no entry and ends.
+  test('PRF on the loc pair: a DFX logout on another page removes the kept entry and ends its wallet-api session, as the positions of that pair allow (PW-RL-011)', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    const reload = switchOn('walletReload');
+    const secret = await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL);
+    const device = await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E reload DFX logout');
+    const credentialId = await device.onlyCredentialId();
+    const account = await waitFor(
+      'the wallet-api of the loc app to store the passkey',
+      () => walletAccountOfCredential(credentialId, 'loc'),
+      (row) => row !== undefined,
+    );
+    if (!reload || !secret) {
+      // Nothing is kept on this pair: wallet-api refuses the reload secret where its feature is off, the page keeps no
+      // entry, and a reload shows the login.
+      if (!secret) await expectWalletApiRefuses('POST', '/v1/wallet/session/reload-secret', LOC_WALLET_API_URL);
+      expect(await keptEntry(page)).toBeUndefined();
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      return;
+    }
+    await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeDefined();
+    // The wallet's own DFX sign-in, as a visitor starts it: its Bank purchase page signs in to DFX with the wallet's keys.
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/buy?lang=en`);
+    await expect.poll(() => authToken(page), { timeout: 60_000 }).toBeTruthy();
+    // Another page of the app, and Logout of its menu.
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/account?lang=en`);
+    await page.locator('div.absolute.right-4').click();
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect.poll(() => authToken(page), { timeout: 15_000 }).toBeFalsy();
+    await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeUndefined();
+    await waitFor(
+      'the wallet-api session to end',
+      () =>
+        walletDb<{ live: number }>(
+          `SELECT count(*)::int AS live FROM wallet_session WHERE wallet_account_id = $1 AND revoked_at IS NULL`,
+          [account!.wallet_account_id],
+          'loc',
+        ),
+      (rows) => rows[0].live === 0,
+      30_000,
+    );
+    await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+  });
 
   test('password kept: a session wallet-api ended is not opened by a reload; the login shows, the entry is gone, and the passkey opens the wallet without the password', async ({
     page,
