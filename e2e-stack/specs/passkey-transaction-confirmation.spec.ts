@@ -87,6 +87,14 @@ const CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
 // wallet-api's own sentences of its refusals at submit (`userMessage`, DFXswiss/wallet-api#176), which the page shows.
 const REFUSED = 'The confirmation of this payment is not valid. Nothing was sent.';
 const REQUIRED = 'Please confirm this payment. Nothing was sent.';
+// The cancel page's own sentence for a replacement wallet-api refused (passkey-cancel-payment.tsx, CANCEL_NOT_SENT).
+const CANCEL_NOT_SENT = 'The cancellation was not sent. The payment is still waiting for confirmation.';
+
+// CANCELLED_LAST: a cancelled ceremony (`setUserVerified(false)`) is the last ceremony of its case. After one ceremony
+// the browser refused that way, Chromium's virtual authenticator refuses every later ceremony with NotAllowedError,
+// also after `setUserVerified(true)` and a reload; a passkey moved to a fresh authenticator answers another PRF output.
+// The next case runs in a new browser context with an authenticator of its own (e2e-stack/scripts/
+// probe-virtual-authenticator.mjs; docs/test-architecture.md).
 
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
@@ -201,6 +209,56 @@ async function leaveFailedSend(page: Page): Promise<void> {
   await backToDesk(page, 'Send');
 }
 
+/** A payment of 15 000 sats from the desk, sent and broadcast: the one a case then cancels. */
+async function sentPayment(wallet: Wallet): Promise<Outbox> {
+  await reviewPayment(wallet, await receiverAddress());
+  await confirmButton(wallet.page).click();
+  await expectSent(wallet.page);
+  const [payment] = await waitFor(
+    'the payment to be broadcast',
+    () => outbox(wallet.accountId),
+    (rows) => rows[0]?.status === 'broadcast',
+  );
+  return payment;
+}
+
+/** The transaction page of the sent payment with the review of its cancellation. */
+async function openCancel(page: Page) {
+  const row = page
+    .getByTestId('passkey-outgoing')
+    .getByRole('button')
+    .filter({ hasText: 'Sent, waiting for confirmation' });
+  await reloadUntilShown(page, row);
+  await row.click();
+  const cancel = page.getByRole('button', { name: 'Cancel payment' });
+  await expect(cancel).toBeVisible({ timeout: 90_000 });
+  await cancel.click();
+  const review = page.getByTestId('passkey-cancel-payment');
+  await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
+  return review;
+}
+
+/** Closes the review of a cancellation and goes back to the desk. */
+async function closeCancel(page: Page): Promise<void> {
+  await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectDesk(page);
+}
+
+/** The wallet's sell page with a DFX account ready to trade and a deposit address; answers that address. */
+async function openSale(page: Page, wallet: Wallet): Promise<string> {
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
+  await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+  const deposit = await seedRegtestDeposit();
+  await makeTradeReady(page, wallet.address);
+  await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+  return deposit;
+}
+
+const completeSale = (page: Page) =>
+  walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' });
+
 /** A sent payment of the desk: Payment sent, then back to the desk. */
 async function expectSent(page: Page): Promise<void> {
   const done = page.getByTestId('passkey-send-done');
@@ -282,13 +340,14 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       const wallet = await fundedWallet(page, kind, `E2E confirm refused ${kind}`);
       const destination = await receiverAddress();
 
-      // Cancelled: the person does not confirm with the passkey. Nothing is signed; the prepared payment is released.
+      // Failed on wallet-api's side: the passkey answers without user verification. wallet-api queues nothing, the
+      // prepared payment is released and the page shows wallet-api's sentence.
       await reviewPayment(wallet, destination);
-      await wallet.device.setUserVerified(false);
+      await wallet.device.setBadUserVerification(true);
       await confirmButton(page).click();
-      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
-      await wallet.device.setUserVerified(true);
-      await expectNoPasswordPrompt(page);
+      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
+      await wallet.device.setBadUserVerification(false);
+      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
       expect(await outbox(wallet.accountId)).toEqual([]);
       await waitFor(
         'the prepared payment to be released',
@@ -296,15 +355,15 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         (n) => n === 0,
       );
 
-      // Failed on wallet-api's side: the passkey answers without user verification. wallet-api queues nothing, the
-      // prepared payment is released and the page shows wallet-api's sentence.
+      // Cancelled: the person does not confirm with the passkey. Nothing is signed; the prepared payment is released.
+      // The last ceremony of the case: after a refused one, Chromium's virtual authenticator refuses every later
+      // ceremony (CANCELLED_LAST).
       await leaveFailedSend(page);
       await reviewPayment(wallet, destination);
-      await wallet.device.setBadUserVerification(true);
+      await wallet.device.setUserVerified(false);
       await confirmButton(page).click();
-      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 60_000 });
-      await wallet.device.setBadUserVerification(false);
-      await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
+      await expectNoPasswordPrompt(page);
       expect(await outbox(wallet.accountId)).toEqual([]);
       await waitFor(
         'the prepared payment to be released',
@@ -437,61 +496,20 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(new Set(rows.map((row) => row.txid)).size).toBe(2);
     });
 
-    test(`${kind}: cancelling a payment is confirmed with the passkey; a cancelled or failed confirmation sends nothing`, async ({
+    test(`${kind}: cancelling a payment is confirmed with the passkey; a failed confirmation sends no replacement`, async ({
       page,
     }) => {
       test.setTimeout(480_000);
       await needDevFeatures(kind, 'bitcoinCancel');
       const wallet = await fundedWallet(page, kind, `E2E confirm cancel ${kind}`);
-      await reviewPayment(wallet, await receiverAddress());
-      await confirmButton(page).click();
-      await expectSent(page);
-      const [payment] = await waitFor(
-        'the payment to be broadcast',
-        () => outbox(wallet.accountId),
-        (rows) => rows[0]?.status === 'broadcast',
-      );
+      const payment = await sentPayment(wallet);
       const confirmations = countPaymentConfirmations(page);
 
-      const openCancel = async () => {
-        const row = page
-          .getByTestId('passkey-outgoing')
-          .getByRole('button')
-          .filter({ hasText: 'Sent, waiting for confirmation' });
-        await reloadUntilShown(page, row);
-        await row.click();
-        const cancel = page.getByRole('button', { name: 'Cancel payment' });
-        await expect(cancel).toBeVisible({ timeout: 90_000 });
-        await cancel.click();
-        const review = page.getByTestId('passkey-cancel-payment');
-        await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
-        return review;
-      };
-      const closeReview = async () => {
-        await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Close' }).click();
-        await page.getByRole('button', { name: 'Back', exact: true }).click();
-        await expectDesk(page);
-      };
-
-      // Cancelled confirmation: no replacement, the prepared one is released.
-      let review = await openCancel();
-      await wallet.device.setUserVerified(false);
-      await review.getByRole('button', { name: 'Cancel payment' }).click();
-      await expect(review.getByRole('alert')).toHaveText(CANCELLED, { timeout: 60_000 });
-      await wallet.device.setUserVerified(true);
-      expect((await outbox(wallet.accountId)).map((row) => row.txid)).toEqual([payment.txid]);
-      await waitFor(
-        'the prepared cancellation to be released',
-        () => livePrepares(wallet.accountId),
-        (n) => n === 0,
-      );
-      await closeReview();
-
-      // Failed on wallet-api's side: no replacement, released.
-      review = await openCancel();
+      // Failed on wallet-api's side: no replacement, released, and the cancel page says so in its own words.
+      let review = await openCancel(page);
       await wallet.device.setBadUserVerification(true);
       await review.getByRole('button', { name: 'Cancel payment' }).click();
-      await expect(review.getByRole('alert')).toContainText('Nothing was sent', { timeout: 60_000 });
+      await expect(review.getByRole('alert')).toHaveText(CANCEL_NOT_SENT, { timeout: 60_000 });
       await wallet.device.setBadUserVerification(false);
       expect((await outbox(wallet.accountId)).map((row) => row.txid)).toEqual([payment.txid]);
       await waitFor(
@@ -499,10 +517,10 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         () => livePrepares(wallet.accountId),
         (n) => n === 0,
       );
-      await closeReview();
+      await closeCancel(page);
 
       // Confirmed: the replacement is sent.
-      review = await openCancel();
+      review = await openCancel(page);
       await review.getByRole('button', { name: 'Cancel payment' }).click();
       await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
         timeout: 60_000,
@@ -514,42 +532,43 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         (found) => found.some((row) => row.replaces_txid === payment.txid && row.status === 'broadcast'),
       );
       expect(rows.filter((row) => row.replaces_txid === payment.txid)).toHaveLength(1);
-      expect(confirmations()).toBe(3);
+      expect(confirmations()).toBe(2);
     });
 
-    test(`${kind}: a sale to DFX is confirmed with the passkey; a cancelled or failed confirmation sends nothing`, async ({
+    test(`${kind}: a cancelled confirmation of a cancellation sends no replacement`, async ({ page }) => {
+      test.setTimeout(480_000);
+      await needDevFeatures(kind, 'bitcoinCancel');
+      const wallet = await fundedWallet(page, kind, `E2E confirm cancel cancelled ${kind}`);
+      const payment = await sentPayment(wallet);
+
+      // The person does not confirm: no replacement, the prepared one is released. The last ceremony of the case
+      // (CANCELLED_LAST).
+      const review = await openCancel(page);
+      await wallet.device.setUserVerified(false);
+      await review.getByRole('button', { name: 'Cancel payment' }).click();
+      await expect(review.getByRole('alert')).toHaveText(CANCELLED, { timeout: 60_000 });
+      expect((await outbox(wallet.accountId)).map((row) => row.txid)).toEqual([payment.txid]);
+      await waitFor(
+        'the prepared cancellation to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
+    });
+
+    test(`${kind}: a sale to DFX is confirmed with the passkey; a failed confirmation sends nothing`, async ({
       page,
     }) => {
       test.setTimeout(600_000);
       await needDevFeatures(kind);
       const wallet = await fundedWallet(page, kind, `E2E confirm sell ${kind}`);
       const confirmations = countPaymentConfirmations(page);
+      const deposit = await openSale(page, wallet);
 
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
-      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click();
-      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
-      const deposit = await seedRegtestDeposit();
-      await makeTradeReady(page, wallet.address);
-      const sell = walletPage(page, 'Sell');
-      await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
-      const complete = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
-
-      // Cancelled, then failed on wallet-api's side: nothing goes to the deposit address, each payment is released.
-      await wallet.device.setUserVerified(false);
-      await complete.click();
-      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 90_000 });
-      await wallet.device.setUserVerified(true);
-      expect(await outbox(wallet.accountId)).toEqual([]);
-      await waitFor(
-        'the prepared sale to be released',
-        () => livePrepares(wallet.accountId),
-        (n) => n === 0,
-      );
-
-      await reloadSell(page);
+      // Failed on wallet-api's side: nothing goes to the deposit address, the payment is released, and the page shows
+      // wallet-api's sentence.
       await wallet.device.setBadUserVerification(true);
-      await walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' }).click();
-      await expect(page.getByText(/Nothing was sent/).first()).toBeVisible({ timeout: 90_000 });
+      await completeSale(page).click();
+      await expect(page.getByText(REFUSED)).toBeVisible({ timeout: 90_000 });
       await wallet.device.setBadUserVerification(false);
       expect(await outbox(wallet.accountId)).toEqual([]);
       await waitFor(
@@ -560,7 +579,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // Confirmed: the wallet pays the deposit address.
       await reloadSell(page);
-      await walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' }).click();
+      await completeSale(page).click();
       await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
       await expectNoPasswordPrompt(page);
       const [sent] = await waitFor(
@@ -572,7 +591,26 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(await mempoolTxids()).toContain(sent.txid);
       await mineBlocks(1);
       await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
-      expect(confirmations()).toBe(3);
+      expect(confirmations()).toBe(2);
+    });
+
+    test(`${kind}: a cancelled confirmation of a sale to DFX sends nothing`, async ({ page }) => {
+      test.setTimeout(600_000);
+      await needDevFeatures(kind);
+      const wallet = await fundedWallet(page, kind, `E2E confirm sell cancelled ${kind}`);
+      await openSale(page, wallet);
+
+      // The person does not confirm: nothing goes to the deposit address, the payment is released. The last ceremony
+      // of the case (CANCELLED_LAST).
+      await wallet.device.setUserVerified(false);
+      await completeSale(page).click();
+      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 90_000 });
+      expect(await outbox(wallet.accountId)).toEqual([]);
+      await waitFor(
+        'the prepared sale to be released',
+        () => livePrepares(wallet.accountId),
+        (n) => n === 0,
+      );
     });
   }
 

@@ -1349,6 +1349,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   not prove a real person's passkey prompt or an authenticator that clears the flag by itself, a confirmation stolen
   by a script running in the page rather than a rewritten request, a challenge that expired by time, a network that
   loses an answer at another moment than after wallet-api stored the payment, or a sale to a real DFX deposit address.
+  The virtual authenticator (probe `e2e-stack/scripts/probe-virtual-authenticator.mjs`, run in the harness's image
+  `mcr.microsoft.com/playwright:v1.56.0-noble` on 2026-12-15, Chromium 141.0.7390.37, 11 of 11 steps as recorded): an
+  answer without the user-verified flag (`isBadUV`) leaves the next ceremonies working; after one ceremony the browser
+  refused because the user was not verified, the same authenticator refuses every later ceremony with
+  `NotAllowedError`, also after `setUserVerified(true)` and a reload; a passkey moved to a fresh authenticator
+  (`getCredentials`, `addCredential`) runs ceremonies again but answers another PRF output; a new browser context with an
+  authenticator of its own runs them. So a cancelled ceremony is the last ceremony of its case (`CANCELLED_LAST` in the
+  spec), each in a case of its own after the payments it does not stop, and no passkey is moved; a green run does not
+  prove that a person who closed the prompt once can confirm the next payment in the same browser.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
