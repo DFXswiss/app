@@ -1245,7 +1245,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    // The way out of DFX sits in the Export group of the settings.
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(sheet.getByRole('link', { name: 'Read the step-by-step guide' })).toHaveAttribute(

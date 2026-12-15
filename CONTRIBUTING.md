@@ -1829,8 +1829,10 @@ choice, the unknown passkey and the error card), which opens the start of the ma
 page the customer cannot get out of); a running passkey ceremony keeps its Cancel, the welcome and password steps
 their Back, and the open wallet has no way into the main app. With an integrator's return (`redirect-uri`) the app
 offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
-passkey tile of `/login`), since the wallet never returns there. A new exit into the main app needs the owner's
-decision.
+passkey tile of `/login`), since the wallet never returns there. A `/wallet` link typed by hand with a `redirect-uri`
+still opens the wallet, and its "Back to DFX" keeps the partner's return of that visit, so `/` then shows the way
+back to the partner. A new
+exit into the main app needs the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
