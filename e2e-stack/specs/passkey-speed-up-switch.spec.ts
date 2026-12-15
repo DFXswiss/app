@@ -1,24 +1,24 @@
 /**
- * The switch `walletBitcoinSpeedUp` and the guard of the review against everything but the click, against the real
- * wallet-api (DFXswiss/wallet-api#172). The harness builds every app with the test switch set (test.json,
- * fixtures/feature-switches.ts): the case follows the position it finds there.
+ * wallet-api's switch `bitcoinSpeedUp` and the guard of the review against everything but the click, against the real
+ * wallet-api (DFXswiss/wallet-api#172). The app has no switch of its own: it follows `features.bitcoinSpeedUp` of
+ * wallet-api's `GET /v1/wallet/config` (CONTRIBUTING.md, "A switch exists only once, in the backend"), and so does this
+ * case: it reads that answer of the harness's wallet-api in DEV and checks the position it finds.
  *
  * - Off: the transaction page of a waiting payment shows no Speed up and sends no request to wallet-api's speed-up
- *   routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`), whatever wallet-api says.
+ *   routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`).
  * - On: no link, query parameter, history state or stored value opens the review or prepares a speed-up; only the
  *   click on Speed up does, and nothing of it is stored on the device.
  *
- * The other position of the app is tested by Jest in both positions (src/__tests__/passkey-speed-up.test.tsx,
- * passkey-speed-up-state.test.ts, passkey-outgoing.test.tsx, passkey-desk.test.tsx, passkey-tx-breakdown.test.ts),
- * because no build of the harness switches it (docs/test-architecture.md, "Speed up"). Each case runs for a PRF wallet
- * and for a password wallet. Setup: fixtures/speed-up.ts.
+ * The harness runs wallet-api in DEV with `bitcoinSpeedUp` on, and no wallet-api of the harness has it off, so the off
+ * position (also absent, not read and a failed read) is tested by Jest only (src/__tests__/passkey-speed-up.test.tsx,
+ * passkey-speed-up-state.test.ts, passkey-outgoing.test.tsx, passkey-desk.test.tsx; docs/test-architecture.md,
+ * "Speed up"). Each case runs for a PRF wallet and for a password wallet. Setup: fixtures/speed-up.ts.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  */
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { ensureConfirmedCoins } from './fixtures/mempool';
 import { receiverAddress } from './fixtures/regtest';
@@ -35,7 +35,7 @@ import {
   TEXT,
   WALLET_KINDS,
 } from './fixtures/speed-up';
-import { setWalletApiReachable } from './fixtures/wallet-api';
+import { setWalletApiReachable, walletApiGet } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
@@ -50,17 +50,24 @@ function countSpeedUpRequests(page: Page): () => number {
   return () => count;
 }
 
-test.describe('Passkey wallet: the switch walletBitcoinSpeedUp and the guard of the review', () => {
+/** `features.bitcoinSpeedUp` of the harness's wallet-api in DEV, as the app reads it; absent counts as off. */
+async function speedUpOffered(): Promise<boolean> {
+  const { status, body } = await walletApiGet('/v1/wallet/config', ENV);
+  expect(status).toBe(200);
+  return (body as { features?: { bitcoinSpeedUp?: unknown } }).features?.bitcoinSpeedUp === true;
+}
+
+test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard of the review", () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
   });
 
   for (const kind of WALLET_KINDS) {
-    test(`${kindName(kind)} wallet: the position of the test switch set decides; links and stored values never open the review`, async ({
+    test(`${kindName(kind)} wallet: wallet-api's switch decides; links and stored values never open the review`, async ({
       page,
     }) => {
       test.setTimeout(480_000);
-      const on = testSwitch('walletBitcoinSpeedUp');
+      const on = await speedUpOffered();
       await ensureConfirmedCoins(2, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E speed-up switch ${kind}`);
       await fundConfirmed(page, accountId, [200_000]);

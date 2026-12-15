@@ -1,4 +1,5 @@
-import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import type { WalletBitcoinOutgoing, WalletConfig } from '@dfx.swiss/core';
+import { act, renderHook } from '@testing-library/react';
 import {
   PASSKEY_ERROR_CANCEL_DESCENDANTS,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
@@ -10,21 +11,25 @@ import {
 } from '../components/home/wallet/passkey-error-text';
 import {
   childOf,
+  followWalletConfig,
   isCancellationRow,
   isChildRow,
   isSpeedUpRow,
   offersSpeedUp,
   paymentOfRow,
   speedingUp,
+  speedUpEnabled,
   speedUpOf,
   speedUpReasonText,
+  useSpeedUpEnabled,
 } from '../components/home/wallet/passkey-speed-up-state';
-import { FeatureFlags } from '../config/feature-flags';
 
-const flags = FeatureFlags as { walletBitcoinSpeedUp: boolean };
-const initial = flags.walletBitcoinSpeedUp;
+// wallet-api's config (`GET /v1/wallet/config`) with its switch bitcoinSpeedUp on or off; the app has none of its own.
+const config = (features?: Record<string, boolean>): WalletConfig =>
+  ({ families: { bitcoin: true, spark: false, evm: false }, ...(features ? { features } : {}) }) as WalletConfig;
+const setSpeedUp = (on: boolean) => followWalletConfig(config({ bitcoinSpeedUp: on }));
 afterEach(() => {
-  flags.walletBitcoinSpeedUp = initial;
+  followWalletConfig(undefined);
 });
 
 const P = 'a'.repeat(64);
@@ -53,9 +58,50 @@ function row(change: Partial<WalletBitcoinOutgoing> = {}): WalletBitcoinOutgoing
 const speedUp = (txid: string, status: WalletBitcoinOutgoing['status'], createdAt: string) =>
   row({ txid, status, createdAt, replacesTxid: P, replacementKind: 'speedUp', fee: 1_410 });
 
-describe('the rows of a speed-up (switch walletBitcoinSpeedUp)', () => {
+describe("wallet-api's switch bitcoinSpeedUp", () => {
+  it('is on only while the last read config says true; absent, not read and a failed read count as off', () => {
+    // Not read yet.
+    expect(speedUpEnabled()).toBe(false);
+    setSpeedUp(true);
+    expect(speedUpEnabled()).toBe(true);
+    setSpeedUp(false);
+    expect(speedUpEnabled()).toBe(false);
+    setSpeedUp(true);
+    // A wallet-api without the switch, without `features`, and a failed read.
+    followWalletConfig(config({ liveUpdates: true }));
+    expect(speedUpEnabled()).toBe(false);
+    setSpeedUp(true);
+    followWalletConfig(config());
+    expect(speedUpEnabled()).toBe(false);
+    setSpeedUp(true);
+    followWalletConfig(undefined);
+    expect(speedUpEnabled()).toBe(false);
+  });
+
+  it('renders a component again when a read config switches it, and not for the same state', () => {
+    let renders = 0;
+    const { result, unmount } = renderHook(() => {
+      renders += 1;
+      return useSpeedUpEnabled();
+    });
+    expect(result.current).toBe(false);
+    act(() => setSpeedUp(true));
+    expect(result.current).toBe(true);
+    const seen = renders;
+    act(() => setSpeedUp(true));
+    expect(renders).toBe(seen);
+    act(() => followWalletConfig(undefined));
+    expect(result.current).toBe(false);
+    unmount();
+    // After the unmount nothing listens any more.
+    setSpeedUp(true);
+    expect(speedUpEnabled()).toBe(true);
+  });
+});
+
+describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
   it('tells speed-ups, cancellations and children apart only with the switch on', () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     const faster = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
     const cancel = row({ txid: S1, replacesTxid: P, replacementKind: 'cancel' });
     const legacyCancel = row({ txid: S1, replacesTxid: P });
@@ -69,23 +115,23 @@ describe('the rows of a speed-up (switch walletBitcoinSpeedUp)', () => {
     expect(isChildRow(row({ txid: S1, replacesTxid: P, parentTxid: P }))).toBe(false);
     expect(isCancellationRow(row())).toBe(false);
 
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     // With the switch off every replacement is a cancellation, as before, and there is no child.
     expect([isSpeedUpRow(faster), isCancellationRow(faster)]).toEqual([false, true]);
     expect(isChildRow(child)).toBe(false);
   });
 
   it('offers Speed up only on wallet-api’s word and with the switch on', () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     expect(offersSpeedUp({ possible: true })).toBe(true);
     expect(offersSpeedUp({ possible: false, reason: 'PaymentAlreadyConfirmed' })).toBe(false);
     expect(offersSpeedUp(undefined)).toBe(false);
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(offersSpeedUp({ possible: true })).toBe(false);
   });
 
   it('names a reason only where it helps the customer', () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     const text = (reason: string) => speedUpReasonText({ possible: false, reason });
     expect(text('SpeedUpSendsEverything')).toBe(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
     expect(text('InsufficientFunds')).toBe(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
@@ -102,14 +148,14 @@ describe('the rows of a speed-up (switch walletBitcoinSpeedUp)', () => {
     expect(speedUpReasonText({ possible: false })).toBeUndefined();
     expect(speedUpReasonText({ possible: true, reason: 'OutputBelowCost' })).toBeUndefined();
     expect(speedUpReasonText(undefined)).toBeUndefined();
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(text('OutputBelowCost')).toBeUndefined();
   });
 });
 
 describe('the state of a speed-up', () => {
   beforeEach(() => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
   });
 
   it('is pending while the newest faster version is on its way', () => {
@@ -145,7 +191,7 @@ describe('the state of a speed-up', () => {
     const faster = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
     expect(speedUpOf(faster, [faster])).toBeUndefined();
     expect(speedUpOf(row(), [{ ...faster, replacesTxid: S2 }])).toBeUndefined();
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(speedUpOf(row(), [faster])).toBeUndefined();
   });
 
@@ -163,14 +209,14 @@ describe('the state of a speed-up', () => {
     expect(speedingUp(row({ currentTxid: P }))).toBe(false);
     expect(speedingUp(row())).toBe(false);
     expect(speedingUp(row({ currentTxid: S1, status: 'replaced' }))).toBe(false);
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(speedingUp(row({ currentTxid: S1 }))).toBe(false);
   });
 });
 
 describe('the child of an incoming payment', () => {
   beforeEach(() => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
   });
 
   const child = (txid: string, status: WalletBitcoinOutgoing['status'], createdAt: string) =>
@@ -192,7 +238,7 @@ describe('the child of an incoming payment', () => {
   it('is none without a child of that parent or with the switch off', () => {
     expect(childOf(P, [row()])).toBeUndefined();
     expect(childOf(S2, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(childOf(P, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
   });
 });

@@ -201,8 +201,9 @@ Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Se
 
 ### Transaktion beschleunigen
 
-Diese Funktion steht hinter dem Schalter `walletBitcoinSpeedUp` (sein Wert je Umgebung steht in `src/config/features/`)
-und braucht den Schalter `bitcoinSpeedUp` von wallet-api. Eine Transaktion, die noch in keinem Block ist, kannst du
+Diese Funktion folgt dem Schalter `bitcoinSpeedUp` von wallet-api (`features` von `GET /v1/wallet/config`); die App hat
+keinen eigenen Schalter dafür. Ist er aus, fehlt er oder ist die Konfiguration nicht gelesen, zeigt die App nichts davon.
+Eine Transaktion, die noch in keinem Block ist, kannst du
 beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
 
 - **Eigene ausgehende Zahlung:** Die Wallet sendet die Zahlung noch einmal mit höherer Netzwerkgebühr

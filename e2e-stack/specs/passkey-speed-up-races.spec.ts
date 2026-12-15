@@ -1,6 +1,6 @@
 /**
- * Speed up against the races of the network, against the real wallet-api (switch `walletBitcoinSpeedUp`, wallet-api's
- * `bitcoinSpeedUp`, DFXswiss/wallet-api#172): the payment is confirmed while the review is shown; the node refuses the
+ * Speed up against the races of the network, against the real wallet-api (wallet-api's switch
+ * `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): the payment is confirmed while the review is shown; the node refuses the
  * replacement and the payment is confirmed after the speed-up was signed ("confirmed without the speed-up"); a reload
  * during the review drops it; wallet-api goes away during the submit (Try again submits the same speed-up); the browser
  * goes offline. Each case runs for a PRF wallet and for a password wallet. Setup and texts: fixtures/speed-up.ts.

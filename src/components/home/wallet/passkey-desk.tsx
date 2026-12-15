@@ -37,6 +37,7 @@ import {
 } from './passkey-offline';
 import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
 import { useLiveVersion } from './passkey-live';
+import { followWalletConfig, useSpeedUpEnabled } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -630,7 +631,12 @@ export default function PasskeyDesk({
 
   async function loadAccount(session: OpenPasskey, attempt: number, newest: () => boolean): Promise<void> {
     const api = walletApiRef.current;
-    const config = await api.getConfig();
+    // wallet-api's switches decide (bitcoinSpeedUp): a failed read switches the speed-up off, as without the feature.
+    const config = await api.getConfig().catch((error: unknown) => {
+      followWalletConfig(undefined);
+      throw error;
+    });
+    followWalletConfig(config);
     if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
@@ -817,6 +823,8 @@ export default function PasskeyDesk({
   // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
   // (liveRefresh), so that load still shows its own failure.
   const live = useLiveVersion();
+  // wallet-api's bitcoinSpeedUp as the last read config says: the history renders again when it changes.
+  useSpeedUpEnabled();
   const liveSeen = useRef(live);
   useEffect(() => {
     if (liveSeen.current === live) return;
@@ -1688,7 +1696,7 @@ export default function PasskeyDesk({
             entry?.chainTxIds?.map((chain) => chain.txId),
           )
         : undefined;
-    // Switch walletBitcoinSpeedUp: a pending incoming or self entry opens its Bitcoin page too (Speed up is there).
+    // wallet-api's bitcoinSpeedUp: a pending incoming or self entry opens its Bitcoin page too (Speed up is there).
     const pending =
       !payment && entry !== undefined && businessPending(entry.state)
         ? pendingBitcoinRow(

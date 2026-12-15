@@ -1352,8 +1352,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
   whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
-  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. Speed up (switch `walletBitcoinSpeedUp`,
-  wallet-api's `bitcoinSpeedUp` of DFXswiss/wallet-api#172, on only in its `dev` environment) runs in
+  (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. Speed up (wallet-api's switch
+  `bitcoinSpeedUp` of DFXswiss/wallet-api#172, on in its `dev` environment; the app has no switch of its own and
+  follows `features.bitcoinSpeedUp` of `GET /v1/wallet/config`) runs in
   `e2e-stack/specs/passkey-speed-up.spec.ts`, `passkey-speed-up-races.spec.ts`, `passkey-speed-up-incoming.spec.ts`,
   `passkey-speed-up-history.spec.ts` and `passkey-speed-up-switch.spec.ts` on the DEV build against wallet-api in DEV,
   each case for a PRF and a password wallet, with the helpers of `e2e-stack/specs/fixtures/mempool.ts` (a slow payment
@@ -1364,8 +1365,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   ancestors, so the chain case meets their bound, not the node's. Limits: the race of a payment mined while its
   speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
   (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
-  replacement reaches the same state); the off position of the switch is Jest only, because every build of the harness
-  uses the test switch set (`passkey-speed-up-switch.spec.ts` follows the position it finds); the business history of
+  replacement reaches the same state); the off position of wallet-api's switch (and an absent switch, a config not
+  read yet or a failed read) is Jest only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`,
+  `passkey-outgoing.test.tsx`, `passkey-desk.test.tsx`), because no wallet-api of the harness runs with it off
+  (`passkey-speed-up-switch.spec.ts` reads wallet-api's config and checks the position it finds); the visual states
+  answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`); the business history of
   DFX, its receipts and the CoinTracking exports of a sped-up payment are not covered, because the harness's wallet-api
   holds no DFX transactions for these wallets, so the history cases read the Bitcoin history, the balance and
   the payments wallet-api merges into it; a run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of

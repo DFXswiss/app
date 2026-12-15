@@ -1,6 +1,5 @@
 /**
- * Shared steps of the speed-up cases (app switch `walletBitcoinSpeedUp`, wallet-api's feature `bitcoinSpeedUp`,
- * DFXswiss/wallet-api#172): a funded wallet of either kind on the DEV build, a payment of it that waits at a low fee
+ * Shared steps of the speed-up cases (wallet-api's switch `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): a funded wallet of either kind on the DEV build, a payment of it that waits at a low fee
  * rate, the transaction page and the review of Speed up as a visitor opens them, and wallet-api's outbox with the
  * columns of a speed-up (`replacement_kind`, `parent_txid`).
  *

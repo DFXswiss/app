@@ -206,7 +206,7 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
   });
 });
 
-describe('speedUpPair and childPair: the two transactions of a speed-up (walletBitcoinSpeedUp)', () => {
+describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
   const original = payment({ status: 'broadcast', cancellation: null });
   const faster = replacement({ amount: 2000, fee: 420, destination: DESTINATION, replacementKind: 'speedUp' });
 
@@ -229,7 +229,10 @@ describe('speedUpPair and childPair: the two transactions of a speed-up (walletB
       original: { txid: ORIGINAL_TXID, status: 'Unconfirmed', sent: 1_765_000_000 },
       replacement: { txid: 'c'.repeat(64), fee: 300, status: 'Unconfirmed', sent: at('2026-12-08T10:20:02.000Z') },
     });
-    const confirmed = childPair({ ...parent, confirmed: true, time: undefined } as never, { state: 'confirmed', child });
+    const confirmed = childPair({ ...parent, confirmed: true, time: undefined } as never, {
+      state: 'confirmed',
+      child,
+    });
     expect(confirmed.original).toEqual({ txid: ORIGINAL_TXID, status: 'Confirmed', sent: null });
     expect(confirmed.replacement.status).toBe('Confirmed');
     expect(childPair(parent as never, { state: 'failed', child }).replacement.status).toBe(

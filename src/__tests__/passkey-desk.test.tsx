@@ -189,6 +189,7 @@ import PasskeyDesk, {
 import { importPaymentsChanged, paymentsOf } from '../components/home/wallet/passkey-imports-sheet';
 import { getWalletLockReason, setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { followWalletConfig } from '../components/home/wallet/passkey-speed-up-state';
 import {
   getDeskSend,
   getOpenPasskey,
@@ -1316,11 +1317,19 @@ describe('PasskeyDesk', () => {
     }
   });
 
-  it.each([true, false])(
-    'opens a pending incoming entry of the merged history on its Bitcoin page only with walletBitcoinSpeedUp (%s)',
-    async (on) => {
-      const original = FeatureFlags.walletBitcoinSpeedUp;
-      (FeatureFlags as { walletBitcoinSpeedUp: boolean }).walletBitcoinSpeedUp = on;
+  it.each([
+    ['on', { bitcoinSpeedUp: true }, true],
+    ['off', { bitcoinSpeedUp: false }, false],
+    ['absent', { liveUpdates: true }, false],
+    ['without features', undefined, false],
+  ] as const)(
+    "opens a pending incoming entry of the merged history on its Bitcoin page only with wallet-api's bitcoinSpeedUp (%s)",
+    async (_name, features, on) => {
+      // wallet-api's config decides; the app has no switch of its own.
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        ...(features ? { features } : {}),
+      });
       try {
         mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
           ...(await account(2)(body)),
@@ -1362,7 +1371,7 @@ describe('PasskeyDesk', () => {
         fireEvent.click(unknown);
         expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-x');
       } finally {
-        (FeatureFlags as { walletBitcoinSpeedUp: boolean }).walletBitcoinSpeedUp = original;
+        followWalletConfig(undefined);
       }
     },
   );

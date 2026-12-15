@@ -156,7 +156,7 @@ export function cancelPair(
   };
 }
 
-// Switch walletBitcoinSpeedUp: the two transactions of a payment with a speed-up (speedUpOf), or of an incoming payment
+// wallet-api's bitcoinSpeedUp: the two transactions of a payment with a speed-up (speedUpOf), or of an incoming payment
 // with the child that pays for it (childOf), as the page shows them, one card each.
 export const REPLACED_BY_FASTER = 'Replaced by the faster transaction';
 

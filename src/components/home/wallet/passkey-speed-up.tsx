@@ -121,9 +121,15 @@ export async function speedUpCurrency(): Promise<WalletCurrency> {
 }
 
 // The same speed-up as the one shown: the second prepare of the confirmation must pay exactly the shown fee and send
-// the same amount to the same address, with the same amount staying in the wallet. Anything else is shown anew.
+// the same amount to the same address, with the same amount staying in the wallet. Anything else is shown anew. For a
+// payment, recipient and amount are also the ones this device proved (`destination`, `amount`).
 export function sameSpeedUp(next: PreparedBitcoinSpeedUp, shown: PreparedBitcoinSpeedUp): boolean {
+  const proven =
+    next.direction !== 'outgoing' ||
+    shown.direction !== 'outgoing' ||
+    (next.destination === shown.destination && next.amount === shown.amount);
   return (
+    proven &&
     next.direction === shown.direction &&
     next.prepare.fee === shown.prepare.fee &&
     next.prepare.destination === shown.prepare.destination &&
@@ -157,7 +163,7 @@ interface Context {
   currency?: WalletCurrency;
 }
 
-// The review of Speed up (switch walletBitcoinSpeedUp), opened only by the click on the page's button. It prepares a
+// The review of Speed up (wallet-api's bitcoinSpeedUp), opened only by the click on the page's button. It prepares a
 // speed-up at the fast rate (never below what a replacement must pay), which @dfx.swiss/wallet checks on this device,
 // and shows what is paid now, the new rate and fee, the recipient and amount (read from the checked transaction) and
 // what stays in the wallet. A changed rate prepares anew. Speed up signs only through BitcoinSend.speedUp, the
@@ -481,8 +487,10 @@ function SpeedUpFigures({
   // display currency): display only.
   const fiat = context.currency ? reviewFiat(p.fiat, context.currency) : undefined;
   const money = (value: string) => formatFiatValue(value, context.currency as WalletCurrency, locale);
-  // The recipient and the amount as this device decoded them from the checked transaction.
-  const recipient = outgoing ? prepared.summary.outputs.find((output) => output.address === p.destination) : undefined;
+  // The recipient and the amount this device proved from the replaced version it signed (`destination`, `amount` of
+  // the checked speed-up), never wallet-api's figures.
+  const recipient =
+    prepared.direction === 'outgoing' ? { address: prepared.destination, amount: prepared.amount } : undefined;
   const bounds = speedUpRateBounds(prepared, context.fees);
   const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
   const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context.fees);
@@ -496,7 +504,7 @@ function SpeedUpFigures({
   ];
   if (recipient) {
     rows.push(
-      { label: SPEED_UP_RECIPIENT, value: recipient.address as string, address: true },
+      { label: SPEED_UP_RECIPIENT, value: recipient.address, address: true },
       {
         label: SPEED_UP_AMOUNT,
         value: formatBtc(recipient.amount.toString()),

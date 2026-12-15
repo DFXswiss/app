@@ -1,6 +1,6 @@
 /**
- * What the desk shows after a speed-up, against the real wallet-api (switch `walletBitcoinSpeedUp`, wallet-api's
- * `bitcoinSpeedUp`, DFXswiss/wallet-api#172): a sped-up payment is one payment in the history, while it waits and after,
+ * What the desk shows after a speed-up, against the real wallet-api (wallet-api's switch
+ * `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): a sped-up payment is one payment in the history, while it waits and after,
  * never a payment to the wallet itself, with the fee really paid; a child that paid for an incoming payment is one
  * transfer to the wallet itself that costs its fee, next to the incoming payment; a speed-up that was cancelled leaves
  * only the fee of the cancellation. The total balance (the portfolio's total while `walletPortfolio` is on) counts each

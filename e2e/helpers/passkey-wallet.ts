@@ -79,10 +79,17 @@ export const DESK_CHALLENGE = {
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // wallet-api's feature switches (`features`); the app follows those it has no switch of its own for.
+  features?: Record<string, boolean>;
 }
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
 export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, evm: false, spark: false } };
+
+// The config the desk routes answer by default: Bitcoin on-chain only, with wallet-api's switch bitcoinSpeedUp on, which
+// the app follows (it has no switch of its own; before, test.json switched the app's speed-up on for every state). A
+// row without wallet-api's speed-up fields shows as without the feature.
+export const DESK_CONFIG: WalletConfigFixture = { ...BITCOIN_ONLY, features: { bitcoinSpeedUp: true } };
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -382,7 +389,7 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
   };
 }
 
-// Speed up (switch walletBitcoinSpeedUp, wallet-api feature bitcoinSpeedUp): fixtures the SDK of DFXswiss/packages#350
+// Speed up (wallet-api's switch bitcoinSpeedUp, which the app follows): fixtures the SDK of DFXswiss/packages#350
 // verifies. A fixture: no wallet-api decided it and no node will see it.
 const SPEED_UP_VSIZE = 141; // one P2WPKH input, two P2WPKH outputs, as wallet-api prices a replacement
 const CHILD_VSIZE = 110; // one P2WPKH input, one P2WPKH output
@@ -636,7 +643,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? DESK_CONFIG);
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);

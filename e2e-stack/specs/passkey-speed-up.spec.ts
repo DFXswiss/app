@@ -1,7 +1,7 @@
 /**
- * Speed up an unconfirmed outgoing payment of the passkey wallet against the real wallet-api (app switch
- * `walletBitcoinSpeedUp`, on in test.json; wallet-api's feature `bitcoinSpeedUp`, DFXswiss/wallet-api#172, on only in its
- * `dev` environment): wallet-api prepares a replacement with a higher fee that pays the same recipient the same amount,
+ * Speed up an unconfirmed outgoing payment of the passkey wallet against the real wallet-api (wallet-api's
+ * switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172, on in its `dev` environment; the app has no switch of its own and
+ * follows it): wallet-api prepares a replacement with a higher fee that pays the same recipient the same amount,
  * the device checks it (`@dfx.swiss/wallet` of DFXswiss/packages#350) and signs it after the click on Speed up, and the
  * sync service sends it. The node then holds the replacement instead of the payment; once a block holds it, the page
  * says that the payment was confirmed with the higher fee. Each case runs for a PRF wallet and for a password wallet.

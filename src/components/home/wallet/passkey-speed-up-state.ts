@@ -1,5 +1,11 @@
-import type { WalletBitcoinOutgoing, WalletBitcoinSpeedUpState } from '@dfx.swiss/core';
-import { FeatureFlags } from '../../../config/feature-flags';
+import {
+  isWalletFeatureEnabled,
+  type WalletBitcoinOutgoing,
+  type WalletBitcoinSpeedUpState,
+  type WalletConfig,
+  type WalletFeatureName,
+} from '@dfx.swiss/core';
+import { useSyncExternalStore } from 'react';
 import {
   PASSKEY_ERROR_CANCEL_DESCENDANTS,
   PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT,
@@ -10,9 +16,47 @@ import {
   PASSKEY_ERROR_UNCONFIRMED_CHAIN,
 } from './passkey-error-text';
 
-// Speed up an unconfirmed transaction of the passkey wallet (switch walletBitcoinSpeedUp, wallet-api `bitcoinSpeedUp`,
-// DFXswiss/wallet-api#172): what the account answer says about it, read without any state of this app. With the switch
-// off every function here answers as if wallet-api had sent nothing of the speed-up, so nothing existing changes.
+// Speed up an unconfirmed transaction of the passkey wallet (wallet-api's switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172):
+// what the account answer says about it. The app has no switch of its own (CONTRIBUTING.md, "A switch exists only once,
+// in the backend"): it follows `features.bitcoinSpeedUp` of wallet-api's `GET /v1/wallet/config`. While that is off,
+// absent, not read yet or its read failed, every function here answers as if wallet-api had sent nothing of the speed-up,
+// so nothing existing changes.
+
+// wallet-api's name of the switch. The WalletFeatureName of @dfx.swiss/core (DFXswiss/packages#350) does not list it yet;
+// wallet-api#172 answers it under exactly this name.
+const SPEED_UP_FEATURE = 'bitcoinSpeedUp' as WalletFeatureName;
+
+// The state of the switch in the last config the app read; off until one is read.
+let speedUpOn = false;
+const listeners = new Set<() => void>();
+
+/**
+ * Follows wallet-api's config: every screen that reads `GET /v1/wallet/config` hands the answer here, and `undefined`
+ * when the read failed (then the speed-up is off, as without the feature).
+ */
+export function followWalletConfig(config: WalletConfig | undefined): void {
+  const on = isWalletFeatureEnabled(config, SPEED_UP_FEATURE);
+  if (on === speedUpOn) return;
+  speedUpOn = on;
+  listeners.forEach((listener) => listener());
+}
+
+/** Whether wallet-api offers the speed-up, as its last read config says. */
+export function speedUpEnabled(): boolean {
+  return speedUpOn;
+}
+
+function subscribeSpeedUp(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** speedUpEnabled for a component: it renders again when a read config switches the speed-up on or off. */
+export function useSpeedUpEnabled(): boolean {
+  return useSyncExternalStore(subscribeSpeedUp, speedUpEnabled, speedUpEnabled);
+}
 
 export const SPEED_UP = 'Speed up';
 export const SPEEDING_UP_TITLE = 'Speeding up…';
@@ -60,7 +104,7 @@ type Row = Pick<WalletBitcoinOutgoing, 'replacesTxid' | 'replacementKind' | 'par
 
 // A replacement that speeds its payment up: still a payment to the recipient, never a payment to the wallet itself.
 export function isSpeedUpRow(row: Row): boolean {
-  return FeatureFlags.walletBitcoinSpeedUp && Boolean(row.replacesTxid) && row.replacementKind === 'speedUp';
+  return speedUpOn && Boolean(row.replacesTxid) && row.replacementKind === 'speedUp';
 }
 
 // A replacement that cancels its payment (today's behaviour): every replacement but a speed-up.
@@ -71,21 +115,21 @@ export function isCancellationRow(row: Row): boolean {
 // A child that pays for an incoming transaction: one transfer to the wallet itself that costs its fee.
 export function isChildRow(row: Row): boolean {
   return (
-    FeatureFlags.walletBitcoinSpeedUp &&
+    speedUpOn &&
     !row.replacesTxid &&
     typeof row.parentTxid === 'string' &&
     row.parentTxid !== ''
   );
 }
 
-// Whether the page offers Speed up for a row: the switch, and wallet-api's answer that it is possible now.
+// Whether the page offers Speed up for a row: wallet-api's switch, and its answer that it is possible now.
 export function offersSpeedUp(state: WalletBitcoinSpeedUpState | undefined): boolean {
-  return FeatureFlags.walletBitcoinSpeedUp && state?.possible === true;
+  return speedUpOn && state?.possible === true;
 }
 
 // The sentence the page shows instead of Speed up, or undefined (see SPEED_UP_REASON_TEXTS).
 export function speedUpReasonText(state: WalletBitcoinSpeedUpState | undefined): string | undefined {
-  if (!FeatureFlags.walletBitcoinSpeedUp || state === undefined || state.possible || !state.reason) return undefined;
+  if (!speedUpOn || state === undefined || state.possible || !state.reason) return undefined;
   return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, state.reason)
     ? SPEED_UP_REASON_TEXTS[state.reason]
     : undefined;
@@ -152,7 +196,7 @@ export function childOf(
 // (`currentTxid`), which is another transaction than the payment while a speed-up is queued or broadcast.
 export function speedingUp(row: Pick<WalletBitcoinOutgoing, 'txid' | 'currentTxid' | 'status'>): boolean {
   return (
-    FeatureFlags.walletBitcoinSpeedUp &&
+    speedUpOn &&
     typeof row.currentTxid === 'string' &&
     row.currentTxid !== row.txid &&
     OPEN.includes(row.status)

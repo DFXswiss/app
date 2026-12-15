@@ -90,7 +90,7 @@ export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
-// Speed up (feature walletBitcoinSpeedUp, wallet-api bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
+// Speed up (wallet-api's switch bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
 // of a speed-up and the device's own check (DFXswiss/packages#350).
 export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction can no longer be sped up.';
 export const PASSKEY_ERROR_SPEED_UP_CONFIRMED =

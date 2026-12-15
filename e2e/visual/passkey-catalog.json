@@ -1938,7 +1938,7 @@
       "id": "tx-speed-up-offer",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer",
-      "description": "An unconfirmed payment wallet-api can speed up: Speed up next to Cancel payment on its transaction page (walletBitcoinSpeedUp)"
+      "description": "An unconfirmed payment wallet-api can speed up: Speed up next to Cancel payment on its transaction page (wallet-api's bitcoinSpeedUp)"
     },
     {
       "id": "tx-speed-up-review",

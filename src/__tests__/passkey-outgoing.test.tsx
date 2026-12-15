@@ -15,7 +15,7 @@ import {
   pendingBitcoinRow,
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
-import { SPEEDING_UP_TITLE } from '../components/home/wallet/passkey-speed-up-state';
+import { followWalletConfig, SPEEDING_UP_TITLE } from '../components/home/wallet/passkey-speed-up-state';
 import PasskeyWalletHistory, { type PasskeyTx } from '../components/home/wallet/passkey-wallet-history';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -253,11 +253,12 @@ describe('wallet-api payments with Cancel payment (walletBitcoinCancel)', () => 
   });
 });
 
-describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
-  const flags = FeatureFlags as { walletBitcoinSpeedUp: boolean };
-  const initial = flags.walletBitcoinSpeedUp;
+describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () => {
+  // wallet-api's config with its switch bitcoinSpeedUp; the app has none of its own.
+  const setSpeedUp = (on: boolean) =>
+    followWalletConfig({ families: { bitcoin: true }, features: { bitcoinSpeedUp: on } } as never);
   afterEach(() => {
-    flags.walletBitcoinSpeedUp = initial;
+    followWalletConfig(undefined);
   });
 
   // The payment `b` while its faster version `s` is on its way (wallet-api names `s` as the live version), the speed-up
@@ -268,7 +269,7 @@ describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
   const page = (row: { txid: string }) => `page-${row.txid}`;
 
   it('reads «Speeding up…» while a faster version is on its way, and «Confirmed» once it is in a block', () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     expect(outgoingTitle(original)).toBe(SPEEDING_UP_TITLE);
     // wallet-api marks the payment replaced once its faster version is in a block: the payment reached its recipient.
     expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Confirmed');
@@ -284,14 +285,18 @@ describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
     ).toBe(CANCELLING_TITLE);
   });
 
-  it('changes no title with the switch off', () => {
-    flags.walletBitcoinSpeedUp = false;
+  it('changes no title with the switch off, absent or before a config was read', () => {
+    setSpeedUp(false);
     expect(outgoingTitle(original)).toBe('Sent, waiting for confirmation');
+    expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Cancelled');
+    followWalletConfig({ families: { bitcoin: true }, features: {} } as never);
+    expect(outgoingTitle(original)).toBe('Sent, waiting for confirmation');
+    followWalletConfig(undefined);
     expect(outgoingTitle({ ...original, status: 'replaced' as never })).toBe('Cancelled');
   });
 
   it('lists a sped-up payment once and a child not at all', () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     expect(shownOutgoing(undefined, [original, speedUp, child]).map((row) => row.txid)).toEqual(['b']);
     expect(shownOutgoing(child, [])).toEqual([]);
     renderHistory([], [original, speedUp, child] as Payment[]);
@@ -301,12 +306,12 @@ describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
   });
 
   it("names the payment's state on the pending history row of its faster version instead of adding a second row", () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     const { merged } = renderHistory([chainRow('s', true), chainRow('old', false)], [original, speedUp] as Payment[]);
     expect(merged).toHaveLength(2);
     expect(merged[0]).toMatchObject({ txid: 's', pending: true, pendingLabel: SPEEDING_UP_TITLE });
     // With the switch off the faster version is no version of the payment: the payment keeps a row of its own.
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(
       historyWithPayments(
         [chainRow('s', true)],
@@ -319,7 +324,7 @@ describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
   });
 
   it('opens the payment for a history row of its faster version, by page id or chain transaction', () => {
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     const rows = [original, speedUp];
     expect(outgoingOfHistoryRow(undefined, rows, page, 'page-s')?.txid).toBe('b');
     // wallet-api has not named the faster version as live yet: the speed-up row itself names its payment.
@@ -335,7 +340,7 @@ describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
   });
 
   it('opens nothing for a faster version with the switch off: its row is a replacement as before', () => {
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(outgoingOfHistoryRow(undefined, [original, speedUp], page, 'page-s')).toBeUndefined();
     expect(outgoingOfHistoryRow(undefined, [original], page, 'entry', ['s'])).toBeUndefined();
   });
@@ -347,9 +352,9 @@ describe('wallet-api payments with Speed up (walletBitcoinSpeedUp)', () => {
       { txid: 'in', confirmed: false, direction: 'incoming' },
       { txid: 'self', confirmed: false, direction: 'self' },
     ];
-    flags.walletBitcoinSpeedUp = false;
+    setSpeedUp(false);
     expect(pendingBitcoinRow(history, ['in'])).toBeUndefined();
-    flags.walletBitcoinSpeedUp = true;
+    setSpeedUp(true);
     expect(pendingBitcoinRow(history, ['x', 'in'])?.txid).toBe('in');
     expect(pendingBitcoinRow(history, ['self'])?.txid).toBe('self');
     // An outgoing row has its own path (wallet-api's payments); a confirmed row has nothing to speed up.

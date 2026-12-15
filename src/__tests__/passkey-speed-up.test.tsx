@@ -110,10 +110,12 @@ import PasskeySpeedUp, {
 import {
   CHILD_TEXTS,
   CONFIRMED_WITHOUT_SPEED_UP,
+  followWalletConfig,
   SPED_UP_TX,
   SPEED_UP,
   SPEED_UP_TEXTS,
   SPEEDING_UP_TITLE,
+  speedUpEnabled,
 } from '../components/home/wallet/passkey-speed-up-state';
 import { REPLACED_BY_FASTER } from '../components/home/wallet/passkey-tx-breakdown';
 import PasskeyTxDetail, { entryStatus, outgoingRow } from '../components/home/wallet/passkey-tx-detail';
@@ -127,8 +129,13 @@ const CHILD = 'd'.repeat(64);
 const DEST = 'bcrt1qdestination';
 const OWN = 'bcrt1qown';
 
+// `GET /v1/wallet/config` of wallet-api with the given `features` (none: a wallet-api without them).
+const speedUpConfig = (features?: Record<string, boolean>) => ({
+  families: { bitcoin: true },
+  ...(features ? { features } : {}),
+});
+
 const flags = FeatureFlags as {
-  walletBitcoinSpeedUp: boolean;
   walletBitcoinCancel: boolean;
   walletFiatValues: boolean;
   walletDataCentral: boolean;
@@ -198,14 +205,19 @@ function account(history: unknown[], outgoing: WalletBitcoinOutgoing[]) {
   return { history, historyComplete: true, outgoing, addresses: [{ address: OWN }, { address: 'bcrt1qother' }] };
 }
 
-// A replace-by-fee speed-up checked on the device, as BitcoinSend.prepareSpeedUp answers it.
-function prepared(change: Record<string, unknown> = {}, prepareId = 'su-1') {
+// A replace-by-fee speed-up checked on the device, as BitcoinSend.prepareSpeedUp of DFXswiss/packages#350 answers it:
+// `destination` and `amount` are what the device proved from the replaced version it signed (`proven` changes them).
+function prepared(change: Record<string, unknown> = {}, prepareId = 'su-1', proven: Record<string, unknown> = {}) {
   return {
     direction: 'outgoing',
     blockchain: 'BitcoinRegtest',
     feeRate: 10,
     originalFee: 282n,
     originalVsize: 141,
+    originalTxid: P,
+    destination: DEST,
+    amount: 40_000n,
+    ...proven,
     summary: {
       inputs: [],
       fee: 1_410n,
@@ -291,7 +303,7 @@ function offline(value: boolean): void {
 }
 
 beforeEach(() => {
-  Object.assign(flags, initial, { walletBitcoinSpeedUp: true, walletBitcoinCancel: true, walletFiatValues: false });
+  Object.assign(flags, initial, { walletBitcoinCancel: true, walletFiatValues: false });
   for (const mock of [
     mockGetConfig,
     mockReceiveAccount,
@@ -307,7 +319,8 @@ beforeEach(() => {
   ]) {
     mock.mockReset();
   }
-  mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: {} });
+  // wallet-api's config with its switch bitcoinSpeedUp on; the app has none of its own.
+  mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: true }));
   mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
   mockFees.mockResolvedValue({ rates: { fast: 10, normal: 5, slow: 1 }, custom: { min: 1, max: 100 } });
   mockPrepareSpeedUp.mockResolvedValue(prepared());
@@ -320,20 +333,38 @@ afterEach(() => {
   Object.assign(flags, initial);
   jest.restoreAllMocks();
   setOpenPasskey(undefined);
+  followWalletConfig(undefined);
 });
 
-describe('Speed up on the transaction page (switch walletBitcoinSpeedUp)', () => {
-  it('shows nothing of the speed-up with the switch off, also when wallet-api says it is possible', async () => {
-    flags.walletBitcoinSpeedUp = false;
-    mockReceiveAccount.mockResolvedValue(
-      account([outRow()], [payment({ speedUp: { possible: false, reason: 'SpeedUpSendsEverything' } })]),
-    );
+describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () => {
+  it.each([
+    ['off', { bitcoinSpeedUp: false }],
+    ['absent', { liveUpdates: true }],
+    ['without features', undefined],
+  ] as const)(
+    "shows nothing of the speed-up while wallet-api's switch is %s, also when wallet-api says it is possible",
+    async (_name, features) => {
+      mockGetConfig.mockResolvedValue(speedUpConfig(features));
+      mockReceiveAccount.mockResolvedValue(
+        account([outRow()], [payment({ speedUp: { possible: false, reason: 'SpeedUpSendsEverything' } })]),
+      );
+      await renderPage();
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
+      await renderPage();
+      expect(screen.queryAllByRole('button', { name: SPEED_UP })).toHaveLength(0);
+      expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows nothing of the speed-up after a failed read of the config, also after an earlier read said on', async () => {
+    followWalletConfig(speedUpConfig({ bitcoinSpeedUp: true }) as never);
+    mockGetConfig.mockRejectedValue(new Error('offline'));
     await renderPage();
     expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
-    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
-    await renderPage();
-    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(speedUpEnabled()).toBe(false);
     expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
   });
 
@@ -353,6 +384,7 @@ describe('Speed up on the transaction page (switch walletBitcoinSpeedUp)', () =>
     expect(value(SPEED_UP_NEW_RATE)).toBe('10 sat/vB');
     expect(value(SPEED_UP_ADDITIONAL_FEE)).toBe('0.00001128 BTC');
     expect(value(SPEED_UP_TOTAL_FEE)).toBe('0.0000141 BTC');
+    // Recipient and amount as the device proved them (`destination`, `amount` of the checked speed-up).
     expect(value(SPEED_UP_RECIPIENT)).toBe(DEST);
     expect(value(SPEED_UP_AMOUNT)).toBe('0.0004 BTC');
     expect(value(SPEED_UP_REMAINING)).toBe('0.0005859 BTC');
@@ -931,6 +963,17 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.getAllByText('-0.00001664 BTC').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
   });
+
+  it("shows the recipient and amount the device proved, never wallet-api's figures of the prepare", async () => {
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ destination: 'bcrt1qsomeoneelse', amount: 99 }));
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    const value = (label: string) => within(review).getByText(label).nextSibling?.textContent;
+    expect(value(SPEED_UP_RECIPIENT)).toBe(DEST);
+    expect(value(SPEED_UP_AMOUNT)).toBe('0.0004 BTC');
+    expect(within(review).queryByText('bcrt1qsomeoneelse')).not.toBeInTheDocument();
+  });
 });
 
 describe('the helpers of the review', () => {
@@ -940,7 +983,12 @@ describe('the helpers of the review', () => {
     for (const change of [{ fee: 1 }, { destination: OWN }, { amount: 1 }, { remaining: 1 }]) {
       expect(sameSpeedUp(prepared(change) as never, shown)).toBe(false);
     }
+    // Another recipient or amount the device proved is another speed-up, whatever wallet-api's figures say.
+    expect(sameSpeedUp(prepared({}, 'other', { destination: OWN }) as never, shown)).toBe(false);
+    expect(sameSpeedUp(prepared({}, 'other', { amount: 1n }) as never, shown)).toBe(false);
     expect(sameSpeedUp(preparedChild() as never, shown)).toBe(false);
+    expect(sameSpeedUp(shown, preparedChild() as never)).toBe(false);
+    expect(sameSpeedUp(preparedChild({}, 'other') as never, preparedChild() as never)).toBe(true);
     // The same figures in the other direction are another speed-up.
     expect(sameSpeedUp({ ...prepared(), direction: 'incoming' } as never, shown)).toBe(false);
   });
@@ -1051,9 +1099,10 @@ describe('the entry of a payment with a speed-up', () => {
   });
 
   it('keeps a faster version a payment to its recipient and a child a transfer to the wallet itself', () => {
+    followWalletConfig(speedUpConfig({ bitcoinSpeedUp: true }) as never);
     expect(outgoingRow(faster())).toMatchObject({ direction: 'outgoing', netAmount: -41_410 });
     expect(outgoingRow(payment({ parentTxid: PARENT }))).toMatchObject({ direction: 'self', netAmount: -282 });
-    flags.walletBitcoinSpeedUp = false;
+    followWalletConfig(speedUpConfig({ bitcoinSpeedUp: false }) as never);
     expect(outgoingRow(faster())).toMatchObject({ direction: 'self', netAmount: -1_410 });
   });
 });

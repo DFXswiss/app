@@ -1,6 +1,6 @@
 /**
  * Speed up an unconfirmed incoming payment of the passkey wallet by a child that pays for its parent, against the real
- * wallet-api (switch `walletBitcoinSpeedUp`, wallet-api's `bitcoinSpeedUp`, DFXswiss/wallet-api#172): the wallet sends
+ * wallet-api (wallet-api's switch `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): the wallet sends
  * its unconfirmed output to itself with a fee that also pays for the incoming payment, so a miner takes both. The
  * review says that the amount need not wait (the owner's hint); the node then holds parent and child at the chosen
  * rate. Every reason wallet-api gives instead is shown with its sentence: confirmed meanwhile, already sent on, too

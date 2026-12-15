@@ -1,7 +1,7 @@
 import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { formatBtc, HISTORY_TITLES } from './passkey-bitcoin';
-import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp } from './passkey-speed-up-state';
+import { isChildRow, isSpeedUpRow, SPEEDING_UP_TITLE, speedingUp, speedUpEnabled } from './passkey-speed-up-state';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
@@ -20,7 +20,7 @@ export const CANCELLING_TITLE = 'Cancelling…';
 
 // The title of a payment: wallet-api's status, or the state of its cancellation while one is pending or done
 // (`cancellation` of the account answer, feature walletBitcoinCancel).
-// With the switch walletBitcoinSpeedUp a faster version on its way reads «Speeding up…», and a payment replaced by its
+// With wallet-api's bitcoinSpeedUp a faster version on its way reads «Speeding up…», and a payment replaced by its
 // faster version that is in a block (wallet-api's live version `currentTxid` is another transaction) reads «Confirmed».
 export function outgoingTitle(row: WalletBitcoinOutgoing): string {
   if (row.cancellation?.state === 'cancelled') return OUTGOING_TITLES.replaced;
@@ -31,7 +31,7 @@ export function outgoingTitle(row: WalletBitcoinOutgoing): string {
 }
 
 function spedUp(row: WalletBitcoinOutgoing): boolean {
-  return FeatureFlags.walletBitcoinSpeedUp && typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
+  return speedUpEnabled() && typeof row.currentTxid === 'string' && row.currentTxid !== row.txid;
 }
 
 // Whether the app offers Cancel payment for a row: wallet-api decides (`cancellable`), the switch decides whether the
@@ -49,7 +49,7 @@ function cancelled(row: WalletBitcoinOutgoing): boolean {
 // The payments wallet-api still sends, or that ended without reaching the chain in the last days. A confirmed payment
 // is in the history already and is left out here, and so is every replacement: a cancelled payment shows its state while
 // the cancellation waits for a block and leaves the list once it is cancelled, and a sped-up payment is listed once, by
-// itself (switch walletBitcoinSpeedUp; it leaves the list once a version is in a block). A child that pays for an
+// itself (wallet-api's bitcoinSpeedUp; it leaves the list once a version is in a block). A child that pays for an
 // incoming payment is no payment to anyone: it shows as a transfer to the wallet itself in the history only.
 export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
@@ -63,7 +63,7 @@ export function shownOutgoing(
   return rows;
 }
 
-// The chain transactions of a payment: its own, and with the switch walletBitcoinSpeedUp the faster version on its way
+// The chain transactions of a payment: its own, and with wallet-api's bitcoinSpeedUp the faster version on its way
 // (wallet-api's live version `currentTxid`), which the chain sync may already list in place of the payment.
 function paymentTxids(row: WalletBitcoinOutgoing): string[] {
   return speedingUp(row) ? [row.txid, row.currentTxid as string] : [row.txid];
@@ -83,14 +83,14 @@ export function outgoingOfHistoryRow(
   const shown = shownOutgoing(unresolved, outgoing);
   const direct = shown.find((row) => pageId(row) === id || paymentTxids(row).some((txid) => chainTxids.includes(txid)));
   if (direct) return direct;
-  // Switch walletBitcoinSpeedUp: the history row of a faster version names the payment it speeds up.
+  // wallet-api's bitcoinSpeedUp: the history row of a faster version names the payment it speeds up.
   const faster = [...(unresolved ? [unresolved] : []), ...outgoing].find(
     (row) => isSpeedUpRow(row) && (pageId(row) === id || chainTxids.includes(row.txid)),
   );
   return faster ? shown.find((row) => row.txid === faster.replacesTxid) : undefined;
 }
 
-// Switch walletBitcoinSpeedUp: the unconfirmed incoming or self row of the Bitcoin history that a pending entry of the
+// wallet-api's bitcoinSpeedUp: the unconfirmed incoming or self row of the Bitcoin history that a pending entry of the
 // merged history names by one of its chain transactions. Its Bitcoin page is the one place of Speed up, so the entry
 // opens it like a payment wallet-api still sends; with the switch off nothing is handed over. Without a history (no
 // account answer yet) or without chain transactions of the entry nothing is handed over either.
@@ -98,7 +98,7 @@ export function pendingBitcoinRow<T extends { txid: string; confirmed: boolean; 
   history: T[] | undefined,
   chainTxids: string[] | undefined,
 ): T | undefined {
-  if (!FeatureFlags.walletBitcoinSpeedUp || !history || !chainTxids) return undefined;
+  if (!speedUpEnabled() || !history || !chainTxids) return undefined;
   return history.find((row) => !row.confirmed && row.direction !== 'outgoing' && chainTxids.includes(row.txid));
 }
 
@@ -147,7 +147,7 @@ export interface HistoryRowRef {
 
 // The history with wallet-api's payments merged in (there is no list of its own for them): every payment wallet-api
 // still sends or could not send (shownOutgoing) is one row of the history. A pending row that already is the payment
-// (by its page id or a chain transaction; with the switch walletBitcoinSpeedUp also its faster version on its way) names
+// (by its page id or a chain transaction; with wallet-api's bitcoinSpeedUp also its faster version on its way) names
 // the payment's state instead of its own; every other payment is a row of its own on top of the list, in the order
 // wallet-api answers them. A row that has ended keeps its own state.
 export function historyWithPayments(

@@ -1493,7 +1493,7 @@ test.describe('Passkey cancel payment', () => {
   }
 });
 
-// Speed up (switch walletBitcoinSpeedUp, on in test.json): wallet-api's `speedUp` of a payment or an incoming
+// Speed up (wallet-api's switch bitcoinSpeedUp, on in the routes' DESK_CONFIG): wallet-api's `speedUp` of a payment or an incoming
 // transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK verifies and signs
 // them. These shots prove no wallet-api answer and no broadcast (e2e-stack/specs/passkey-speed-up*.spec.ts do).
 test.describe('Passkey speed up', () => {
