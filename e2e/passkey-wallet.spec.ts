@@ -568,6 +568,75 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
+
+    // app#2013: the recipient is checked where it is entered. A mainnet address on the regtest wallet of the gate says
+    // so at the Enter field and keeps Continue off.
+    test(`shows a refused address in the Enter sheet at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const send = walletPage(page, SEND_PAGE);
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Enter address' });
+      const input = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+      await input.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+      await expect(dialog.getByTestId('passkey-send-address-error')).toHaveText(
+        'This address belongs to another Bitcoin network.',
+      );
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await dialog.getByRole('heading', { name: 'Enter address' }).click();
+      await shootFitted(
+        page,
+        sendShot(viewport.tag, 'send-manual-invalid'),
+        send.getByTestId('passkey-send-camera'),
+        send.getByRole('button', { name: 'To bank', exact: true }),
+      );
+    });
+
+    // A pasted (or scanned) Lightning request is no recipient of this wallet: the camera stage keeps it out with a notice.
+    test(`shows a refused recipient after a paste at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { readText: () => Promise.resolve('lightning:lnbcrt10u1p3xyz') },
+        });
+      });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const send = walletPage(page, SEND_PAGE);
+      await send.getByRole('button', { name: 'Paste', exact: true }).click();
+      await expect(send.getByTestId('passkey-send-recipient-invalid')).toHaveText(
+        'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+      );
+      await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
+      await shootFitted(
+        page,
+        sendShot(viewport.tag, 'send-recipient-invalid'),
+        send.getByTestId('passkey-send-camera'),
+        send.getByRole('button', { name: 'To bank', exact: true }),
+      );
+    });
+
+    // The owner's example amount, 0.000001 BTC (100 sats), is below the 294-sat dust limit of the P2WPKH recipient.
+    test(`shows a send amount below the dust limit at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '0.000001');
+      await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+        'This amount is too small to send. The minimum is 0.00000294 BTC.',
+      );
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveAttribute('aria-invalid', 'true');
+      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await amount.getByLabel('Amount (BTC)').blur();
+      await shootFitted(page, sendShot(viewport.tag, 'send-amount-dust'), amount);
+    });
   }
 
   for (const viewport of sendHeights) {

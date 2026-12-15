@@ -397,6 +397,13 @@ const addedHomeKeys = [
   'Enter password',
   'Some address types are still being checked. This list updates by itself.',
   'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.',
+  // The recipient of a send, checked when it is scanned, pasted or entered (passkey-send-recipient).
+  'This is not a valid Bitcoin address.',
+  'This address belongs to another Bitcoin network.',
+  'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+  'This payment request is not valid.',
+  'This payment request needs something this wallet does not support.',
+  'This amount is too small to send. The minimum is {{amount}}.',
 ];
 
 // Network names, the fee unit and the name of the Ultra fee read the same in every language.
