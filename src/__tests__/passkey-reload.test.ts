@@ -1673,6 +1673,60 @@ describe('passkey-reload', () => {
           expectNothingLeft();
         });
 
+        // Each path that clears the marker before its queued removal, while the device part fails: the marker and the
+        // time go at once (the entry stays for the retry), and once online nothing is left.
+        it.each([
+          [
+            'the lock of the offline view of the reload (forgetRestoredEntry)',
+            async () => {
+              const end = plant('offline-view');
+              onOpen.reloadedEntry.mockReturnValue(end);
+              mockDeviceFails = true;
+              await forgetRestoredEntry('offline-view', end).catch(() => undefined);
+            },
+          ],
+          [
+            'the end of the reload in this document (forgetEntryAt)',
+            async () => {
+              const end = plant('reloaded');
+              onOpen.reloadedEntry.mockReturnValue(end);
+              start();
+              await settle();
+              mockDeviceFails = true;
+              await endReloadOfDocument(true).catch(() => undefined);
+            },
+          ],
+          [
+            'the restore of an entry whose end the proof does not name (Invariant C)',
+            async () => {
+              const end = plant('other-end');
+              window.localStorage.setItem(RELOAD_MARKER, String(end + 777));
+              onOpen.reloadedEntry.mockReturnValue(end + 777);
+              mockDeviceFails = true;
+              expect(await restoreOpenPasskey()).toBeUndefined();
+            },
+          ],
+          [
+            "a lock of this page's own session (forgetOpenPasskey)",
+            async () => {
+              await keepOpenPasskey(prfSession());
+              mockDeviceFails = true;
+              await forgetOpenPasskey().catch(() => undefined);
+            },
+          ],
+        ])('%s, while the device part fails', async (_path, clear) => {
+          await clear();
+          await settle();
+          const atOnce = [marker(), active(), stored() === undefined];
+          mockDeviceFails = false;
+          start();
+          window.dispatchEvent(new Event('online'));
+          await settle(() => stored() === undefined);
+          await settle();
+          expect(atOnce).toEqual([null, null, false]);
+          expectNothingLeft();
+        });
+
         // The controls: what is another tab's stays when this page clears its own.
         it("a lock of this page's session leaves another tab's entry, marker and time", async () => {
           const session = prfSession();
