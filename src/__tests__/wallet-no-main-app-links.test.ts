@@ -26,6 +26,8 @@ export const ALLOWED_EXITS: Record<string, string> = {
     'Buy/Sell hand-off while walletTradePages is off',
   // A transaction opens on a public block explorer in a new tab: another site, not the main app.
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
+  // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
+  'passkey-business-detail.tsx href={explorer}': 'external block explorer',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',

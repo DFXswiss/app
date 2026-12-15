@@ -122,7 +122,7 @@ test.describe('Command-line login signature format', () => {
     await address.blur();
     await expect(page.getByText(SIGN_MESSAGE)).toBeVisible({ timeout: 15_000 });
 
-    const signature = page.locator('input[type="password"]');
+    const signature = page.locator('input[name="signature"]');
     await signature.fill(ARMORED_SIGNATURE);
     await signature.blur();
 

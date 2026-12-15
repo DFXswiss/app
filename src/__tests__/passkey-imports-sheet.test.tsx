@@ -285,6 +285,12 @@ describe('imported wallets sheet (M-03 part B)', () => {
 
     const field = screen.getByLabelText('Password') as HTMLInputElement;
     expect(field.type).toBe('password');
+    // The password manager saves the password under this wallet, never under another login of this origin.
+    const username = screen.getByTestId('passkey-password-username') as HTMLInputElement;
+    expect(username).toHaveAttribute('autocomplete', 'username');
+    expect(username).toHaveValue('DFX Wallet account-1');
+    expect(username.readOnly).toBe(true);
+    expect(username.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.change(field, { target: { value: 'correct horse battery' } });
     fireEvent.keyDown(field, { key: 'Enter' });
     expect(mockOpenImportsWithPassword).toHaveBeenCalledWith(open, 'correct horse battery');
@@ -416,7 +422,16 @@ describe('imported wallets sheet (M-03 part B)', () => {
     ).toBeTruthy();
     expect((screen.getByText('Add') as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByLabelText('This wallet uses a BIP39 passphrase (advanced)'));
-    fireEvent.change(screen.getByLabelText(/^BIP39 passphrase/), { target: { value: 'extra' } });
+    // The passphrase is masked by style, not a password field, so no password manager offers to save it.
+    const passphrase = screen.getByLabelText(/^BIP39 passphrase/);
+    expect(passphrase).toHaveAttribute('type', 'text');
+    expect(passphrase).toHaveAttribute('autocomplete', 'off');
+    expect(passphrase).toHaveAttribute('data-1p-ignore', 'true');
+    expect(passphrase).toHaveAttribute('data-lpignore', 'true');
+    expect(passphrase).toHaveAttribute('data-form-type', 'other');
+    expect(passphrase).toHaveClass('[-webkit-text-security:disc]');
+    expect(document.querySelector('input[type="password"]')).toBeNull();
+    fireEvent.change(passphrase, { target: { value: 'extra' } });
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bad\u0007name' } });
     expect(screen.getByText('Give the wallet a name of 1 to 64 characters.')).toBeTruthy();
     expect((screen.getByText('Add') as HTMLButtonElement).disabled).toBe(true);
@@ -536,6 +551,8 @@ describe('imported wallets sheet (M-03 part B)', () => {
         destination: 'bc1qdest',
         amount: 1500,
         feeRate: 'normal',
+        // The shown balance of an import counts unconfirmed outputs, so they are spendable too.
+        includeUnconfirmed: true,
       });
       expect(mockHold.held).toBe(0);
       const ok = await confirm(PREPARED);

@@ -336,6 +336,7 @@ async function reviewPayment(page: Page): Promise<void> {
 async function openBlockSheet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Close' }).last().click();
   await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Danger zone' }).click();
   await page.getByRole('button', { name: 'Block passkey' }).click();
 }
 

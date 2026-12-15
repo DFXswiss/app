@@ -23,11 +23,14 @@ import { credentialBytes } from './passkey-bytes';
 import {
   browserStorage,
   credentialCacheStorageKey,
+  dropLegacyArchives,
   dropLegacyCredentialEntries,
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
-import type { OpenPasskey } from './passkey-session';
+import { forgetWalletCurrency } from './passkey-price';
+import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
+import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -91,9 +94,42 @@ export interface BitcoinSubmitFailure {
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
 // WalletApi keeps the wallet session token itself and sends nothing on the public routes.
+// The one DfxHttpClient of the wallet, on the versioned DFX API URL (wallet-api sits below <api>/v1/wallet/).
+function walletHttp() {
+  return new DfxHttpClient({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
+}
+
 export function createWalletApi(): WalletApi {
-  const http = new DfxHttpClient({ apiUrl: `${Api.url.replace(/\/$/, '')}/${Api.version}` });
-  return new WalletApi(http);
+  return new WalletApi(walletHttp());
+}
+
+// The display currency of the account (wallet-api feature walletSettings): CHF, EUR or USD, CHF until it is changed.
+export interface WalletDataSettings {
+  currency: string;
+}
+
+// One request of a wallet-api route of the switch walletDataCentral, with the wallet session token.
+type WalletDataRequest = { url: string; method: 'GET' | 'POST'; data?: unknown };
+
+// The wallet-api routes of the switch walletDataCentral (DFXswiss/wallet-api#145) for which the pinned @dfx.swiss/core
+// has no WalletApi method yet; DFXswiss/packages#334 adds `walletSettings`, `saveWalletSettings` and `renameWallet`.
+// Until a release of it is pinned they go through the same DfxHttpClient on the same versioned URL that WalletApi uses,
+// with the wallet session token and only below `wallet/` (a declared deviation of the wallet client rule in the pull
+// request); then they move to those WalletApi methods and this goes away.
+//   GET  wallet/settings              -> { currency }   403 WalletFeatureDisabled, 429 WalletSettingsRateLimited
+//   POST wallet/settings { currency } -> { currency }   400 CurrencyInvalid
+//   POST wallet/wallets/:id/name { name: string | null } -> the wallet   400 WalletNameInvalid, 404 WalletNotFound,
+//        409 WalletNameNotSupported, 403 WalletFeatureDisabled
+export function walletDataRoutes() {
+  const http = walletHttp();
+  const call = <T>(token: string, request: WalletDataRequest): Promise<T> => http.request<T>({ ...request, token });
+  return {
+    settings: (token: string) => call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'GET' }),
+    saveSettings: (token: string, currency: string) =>
+      call<WalletDataSettings>(token, { url: 'wallet/settings', method: 'POST', data: { currency } }),
+    rename: (token: string, id: string, name: string | null) =>
+      call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
+  };
 }
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
@@ -136,12 +172,44 @@ export function createWalletClient() {
       credentialCacheStorageKey(cachePrefix, rpId),
     );
   }
-  // Entries the earlier backend-passkey app left under the same key break registration; they go first.
-  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId));
+  // Switch walletDataCentral (owner decision of 2026-12-12): wallet names and the display currency live on wallet-api,
+  // and the archived copies of the earlier app's passkey entries are not kept. Every wallet screen builds its client
+  // here before it reads anything, so what an earlier build kept on this device is deleted first, not uploaded: the
+  // names of watch-only wallets, the display currency and every `<credential key>.legacy-<timestamp>` copy. Off,
+  // everything stays as it was.
+  const dataCentral = FeatureFlags.walletDataCentral;
+  if (dataCentral) {
+    forgetWalletLabels();
+    forgetWalletCurrency();
+    dropLegacyArchives(browserStorage(), CREDENTIAL_CACHE_PREFIX);
+  }
+  // Entries the earlier backend-passkey app left under the same key break registration; they go first. With the switch
+  // on they are dropped without a copy.
+  dropLegacyCredentialEntries(browserStorage(), credentialCacheStorageKey(cachePrefix, rpId), Date.now, !dataCentral);
   const cache = new CredentialCache(undefined, cachePrefix, rpId);
   const ceremonies = new PasskeyCeremonies(env);
   const auth = new WalletApiAuth({ api, ceremonies, env, cache });
   const bitcoinNetwork: PasskeyBitcoinNetwork = walletApiBitcoinNetwork(env);
+
+  // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is built and
+  // no request of it is sent. Keys and recovery words are encrypted with the session's slot key in memory only: the PRF
+  // key of the passkey, or the key of the password (CONTRIBUTING.md, password wallets are equal to PRF wallets). A
+  // session without that key (a password wallet opened with the key this device kept) adds watch-only wallets; a key
+  // or recovery words then fail with `wallet-locked`. The wallets belong to the account wallet-api names; a session
+  // without one gets none.
+  function walletManagement(
+    token: string,
+    accountId: string | undefined,
+    slotKey: () => WalletSlotKey | undefined,
+  ): { wallets?: WalletManagement } {
+    if (!FeatureFlags.walletManagement || !accountId) return {};
+    return {
+      wallets: new WalletManagement(
+        { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
+        { token, walletAccountId: accountId, slotKey: slotKey() },
+      ),
+    };
+  }
 
   // The imported seeds of a session (M-03 part B), in memory only. The slot key is the passkey's second PRF output for an
   // account with PRF, and the password key (`PasswordWallet.slotKey()`, a `passphrase` slot) for a password account:
@@ -155,6 +223,27 @@ export function createWalletClient() {
       { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
       { token, walletAccountId, slotKey },
     );
+  }
+
+  // A password session opened with the key this device kept holds no password key: neither its imported seeds nor the
+  // keys and recovery words of its further wallets open. The password entered on either screen (the imports screen,
+  // openImportsWithPassword, or the wallets sheet, passwordWallets) brings the key back for both, so the password is
+  // entered once. Each side applies only to the session that is still open, and only where the key is still missing.
+  function shareKeyWithWallets(session: OpenPasskey, key: WalletSlotKey): void {
+    const open = getOpenPasskey();
+    if (!open || !sameSession(open, session) || !open.wallets || !open.walletsWithoutKey) return;
+    const previous = open.wallets;
+    const { wallets } = walletManagement(session.token, session.accountId, () => key);
+    // The switch is read again: off since, the session keeps what it holds.
+    if (!wallets) return;
+    updateOpenPasskey(session, { wallets, walletsWithoutKey: false });
+    previous.wipe();
+  }
+
+  function shareKeyWithImports(session: OpenPasskey, key: WalletSlotKey): void {
+    const open = getOpenPasskey();
+    if (!FeatureFlags.walletSeedImport || !open || !sameSession(open, session) || open.imports) return;
+    updateOpenPasskey(session, { imports: importedWallets(session.token, accountIdOf(session), key) });
   }
 
   // Only an `unlocked` result opens the wallet: the SDK hands back keys also for a seed mismatch (the account holds
@@ -185,16 +274,6 @@ export function createWalletClient() {
     const imports = FeatureFlags.walletSeedImport
       ? importedWallets(session.token, session.accountId, session.slotKey)
       : undefined;
-    // Further wallets of the account (wallet-api walletManagement), only while the switch is on: off, nothing is
-    // built and no request of it is sent. Private keys are encrypted with this passkey's slot key in memory only. The
-    // wallets belong to the account wallet-api names; a session without one gets none.
-    const wallets =
-      FeatureFlags.walletManagement && accountId
-        ? new WalletManagement(
-            { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork },
-            { token: session.token, walletAccountId: accountId, slotKey: session.slotKey },
-          )
-        : undefined;
     return {
       token: session.token,
       credentialId,
@@ -204,7 +283,7 @@ export function createWalletClient() {
       ...(imports ? { imports } : {}),
       // A login's slot key is a passkey slot key, which names its passkey (the type also allows a passphrase key).
       slotCredentialId: (session.slotKey as { credentialId?: string } | undefined)?.credentialId,
-      ...(wallets ? { wallets } : {}),
+      ...walletManagement(session.token, accountId, () => session.slotKey),
     };
   }
 
@@ -256,7 +335,8 @@ export function createWalletClient() {
     } else {
       await wallet.forgetOnDevice(store).catch(() => undefined);
     }
-    // The password key opens the imported seeds as the passkey's slot key does after a PRF sign-in.
+    // The password key opens the imported seeds and the further wallets as the passkey's slot key does after a PRF
+    // sign-in.
     return {
       ...session,
       keys,
@@ -264,6 +344,7 @@ export function createWalletClient() {
       ...(FeatureFlags.walletSeedImport
         ? { imports: importedWallets(session.token, accountIdOf(session), wallet.slotKey()) }
         : {}),
+      ...walletManagement(session.token, session.accountId, () => wallet.slotKey()),
     };
   }
 
@@ -276,7 +357,17 @@ export function createWalletClient() {
     const keys = await wallet.unlockOnDevice(passwordDeviceStore());
     if (!keys) return undefined;
     await syncPasswordRing(session, wallet, keys);
-    return { ...session, keys, password: wallet };
+    // The key this device kept opens the seed, not the password key: the further wallets come without it, and the
+    // session says so (`walletsWithoutKey`), so the wallets sheet asks for the password instead of showing the names of
+    // keys and recovery words as not readable.
+    const further = walletManagement(session.token, session.accountId, () => wallet.slotKey());
+    return {
+      ...session,
+      keys,
+      password: wallet,
+      ...further,
+      ...(further.wallets && wallet.slotKey() === undefined ? { walletsWithoutKey: true } : {}),
+    };
   }
 
   return {
@@ -321,15 +412,44 @@ export function createWalletClient() {
         wallet.lock();
       }
     },
-    // Re-wraps every passphrase slot of the account under the new password after a passkey step-up. The password wallet
-    // then holds the new password key; the imported seeds of the session need it too (renewImports).
-    changePassword: (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
+    // The further wallets of a password session with the key of its password, for a session that holds none (opened
+    // with the key this device kept): the package derives the key from the password the
+    // user entered and checks it against the seed's password slot without opening the seed (only GET wallet/seed goes
+    // out). A wrong password fails like the unlock (`slot-auth-failed`). The new wallets replace the old ones, which
+    // are wiped; the caller puts them into the open session. The imported seeds of the open session take the same key
+    // when they are missing (shareKeyWithImports), so the imports screen does not ask for the password again.
+    passwordWallets: async (session: OpenPasskey, password: string): Promise<WalletManagement> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');
-      return session.password.changePassword({
+      const key = await session.password.slotKeyFromPassword(password);
+      const { wallets } = walletManagement(session.token, session.accountId, () => key);
+      if (!wallets) throw new Error('Further wallets are not available');
+      session.wallets?.wipe();
+      shareKeyWithImports(session, key);
+      return wallets;
+    },
+    // Re-wraps every passphrase slot of the account under the new password after a passkey step-up.
+    // The further wallets hold the old password key: after the change they drop it (`wipe`), so no key or recovery
+    // words are encrypted under the old password. The package's password wallet keeps the key of the new password while
+    // it is unlocked (`slotKey()` returns it), so the new further wallets take that key and the wallets sheet shows the
+    // names of keys and recovery words and adds one without asking again. Only a session whose password wallet holds no
+    // key (opened with the key this device kept) gets further wallets without one (`walletsWithoutKey`): the sheet then
+    // asks for the password (passwordWallets) instead of calling them not readable. When the session is no longer the
+    // open one, the new wallets are wiped as well. The imported seeds of the session need the new key too (renewImports,
+    // called by the caller after this).
+    changePassword: async (session: OpenPasskey, currentPassword: string, newPassword: string): Promise<void> => {
+      const password = session.password;
+      if (!password) throw new Error('The wallet is not a password wallet');
+      await password.changePassword({
         currentPassword,
         newPassword,
         assert: (options) => auth.seedPasswordAssertion(options),
       });
+      if (!session.wallets) return;
+      session.wallets.wipe();
+      const { wallets } = walletManagement(session.token, session.accountId, () => password.slotKey());
+      if (!wallets) return;
+      const walletsWithoutKey = password.slotKey() === undefined;
+      if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
     },
     // The imported seeds of a password session after its password key changed (a password change) or came back (the
     // password entered on the imports screen after a device unlock); undefined while the key is not in memory.
@@ -339,11 +459,14 @@ export function createWalletClient() {
     },
     // A password session opened from the device holds no password key: the password entered on the imports screen
     // brings it back into the session's password wallet. The ring this opens again is wiped at once; the session keeps
-    // its own. A wrong password fails like the unlock (`slot-auth-failed`).
+    // its own. A wrong password fails like the unlock (`slot-auth-failed`). Further wallets the session holds without the
+    // key take it as well (shareKeyWithWallets), so the wallets sheet does not ask for the password again.
     openImportsWithPassword: async (session: OpenPasskey, password: string): Promise<ImportedWallets> => {
       if (!session.password) throw new Error('The wallet is not a password wallet');
       (await session.password.unlock(password)).wipe();
-      return importedWallets(session.token, accountIdOf(session), session.password.slotKey());
+      const key = session.password.slotKey();
+      if (key) shareKeyWithWallets(session, key);
+      return importedWallets(session.token, accountIdOf(session), key);
     },
     // Registers the addresses of the families GET /v1/wallet/config enables; nothing else is derived.
     syncAddresses: (session: OpenPasskey, keys: KeyRing) => auth.syncAddresses(session.token, keys),
@@ -364,6 +487,12 @@ export function createWalletClient() {
       new BitcoinSend({ api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
+    // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.
+    walletSettings: (session: OpenPasskey) => walletDataRoutes().settings(session.token),
+    saveWalletSettings: (session: OpenPasskey, currency: string) =>
+      walletDataRoutes().saveSettings(session.token, currency),
+    renameWallet: (session: OpenPasskey, walletId: string, name: string | null) =>
+      walletDataRoutes().rename(session.token, walletId, name),
     // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).
     walletAccount: (session: OpenPasskey, walletId: string) => {
       const wallet: WalletSelector = { importId: walletId };

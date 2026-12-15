@@ -22,6 +22,20 @@ function readConfigFile(environment: string): unknown {
   return JSON.parse(readFileSync(join(FEATURES_DIR, `${environment}.json`), 'utf8'));
 }
 
+function switchValue(config: Record<string, unknown>, name: string): string {
+  return Object.prototype.hasOwnProperty.call(config, name) ? JSON.stringify(config[name]) : 'missing';
+}
+
+// Every switch whose value differs between Staging and Production, over the keys of both files (a switch that only one
+// file has differs too), as `<switch>: stg.json <value>, prd.json <value>`. Generic on purpose: it names no switch, so
+// a switch added later is compared without a change here.
+function stagingProductionDifferences(stg: Record<string, unknown>, prd: Record<string, unknown>): string[] {
+  const names = [...new Set([...Object.keys(stg), ...Object.keys(prd)])].sort();
+  return names
+    .filter((name) => switchValue(stg, name) !== switchValue(prd, name))
+    .map((name) => `${name}: stg.json ${switchValue(stg, name)}, prd.json ${switchValue(prd, name)}`);
+}
+
 describe('feature configuration files', () => {
   it('has exactly one file per environment', () => {
     expect(readdirSync(FEATURES_DIR).sort()).toEqual(ENVIRONMENTS.map((environment) => `${environment}.json`).sort());
@@ -45,11 +59,52 @@ describe('feature configuration files', () => {
     expect(text).toBe(`${JSON.stringify(JSON.parse(text), null, 2)}\n`);
   });
 
-  // Staging and Production have the same feature configuration; loc.json is excluded, like from the rule for new
-  // features. An activation or deactivation changes the line of the switch in stg.json and in prd.json in the same
-  // pull request, one line per environment. The check compares the two files, never a value with a copy.
-  it('gives Staging the feature configuration of Production', () => {
+  // Owner decision of 2026-12-14: the feature switches of Staging and Production are always identical, and a difference
+  // is a bug (CONTRIBUTING.md, "Staging and Production have identical feature switches"). No switch is excepted, and
+  // this test has no allowlist and no skip. An activation or deactivation changes the line of the switch in stg.json and
+  // in prd.json in the same pull request, one line per environment. The check compares the two files, never a value
+  // with a copy; loc.json and test.json are not part of it.
+  it('keeps the feature switches of Staging and Production identical', () => {
+    const differences = stagingProductionDifferences(
+      readConfigFile('stg') as Record<string, unknown>,
+      readConfigFile('prd') as Record<string, unknown>,
+    );
+
+    if (differences.length > 0) {
+      throw new Error(
+        `stg.json and prd.json must be identical; a difference is a bug. Fix it in a pull request of its own (see ` +
+          `CONTRIBUTING.md, "Staging and Production have identical feature switches"). Differing switches:\n` +
+          differences.join('\n'),
+      );
+    }
     expect(readConfigFile('stg')).toEqual(readConfigFile('prd'));
+  });
+
+  describe('the comparison of Staging and Production', () => {
+    it('finds no difference between equal configurations', () => {
+      expect(stagingProductionDifferences({ a: true, b: false }, { b: false, a: true })).toEqual([]);
+    });
+
+    it('names every switch whose value differs, with both values', () => {
+      expect(stagingProductionDifferences({ a: true, b: false, c: true }, { a: false, b: false, c: false })).toEqual([
+        'a: stg.json true, prd.json false',
+        'c: stg.json true, prd.json false',
+      ]);
+    });
+
+    it('names a switch that only one of the two files has', () => {
+      expect(stagingProductionDifferences({ a: true, onlyStg: false }, { a: true, onlyPrd: true })).toEqual([
+        'onlyPrd: stg.json missing, prd.json true',
+        'onlyStg: stg.json false, prd.json missing',
+      ]);
+    });
+
+    it('tells a value that is not true or false apart from the boolean', () => {
+      expect(stagingProductionDifferences({ a: 'true', b: null }, { a: true, b: false })).toEqual([
+        'a: stg.json "true", prd.json true',
+        'b: stg.json null, prd.json false',
+      ]);
+    });
   });
 
   // The tests' own switch set: every feature on, so the end-to-end, visual and full-stack suites test every feature
@@ -132,9 +187,12 @@ describe('exactFeatureFlags', () => {
       walletTradePages: false,
       walletFiatValues: true,
       walletCustomFee: false,
+      walletUltraFee: true,
       walletBtcAmount: true,
+      walletFiatAmount: false,
       languageFromAccount: false,
       walletBitcoinCancel: false,
+      walletDataCentral: true,
       walletSeedImport: false,
       walletOfflineView: true,
       walletOpaqueTxIds: true,
@@ -144,6 +202,8 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      walletEntryPoints: false,
+      walletLiveUpdates: false,
       fiatBalances: false,
     };
 
@@ -171,9 +231,12 @@ describe('checkedFeatureFlags', () => {
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
+      walletUltraFee: false,
       walletBtcAmount: false,
+      walletFiatAmount: true,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletDataCentral: false,
       walletSeedImport: true,
       walletOfflineView: false,
       walletOpaqueTxIds: false,
@@ -183,6 +246,8 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
+      walletLiveUpdates: true,
       fiatBalances: false,
     };
     const flags = checkedFeatureFlags('test', config);
@@ -205,9 +270,12 @@ describe('checkedFeatureFlags', () => {
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
+      walletUltraFee: false,
       walletBtcAmount: false,
+      walletFiatAmount: true,
       languageFromAccount: true,
       walletBitcoinCancel: true,
+      walletDataCentral: false,
       walletSeedImport: true,
       walletOfflineView: false,
       walletOpaqueTxIds: false,
@@ -217,6 +285,8 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
+      walletLiveUpdates: true,
       fiatBalances: false,
     });
     expect(flags).not.toBe(config);
@@ -338,6 +408,11 @@ describe('checkedFeatureFlags', () => {
       'Feature configuration of test does not set walletTradePages to true or false',
     ],
     [
+      'a configuration without the walletDataCentral switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletDataCentral').map((name) => [name, true])),
+      'Feature configuration of test does not set walletDataCentral to true or false',
+    ],
+    [
       'a configuration without the opaque transaction links switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletOpaqueTxIds').map((name) => [name, true])),
       'Feature configuration of test does not set walletOpaqueTxIds to true or false',
@@ -351,6 +426,11 @@ describe('checkedFeatureFlags', () => {
       'a configuration without the BTC amount switch',
       Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletBtcAmount').map((name) => [name, true])),
       'Feature configuration of test does not set walletBtcAmount to true or false',
+    ],
+    [
+      'a configuration without the fiat amount switch',
+      Object.fromEntries(FEATURE_FLAG_NAMES.filter((name) => name !== 'walletFiatAmount').map((name) => [name, true])),
+      'Feature configuration of test does not set walletFiatAmount to true or false',
     ],
     [
       'a configuration without the walletOfflineView switch',
@@ -564,9 +644,12 @@ describe('checkedFeatureFlags', () => {
         walletTradePages: true,
         walletFiatValues: true,
         walletCustomFee: true,
+        walletUltraFee: true,
         walletBtcAmount: true,
+        walletFiatAmount: true,
         languageFromAccount: true,
         walletBitcoinCancel: true,
+        walletDataCentral: true,
         walletSeedImport: true,
         walletOfflineView: true,
         walletOpaqueTxIds: true,
@@ -576,6 +659,8 @@ describe('checkedFeatureFlags', () => {
         optionalMails: true,
         complianceOrganizationEdit: true,
         complianceCustomerBankData: true,
+        walletEntryPoints: true,
+        walletLiveUpdates: true,
         fiatBalances: null,
       },
       'Feature configuration of test does not set fiatBalances to true or false',
