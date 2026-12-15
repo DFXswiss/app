@@ -149,9 +149,10 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
       }
 
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
-      const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
+      // wallet-api's bounds start at the relay minimum of 0.1 (as passkey-custom-fee.spec.ts reads them).
+      const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
       await expect(bounds, 'wallet-api in DEV names the bounds of a custom fee rate').toBeVisible({ timeout: 10_000 });
-      const [, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
+      const [, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
       // wallet-api's maximum is at least 10 sat/vB; 6 is well above the parent's rate.
       const rate = Math.min(6, max);
       expect(rate).toBeGreaterThan(PARENT_RATE);
@@ -209,7 +210,12 @@ test.describe('Passkey wallet: an unconfirmed incoming amount is sent on without
           .filter({ hasNotText: /Unconfirmed|Pending/ });
       await reloadUntilShown(page, settled('Sent'), 180_000);
       await expect(settled('Received')).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+      // No payment of wallet-api's outbox is left as a row of its own.
+      await expect(
+        history
+          .getByRole('button')
+          .filter({ hasText: /Being sent|Sent, waiting for confirmation|Speeding up…|Cancelling…/ }),
+      ).toHaveCount(0);
       await reloadUntilShown(page, totalBalance(page, INCOMING_SATS - FORWARD_SATS - shownFee), 120_000);
     });
   }

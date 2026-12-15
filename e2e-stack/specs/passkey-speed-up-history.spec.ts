@@ -151,7 +151,8 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await reloadUntilShown(page, settledRows(page, SENT).first(), 180_000);
       await expect(settledRows(page, SENT)).toHaveCount(1);
       await expect(settledRows(page, SELF)).toHaveCount(0);
-      await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+      // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
+      await expect(paymentRow(page)).toHaveCount(0);
       // The row's page: one payment to the recipient with the fee of the faster transaction.
       await settledRows(page, SENT).first().click();
       await expect(page.getByTestId('passkey-tx-recipient')).toBeVisible({ timeout: 30_000 });
@@ -188,7 +189,8 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await expect(settledRows(page, RECEIVED)).toHaveCount(1);
       await expect(settledRows(page, SELF)).toHaveCount(1);
       await expect(settledRows(page, SENT)).toHaveCount(0);
-      await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+      // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
+      await expect(paymentRow(page)).toHaveCount(0);
       await reloadUntilShown(page, totalBalance(page, 200_000 - Number(child.fee)), 120_000);
     });
 
@@ -233,7 +235,8 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await waitForAccountSynced(accountId, 90_000, ENV);
       await reloadUntilShown(page, totalBalance(page, 200_000 - Number(cancellation.fee)), 180_000);
       await expect(settledRows(page, SENT)).toHaveCount(0);
-      await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+      // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
+      await expect(paymentRow(page)).toHaveCount(0);
     });
 
     test(`${kindName(kind)} wallet: the receipt and both exports hold a sped-up payment once, with the fee paid`, async ({

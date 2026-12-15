@@ -63,6 +63,10 @@ export const TEXT = {
   childPending: 'A transaction that speeds up this payment is being sent. It waits for confirmation.',
   childConfirmed: 'This payment was confirmed together with the transaction that sped it up.',
   noFunds: 'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
+  insufficient: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
+  lowestRate: (rate: string) =>
+    `The lowest possible fee rate for this speed-up is ${rate} sat/vB. The figures below use it.`,
+  testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
   senderReplaced:
     'This transaction is no longer waiting in the Bitcoin network: the sender replaced it or it was dropped. It cannot be sped up.',
@@ -336,7 +340,11 @@ export function rateOfShown(text: string | null): number {
   return Number(match[1].replace(',', '.'));
 }
 
-/** The bounds under the rate field of the review ("2.1 to 100 sat/vB"). */
+/**
+ * The bounds under the rate field of the review: wallet-api's `feeRateLimits` of the prepare, in DEV (its feature
+ * `nextBlockFee` on) the wide bounds "0.1 to 1000 sat/vB" (wallet-api src/bitcoin/fee-estimates.ts,
+ * `customFeeRateLimits`). The replacement's floor is no bound of the field: wallet-api names it in `FeeRateTooLow`.
+ */
 export async function reviewBounds(review: Locator): Promise<{ min: number; max: number; text: [string, string] }> {
   const bounds = review.getByText(/^\d+(?:[.,]\d+)? to \d+(?:[.,]\d+)? sat\/vB$/);
   await expect(bounds).toBeVisible({ timeout: 10_000 });

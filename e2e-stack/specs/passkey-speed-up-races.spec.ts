@@ -92,12 +92,14 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
         const review = await openSpeedUpReview(page, reopenOutgoing);
         await applyReviewRate(review, 5);
         await confirmSpeedUp(page, review);
-        // The node refused it: the sync service marks it refused and the payment still waits in the mempool.
+        // The node refused it: the sync service marks it `rejected` (a node refusal; `failed` would be a send that never
+        // reached a node, with its own sentence) and the payment still waits in the mempool.
         const refused = await outboxRow(
           accountId,
           'the speed-up to be refused',
           (row) => row.replaces_txid === txid && (row.status === 'rejected' || row.status === 'failed'),
         );
+        expect(refused.status).toBe('rejected');
         expect(refused.replacement_kind).toBe('speedUp');
         expect(await inMempool(txid)).toBe(true);
         await expect(async () => {
