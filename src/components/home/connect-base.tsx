@@ -52,7 +52,7 @@ export function ConnectBase({
 
   const isMounted = useRef(true);
   // SEC-275: set once a sign-in of this connect step logged out a live session; a retry after a failed sign-in finds no
-  // session any more and still replaces it
+  // session any more and still replaces it, until a sign-in succeeds
   const replacedSession = useRef(false);
 
   useEffect(() => {
@@ -94,6 +94,8 @@ export function ConnectBase({
     await getAccount(wallet, usedChain, activeWallet === wallet)
       .then((a) => (isMounted.current ? doLogin({ ...a, blockchain: usedChain }) : undefined))
       .then(() => {
+        // the replacement ends with the sign-in that succeeded: a later one in this step replaces nothing it did not see
+        replacedSession.current = false;
         if (isMounted.current) onLogin();
       })
       .catch((e) => {

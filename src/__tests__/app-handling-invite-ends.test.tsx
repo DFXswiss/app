@@ -429,6 +429,32 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         expect(localStorage.getItem(TOKEN_KEY)).toBe(stored);
       });
 
+      // what this page load's address brought stays, also when the expired identity had stored the same value
+      it.each([
+        ['', 'after', { isInitialized: true, isLoggedIn: false, session: expired }],
+        ['', 'before', { isInitialized: false, session: undefined }],
+        ['&dfx-trade-reset=1', 'after', { isInitialized: true, isLoggedIn: false, session: expired }],
+        ['&dfx-trade-reset=1', 'before', { isInitialized: false, session: undefined }],
+      ])(
+        "keeps the address's own wallet that the expired identity stored as well (/buy?wallet=Partner%s, loaded %s the session)",
+        async (reset, _order, start) => {
+          localStorage.setItem(
+            QUERY_PARAMS_KEY,
+            JSON.stringify({ wallet: 'Partner', refcode: '111-111', assetOut: 'Old' }),
+          );
+          window.history.pushState({}, '', `/buy?wallet=Partner${reset}`);
+          mockAuth = start;
+          const result = await renderProvider();
+          await setAuth(result, { isInitialized: true, isLoggedIn: false, session: expired });
+          await sdkFollowsStoredToken(result);
+
+          expect(ctx.params.wallet).toBe('Partner');
+          expect(ctx.params.refcode).toBeUndefined();
+          expect(ctx.params.assetOut).toBeUndefined();
+          expect(storedQueryParams()).toEqual({ wallet: 'Partner' });
+        },
+      );
+
       // the invitation of the expired session ends all the same, also once it was loaded
       it('ends the earlier invite while a session another tab signed in meanwhile stays', async () => {
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier', assetOut: 'BTC' }));
@@ -513,8 +539,15 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         const attributes = { invite: 'Partner', wallet: 'Widget' };
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'HostPage' }));
         mockAuth = { isInitialized: true, isLoggedIn: false, session: expired };
-        await renderProvider(attributes);
+        const getItem = jest.spyOn(Storage.prototype, 'getItem');
+        try {
+          await renderProvider(attributes);
 
+          // it does not even read the host page's stored parameters
+          expect(getItem).not.toHaveBeenCalledWith(QUERY_PARAMS_KEY);
+        } finally {
+          getItem.mockRestore();
+        }
         expect(ctx.params).toEqual(attributes);
         expect(storedQueryParams()).toEqual({ invite: 'HostPage' });
       });

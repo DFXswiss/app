@@ -389,8 +389,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     ),
   );
   const urlHasStorableParams = paramsIsNotEmpty(urlStoreParams);
-  // what an earlier visit left in the store, read before this page load stores anything (SEC-275)
-  const [earlierStoredParams] = useState(() => storeQueryParams.get());
+  // what an earlier visit left in the store, read before this page load stores anything (SEC-275); a widget does not
+  // read the host page's store (SEC-076)
+  const [earlierStoredParams] = useState(() => (props.params ? undefined : storeQueryParams.get()));
   // SEC-275: what this page load's own address or widget attributes brought for a sign-in: the wallet, ref code and
   // recommendation code, the invitation as long as no sign-in carried it and no other identity took over, and the key
   // the DFX API returned for it. A sign-in that replaces a session sends only these: what an earlier visit or another
@@ -572,7 +573,6 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     const rest = withoutRestoredParams({ ...storeQueryParams.get() }, earlier);
     if (Object.keys(rest).length) storeQueryParams.set(rest);
     else storeQueryParams.remove();
-    restoredParams.current = undefined;
     setParams((p) => withoutRestoredParams(p, earlier));
   }
 

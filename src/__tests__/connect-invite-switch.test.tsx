@@ -292,6 +292,19 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     },
   );
 
+  // the replacement ends with the sign-in that succeeded: after a logout, a later sign-in of the same step carries nothing
+  it('sends no link values with a later sign-in of the same step once the replacing one succeeded', async () => {
+    FeatureFlags.walletPendingInvite = false;
+    window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
+    await openPageAndConnectB();
+    expect(sentByB(0)).toEqual({ wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' });
+
+    await act(async () => mockAuthStore.set({ isLoggedIn: false }));
+    await connectB();
+
+    expect(sentByB(1)).toEqual(NOTHING);
+  });
+
   // the opposite risk: the kept replacement sends this page load's own values only, never stored ones
   it.each([false, true])(
     'sends nothing an earlier visit or A stored on the retry after a failed sign-in logged A out (walletPendingInvite %p)',
