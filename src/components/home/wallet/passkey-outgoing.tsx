@@ -113,10 +113,10 @@ export interface HistoryRowRef {
   txids: string[];
 }
 
-// The history with wallet-api's payments merged in (there is no list of its own for them): every payment wallet-api still sends or could not send
-// (shownOutgoing) is one row of the history. A pending row that already is the payment (by its page id or a chain
-// transaction) names the payment's state instead of its own; every other payment is a row of its own on top of the
-// list, newest first as wallet-api answers them. A row that has ended keeps its own state.
+// The history with wallet-api's payments merged in (there is no list of its own for them): every payment wallet-api
+// still sends or could not send (shownOutgoing) is one row of the history. A pending row that already is the payment
+// (by its page id or a chain transaction) names the payment's state instead of its own; every other payment is a row of
+// its own on top of the list, in the order wallet-api answers them. A row that has ended keeps its own state.
 export function historyWithPayments(
   items: PasskeyTx[],
   refs: HistoryRowRef[],
