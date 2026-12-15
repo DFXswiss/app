@@ -1,5 +1,5 @@
-import { FeatureFlags } from '../config/feature-flags';
 import { reportClientError } from './client-error';
+import { deviceKeepsInvite } from './invite-switches';
 import { setStorageBlockedFlag } from './storage-block-flag';
 
 type StorageName = 'localStorage' | 'sessionStorage';
@@ -170,16 +170,17 @@ export function isStorageHardBlocked(): boolean {
 }
 
 /**
- * Remove login keys; never throw. While `walletInvitation` is on, an invitation (`invite`) outlives a launch, like a
- * logout. With `walletPendingInvite` on as well, the DFX API keeps the invitation and the device only its key
- * (`dfx.srv.inviteKey`, which a launch leaves alone), so no `invite` is kept here.
+ * Remove login keys; never throw. While the DFX API reports invitation links on (invite-switches.ts), an invitation
+ * (`invite`) outlives a launch, like a logout. While it also keeps the invitation itself (pendingInvite), the device
+ * keeps only its key (`dfx.srv.inviteKey`, which a launch leaves alone), so no `invite` is kept here. While the
+ * switches are not known yet, as at a launch before the API answered, the invitation is kept: an unknown answer
+ * deletes nothing.
  */
 export function clearLoginSessionStorage(): void {
   // read only while the device keeps the invite: otherwise a launch does not parse the stored parameters
-  const invite =
-    FeatureFlags.walletInvitation && !FeatureFlags.walletPendingInvite
-      ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
-      : undefined;
+  const invite = deviceKeepsInvite()
+    ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
+    : undefined;
   storageRemove('localStorage', 'dfx.authenticationToken');
   storageRemove('localStorage', 'dfx.srv.activeWallet');
   storageRemove('localStorage', 'dfx.srv.queryParams');

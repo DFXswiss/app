@@ -18,7 +18,7 @@ import { useMailSignIn } from '../../../hooks/mail-sign-in.hook';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import { appOrigin } from '../../../util/app-origin';
 import { walletParam } from '../../../util/app-param-names';
-import { isPendingInviteOn } from '../../../util/pending-invite';
+import { isPendingInviteOn } from '../../../util/invite-switches';
 import { loginCallbackPath, loginRedirectParams, loginTarget } from '../../../util/login-redirect';
 import { relativeUrl } from '../../../util/utils';
 import { ConnectError, ConnectProps } from '../connect-shared';
@@ -50,7 +50,7 @@ export default function ConnectMail({ isConnect, onLogin, onCancel }: ConnectPro
   const appParams = useAppParams();
   const { recommendationCode } = appParams;
   const wallet = walletParam(appParams);
-  // the key of an invite the DFX API keeps (walletPendingInvite): the mail sign-in sends it as well, also when it starts
+  // the key of an invite the DFX API keeps (its switch pendingInvite): the mail sign-in sends it as well, also when it starts
   // while the invite of the link is still being handed to the API
   const sentInviteKey = async (): Promise<string | undefined> =>
     isPendingInviteOn() ? inviteKeyForSignIn() : undefined;

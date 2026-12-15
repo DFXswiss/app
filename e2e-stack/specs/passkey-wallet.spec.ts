@@ -1448,7 +1448,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 });
 
 // An invitation link (?invite=<wallet name>) on the passkey wallet: the app hands the invite to the DFX API, which
-// keeps it as a pending invite (walletPendingInvite, on in test.json), and keeps only its key. As soon as the new
+// keeps it as a pending invite (the DFX API's pendingInvite, on in its loc environment), and keeps only its key. As soon as the new
 // wallet is open, it signs in to DFX with that key while the API reports the invite pending, and the API records the
 // new account as the referrer's confirmed wallet invitation.
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;

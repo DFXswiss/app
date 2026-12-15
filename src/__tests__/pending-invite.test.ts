@@ -1,5 +1,5 @@
-// walletPendingInvite: the DFX API keeps the invite of an invitation link until the first sign-in
-// (DFXswiss/backend#6886); the device keeps only its key, dfx.srv.inviteKey.
+// Pending invites (DFX API switch pendingInvite): the DFX API keeps the invite of an invitation link until the first
+// sign-in (DFXswiss/backend#6886); the device keeps only its key, dfx.srv.inviteKey.
 
 const mockCall = jest.fn();
 
@@ -8,14 +8,12 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { renderHook } from '@testing-library/react';
-import { FeatureFlags } from '../config/feature-flags';
 import { usePendingInviteApi } from '../hooks/pending-invite.hook';
 import {
   DELIVERED_INVITE_STORAGE,
   INVITE_KEY_STORAGE,
   PendingInviteStatus,
   isInviteKey,
-  isPendingInviteOn,
   readInviteKey,
   removeInviteKey,
   removeStoredInvite,
@@ -25,32 +23,9 @@ import {
 const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
 const QUERY_PARAMS = 'dfx.srv.queryParams';
 
-const switches = {
-  walletInvitation: FeatureFlags.walletInvitation,
-  walletPendingInvite: FeatureFlags.walletPendingInvite,
-};
-
 beforeEach(() => {
   mockCall.mockReset();
   localStorage.clear();
-});
-
-afterEach(() => {
-  Object.assign(FeatureFlags, switches);
-});
-
-describe('isPendingInviteOn', () => {
-  it.each([
-    [true, true, true],
-    [true, false, false],
-    [false, true, false],
-    [false, false, false],
-  ])('walletInvitation %p and walletPendingInvite %p: on is %p', (invitation, pendingInvite, on) => {
-    FeatureFlags.walletInvitation = invitation;
-    FeatureFlags.walletPendingInvite = pendingInvite;
-
-    expect(isPendingInviteOn()).toBe(on);
-  });
 });
 
 describe('isInviteKey', () => {
@@ -158,5 +133,25 @@ describe('usePendingInviteApi', () => {
 
     await expect(api().getPendingInviteStatus(KEY)).rejects.toBe(notFound);
     await expect(api().createPendingInvite('Partner')).rejects.toBe(notFound);
+    await expect(api().getInviteSwitches()).rejects.toBe(notFound);
   });
+
+  it.each([
+    { invitation: true, pendingInvite: false },
+    { invitation: false, pendingInvite: true },
+  ])('reads the switches %p of the invitation flow without the session', async (switches) => {
+    mockCall.mockResolvedValue({ ...switches, other: 1 });
+
+    await expect(api().getInviteSwitches()).resolves.toEqual({ ...switches, other: 1 });
+    expect(mockCall).toHaveBeenCalledWith({ url: 'auth/invite/config', method: 'GET', token: false });
+  });
+
+  it.each([undefined, null, [], { invitation: true }, { invitation: 'true', pendingInvite: false }])(
+    'refuses an answer that does not hold both switches (%p)',
+    async (answer) => {
+      mockCall.mockResolvedValue(answer);
+
+      await expect(api().getInviteSwitches()).rejects.toThrow('Invalid invite configuration');
+    },
+  );
 });

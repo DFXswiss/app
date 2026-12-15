@@ -1,7 +1,21 @@
 const mockReportClientError = jest.fn();
 
-const mockFeatureFlags = { walletInvitation: true, walletPendingInvite: false };
-jest.mock('../config/feature-flags', () => ({ FeatureFlags: mockFeatureFlags }));
+// The switches of the DFX API (invite-switches.ts) as a case sets them; undefined while unknown. Every module registry
+// of loadSafeStorage reads them through the real deviceKeepsInvite.
+let mockInviteSwitches: { invitation: boolean; pendingInvite: boolean } | undefined = {
+  invitation: true,
+  pendingInvite: false,
+};
+jest.mock('../util/invite-switches', () => {
+  const actual = jest.requireActual('../util/invite-switches');
+  return {
+    ...actual,
+    deviceKeepsInvite: () => {
+      actual.setInviteSwitches(mockInviteSwitches);
+      return actual.deviceKeepsInvite();
+    },
+  };
+});
 
 jest.mock('../util/client-error', () => ({
   reportClientError: (...args: unknown[]) => mockReportClientError(...args),
@@ -407,16 +421,16 @@ describe('safe-storage', () => {
   });
 
   it.each([JSON.stringify({ invite: 'Partner' }), '{bad'])(
-    'clearLoginSessionStorage neither reads nor keeps %s while walletInvitation is off',
+    'clearLoginSessionStorage neither reads nor keeps %s while invitation links are off',
     (stored) => {
       const { local } = installWorkingStorage();
       local.setItem('dfx.srv.queryParams', stored);
-      mockFeatureFlags.walletInvitation = false;
+      mockInviteSwitches = { invitation: false, pendingInvite: false };
 
       try {
         loadSafeStorage().clearLoginSessionStorage();
       } finally {
-        mockFeatureFlags.walletInvitation = true;
+        mockInviteSwitches = { invitation: true, pendingInvite: false };
       }
 
       expect(local.getItem('dfx.srv.queryParams')).toBeNull();
@@ -424,7 +438,22 @@ describe('safe-storage', () => {
     },
   );
 
-  // walletPendingInvite: the DFX API keeps the invite, the device only its key, which a launch leaves alone
+  // a launch before the DFX API answered with its switches deletes no invitation
+  it('clearLoginSessionStorage keeps a stored invitation while the switches of the DFX API are unknown', () => {
+    const { local } = installWorkingStorage();
+    local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other' }));
+    mockInviteSwitches = undefined;
+
+    try {
+      loadSafeStorage().clearLoginSessionStorage();
+    } finally {
+      mockInviteSwitches = { invitation: true, pendingInvite: false };
+    }
+
+    expect(JSON.parse(local.getItem('dfx.srv.queryParams') ?? 'null')).toEqual({ invite: 'Partner' });
+  });
+
+  // pendingInvite: the DFX API keeps the invite, the device only its key, which a launch leaves alone
   it.each([JSON.stringify({ invite: 'Partner', wallet: 'Other' }), '{bad'])(
     'clearLoginSessionStorage keeps no invite of %s and keeps the key of the pending invite while the DFX API keeps it',
     (stored) => {
@@ -432,12 +461,12 @@ describe('safe-storage', () => {
       const key = 'Z'.repeat(43);
       local.setItem('dfx.srv.queryParams', stored);
       local.setItem('dfx.srv.inviteKey', key);
-      mockFeatureFlags.walletPendingInvite = true;
+      mockInviteSwitches = { invitation: true, pendingInvite: true };
 
       try {
         loadSafeStorage().clearLoginSessionStorage();
       } finally {
-        mockFeatureFlags.walletPendingInvite = false;
+        mockInviteSwitches = { invitation: true, pendingInvite: false };
       }
 
       expect(local.getItem('dfx.srv.queryParams')).toBeNull();

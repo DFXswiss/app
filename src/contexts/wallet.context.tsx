@@ -11,7 +11,7 @@ import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
-import { isPendingInviteOn } from '../util/pending-invite';
+import { isPendingInviteOn } from '../util/invite-switches';
 import { storageGet } from '../util/safe-storage';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
@@ -435,7 +435,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
-    // The key of an invite the DFX API keeps (walletPendingInvite): the sign-in sends it, and the API takes the
+    // The key of an invite the DFX API keeps (its switch pendingInvite): the sign-in sends it, and the API takes the
     // invitation's wallet and redeems the invite. The SDK's sign-in cannot send it, so such a sign-in goes through the
     // app's own call, as one with a challenge does. A sign-in that starts while the invite of the link is still being
     // handed to the API (a link or widget with invite, address and signature) waits for the key.
