@@ -15,6 +15,12 @@
  * - A DFX business entry: the visitor's buy order on the wallet's own buy page (Payment Information, then "Click here
  *   once you have issued the transfer") is a waiting transaction of the DFX account; after the link, wallet-api's sync
  *   service reads it with the grant and the merged history shows it as «Bought», with its entry page and its receipt.
+ *   The wallet's own buy page needs the app switch walletTradePages (followTradePages); while it is off the DFX login of
+ *   a buy hands off to the app's earlier /buy after the same link step, which the case proves, and the order placed there
+ *   has no automated case (recorded as a gap, DFXswiss/app#2107). Every case that opens a buy (openBuy) follows the
+ *   same switch.
+ * - The send of the chain receipt case types its amount in the unit the app switch walletBtcAmount selects (BTC, or
+ *   sats only).
  * - Another account's entry answers 404 HistoryEntryNotFound; the page shows «Transaction not found» under the kept
  *   address and nothing of that entry, and «Back to wallet» opens the desk.
  * - A reload on an entry page opens the same entry again. Like the reload of the buy-order case it follows the app
@@ -22,7 +28,10 @@
  *   both on the reload keeps the wallet without a passkey sign-in, otherwise the login form shows and «Log in» opens it.
  *   A run proves only the branch its positions select (DFXswiss/app#2107).
  * - A password account (a passkey without PRF) gets the same link, history, entry page and receipt as a PRF account
- *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
+ *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"). It follows the app switch passwordWallet and
+ *   wallet-api's feature passwordWallet (followPasswordWallet): with either off it proves that a passkey without PRF
+ *   makes no password account (no password step, the login's error, and wallet-api's 403 WalletFeatureDisabled where its
+ *   feature is off).
  * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.
  *
  * Every case follows the app switch and the wallet-api features it depends on and never skips (followBusinessHistory of
@@ -50,9 +59,13 @@ import {
   entryFact,
   entryIdOfUrl,
   ENV,
+  expectBuyOpen,
   expectLinked,
   expectLinkRequests,
+  followAppSwitch,
   followBusinessHistory,
+  followPasswordWallet,
+  followTradePages,
   GRANT_DELETE,
   GRANT_POST,
   HISTORY,
@@ -66,6 +79,7 @@ import {
   openEntry,
   openInApp,
   receivePayment,
+  recordGap,
   recordLinkCalls,
   recordLinkRequests,
   registerDevWallet,
@@ -170,7 +184,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     const requests = recordLinkRequests(page);
 
     await whileWalletApiDevUnlinked(async () => {
-      await openBuy(page);
+      const ownPages = await openBuy(page);
       // wallet-api read no link (none), the DFX API issued a grant, and wallet-api refused to store it.
       const [saved] = await waitForCalls(calls, 'PUT', DFX_LINK);
       expect(saved.status).toBe(503);
@@ -193,8 +207,8 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
         30_000,
       );
 
-      // No screen of its own and no error: the buy page stays open and usable.
-      await expect(walletPage(page, 'Buy').getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
+      // No screen of its own and no error: the buy page walletTradePages selects stays open and usable.
+      await expectBuyOpen(page, ownPages);
       await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(page.getByText(LINK_HINT)).toHaveCount(0);
       // Once the link step is over: exactly one grant, one refused link and one revocation, none of them twice.
@@ -216,7 +230,10 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
-    await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    // The amount step opens in BTC while the app switch walletBtcAmount is on, otherwise it takes sats only: the same
+    // 15 000 sats either way.
+    if (followAppSwitch('walletBtcAmount')) await amount.getByLabel('Amount (BTC)').fill('0.00015');
+    else await amount.getByLabel('Amount (sats)').fill('15000');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
@@ -270,10 +287,21 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     const calls = recordLinkCalls(page);
     const requests = recordLinkRequests(page);
 
-    // The first DFX login of a buy links the DFX account.
+    // The first DFX login of a buy links the DFX account, on the buy page walletTradePages selects.
+    const ownPages = followTradePages();
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
-    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+    await expectBuyOpen(page, ownPages);
     await expectLinked(calls, walletAccountId);
+    if (!ownPages) {
+      // The switch off: the login linked the account and handed off to the app's earlier /buy, so the wallet's own buy
+      // page, and with it this order, is unreachable. Once the link step is over: one grant, one link, no revocation.
+      await leaveBuyAfterLink(page);
+      expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
+      recordGap(
+        'walletTradePages off: a buy order placed on the earlier /buy page and its entry in the merged history have no automated case (DFXswiss/app#2107)',
+      );
+      return;
+    }
     await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
 
@@ -406,6 +434,9 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
   }) => {
     test.setTimeout(720_000);
     if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
+    // The password account needs the app switch passwordWallet and wallet-api's feature of the same name; with either off
+    // the case proves that no password account can be made (followPasswordWallet) and ends there.
+    if (!(await followPasswordWallet(page))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business password wallet', 'password');
     const { txid, row } = await receivePayment(page, 60_000);
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);

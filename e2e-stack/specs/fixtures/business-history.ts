@@ -22,11 +22,13 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
  * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
  * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh). The switches they depend on: the
- * app switches `walletBusinessHistory` and `walletReload` (src/config/features/test.json, the set of the harness builds), the wallet-api features `dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds` and
- * `sessionReloadSecret` (src/config/environments/<env>.ts of DFXswiss/wallet-api) and the DFX API's switch
- * `walletHistoryGrant` of the history-grant routes (src/config/environments/<env>.ts of DFXswiss/backend).
- * followBusinessHistory, followOpaqueHistoryIds and followWalletReload read the app switches from the set and the wallet-api
- * features from GET /v1/wallet/config, and each case follows what it finds.
+ * app switches `walletBusinessHistory`, `walletReload`, `walletTradePages`, `passwordWallet` and `walletBtcAmount`
+ * (src/config/features/test.json, the set of the harness builds), the wallet-api features `dfxHistory`,
+ * `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet`
+ * (src/config/environments/<env>.ts of DFXswiss/wallet-api) and the DFX API's switch `walletHistoryGrant` of the
+ * history-grant routes (src/config/environments/<env>.ts of DFXswiss/backend). followBusinessHistory,
+ * followOpaqueHistoryIds, followWalletReload, followTradePages, followPasswordWallet and followAppSwitch read the app
+ * switches from the set and the wallet-api features from GET /v1/wallet/config, and each case follows what it finds.
  *
  * `walletHistoryGrant` is the exception: the cases that make the link (expectLinked, and the refusal case, which
  * needs the grant before wallet-api refuses it) need it on and do not follow it. The harness can neither read the
@@ -84,6 +86,37 @@ export async function registerDevWallet(
   return { device, walletAccountId: account!.wallet_account_id };
 }
 
+/** The sentence the login shows when a passkey can hold no wallet (PASSKEY_PRF_UNSUPPORTED of passkey-host.ts). */
+export const PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on this device.';
+
+/**
+ * Follows the password account (a passkey without PRF), and never skips: the app switch `passwordWallet` of the harness
+ * builds and wallet-api's feature `passwordWallet` of ENV (GET /v1/wallet/config), both recorded on the case. Returns
+ * true while both are on: the case then creates a password account (newDevWallet with 'password'). Otherwise the case
+ * proves here that no password account can be made, and returns false so the case ends there: while wallet-api's
+ * feature is off its seed route answers 403 WalletFeatureDisabled; and with either one off a new wallet on a passkey
+ * without PRF ends on the login's error «This passkey cannot hold a wallet on this device.» (connect-passkey.tsx: the
+ * app registers without the password account, or wallet-api refuses it), with no password step and no desk.
+ */
+export async function followPasswordWallet(page: Page): Promise<boolean> {
+  const appOn = followAppSwitch('passwordWallet');
+  const apiOn = await walletApiFeature('passwordWallet');
+  if (appOn && apiOn) return true;
+  if (!apiOn) await expectFeatureRefused('/v1/wallet/seed', 'passwordWallet');
+  await allowHostedNames(page);
+  await installPrfAuthenticator(page, { prf: false });
+  await openWalletAt(page, await ensureLocalBuildPage(ENV));
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill('E2E business password wallet off');
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByText(PRF_UNSUPPORTED, { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  return false;
+}
+
 /** The app switch of the merged business history. */
 export const BUSINESS_HISTORY_SWITCH = 'walletBusinessHistory';
 
@@ -115,6 +148,40 @@ function recordPosition(name: string, on: boolean): void {
   test.info().annotations.push({ type: 'switch', description: `${name}=${on ? 'on' : 'off'}` });
 }
 
+/** Reads the app switch `name` of the harness builds (fixtures/feature-switches.ts), records it on the case, returns it. */
+export function followAppSwitch(name: string): boolean {
+  const on = testSwitch(name);
+  recordPosition(name, on);
+  return on;
+}
+
+/**
+ * Records on the case a part of the function its switch positions leave without an automated case (annotation `gap`),
+ * with the reason and the issue that tracks it.
+ */
+export function recordGap(description: string): void {
+  test.info().annotations.push({ type: 'gap', description });
+}
+
+/** The position of the wallet-api feature `name` that wallet-api of ENV runs with, from GET /v1/wallet/config. */
+async function walletApiFeature(name: string): Promise<boolean> {
+  const config = await walletApiGet('/v1/wallet/config', ENV);
+  expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
+  const value = (config.body as { features?: Record<string, unknown> }).features?.[name];
+  if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} names no feature ${name}`);
+  recordPosition(`wallet-api:${name}`, value);
+  return value;
+}
+
+/** wallet-api answers `route` (GET, without a session) with 403 WalletFeatureDisabled, as for a feature that is off. */
+async function expectFeatureRefused(route: string, feature: string): Promise<void> {
+  const answer = await walletApiGet(route, ENV);
+  expect(
+    { status: answer.status, code: (answer.body as { code?: unknown } | undefined)?.code },
+    `GET ${route} of wallet-api ${ENV} while ${feature} is off`,
+  ).toEqual({ status: 403, code: 'WalletFeatureDisabled' });
+}
+
 /**
  * Follows the switch set the case depends on, and never skips: the app switch walletBusinessHistory of the harness
  * builds (fixtures/feature-switches.ts) and the wallet-api `features` the case needs, as wallet-api of ENV answers them
@@ -138,13 +205,7 @@ export async function followBusinessHistory(page: Page, features: readonly Histo
   }
   if (appOn && off.length === 0) return true;
   for (const feature of off) {
-    for (const route of HISTORY_FEATURE_ROUTES[feature]) {
-      const answer = await walletApiGet(route, ENV);
-      expect(
-        { status: answer.status, code: (answer.body as { code?: unknown } | undefined)?.code },
-        `GET ${route} of wallet-api ${ENV} while ${feature} is off`,
-      ).toEqual({ status: 403, code: 'WalletFeatureDisabled' });
-    }
+    for (const route of HISTORY_FEATURE_ROUTES[feature]) await expectFeatureRefused(route, feature);
   }
   if (!appOn) await expectHistoryOff(page);
   return false;
@@ -468,20 +529,55 @@ export async function waitForCalls(
   return callsOf(calls, method, path);
 }
 
+/** The app switch of the wallet's own trade pages (/wallet/buy, /wallet/sell). */
+export const TRADE_PAGES_SWITCH = 'walletTradePages';
+
 /**
- * The DFX sign-in of a buy, as a visitor starts it: Receive › Bank purchase signs in to the DFX API with the wallet key
- * and opens the wallet's own buy page. Leaves the page open.
+ * Follows the app switch `walletTradePages` of the harness builds, recorded on the case: while on, the DFX login of a
+ * buy opens the wallet's own buy page /wallet/buy; while off, the same login (with the same link step) hands off to the
+ * app's earlier buy page /buy (openDfx of passkey-desk.tsx). Returns the position.
  */
-export async function openBuy(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Receive', exact: true }).click();
-  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
-  await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
-  await expect(walletPage(page, 'Buy').getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
+export function followTradePages(): boolean {
+  return followAppSwitch(TRADE_PAGES_SWITCH);
 }
 
-/** Leaves the buy page through its Back control and the Receive page back to the desk. */
+/** The app's earlier buy page /buy, which the desk hands off to while `walletTradePages` is off. */
+const LEGACY_BUY_URL = /^https?:\/\/[^/]+\/buy(\?|#|$)/;
+
+/**
+ * Waits for the buy page the DFX login of a buy opened, as `ownPages` (followTradePages) selects it: the wallet's own
+ * buy page /wallet/buy with its heading, or the hand-off to /buy without the wallet's buy page.
+ */
+export async function expectBuyOpen(page: Page, ownPages: boolean, timeoutMs = 60_000): Promise<void> {
+  if (ownPages) {
+    await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: timeoutMs });
+    await expect(walletPage(page, 'Buy').getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
+    return;
+  }
+  await expect(page).toHaveURL(LEGACY_BUY_URL, { timeout: timeoutMs });
+  await expect(walletPage(page, 'Buy')).toHaveCount(0);
+}
+
+/**
+ * The DFX sign-in of a buy, as a visitor starts it: Receive › Bank purchase signs in to the DFX API with the wallet key
+ * and opens the buy page `walletTradePages` selects (followTradePages, expectBuyOpen). Leaves the page open and returns
+ * whether it is the wallet's own buy page.
+ */
+export async function openBuy(page: Page): Promise<boolean> {
+  const ownPages = followTradePages();
+  await page.getByRole('button', { name: 'Receive', exact: true }).click();
+  await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+  await expectBuyOpen(page, ownPages);
+  return ownPages;
+}
+
+/**
+ * Leaves the buy page back to the Receive page and from there to the desk: the wallet's own buy page through its Back
+ * control; the hand-off to /buy, which the Receive tile pushed, through the browser's Back.
+ */
 export async function leaveBuy(page: Page): Promise<void> {
-  await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
+  if (testSwitch(TRADE_PAGES_SWITCH)) await walletPage(page, 'Buy').getByRole('button', { name: 'Back' }).click();
+  else await page.goBack();
   await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
   await backToDesk(page, 'Receive');
 }

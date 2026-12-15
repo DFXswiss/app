@@ -221,10 +221,14 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-business-history-cases.spec.ts`, helpers in `specs/fixtures/business-history.ts`) run on the DEV pair.
 Every case follows the switches it depends on (`followBusinessHistory`): the app switch `walletBusinessHistory` and the
 wallet-api features it needs, as wallet-api reports them; it runs the function while they are on and proves it
-unreachable otherwise, and never skips. The switches are set where the services keep them, not in the harness: the app
-switch in `src/config/features/test.json` (the set of the harness builds); the wallet-api features `dfxHistory`,
-`businessReceipts`, `chainReceipts` and `opaqueHistoryIds` in DFXswiss/wallet-api `src/config/environments/<env>.ts`,
-read by the cases from `GET /v1/wallet/config`; and the DFX API's switch `walletHistoryGrant` of the history-grant
+unreachable otherwise, and never skips. The cases that pass through other switches follow those too: the buy page of the
+DFX login (`walletTradePages`, `followTradePages`), the reload (`walletReload` and wallet-api's `sessionReloadSecret`,
+`reloadOpenWallet`), the password account (`passwordWallet` of the app and of wallet-api, `followPasswordWallet`) and
+the unit of the send amount (`walletBtcAmount`). The switches are set where the services keep them, not in the
+harness: the app switches in `src/config/features/test.json` (the set of the harness builds); the wallet-api features
+`dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet` in
+DFXswiss/wallet-api `src/config/environments/<env>.ts`, read by the cases from `GET /v1/wallet/config`; and the DFX
+API's switch `walletHistoryGrant` of the history-grant
 routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
 `src/config/environments/<env>.ts`, of the environment the `api` service runs. The cases that make the link need
 `walletHistoryGrant` on and do not follow it: the harness can neither read its position nor run an API process with it

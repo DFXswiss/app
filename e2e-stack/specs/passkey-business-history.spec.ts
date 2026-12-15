@@ -19,7 +19,9 @@
  * runs the function; otherwise it proves the function unreachable and ends there. The harness builds only test.json, so
  * a run proves only the branch of walletBusinessHistory that this set selects, never the other, and while a wallet-api
  * feature is off the cases prove only its 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows wallet-api's
- * opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link
+ * opaqueHistoryIds (openEntry). The DFX login of a buy follows the app switch walletTradePages (openBuy): the wallet's own
+ * buy page while it is on, the hand-off to the app's earlier /buy while it is off, with the same link step either way.
+ * The DFX API's switch walletHistoryGrant is not followed: the link
  * case needs it on to get the grant, because the harness can neither read nor vary its position
  * (fixtures/business-history.ts, DFXswiss/app#2107).
  *
