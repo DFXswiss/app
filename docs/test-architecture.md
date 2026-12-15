@@ -1449,17 +1449,16 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   payment sent at a custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
   `PaymentConfirmed`, nothing queued), a reload while it is shown, two devices of one password account (the later
   cancellation wins, the earlier one answers 410 `PrepareExpired`, and once its page has read wallet-api again it shows
-  «Cancelling…» with no Cancel payment) and a cancellation shown longer than wallet-api's 10 minutes. It asserts nothing
+  «Cancelling…» with no Cancel payment), a payment too small to cancel (422 `CancelNotAffordable`: a confirmed coin of
+  450 sats and an unconfirmed incoming one; a first review of a large amount, which only the unconfirmed coin pays, where
+  Custom 1 sat/vB is chosen; Back keeps that choice, and the payment of 300 sats is paid by the confirmed coin alone,
+  confirmed coins being selected first, with a fee of 150 as its remainder under the dust limit goes to the fee; its
+  replacement costs at least the fee plus 0.1 sat/vB of its size, so the refund is under the dust limit at any market
+  rate, and the page refuses with nothing replaced) and a cancellation shown longer than wallet-api's 10 minutes. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
   page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
   itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
-  `src/__tests__/passkey-cancel-payment.test.tsx`), 422 `CancelNotAffordable` (wallet-api's replacement always pays
-  more than the payment and refuses a refund under the dust limit, so it needs a coin of at most the dust limit plus the
-  replacement's fee paid below the market rate; the send review's first prepare always runs at the preselected rate,
-  Fast or Normal without `walletUltraFee`, which such a coin cannot pay, and a refused first prepare clears the review
-  and shows no fee choice, so a custom rate never applies to it, `src/components/home/wallet/passkey-transfer.tsx`;
-  paying at Normal needs a coin inside a window that depends on wallet-api's fee estimates of the moment;
-  DFXswiss/app#2107), 409 `PaymentHasDescendants` (the transaction page offers
+  `src/__tests__/passkey-cancel-payment.test.tsx`), 409 `PaymentHasDescendants` (the transaction page offers
   Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
   `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
   whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these

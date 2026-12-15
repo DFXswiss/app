@@ -152,7 +152,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     expect(await preparedPayments(accountId)).toHaveLength(0);
 
     // 294 sats are the dust limit itself: the field takes them. (Whether wallet-api prepares them depends on its fee at
-    // Fast, which it refuses above the amount, FeeExceedsAmount; the case asserts no outcome of that.)
+    // the preselected rate, which it refuses above the amount, FeeExceedsAmount; the case asserts no outcome of that.)
     const error = page.getByTestId('passkey-send-review-error');
     await field.fill('0.00000294');
     await expect(step.getByTestId('passkey-send-dust')).toHaveCount(0);

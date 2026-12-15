@@ -21,16 +21,15 @@
  * (`bitcoin_prepared_payment`), its outbox (`btc_outgoing_transaction`) and the chain. The row «Network fee paid so far»
  * of the review is asserted nowhere here (its future is open in another pull request).
  *
- * Not covered here (docs/test-architecture.md): a payment too small to cancel (422 CancelNotAffordable;
- * DFXswiss/app#2107). wallet-api's replacement fee is the most of its size at the market rate, the payment's fee plus its size at
- * 0.1 sat/vB, and one sat above the payment's fee scaled to the replacement's size, and it refuses a refund under the
- * dust limit; so the payment needs a coin of at most the dust limit plus the replacement's fee, paid at a rate below the
- * market rate. The send review cannot prepare such a payment at a rate the case fixes: its first prepare always runs at
- * the preselected rate (Fast, or Normal without walletUltraFee; the fee choice's initial state in passkey-transfer.tsx),
- * which leaves less than the dust limit of that coin and is refused, and a refused first prepare clears the review and
- * shows no fee choice (it shows only while a review exists or a custom rate is already chosen), so Custom never applies
- * to it. Paying at Normal instead needs a coin inside the window between Normal and the market rate times the size,
- * which depends on wallet-api's fee estimates of the moment. A payment that
+ * A payment too small to cancel (422 CancelNotAffordable): a confirmed coin of 450 sats and an unconfirmed incoming
+ * coin; a first review of a large amount (only the unconfirmed coin pays it) where the visitor chooses Custom 1 sat/vB;
+ * Back keeps that fee choice, and the payment of 300 sats is then paid by the confirmed coin alone with a fee of 150
+ * (wallet-api selects confirmed coins first, and a remainder under the dust limit goes to the fee). Its replacement
+ * costs at least 161 sats (the payment's fee plus its size at 0.1 sat/vB), so the refund is under the dust limit at any
+ * market rate; the case asserts the page's refusal and that nothing is replaced. It follows walletCustomFee with
+ * customFeeRate and walletBitcoinCancel with bitcoinCancel.
+ *
+ * Not covered here (docs/test-architecture.md): a payment that
  * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
  * the payment cancellable, which such a payment is not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
  * broadcaster back, DFXswiss/app#2107), a Cancel payment on a page that still offers it while another device's cancellation is being sent
@@ -47,10 +46,15 @@ import {
   broadcastPayments,
   cancelOn,
   confirmAndSend,
+  createWallet,
+  customBounds,
   doneToDesk,
   customFeeOn,
   ENV,
+  fiatOf,
+  fillAmount,
   followAppSwitch,
+  fund,
   fundedWallet,
   listValue,
   openCancelPayment,
@@ -65,9 +69,16 @@ import {
   WALLET_PASSWORD,
   walletApiFeatureOn,
 } from './fixtures/passkey-send-flow';
-import { expectDesk, installPrfAuthenticator, openSendAmount, type StoredPasskey } from './fixtures/passkey-wallet';
-import { bitcoinRpc, mempoolTxids, mineBlocks, receivedSats, receiverAddress } from './fixtures/regtest';
-import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
+import {
+  backToDesk,
+  expectDesk,
+  installPrfAuthenticator,
+  openReceiveAddress,
+  openSendAmount,
+  type StoredPasskey,
+} from './fixtures/passkey-wallet';
+import { bitcoinRpc, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
+import { setWalletApiReachable, waitFor, waitForAccountSynced } from './fixtures/wallet-api';
 
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
@@ -422,6 +433,103 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     } finally {
       await second.close();
     }
+  });
+
+  test('a payment too small to cancel: Cancel payment says so and nothing is replaced (422 CancelNotAffordable)', async ({
+    page,
+  }) => {
+    test.setTimeout(600_000);
+    // wallet-api's replacement fee (bitcoin-cancel.ts, replacementFee) is the most of its size at the market rate, the
+    // payment's fee plus its size at 0.1 sat/vB, and one sat above the payment's fee scaled to the replacement's size;
+    // it refuses a refund under the dust limit (294 sats). A payment of 300 sats paid from one coin of 450 sats with no
+    // change (the remainder under 294 sats goes to the fee) has a fee of 150, so any replacement costs at least 161
+    // and refunds at most 289: no cancellation is affordable, at any market rate.
+    const coin = 450;
+    const amount = 300;
+    const { accountId } = await createWallet(page, 'E2E cancel too small');
+    const [whole, cents] = fiatOf(coin).split('.');
+    await fund(page, accountId, [coin], new RegExp(`^Total balance ${whole} \\.${cents} CHF`));
+    // A second, unconfirmed incoming coin. wallet-api selects confirmed coins first and adds unconfirmed ones only when
+    // the confirmed ones do not pay (coin-selection.ts, compareUtxos; the app asks with includeUnconfirmed), so it
+    // carries the first review but not the payment at 1 sat/vB.
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    await payTo(address, 100_000);
+    await waitForAccountSynced(accountId, 90_000, ENV);
+
+    // A first review of 50 000 sats at the preselected rate: only the unconfirmed coin pays it. The visitor waits
+    // and tries again while wallet-api has not read that coin yet (its words: the balance is not enough).
+    const destination = await receiverAddress();
+    const step = await openSendAmount(page, destination);
+    await fillAmount(step, 50_000);
+    const review = page.getByTestId('passkey-send-review');
+    const confirm = review.getByRole('button', { name: 'Confirm and send' });
+    const notice = page.getByTestId('passkey-send-review-error');
+    await step.getByRole('button', { name: 'Continue', exact: true }).click();
+    for (let attempt = 0; ; attempt += 1) {
+      await expect(confirm.or(notice)).toBeVisible({ timeout: 30_000 });
+      if (await confirm.isVisible()) break;
+      await expect(notice).toContainText(/still being synchronised|Your balance is not enough/);
+      expect(attempt, 'wallet-api reads the unconfirmed coin').toBeLessThan(12);
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      await review.getByRole('button', { name: 'Back' }).click();
+      await step.getByRole('button', { name: 'Continue', exact: true }).click();
+    }
+    // The switch walletCustomFee and wallet-api's customFeeRate: without either the rate of the payment cannot be set
+    // below the preselected one, which this coin cannot pay (customFeeOn proves the off position); the case ends there.
+    if (!(await customFeeOn(review, accountId))) return;
+
+    // Custom 1 sat/vB on this review; Back keeps the fee choice (it is state of the Send page, passkey-transfer.tsx).
+    const rate = 1;
+    await review.getByRole('button', { name: 'Custom', exact: true }).click();
+    const bounds = await customBounds(review);
+    expect(rate, `1 sat/vB lies within ${bounds.text}`).toBeGreaterThanOrEqual(bounds.min);
+    await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+    await review.getByRole('button', { name: 'Apply' }).click();
+    await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
+    await review.getByRole('button', { name: 'Back' }).click();
+
+    // The payment of 300 sats at 1 sat/vB: the confirmed coin alone pays it, its remainder of 9 sats goes to the fee.
+    const shown = await fillAmount(step, amount);
+    await step.getByRole('button', { name: 'Continue', exact: true }).click();
+    const payment = await preparedReview(page, accountId);
+    await expect(payment.getByText(shown, { exact: true })).toBeVisible();
+    await expect(payment.getByRole('button', { name: /^Custom/ })).toContainText(`${rate} sat/vB`);
+    await waitFor(
+      `the payment of ${amount} sats to be prepared at ${rate} sat/vB`,
+      () => preparedPayments(accountId),
+      (rows) =>
+        rows.at(-1)?.amount === String(amount) &&
+        Number(rows.at(-1)?.fee_rate) === rate &&
+        rows.at(-1)?.fee === String(coin - amount) &&
+        rows.at(-1)?.live === true,
+    );
+    // A fee above a tenth of the amount asks for its confirmation first (switch walletUltraFee).
+    const warning = payment.getByTestId('passkey-send-high-fee');
+    if (followAppSwitch('walletUltraFee')) {
+      await warning.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
+    } else {
+      await expect(warning).toHaveCount(0);
+    }
+    const done = await confirmAndSend(page, payment);
+    const [sent] = await broadcastPayments(accountId);
+    expect(sent).toMatchObject({ amount: String(amount), fee: String(coin - amount), destination });
+    const tx = await bitcoinRpc<{ vin: unknown[]; vout: unknown[] }>('getrawtransaction', [sent.txid, true]);
+    expect(tx.vin, 'the confirmed coin alone').toHaveLength(1);
+    expect(tx.vout, 'no change').toHaveLength(1);
+    await doneToDesk(page, done);
+    if (!(await cancelOn(page, outgoingRequests))) return;
+
+    // Cancel payment: wallet-api refuses to prepare the replacement, and the page says why in its words.
+    const cancel = await openCancelPayment(page);
+    await expect(cancel.getByRole('alert')).toHaveText(
+      'This payment is too small to cancel: the network fee would take all of it.',
+      { timeout: 60_000 },
+    );
+    // Nothing is replaced: no cancellation prepared, the outbox holds the payment alone, and it stays in the mempool.
+    expect(await cancellationsOf(accountId, sent.txid)).toEqual([]);
+    expect((await outbox(accountId)).map((row) => row.txid)).toEqual([sent.txid]);
+    expect(await mempoolTxids()).toContain(sent.txid);
   });
 
   test('a cancellation shown longer than wallet-api keeps it has expired: nothing is sent, a new one goes out', async ({
