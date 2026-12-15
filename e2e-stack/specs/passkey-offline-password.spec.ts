@@ -18,9 +18,9 @@
  *   from memory; a reload while wallet-api cannot be reached shows no copy; once it answers a reload asks for the
  *   password, and the password opens the wallet.
  *
- * Both cases follow the switches `passwordWallet` and `walletOfflineView` (the kept case also `walletReload`) of the
- * switch set the harness builds with (fixtures/switch-positions.ts): while one is off they prove that no password
- * wallet opens, that no offline view shows, or that nothing is kept for a reload.
+ * Both cases follow the switches `passwordWallet`, `walletOfflineView` and `walletReload` of the switch set the harness
+ * builds with (fixtures/switch-positions.ts): while one is off they prove that no password wallet opens, that no
+ * offline view shows, or that nothing is kept for a reload and a reload asks for the passkey without a password step.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -157,9 +157,18 @@ test.describe('Offline view of a password wallet', () => {
     await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
 
-    // wallet-api answers again: the reload asks for the password, which opens the wallet.
+    // wallet-api answers again. Only a build that restores the session of a reload (switch walletReload) gets back to
+    // this wallet without the passkey; it asks for the password, which opens the wallet.
     await setWalletApiReachable(true, ENV);
     await page.reload();
+    if (!followAppSwitch('walletReload')) {
+      // Switch walletReload off: nothing of the session is restored, the reload asks for the passkey and shows no
+      // password step.
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      return;
+    }
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 60_000 });
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     // The unlock step offers "Keep the wallet unlocked on this device" again, ticked; this visitor still does not keep it.
