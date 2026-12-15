@@ -124,6 +124,7 @@ describe('useKycHelper formatting', () => {
     const result = helper();
     expect(result.accountTypeToString(AccountType.ORGANIZATION)).toBe('Organization / company');
     expect(result.nameToString(KycStepName.IDENT)).toBe('Identification');
+    expect(result.nameToString(KycStepName.TAX_RESIDENCE)).toBe('Tax residence');
     expect(result.typeToString(KycStepType.SUMSUB_VIDEO)).toBe('video');
   });
 

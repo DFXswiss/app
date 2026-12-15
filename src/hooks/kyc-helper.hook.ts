@@ -82,6 +82,7 @@ export function useKycHelper(): KycHelperInterface {
     [KycStepName.PHONE_CHANGE]: 'Phone number change',
     [KycStepName.ADDRESS_CHANGE]: 'Address change',
     [KycStepName.NAME_CHANGE]: 'Name change',
+    [KycStepName.TAX_RESIDENCE]: 'Tax residence',
   };
 
   const typeMap: Record<KycStepType, string> = {
