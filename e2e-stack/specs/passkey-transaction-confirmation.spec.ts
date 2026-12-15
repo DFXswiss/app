@@ -573,41 +573,44 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   }
 
   for (const kind of KINDS) {
-  test(`${kind}: with wallet-api’s switch off (STG), the app confirms on the device alone and sends no confirmation`, async ({
-    page,
-  }) => {
-    test.setTimeout(420_000);
-    const stg = await walletApiGetStg();
-    test.skip(
-      stg.features?.transactionPasskeyConfirmation !== false,
-      'wallet-api in STG has transactionPasskeyConfirmation on: the pair app on / wallet-api off has no wallet-api here',
-    );
-    test.skip(kind === 'password' && stg.features?.passwordWallet !== true, 'wallet-api in STG has passwordWallet off');
-    const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'stg');
-    const begins: number[] = [];
-    page.on('response', (response) => {
-      if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(response.url()).pathname)) begins.push(response.status());
+    test(`${kind}: with wallet-api’s switch off (STG), the app confirms on the device alone and sends no confirmation`, async ({
+      page,
+    }) => {
+      test.setTimeout(420_000);
+      const stg = await walletApiGetStg();
+      test.skip(
+        stg.features?.transactionPasskeyConfirmation !== false,
+        'wallet-api in STG has transactionPasskeyConfirmation on: the pair app on / wallet-api off has no wallet-api here',
+      );
+      test.skip(
+        kind === 'password' && stg.features?.passwordWallet !== true,
+        'wallet-api in STG has passwordWallet off',
+      );
+      const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'stg');
+      const begins: number[] = [];
+      page.on('response', (response) => {
+        if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(response.url()).pathname)) begins.push(response.status());
+      });
+      const destination = await receiverAddress();
+
+      // A cancelled device ceremony stops the payment as well.
+      await reviewPayment(wallet, destination);
+      await wallet.device.setUserVerified(false);
+      await confirmButton(page).click();
+      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
+      await wallet.device.setUserVerified(true);
+      expect(begins).toEqual([403]);
+
+      // Confirmed on the device: the payment goes out, its submit carries no confirmation.
+      await page.getByRole('button', { name: 'Back' }).first().click();
+      await reviewPayment(wallet, destination);
+      const submitted = await changeNextSubmit(page, (body) => body);
+      await confirmButton(page).click();
+      await expectSent(page);
+      expect(begins).toEqual([403, 403]);
+      expect(submitted.sent()).not.toHaveProperty('confirmation');
+      await expectNoPasswordPrompt(page);
     });
-    const destination = await receiverAddress();
-
-    // A cancelled device ceremony stops the payment as well.
-    await reviewPayment(wallet, destination);
-    await wallet.device.setUserVerified(false);
-    await confirmButton(page).click();
-    await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
-    await wallet.device.setUserVerified(true);
-    expect(begins).toEqual([403]);
-
-    // Confirmed on the device: the payment goes out, its submit carries no confirmation.
-    await page.getByRole('button', { name: 'Back' }).first().click();
-    await reviewPayment(wallet, destination);
-    const submitted = await changeNextSubmit(page, (body) => body);
-    await confirmButton(page).click();
-    await expectSent(page);
-    expect(begins).toEqual([403, 403]);
-    expect(submitted.sent()).not.toHaveProperty('confirmation');
-    await expectNoPasswordPrompt(page);
-  });
   }
 });
 

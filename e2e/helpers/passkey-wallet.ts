@@ -570,7 +570,11 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         );
       }
       if (options.submit === 'confirmation-invalid') {
-        const body = { statusCode: 400, code: 'TransactionConfirmationInvalid', message: 'TransactionConfirmationInvalid' };
+        const body = {
+          statusCode: 400,
+          code: 'TransactionConfirmationInvalid',
+          message: 'TransactionConfirmationInvalid',
+        };
         const userMessage = 'The passkey confirmation of this payment is not valid. Nothing was sent.';
         return fulfillJson(route, { ...body, userMessage, retryable: false }, 400);
       }
