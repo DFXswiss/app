@@ -1,5 +1,5 @@
 import { CHF, ETH, USDC, quoteFixture, type TradeMode } from './helpers/handbook-api-fixtures';
-import { expect, Page, Route, test } from './visual/fixtures';
+import { expect, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual variants of the KYC step TaxResidence (tax self-certification, crypto AEOI / CARF), switch kycTaxResidence
@@ -37,6 +37,9 @@ const COUNTRY_DE = {
   tinFormat: '\\d{11}',
   tinFormatDescription: '11 digits (Steuer-IdNr.)',
 };
+
+// a third country, so that a second row still has a choice: a search dropdown with a single item is disabled
+const COUNTRY_AT = { ...COUNTRY, id: 3, symbol: 'AT', name: 'Austria', foreignName: 'Österreich' };
 
 const KYC_INFO = {
   kycLevel: 20,
@@ -77,7 +80,7 @@ async function installSyntheticApi(page: Page, options: Options = {}): Promise<v
       return;
     }
     if (method === 'GET' && path === '/v1/country') {
-      await fulfillJson(route, [COUNTRY_DE, COUNTRY_CH]);
+      await fulfillJson(route, [COUNTRY_DE, COUNTRY_CH, COUNTRY_AT]);
       return;
     }
     if (method === 'GET' && path === '/v1/setting/infoBanner') {
@@ -141,8 +144,22 @@ async function openStep(page: Page, options: Options = {}): Promise<void> {
   await page.goto(`/kyc?code=${KYC_CODE}&step=TaxResidence&lang=en`);
 }
 
+// The labels of the form controls of @dfx.swiss/react-components carry no `for`, so getByLabel finds nothing: a control
+// is the first input or button after its label.
+function fieldLabel(page: Page, label: string): Locator {
+  return page.locator('label', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
+}
+
+function inputAfter(page: Page, label: string, index = 0): Locator {
+  return fieldLabel(page, label).nth(index).locator('xpath=following::input[1]');
+}
+
+function buttonAfter(page: Page, label: string, index = 0): Locator {
+  return fieldLabel(page, label).nth(index).locator('xpath=following::button[1]');
+}
+
 async function chooseCountry(page: Page, index: number, name: string): Promise<void> {
-  await page.getByLabel('Country of tax residence').nth(index).click();
+  await inputAfter(page, 'Country of tax residence', index).click();
   await page.getByRole('button', { name, exact: true }).click();
 }
 
@@ -163,8 +180,8 @@ test.describe('KYC step TaxResidence', () => {
     await chooseCountry(page, 0, 'Switzerland');
     await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
     await chooseCountry(page, 1, 'Germany');
-    await page.getByLabel('Tax identification number (TIN)').fill('12345');
-    await page.getByLabel('Tax identification number (TIN)').blur();
+    await inputAfter(page, 'Tax identification number (TIN)').fill('12345');
+    await inputAfter(page, 'Tax identification number (TIN)').blur();
 
     await expect(
       page.getByText('The TIN does not match the format of Germany: 11 digits (Steuer-IdNr.)'),
@@ -178,7 +195,7 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
-    await page.getByLabel('Classification of the organisation').click();
+    await buttonAfter(page, 'Classification of the organisation').click();
     await page.getByRole('button', { name: /^Passive entity/ }).click();
 
     await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
@@ -216,9 +233,9 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
-    await page.getByLabel('Classification of the organisation').click();
+    await buttonAfter(page, 'Classification of the organisation').click();
     await page.getByRole('button', { name: /^Active entity/ }).click();
-    await page.getByLabel('Criterion the organisation meets').click();
+    await buttonAfter(page, 'Criterion the organisation meets').click();
 
     await expect(page.getByRole('button', { name: /^Start-up in its first 24 months/ })).toBeVisible();
     await expect(page).toHaveScreenshot('kyc-tax-residence-06-active-entity-criteria.png', { fullPage: true });
@@ -229,9 +246,9 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
 
     await chooseCountry(page, 0, 'Switzerland');
-    await page.getByLabel('Classification of the organisation').click();
+    await buttonAfter(page, 'Classification of the organisation').click();
     await page.getByRole('button', { name: /^Excluded person/ }).click();
-    await page.getByLabel('Criterion the organisation meets').click();
+    await buttonAfter(page, 'Criterion the organisation meets').click();
     await page.getByRole('button', { name: 'Central bank', exact: true }).click();
     await page.getByText(/^I confirm that the information in this self-certification/).click();
 
@@ -241,7 +258,7 @@ test.describe('KYC step TaxResidence', () => {
 
   for (const [index, mode, path, ready] of [
     [8, 'buy', '/buy?asset-in=CHF&asset-out=ETH&amount-in=200&blockchain=Ethereum', 'You spend'],
-    [9, 'sell', '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&blockchain=Ethereum', 'You sell'],
+    [9, 'sell', '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&blockchain=Ethereum', 'You get about'],
     [10, 'swap', '/swap?asset-in=ETH&asset-out=USDC&amount-in=0.1&blockchain=Ethereum', 'You get about'],
   ] as const) {
     test(`quote hint on ${mode}`, async ({ page }) => {

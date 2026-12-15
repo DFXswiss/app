@@ -11,7 +11,7 @@
  * the API's migration seeds (Switzerland takes no TIN, Austria one in the format 99-999/9999).
  */
 
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import {
   cleanupCreatedData,
   createKycStep,
@@ -38,8 +38,22 @@ interface StepRow {
 const CUT_OFF_SETTING = 'taxResidenceCutOffDate';
 const AUSTRIAN_TIN = '12-345/6789';
 
+// The labels of the form controls of @dfx.swiss/react-components carry no `for`, so getByLabel finds nothing: a control
+// is the first input or button after its label.
+function fieldLabel(page: Page, label: string): Locator {
+  return page.locator('label', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) });
+}
+
+function inputAfter(page: Page, label: string, index = 0): Locator {
+  return fieldLabel(page, label).nth(index).locator('xpath=following::input[1]');
+}
+
+function buttonAfter(page: Page, label: string, index = 0): Locator {
+  return fieldLabel(page, label).nth(index).locator('xpath=following::button[1]');
+}
+
 async function chooseCountry(page: Page, index: number, name: string): Promise<void> {
-  await page.getByLabel('Country of tax residence').nth(index).click();
+  await inputAfter(page, 'Country of tax residence', index).click();
   await page.getByRole('button', { name, exact: true }).click();
 }
 
@@ -116,12 +130,12 @@ test.describe('KYC step TaxResidence', () => {
 
     // Switzerland takes no TIN
     await chooseCountry(page, 0, 'Switzerland');
-    await expect(page.getByLabel('Tax identification number (TIN)')).toHaveCount(0);
+    await expect(fieldLabel(page, 'Tax identification number (TIN)')).toHaveCount(0);
 
     // Austria takes one in its format; the form refuses another format before it sends anything
     await page.getByRole('button', { name: 'Add another country of tax residence' }).click();
     await chooseCountry(page, 1, 'Austria');
-    const tin = page.getByLabel('Tax identification number (TIN)');
+    const tin = inputAfter(page, 'Tax identification number (TIN)');
     await tin.fill('12345');
     await tin.blur();
     await expect(page.getByText(/The TIN does not match the format of Austria/)).toBeVisible();
@@ -129,7 +143,7 @@ test.describe('KYC step TaxResidence', () => {
     await tin.blur();
 
     // the account has no stored date of birth, so the form asks for it
-    await page.getByLabel('Birthday').fill('1980-01-31');
+    await inputAfter(page, 'Birthday').fill('1980-01-31');
 
     await confirmAndSubmit(page);
 
@@ -156,7 +170,7 @@ test.describe('KYC step TaxResidence', () => {
 
     await openStep(page, user.jwt);
     await chooseCountry(page, 0, 'Switzerland');
-    await expect(page.getByLabel('Birthday')).toHaveCount(0);
+    await expect(fieldLabel(page, 'Birthday')).toHaveCount(0);
 
     await confirmAndSubmit(page);
 
@@ -172,11 +186,11 @@ test.describe('KYC step TaxResidence', () => {
     await openStep(page, customer.jwt);
     await chooseCountry(page, 0, 'Switzerland');
     // an organization is never asked for a date of birth
-    await expect(page.getByLabel('Birthday')).toHaveCount(0);
+    await expect(fieldLabel(page, 'Birthday')).toHaveCount(0);
 
-    await page.getByLabel('Classification of the organisation').click();
+    await buttonAfter(page, 'Classification of the organisation').click();
     await page.getByRole('button', { name: /^Active entity/ }).click();
-    await page.getByLabel('Criterion the organisation meets').click();
+    await buttonAfter(page, 'Criterion the organisation meets').click();
     await page.getByRole('button', { name: /^Start-up in its first 24 months/ }).click();
     await expect(page.getByText('Controlling person 1', { exact: true })).toHaveCount(0);
 
@@ -199,28 +213,28 @@ test.describe('KYC step TaxResidence', () => {
     await openStep(page, customer.jwt);
     await chooseCountry(page, 0, 'Switzerland');
 
-    await page.getByLabel('Classification of the organisation').click();
+    await buttonAfter(page, 'Classification of the organisation').click();
     await page.getByRole('button', { name: /^Passive entity/ }).click();
     await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
     // a passive entity names no criterion
-    await expect(page.getByLabel('Criterion the organisation meets')).toHaveCount(0);
+    await expect(fieldLabel(page, 'Criterion the organisation meets')).toHaveCount(0);
 
-    await page.getByLabel('First name').fill('Erika');
-    await page.getByLabel('Last name').fill('Muster');
-    await page.getByLabel('Street').fill('Hauptstrasse');
-    await page.getByLabel('House nr.').fill('5');
-    await page.getByLabel('ZIP code').fill('1010');
-    await page.getByLabel('City').fill('Wien');
-    await page.getByLabel('Country', { exact: true }).click();
+    await inputAfter(page, 'First name').fill('Erika');
+    await inputAfter(page, 'Last name').fill('Muster');
+    await inputAfter(page, 'Street').fill('Hauptstrasse');
+    await inputAfter(page, 'House nr.').fill('5');
+    await inputAfter(page, 'ZIP code').fill('1010');
+    await inputAfter(page, 'City').fill('Wien');
+    await inputAfter(page, 'Country').click();
     await page.getByRole('button', { name: 'Austria', exact: true }).click();
-    await page.getByLabel('Birthday').fill('1975-06-15');
-    await page.getByLabel('Role').click();
+    await inputAfter(page, 'Birthday').fill('1975-06-15');
+    await buttonAfter(page, 'Role').click();
     await page.getByRole('button', { name: 'Controls the legal person by ownership' }).click();
     await page.getByText('Controlling person 1', { exact: true }).click(); // closes the role list
 
     // the person's own tax residence: Austria with its TIN
     await chooseCountry(page, 1, 'Austria');
-    const tin = page.getByLabel('Tax identification number (TIN)');
+    const tin = inputAfter(page, 'Tax identification number (TIN)');
     await tin.fill(AUSTRIAN_TIN);
     await tin.blur();
 
