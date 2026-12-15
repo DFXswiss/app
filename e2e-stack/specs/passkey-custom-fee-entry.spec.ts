@@ -127,8 +127,12 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     // wallet-api's rule (customBounds).
     const { min, max } = await customBounds(review);
     expect(min, 'the lowest custom rate lies at or below 1.5').toBeLessThanOrEqual(1.5);
-    // The digits of most of the texts below lie inside the bounds, so wallet-api would prepare them.
-    expect(max, 'the digits of 1 5 and １５ lie inside the bounds').toBeGreaterThanOrEqual(15);
+    // The texts below are made of the digits of a two-digit rate inside the bounds (15, or the highest rate when it is
+    // lower; the bounds reach at least 10), so read as their digits they would name a rate wallet-api prepares.
+    expect(max, 'the bounds hold a two-digit rate').toBeGreaterThanOrEqual(10);
+    const inside = String(Math.floor(Math.min(max, 15)));
+    const [first, second] = inside;
+    const fullWidth = [...inside].map((digit) => String.fromCharCode(0xff10 + Number(digit))).join('');
 
     // Nothing, or only spaces: nothing to apply.
     for (const text of ['', '   ']) {
@@ -137,17 +141,17 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     }
 
     // No rate: each stays as typed, is refused on the device, and no prepare reaches wallet-api. 1.5 and 2.5 are rates
-    // in steps of 0.1; 1.55 is finer than a step, and 2,5 is none in English, whose separator is the point.
+    // in steps of 0.1; 1.55 is finer than a step, and a comma is none in English, whose separator is the point.
     for (const [text, digits] of [
       ['1.55', '155'],
-      ['2,5', '25'],
-      ['1e1', '11'],
+      [`${first},${second}`, inside],
+      [`${first}e${second}`, inside],
       ['-5', '5'],
       ['+5', '5'],
-      ['1a2', '12'],
-      ['rate 12 sat/vB', '12'],
-      ['１５', '15'],
-      ['1 5', '15'],
+      [`${first}a${second}`, inside],
+      [`rate ${inside} sat/vB`, inside],
+      [fullWidth, inside],
+      [`${first} ${second}`, inside],
       ['0', '0'],
     ] as const) {
       const before = prepares;

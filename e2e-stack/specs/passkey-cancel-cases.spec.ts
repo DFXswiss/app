@@ -330,11 +330,15 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       (rows) => rows.length === 1,
     );
 
-    // The page reloads. Switch walletReload off: the reload does not keep the wallet open; the review is gone and
-    // nothing was sent, and the case ends there. On: the wallet stays open on the payment's page.
+    // The page reloads. A wallet stays open across a reload only with the app's switch walletReload and wallet-api's
+    // feature sessionReloadSecret (src/components/home/wallet/passkey-reload.ts). Either off: the reload opens no
+    // wallet, the login form shows and the review is gone; nothing was sent, and the case ends there. Both on: the
+    // wallet stays open on the payment's page.
+    const reloadOn = followAppSwitch('walletReload') && (await walletApiFeatureOn('sessionReloadSecret'));
     await page.reload();
-    if (!followAppSwitch('walletReload')) {
-      await expect(review).toHaveCount(0, { timeout: 60_000 });
+    if (!reloadOn) {
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(review).toHaveCount(0);
       expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
       return;
     }

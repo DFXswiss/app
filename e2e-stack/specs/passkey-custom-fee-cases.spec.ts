@@ -212,12 +212,27 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await expectPrepared(preselected.rate);
 
     // Switch walletOfflineView: the connection drops before Apply; the wallet shows its offline view, read-only, and
-    // the review is gone; nothing is prepared at the typed rate. (Without the switch there is no offline view, and the
-    // case goes on with the presets.)
-    if (followAppSwitch('walletOfflineView')) {
+    // the review is gone; nothing is prepared at the typed rate. Without the switch no offline view appears: the review
+    // stays as it is while the connection is down, and the case goes on with the presets.
+    const offline = page.getByText('You are offline. Sending, receiving and changes need a connection.');
+    if (!followAppSwitch('walletOfflineView')) {
       await custom.click();
       await field.fill(String(customRate));
-      const offline = page.getByText('You are offline. Sending, receiving and changes need a connection.');
+      await context.setOffline(true);
+      try {
+        // A negative check: the desk follows the browser's online state at once (useOnline); five seconds without the
+        // offline view is well beyond that.
+        await page.waitForTimeout(5_000);
+        await expect(offline).toHaveCount(0);
+        await expect(review).toBeVisible();
+        await expect(field).toHaveValue(String(customRate));
+      } finally {
+        await context.setOffline(false);
+      }
+      expect((await preparedPayments(accountId)).map((row) => Number(row.fee_rate))).not.toContain(customRate);
+    } else {
+      await custom.click();
+      await field.fill(String(customRate));
       await context.setOffline(true);
       try {
         await expect(offline).toBeVisible({ timeout: 30_000 });

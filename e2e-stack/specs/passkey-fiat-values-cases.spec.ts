@@ -298,28 +298,36 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
 
     // While the source fails, the sync service stores no new price, and the stored one ages past wallet-api's 60
-    // seconds: the value route still values the amount, marked `stale`.
-    await whilePriceSource('error', async () => {
+    // seconds: the value route still values the amount, marked `stale`. whilePriceSource restores the source in any
+    // case; the finally below waits until wallet-api's price is fresh again even when an assertion failed (the mark is
+    // expected to fail until DFXswiss/app#2106), so the next case does not start with a stale price.
+    try {
+      await whilePriceSource('error', async () => {
+        await expect
+          .poll(async () => ((await valueRoute(16_000)).body as { stale?: unknown } | undefined)?.stale, {
+            message: 'wallet-api marks its value stale once the stored price is older than 60 seconds',
+            timeout: 180_000,
+            intervals: [5_000],
+          })
+          .toBe(true);
+        const answered = valueAnswer(page, '16000');
+        await fillAmount(step, 16_000);
+        expect((await answered).status()).toBe(200);
+        await expect(amountFiat).toContainText(`CHF ${chfOf(16_000)}`, { timeout: 30_000 });
+        // The intended mark of a stale value, as the portfolio chart writes it. The send flow does not show it yet
+        // (DFXswiss/app#2106): this assertion fails until it does.
+        await expect(amountFiat, 'a stale value is marked (DFXswiss/app#2106)').toContainText(
+          'Prices are not current.',
+        );
+      });
+    } finally {
       await expect
-        .poll(async () => ((await valueRoute(16_000)).body as { stale?: unknown } | undefined)?.stale, {
-          message: 'wallet-api marks its value stale once the stored price is older than 60 seconds',
+        .poll(async () => ((await valueRoute(15_000)).body as { stale?: unknown } | undefined)?.stale, {
+          message: 'wallet-api stores a fresh price again once the source answers',
           timeout: 180_000,
-          intervals: [5_000],
+          intervals: [2_000],
         })
-        .toBe(true);
-      const answered = valueAnswer(page, '16000');
-      await fillAmount(step, 16_000);
-      expect((await answered).status()).toBe(200);
-      await expect(amountFiat).toContainText(`CHF ${chfOf(16_000)}`, { timeout: 30_000 });
-      // The intended mark of a stale value, as the portfolio chart writes it. The send flow does not show it yet
-      // (DFXswiss/app#2106): this assertion fails until it does.
-      await expect(amountFiat, 'a stale value is marked (DFXswiss/app#2106)').toContainText('Prices are not current.');
-    });
-    await expect
-      .poll(async () => ((await valueRoute(15_000)).body as { stale?: unknown } | undefined)?.stale, {
-        timeout: 180_000,
-        intervals: [2_000],
-      })
-      .not.toBe(true);
+        .not.toBe(true);
+    }
   });
 });
