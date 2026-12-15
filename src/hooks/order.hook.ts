@@ -125,8 +125,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch crypto balances (across source and target assets) ----
 
   useEffect(() => {
-    // a swap asks no balances: the source and target assets of a swap were meant to be joined here, but the line that
-    // did it could never run (it only assigned when this list was undefined, which it never is) and was removed
+    // a swap asks no balances
     const cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
 
     if (selectedAddress?.address) {
