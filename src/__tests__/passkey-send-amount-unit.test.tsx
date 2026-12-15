@@ -14,6 +14,7 @@ jest.mock('../hooks/clipboard.hook', () => ({ useClipboard: () => ({ copy: jest.
 jest.mock('../components/payment/qr-code', () => ({ QrBasic: () => null }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
@@ -27,15 +28,19 @@ import {
 } from '../components/home/wallet/passkey-transfer';
 import { FeatureFlags } from '../config/feature-flags';
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
+// A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
 const FEES = { rates: { fast: 9, normal: 4, slow: 1 } };
 const REVIEW: SendReview = { destination: ADDR, amount: 15000, fee: 141, feeRate: 4, change: 84859 };
 type Send = jest.Mock<ReturnType<SendPayment>, Parameters<SendPayment>>;
 
 const btcAmountDefault = FeatureFlags.walletBtcAmount;
+// The fee choice of these cases is the one of the switch walletUltraFee off (Normal preselected).
+const ultraFeeDefault = FeatureFlags.walletUltraFee;
 // The browser's languages (navigator.languages): a decimal keypad shows the separator of the device's region.
 let browserLanguages: string[] = ['en-US'];
 beforeAll(() => {
+  FeatureFlags.walletUltraFee = false;
   Object.defineProperty(navigator, 'languages', { configurable: true, get: () => browserLanguages });
 });
 beforeEach(() => {
@@ -45,6 +50,7 @@ beforeEach(() => {
 });
 afterAll(() => {
   FeatureFlags.walletBtcAmount = btcAmountDefault;
+  FeatureFlags.walletUltraFee = ultraFeeDefault;
   Reflect.deleteProperty(navigator, 'languages');
 });
 

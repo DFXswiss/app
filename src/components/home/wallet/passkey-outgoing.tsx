@@ -4,6 +4,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { formatBtc, shortMiddle } from './passkey-bitcoin';
 
 export const OUTGOING_HEADING = 'Outgoing payments';
+// The button of the transaction page (passkey-tx-detail.tsx); the home screen offers no Cancel payment of its own.
 export const CANCEL_PAYMENT = 'Cancel payment';
 // wallet-api's status of a payment it received, in the words of the wallet. The app keeps no payment state of its own:
 // what it shows here is the account answer (`outgoing`, `unresolvedPayment`).
@@ -31,17 +32,43 @@ export function offersCancel(row: WalletBitcoinOutgoing): boolean {
   return FeatureFlags.walletBitcoinCancel && row.cancellable === true;
 }
 
+// A payment whose cancelling replacement is in a block (wallet-api's status `replaced`, or its cancellation `cancelled`):
+// it never reaches the chain, and the history shows only the replacement with its fee.
+function cancelled(row: WalletBitcoinOutgoing): boolean {
+  return row.status === 'replaced' || row.cancellation?.state === 'cancelled';
+}
+
 // The payments wallet-api still sends, or that ended without reaching the chain in the last days. A confirmed payment
-// is in the history already and is left out here, and so is a cancelling replacement: its payment shows its state.
+// is in the history already and is left out here, and so is a cancelling replacement: its payment shows its state while
+// the cancellation waits for a block, and leaves the list once it is cancelled.
 export function shownOutgoing(
   unresolved: WalletBitcoinOutgoing | undefined,
   outgoing: WalletBitcoinOutgoing[],
 ): WalletBitcoinOutgoing[] {
-  const rows = outgoing.filter((row) => row.status !== 'confirmed' && !row.replacesTxid);
-  if (unresolved && !unresolved.replacesTxid && !rows.some((row) => row.txid === unresolved.txid)) {
+  const rows = outgoing.filter((row) => row.status !== 'confirmed' && !row.replacesTxid && !cancelled(row));
+  if (
+    unresolved &&
+    !unresolved.replacesTxid &&
+    !cancelled(unresolved) &&
+    !rows.some((row) => row.txid === unresolved.txid)
+  ) {
     rows.unshift(unresolved);
   }
   return rows;
+}
+
+// The payment of Outgoing payments a row of the history names, or undefined: by its page id (`pageId` of the payment,
+// for a row of the Bitcoin history, or an entry of the merged history with wallet-api's opaque id), or by one of the
+// chain transactions of an entry of the merged history. A tap on that row opens the payment's transaction page, the
+// only place of Cancel payment, instead of the row's own page.
+export function outgoingOfHistoryRow(
+  unresolved: WalletBitcoinOutgoing | undefined,
+  outgoing: WalletBitcoinOutgoing[],
+  pageId: (row: WalletBitcoinOutgoing) => string | undefined,
+  id: string,
+  chainTxids: string[] = [],
+): WalletBitcoinOutgoing | undefined {
+  return shownOutgoing(unresolved, outgoing).find((row) => pageId(row) === id || chainTxids.includes(row.txid));
 }
 
 // A payment opens its detail page with the id pageId names; without pageId, with its txid.
@@ -51,14 +78,12 @@ export default function PasskeyOutgoing({
   unresolved,
   outgoing,
   onOpen,
-  onCancel,
   pageId = txidPage,
 }: {
   unresolved?: WalletBitcoinOutgoing;
   outgoing: WalletBitcoinOutgoing[];
+  // Opens the payment's transaction page, which offers Cancel payment while wallet-api allows it.
   onOpen: (id: string) => void;
-  // Cancel payment opens the transaction page by the same page id, with its review.
-  onCancel?: (id: string) => void;
   pageId?: (row: WalletBitcoinOutgoing) => string | undefined;
 }): JSX.Element | null {
   const { translate } = useSettingsContext();
@@ -96,19 +121,6 @@ export default function PasskeyOutgoing({
                 </button>
               ) : (
                 <div className={line}>{content}</div>
-              )}
-              {/* Cancel payment opens the payment's page with its review, so a payment without a page id (with opaque
-                  links: no historyId) offers none. */}
-              {onCancel && id && offersCancel(row) && (
-                <div className="px-4 pb-3">
-                  <button
-                    type="button"
-                    className="min-h-[44px] rounded-lg border border-dfxGray-500 px-4 font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-                    onClick={() => onCancel(id)}
-                  >
-                    {t(CANCEL_PAYMENT)}
-                  </button>
-                </div>
               )}
             </li>
           );
