@@ -328,7 +328,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   // an amount that fits the balance but not with the fee is refused by wallet-api (InsufficientFunds, shown as
   // walletError). Declared deviation from "Where the logic lives" (owner's order for app#2017), until wallet-api
   // answers the amount a payment can send.
-  const walletPays = wallet !== undefined || activeWallet === WalletType.PASSKEY;
+  // The passkey wallet pays on /sell only while it can sign for this DFX session; otherwise /sell is the deposit flow.
+  const walletPays = wallet !== undefined || (activeWallet === WalletType.PASSKEY && canSendTransaction());
   const overBalanceBlocked = walletPays && balanceError !== undefined;
   const walletAmountBlocked = overBalanceBlocked || (wallet !== undefined && customAmountError !== undefined);
   // A quote error is not shown while the balance message names the cause.
@@ -707,6 +708,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   function findBalance(asset: Asset): number | undefined {
     return balances?.find((b) => b.asset.id === asset.id)?.amount;
   }
+
   function findBalanceString(asset: Asset): string {
     const balance = findBalance(asset);
     return balance != null ? Utils.formatAmountCrypto(balance) : '';

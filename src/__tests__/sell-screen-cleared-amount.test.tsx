@@ -1070,6 +1070,22 @@ describe('SellScreen', () => {
     expect(mockHandOff).not.toHaveBeenCalled();
   });
 
+  it('keeps the balance a hint on /sell when the passkey wallet is active but cannot pay for this session', async () => {
+    // A DFX session of someone else (or a wallet without keys): /sell is the deposit-address flow.
+    mockActiveWallet = 'Passkey';
+    mockCanSendTransaction.mockReturnValue(false);
+    mockGetBalances.mockResolvedValue([{ asset: eth, amount: 0.01 }]);
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.getByTestId('input-amount-error')).toBeInTheDocument();
+    expect(screen.getByTestId('payment-info')).toBeInTheDocument();
+    expect(mockReceiveFor.mock.calls.some((call: any) => call[0].exactPrice)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveAttribute(
+      'aria-disabled',
+      'false',
+    );
+  });
+
   it('keeps the balance a hint on /sell with a connected wallet that is not the passkey wallet', async () => {
     mockActiveWallet = 'mm';
     mockCanSendTransaction.mockReturnValue(true);
