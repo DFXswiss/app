@@ -740,7 +740,9 @@ export function PasskeyReceivePanel({
   dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { copy, feedback: copied } = useCopyFeedback();
+  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
+  const resetCopiedRef = useRef(resetCopied);
+  resetCopiedRef.current = resetCopied;
   const [family, setFamily] = useState<ReceiveFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
@@ -771,6 +773,12 @@ export function PasskeyReceivePanel({
     received !== undefined && received.family === family && received.index === receiveIndex
       ? received.address
       : undefined;
+
+  // Another address (family, receive index) is not on the clipboard: its tile and line start without the feedback of
+  // the address copied before, before the new address paints.
+  useLayoutEffect(() => {
+    resetCopiedRef.current();
+  }, [address]);
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',

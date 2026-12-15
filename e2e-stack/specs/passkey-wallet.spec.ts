@@ -14,7 +14,8 @@
  * wallet-api's portfolio, which its `loc` environment switches on with `assetList` and `portfolioHistory`, valued at
  * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
- * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
+ * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast, the copies of the receive
+ * address and of the sent transaction ID with their visible and announced feedback,
  * confirmation, the payment's history row with wallet-api's status and the transaction page unconfirmed and confirmed; a
  * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
  * passkey-fiat-values.spec.ts), more
@@ -492,7 +493,27 @@ test.describe('Passkey wallet with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E send wallet');
+    // The copies of the wallet say what was copied, visibly and to screen readers (DFXswiss/app#2111). The clipboard of
+    // the page records what it was given, as the in-app browser test of Copy link does; also after the reloads below.
+    const recordClipboard = () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            (window as unknown as { __copied?: string }).__copied = text;
+          },
+        },
+      });
+    };
+    await page.addInitScript(recordClipboard);
+    await page.evaluate(recordClipboard);
+    const copiedText = () => page.evaluate(() => (window as unknown as { __copied?: string }).__copied);
     const address = await openReceiveAddress(page);
+    const receive = walletPage(page, 'Receive');
+    await receive.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(receive.getByTestId('passkey-receive-copy-status')).toHaveText('Address copied');
+    await expect(receive.getByTestId('passkey-receive-copy-status')).toHaveAttribute('aria-live', 'polite');
+    expect(await copiedText()).toBe(address);
     await backToDesk(page, 'Receive');
     await payTo(address, 200_000);
     await mineBlocks(1);
@@ -529,6 +550,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
     await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await done.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
+    const copiedTxid = await copiedText();
 
     // wallet-api's outbox holds the transaction with exactly the sats of the typed BTC, the sync service broadcast it,
     // and the node has it, paying exactly those sats to the destination.
@@ -538,6 +562,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       (rows) => rows[0]?.status === 'broadcast',
     );
     expect(sent).toMatchObject({ amount: '15000', destination });
+    // The copied transaction ID is the one wallet-api broadcast.
+    expect(copiedTxid).toBe(sent.txid);
     expect(await mempoolTxids()).toContain(sent.txid);
     const mempoolTx = await bitcoinRpc<{ vout: { value: number; scriptPubKey: { address?: string } }[] }>(
       'getrawtransaction',

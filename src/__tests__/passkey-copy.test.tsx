@@ -133,6 +133,43 @@ describe('useCopyFeedback', () => {
     expect(result.current.feedback).toBeUndefined();
   });
 
+  it('replaces a feedback that is still shown by the next copy, which keeps its full time', async () => {
+    jest.useFakeTimers();
+    const { result } = renderHook(() => useCopyFeedback());
+    await act(async () => result.current.copy('a', TXID_COPIED));
+    act(() => jest.advanceTimersByTime(COPY_FEEDBACK_MS - 1000));
+    expect(result.current.feedback).toEqual({ text: TXID_COPIED, ok: true });
+    await act(async () => result.current.copy('b', ADDRESS_COPIED));
+    expect(result.current.feedback).toEqual({ text: ADDRESS_COPIED, ok: true });
+    // The timer of the first copy is gone: the second feedback stays its own COPY_FEEDBACK_MS.
+    act(() => jest.advanceTimersByTime(COPY_FEEDBACK_MS - 1));
+    expect(result.current.feedback).toEqual({ text: ADDRESS_COPIED, ok: true });
+    act(() => jest.advanceTimersByTime(1));
+    expect(result.current.feedback).toBeUndefined();
+  });
+
+  it('drops the feedback and a copy still running on reset', async () => {
+    jest.useFakeTimers();
+    const { result } = renderHook(() => useCopyFeedback());
+    await act(async () => result.current.copy('a', ADDRESS_COPIED));
+    act(() => result.current.reset());
+    expect(result.current.feedback).toBeUndefined();
+    let finish: () => void = () => undefined;
+    writeText.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    let copying: Promise<void> = Promise.resolve();
+    act(() => {
+      copying = result.current.copy('b', ADDRESS_COPIED);
+    });
+    act(() => result.current.reset());
+    await act(async () => {
+      finish();
+      await copying;
+    });
+    expect(result.current.feedback).toBeUndefined();
+    // No timer of a dropped copy is left behind.
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('sets nothing after the screen is gone', async () => {
     let finish: () => void = () => undefined;
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
@@ -217,6 +254,28 @@ describe('the receive address', () => {
     act(() => jest.advanceTimersByTime(1000));
     expect(screen.getByTestId('passkey-receive-copy-status')).toHaveTextContent(ADDRESS_COPIED);
     act(() => jest.advanceTimersByTime(COPY_FEEDBACK_MS));
+    expect(screen.getByTestId('passkey-receive-copy-status')).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+  });
+
+  it('drops the feedback when another address is shown, which is not on the clipboard', async () => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
+    render(
+      <PasskeyReceivePanel
+        families={['bitcoin', 'evm']}
+        bitcoinLabel="Bitcoin"
+        readReceive={(family) => (family === 'evm' ? '0x1111111111111111111111111111111111111111' : ADDR)}
+        onReceiveError={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Bitcoin' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
+    expect(screen.getByTestId('passkey-receive-copy-status')).toHaveTextContent(ADDRESS_COPIED);
+    fireEvent.click(screen.getByRole('button', { name: 'EVM' }));
+    expect(screen.getByTestId('passkey-receive-address')).toHaveAttribute(
+      'aria-label',
+      '0x1111111111111111111111111111111111111111',
+    );
     expect(screen.getByTestId('passkey-receive-copy-status')).toBeEmptyDOMElement();
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
   });

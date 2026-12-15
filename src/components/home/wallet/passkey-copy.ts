@@ -50,33 +50,38 @@ export interface CopyFeedback {
 
 // One copy feedback per screen: `copy(value, done)` writes the value and shows `done`, or COPY_FAILED, for
 // COPY_FEEDBACK_MS. A second copy clears the line first, so a screen reader announces it again; only the latest copy
-// shows its result and owns the timer.
+// shows its result and owns the timer. `reset` drops the feedback and any copy still running, for a screen whose
+// copied value changed (another receive address), so the line never names a value that is not on the clipboard.
 export function useCopyFeedback(): {
   feedback: CopyFeedback | undefined;
   copy: (value: string, done: string) => Promise<void>;
+  reset: () => void;
 } {
   const [feedback, setFeedback] = useState<CopyFeedback>();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef(0);
   const alive = useRef(true);
 
+  function stopTimer(): void {
+    if (timer.current !== undefined) clearTimeout(timer.current);
+    timer.current = undefined;
+  }
+
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
-      if (timer.current !== undefined) clearTimeout(timer.current);
+      stopTimer();
     };
   }, []);
 
   async function copy(value: string, done: string): Promise<void> {
     const written = writeClipboard(value);
     const own = ++latest.current;
-    if (timer.current !== undefined) clearTimeout(timer.current);
-    timer.current = undefined;
+    stopTimer();
     setFeedback(undefined);
     const ok = await written;
     if (!alive.current || own !== latest.current) return;
-    if (timer.current !== undefined) clearTimeout(timer.current);
     setFeedback({ text: ok ? done : COPY_FAILED, ok });
     timer.current = setTimeout(() => {
       timer.current = undefined;
@@ -84,5 +89,11 @@ export function useCopyFeedback(): {
     }, COPY_FEEDBACK_MS);
   }
 
-  return { feedback, copy };
+  function reset(): void {
+    latest.current += 1;
+    stopTimer();
+    setFeedback(undefined);
+  }
+
+  return { feedback, copy, reset };
 }
