@@ -1669,6 +1669,10 @@ export default function PasskeyDesk({
             if (canUseKeys(open)) openSheet('words');
           }}
           onImports={() => openSheet('imports')}
+          // The CoinTracking exports belong to the merged history: only while the home page shows it for this session.
+          exportClient={
+            historyShown?.list === 'merged' && historyShown.token === open.token ? businessClient : undefined
+          }
           // The switch walletExit decides whether the row exists at all; off, the sheet cannot open.
           onExit={
             FeatureFlags.walletExit

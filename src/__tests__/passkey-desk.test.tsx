@@ -581,6 +581,44 @@ describe('PasskeyDesk', () => {
     }));
   }
 
+  // The CoinTracking exports moved from the home page into the wallet settings: there while the merged history shows.
+  describe('CoinTracking export in the settings', () => {
+    it('offers both exports in the settings while the merged history shows, and none on the home page', async () => {
+      const getCoinTrackingExport = jest.fn().mockRejectedValue(new Error('down'));
+      withBusinessHistory(jest.fn().mockResolvedValue({ entries: [], nextCursor: null }), { getCoinTrackingExport });
+      open();
+      await renderDesk();
+      expect(await screen.findByText('No transactions yet.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).getByRole('heading', { name: 'Export' })).toBeInTheDocument();
+      expect(within(settings).getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
+      await act(async () =>
+        fireEvent.click(within(settings).getByRole('button', { name: 'Export without the DFX account (CSV)' })),
+      );
+      expect(getCoinTrackingExport).toHaveBeenCalledWith({ scope: 'withoutDfxExport' });
+      expect(within(settings).getByText('The export could not be downloaded. Try again.')).toBeInTheDocument();
+    });
+
+    it('offers no export in the settings while the Bitcoin history shows (wallet-api has the history off)', async () => {
+      const refusal = Object.assign(new Error('WalletFeatureDisabled'), {
+        statusCode: 403,
+        code: 'WalletFeatureDisabled',
+      });
+      withBusinessHistory(jest.fn().mockRejectedValue(refusal));
+      open();
+      await renderDesk();
+      expect(await screen.findByRole('button', { name: /Received Bitcoin/ })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      const settings = screen.getByRole('dialog', { name: 'Settings' });
+      expect(within(settings).queryByRole('heading', { name: 'Export' })).not.toBeInTheDocument();
+      expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+    });
+  });
+
   describe('history grant at the DFX login', () => {
     const CREDENTIAL = `dfxh_${'C'.repeat(43)}`;
 

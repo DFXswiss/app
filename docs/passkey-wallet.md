@@ -208,11 +208,12 @@ zurückerstattete Einträge nennen ihren Zustand rot. Ein Kauf, Verkauf, Tausch 
 zurückkam, zeigt den Betrag, der bezahlt wurde; was zurückkam, steht auf ihrer Seite unter **Returned to you**. Eine
 zurückerstattete Bankeinzahlung zeigt beide Beträge, die Einzahlung und die Rückzahlung an den Absender.
 
-Unter der Liste lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
+In den Einstellungen der Wallet, unter **Export**, lädt **Export for CoinTracking (CSV)** alle abgeschlossenen Einträge als CSV-Datei für CoinTracking.
 **Export without the DFX account (CSV)** lässt die Käufe, Verkäufe, Tausche und Empfehlungsprämien weg, die der
-CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt wird.
+CoinTracking-Export des DFX-Kontos schon enthält, damit nichts doppelt gezählt wird. Die Exporte stehen dort nur,
+solange die Startseite den zusammengeführten Verlauf zeigt; die Startseite selbst zeigt keine Export-Knöpfe.
 
-![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf, einer nicht zugeordneten Einzahlung und den CoinTracking-Exporten](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
+![Zusammengeführter Verlauf mit einem Tausch, einem ausstehenden Kauf und einer nicht zugeordneten Einzahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-business-history-chromium-linux.png)
 
 Ein Eintrag öffnet seine eigene Seite mit Status, Zeiten, Beträgen, Gebühren, Kursen, Zahlungsart, DFX-Referenz und
 den Blockchain-Transaktionen; bei einem Geschäft von DFX auch mit dem DFX-Status und seinem Grund, zum Beispiel

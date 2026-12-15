@@ -1075,7 +1075,8 @@ test.describe('Passkey business history', () => {
     await openBusinessWallet(page);
     await expect(page.getByText('Unassigned bank deposit', { exact: true })).toBeVisible();
     await expect(page.getByText('Failed', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeVisible();
+    // The CoinTracking exports are in the wallet settings, not under the list.
+    await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
     await shot(page, 'passkey-business-history.png');
   });
 
@@ -1104,7 +1105,7 @@ test.describe('Passkey business history', () => {
   test('shows an empty merged history', async ({ page }) => {
     await openWithBusinessHistory(page, 'empty');
     await expect(page.getByText('No transactions yet.', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
     await shot(page, 'passkey-business-history-empty.png');
   });
 
@@ -1120,20 +1121,26 @@ test.describe('Passkey business history', () => {
     await shot(page, 'passkey-business-history-error.png');
   });
 
-  test('shows the CoinTracking export while it runs', async ({ page }) => {
+  // The exports are a group of the wallet settings, shown while the home page shows the merged history.
+  test('shows the CoinTracking export in the settings while it runs', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getCoinTrackingExport = 'hold';
-    await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
-    await expect(page.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await expect(settings.getByRole('heading', { name: 'Export', exact: true })).toBeVisible();
+    await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
+    await expect(settings.getByRole('button', { name: 'Preparing the export…' })).toBeDisabled();
+    await expect(settings.getByRole('button', { name: 'Export without the DFX account (CSV)' })).toBeDisabled();
     await shot(page, 'passkey-business-export-busy.png');
   });
 
-  test('shows a failed CoinTracking export', async ({ page }) => {
+  test('shows a failed CoinTracking export in the settings', async ({ page }) => {
     const business = await openBusinessWallet(page);
     business.mode.getCoinTrackingExport = 'fail';
-    await page.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
-    await expect(page.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('button', { name: 'Export for CoinTracking (CSV)' }).click();
+    await expect(settings.getByText('The export could not be downloaded. Try again.', { exact: true })).toBeVisible();
     await shot(page, 'passkey-business-export-error.png');
   });
 
