@@ -47,6 +47,7 @@ import {
   DFX_LINK,
   dfxLinkRow,
   downloadReceipt,
+  entryFact,
   entryIdOfUrl,
   ENV,
   expectLinked,
@@ -252,7 +253,9 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     await reloadUntilShown(page, row.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
 
     await openEntry(page, row, 'Sent', sent.txid);
-    await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+    // The status row says completed, and the confirmed payment has its completion time.
+    await expect(entryFact(page, 'Status')).toHaveText('Completed');
+    await expect(entryFact(page, 'Completed')).not.toBeEmpty();
     expectChainReceipt(await downloadReceipt(page), sent.txid, 'Outgoing payment');
   });
 
@@ -328,7 +331,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
     await openEntry(page, row, 'Bought');
     // The state DFX reports for the order, as the app's transaction screen names it.
-    await expect(page.getByText('Waiting for payment', { exact: true })).toBeVisible();
+    await expect(entryFact(page, 'DFX status')).toHaveText('Waiting for payment');
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
     const pdf = await downloadReceipt(page);
     expect(pdfText(pdf)).toContain('Receipt of a DFX transaction');

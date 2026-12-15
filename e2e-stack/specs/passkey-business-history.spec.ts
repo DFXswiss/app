@@ -47,6 +47,7 @@ import {
   download,
   downloadReceipt,
   dfxLinkRow,
+  entryFact,
   ENV,
   expectLinked,
   expectLinkRequests,
@@ -97,7 +98,9 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     const { txid, row } = await walletWithPayment(page, 'E2E business history wallet');
 
     await openEntry(page, row, 'Received', txid);
-    await expect(page.getByText('Completed', { exact: true })).toBeVisible();
+    // The status row says completed, and the confirmed payment has its completion time.
+    await expect(entryFact(page, 'Status')).toHaveText('Completed');
+    await expect(entryFact(page, 'Completed')).not.toBeEmpty();
     await expect(page.getByText('+0.001 BTC', { exact: true }).first()).toBeVisible();
     // The payment is on the regtest chain (networkId BitcoinRegtest), which no public explorer knows: no link.
     await expect(page.getByRole('link', { name: 'View in block explorer' })).toHaveCount(0);

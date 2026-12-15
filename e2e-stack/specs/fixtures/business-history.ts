@@ -315,6 +315,16 @@ export async function openEntry(page: Page, row: Locator, title: string, txid?: 
   return id;
 }
 
+/**
+ * The value of the fact `label` on an entry page: the <dd> next to the <dt> that reads exactly `label` (EntryFacts of
+ * passkey-business-detail.tsx). A label and a value can read the same (the time row «Completed» next to the status
+ * «Completed»), so a case reads a fact by its label, never a bare text.
+ */
+export function entryFact(page: Page, label: string): Locator {
+  const exact = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
+  return page.locator('dt').filter({ hasText: exact }).locator('xpath=following-sibling::dd[1]');
+}
+
 /** The entry id of the address bar on an entry page. */
 export function entryIdOfUrl(page: Page): string {
   const path = new URL(page.url()).pathname.replace(/\/$/, '');
