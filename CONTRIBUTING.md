@@ -1814,9 +1814,10 @@ redirect target and keeps the session.
 
 `/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
 app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
-`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
-passkey wallet over instead of showing the home grid (so Close shows there only while a passkey ceremony runs, not
-on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel of a running passkey
+ceremony starts the passkey wallet over instead of showing the home grid (so Cancel shows there only while a ceremony
+runs, not on a screen that would only show itself again), the Back of a sign-in card returns to the login card in
+place (see [Navigation: the way back](#navigation-the-way-back)), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
@@ -1828,8 +1829,8 @@ operating system too old, a host that is not the passkey host, and the login car
 revoked, locked), which opens the start of the main app (owner order of 2026-12-15: no page the customer cannot get
 out of). The screens after the login card (another tab that holds the wallet, the choice after a dismissed passkey
 prompt, the unknown passkey and the error card) follow the navigation rule of the sign-in instead (owner decision of
-2026-12-15): their Back at the top left returns to the login card (the wallet starts over), whose "Back to DFX" then
-leads out, so every view has a way out in at most two steps. A running passkey ceremony keeps its Cancel, the welcome
+2026-12-15): their Back at the top left returns to the login card in place (no new start of the wallet), whose "Back
+to DFX" then leads out, so every view has a way out in at most two steps. A running passkey ceremony keeps its Cancel, the welcome
 and password steps their Back, and the open wallet has no way into the main app. With an integrator's return (`redirect-uri`) the app
 offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
 passkey tile of `/login`), since the wallet never returns there. A `/wallet` link typed by hand with a `redirect-uri`
@@ -2809,7 +2810,8 @@ content:
   wallet page (no app header) every screen after the login card has it: the
   welcome and password steps return to the step before, and the choice after a
   dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
-  cards return to the login card (the wallet starts over). The login card and
+  cards return to the login card in place (no new start of the wallet, whose
+  restore of a kept session would show the same card again). The login card and
   the platform screens (system too old, wrong host, blocked, in-app browser)
   lead "Back to DFX" (see
   [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).
@@ -2820,7 +2822,7 @@ Allowed exceptions, each with its reason; the tests below refuse any other:
 | Where                                                                                     | What                       | Why                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
-| `/wallet` (wallet home)                                                                   | no way back                | The start page of the open wallet, a product of its own; its login card leads "Back to DFX" (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).    |
+| `/wallet` (wallet home)                                                                   | no way back                | The start page of the open wallet, a product of its own; its login card leads "Back to DFX" (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).      |
 | `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
 | `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
 | `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |

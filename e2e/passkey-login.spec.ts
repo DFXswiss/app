@@ -288,6 +288,16 @@ test.describe('Passkey login', () => {
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
+    // Back at the top left returns to the login card in place (the navigation rule of the sign-in, owner decision of
+    // 2026-12-15), and the login card's "Back to DFX" is the second step out of the wallet.
+    const back = page.getByTestId('passkey-flow-back');
+    await expect(back.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
+    await back.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByTestId('passkey-choice-card')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
   });
 
   test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {

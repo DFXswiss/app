@@ -711,53 +711,91 @@ describe('ConnectPasskey', () => {
       expect(mockOnCancel).not.toHaveBeenCalled();
     });
 
-    // Owner decision of 2026-12-15: on the screens after the login card the navigation rule of the sign-in wins. Back at
-    // the top left (as the first row of the screen) returns to the login card (the wallet starts over), whose "Back to
-    // DFX" then leads out: a way out in at most two steps.
-    it.each([
-      [
-        'the open-elsewhere card',
-        async () => {
-          mockClaim.mockResolvedValueOnce('busy');
-          await click('Log in');
-        },
-        'Your wallet is open in another tab.',
-      ],
-      [
-        'the choice after a dismissed login',
-        async () => {
-          mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
-          await click('Log in');
-        },
-        'Do you already have a DFX wallet?',
-      ],
-      [
-        'the unknown passkey card',
-        async () => {
-          mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
-          await click('Log in');
-        },
-        'This passkey does not belong to a DFX wallet',
-      ],
-      [
-        'the error card',
-        async () => {
-          mockLogin.mockRejectedValueOnce(new Error('boom'));
-          await click('Log in');
-        },
-        GENERIC,
-      ],
-    ])('returns from %s to the login card', async (_name, reach, text) => {
-      await renderReady();
-      await reach();
-      expect(screen.getByText(text)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
+    // The wallet pages show no app header: a sign-in screen after the first step has its way back at the top left
+    // (CONTRIBUTING.md, "Navigation: the way back"; owner decision of 2026-12-15: this rule wins on the choice, the
+    // unknown passkey, the error card and another tab that holds the wallet). It is Back, not "Back to DFX".
+    function pressBack(): void {
       const back = screen.getByTestId('passkey-flow-back');
+      // the first row of the screen, before its content
       expect(screen.getByTestId('passkey-flow').firstElementChild).toBe(back);
+      expect(within(back).queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
       fireEvent.click(within(back).getByRole('button', { name: 'Back' }));
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    }
+
+    // Back returns to the login card in place: the wallet is not started over, so no restore runs again. The login card
+    // keeps its "Back to DFX" (owner order of 2026-12-15), the second step out of the wallet; Back itself leaves nothing.
+    function expectLoginCard(): void {
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back to DFX' }),
+      ).toBeVisible();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockOnCancel).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
-      expect(mockTakeOver).not.toHaveBeenCalled();
+    }
+
+    it('returns from the choice after a dismissed passkey prompt to the login card', async () => {
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      pressBack();
+      expectLoginCard();
+      expect(screen.queryByTestId('passkey-choice-card')).not.toBeInTheDocument();
+    });
+
+    it('returns from the error card of a failed login to the login card, without its sentence', async () => {
+      mockLogin.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toHaveTextContent(SEED_MISMATCH);
+      pressBack();
+      expectLoginCard();
+      // Log in from there signs in anew
+      mockLogin.mockReturnValueOnce(new Promise(() => undefined));
+      await click('Log in');
+      expect(mockLogin).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns from the general error card to the login card', async () => {
+      mockLogin.mockRejectedValueOnce(new Error('boom'));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
+      pressBack();
+      expectLoginCard();
+    });
+
+    it('returns from the unknown-passkey card to the login card', async () => {
+      mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+      pressBack();
+      expectLoginCard();
+      // the login card is a fresh one: a dismissed prompt now shows the choice, not the unknown-passkey card again
+      mockLogin.mockRejectedValueOnce(namedError('NotAllowedError'));
+      await click('Log in');
+      expect(screen.getByTestId('passkey-choice-card')).toBeInTheDocument();
+      expect(screen.queryByText('This passkey does not belong to a DFX wallet')).not.toBeInTheDocument();
+    });
+
+    // The card after a login whose tab claim finds another tab; the card after a restore is tested with the restore
+    // ("returns from the other-tab card of a restore ...").
+    it('returns from the open-elsewhere card of a login to the login card and leaves the wallet to the other tab', async () => {
+      const reload = FeatureFlags.walletReload;
+      FeatureFlags.walletReload = false;
+      try {
+        await renderReady();
+        mockClaim.mockResolvedValueOnce('busy');
+        await click('Log in');
+        expect(screen.getByRole('button', { name: 'Use here' })).toBeInTheDocument();
+        pressBack();
+        expectLoginCard();
+        expect(mockTakeOver).not.toHaveBeenCalled();
+      } finally {
+        FeatureFlags.walletReload = reload;
+      }
     });
 
     it('leads back to DFX while the platform check is open, but not while a ceremony runs', async () => {
@@ -2910,6 +2948,33 @@ describe('ConnectPasskey after a reload', () => {
       .mockImplementation(((handler: () => void, ms?: number) =>
         realSetTimeout(handler, ms === RESTORE_CLAIM_WAIT_MS ? 1 : ms)) as typeof setTimeout);
   }
+
+  // Review 2 of #2080: with the reload restore on and the other tab still holding the wallet, Back on a wallet page must
+  // reach the login card and not run the restore again (which would land on the same card).
+  it('returns from the other-tab card of a restore to the login card on a wallet page, without a new restore', async () => {
+    mockPathname = '/wallet';
+    mockClaim.mockResolvedValue('busy');
+    mockRestore.mockResolvedValue(session());
+    const spy = shortClaimWaits();
+    try {
+      await renderReady();
+      await waitFor(() =>
+        expect(screen.getByTestId('passkey-login-notice')).toHaveTextContent('Your wallet is open in another tab.'),
+      );
+      const claims = mockClaim.mock.calls.length;
+      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back' }));
+      await act(async () => undefined);
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(screen.queryByText('Your wallet is open in another tab.')).not.toBeInTheDocument();
+      expect(mockClaim).toHaveBeenCalledTimes(claims);
+      expect(mockRestore).not.toHaveBeenCalled();
+      expect(mockOnCancel).not.toHaveBeenCalled();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      mockPathname = '/login';
+    }
+  });
 
   it('restores nothing while another tab holds the wallet, and Use here signs in with the passkey', async () => {
     mockClaim.mockResolvedValue('busy');

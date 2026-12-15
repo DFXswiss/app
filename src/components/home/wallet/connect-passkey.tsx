@@ -910,15 +910,27 @@ export default function ConnectPasskey(
     return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
   }
 
-  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back";
-  // owner decision of 2026-12-15: the navigation rule of the wallet's sign-in wins on these views): the choice after a
-  // dismissed passkey prompt, the unknown passkey, the error card and another tab that holds the wallet return to the
-  // wallet's login card (the wallet starts over), whose "Back to DFX" then leads out: every view has a way out in at
-  // most two steps. Only on a wallet page: it shows no app header, while elsewhere (/login) the arrow of the header is
-  // the way back.
+  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back"):
+  // a dismissed, failed or refused step returns to the wallet's login card, in place. It does not start the wallet over:
+  // a new start runs the restore of a kept session again, which would show the same card again (another tab still
+  // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
+  // elsewhere (/login) the arrow of the header is the way back. Owner decision of 2026-12-15: this rule of the sign-in
+  // wins on the choice, the unknown passkey, the error card and another tab that holds the wallet; the login card's
+  // "Back to DFX" then leads out, so every view has a way out in at most two steps.
+  function backToLoginCard(): void {
+    // as a fresh screen: a dismissed prompt after the next Log in shows the choice, not the unknown-passkey card again
+    unknownOfferedRef.current = false;
+    dropLockedSession();
+    setPasswordError(undefined);
+    setPasswordNotice(undefined);
+    setSheetError(undefined);
+    setEntry('login');
+    setView('idle');
+  }
+
   function signInBack(): { label: string; onClick: () => void } | undefined {
     if (!onWalletPage) return undefined;
-    return { label: translate('general/actions', 'Back'), onClick: cancel };
+    return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
   }
 
   function preparing(ceremony = true): JSX.Element {
