@@ -16,7 +16,9 @@
  *   once you have issued the transfer") is a waiting transaction of the DFX account; after the link, wallet-api's sync
  *   service reads it with the grant and the merged history shows it as «Bought», with its entry page and its receipt.
  * - Another account's entry answers 404 HistoryEntryNotFound and opens the wallet home, not the entry.
- * - A reload on an entry page opens the same entry again after the login.
+ * - A reload on an entry page opens the same entry again. Like the reload of the buy-order case it follows the app
+ *   switch walletReload and wallet-api's sessionReloadSecret (reloadOpenWallet of fixtures/business-history.ts): with
+ *   both on the reload keeps the wallet without a passkey sign-in, otherwise the login form shows and «Log in» opens it.
  * - A password account (a passkey without PRF) gets the same link, history, entry page and receipt as a PRF account
  *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
  * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.
@@ -61,6 +63,7 @@ import {
   openEntry,
   openInApp,
   receivePayment,
+  reloadOpenWallet,
   recordLinkCalls,
   registerDevWallet,
   waitForCalls,
@@ -273,10 +276,14 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
     expect(jwt).toBeTruthy();
     await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet history BA' });
-    await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    // The reload loads the app again, which reads the account's new state with the stored DFX session; the wallet opens
+    // again as walletReload and wallet-api's sessionReloadSecret decide (reloadOpenWallet).
+    await reloadOpenWallet(page, async () => {
+      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+      await expect(walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' })).toBeVisible({
+        timeout: 30_000,
+      });
+    });
 
     // The visitor's order: the quote, then the confirmation of the transfer.
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
@@ -342,18 +349,18 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     await expect(page.getByText(txid, { exact: true })).toHaveCount(0);
   });
 
-  test('a reload on the entry page opens the same entry again after the login', async ({ page }) => {
+  test('a reload on the entry page opens the same entry again', async ({ page }) => {
     test.setTimeout(420_000);
     if (!(await followBusinessHistory(page, HISTORY))) return;
     await newDevWallet(page, 'E2E business reload wallet');
     const { txid, row } = await receivePayment(page, 50_000);
     const id = await openEntry(page, row, 'Received', txid);
 
-    await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
-      timeout: 60_000,
+    // Kept by the reload (walletReload and sessionReloadSecret on) without a passkey sign-in, else after «Log in».
+    await reloadOpenWallet(page, async () => {
+      await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
+        timeout: 60_000,
+      });
     });
     expect(entryIdOfUrl(page)).toBe(id);
     await expect(

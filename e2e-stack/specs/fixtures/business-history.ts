@@ -5,6 +5,7 @@ import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   backToDesk,
+  countPasskeySignIns,
   installPrfAuthenticator,
   openReceiveAddress,
   registerPasswordWallet,
@@ -227,6 +228,43 @@ export async function followOpaqueHistoryIds(): Promise<boolean> {
   if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} answers opaqueHistoryIds with no boolean`);
   recordPosition('wallet-api:opaqueHistoryIds', value);
   return value;
+}
+
+/**
+ * Follows whether a page reload keeps the open wallet: the app switch `walletReload` of the harness builds
+ * (fixtures/feature-switches.ts) and wallet-api's feature `sessionReloadSecret`, from `features` of GET /v1/wallet/config
+ * of wallet-api in ENV (a wallet-api that names no such feature runs without it). Both positions are recorded on the case
+ * (`walletReload=on|off`, `wallet-api:sessionReloadSecret=on|off`). Returns true while both are on.
+ */
+export async function followWalletReload(): Promise<boolean> {
+  const appOn = testSwitch('walletReload');
+  recordPosition('walletReload', appOn);
+  const config = await walletApiGet('/v1/wallet/config', ENV);
+  expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
+  const value = (config.body as { features?: Record<string, unknown> }).features?.sessionReloadSecret ?? false;
+  if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} answers sessionReloadSecret with no boolean`);
+  recordPosition('wallet-api:sessionReloadSecret', value);
+  return appOn && value;
+}
+
+/**
+ * Reloads the page as a visitor does and waits until `reopened` holds, following the reload of the open wallet
+ * (followWalletReload): while it keeps the wallet, the page opens again with no passkey sign-in; otherwise the login form
+ * shows and «Log in» signs in with the passkey once.
+ */
+export async function reloadOpenWallet(page: Page, reopened: () => Promise<void>): Promise<void> {
+  const kept = await followWalletReload();
+  const signIns = countPasskeySignIns(page);
+  await page.reload();
+  if (!kept) {
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    // The reload itself asked for no passkey; only «Log in» does.
+    expect(signIns(), 'passkey sign-ins before «Log in»').toBe(0);
+    await page.getByRole('button', { name: 'Log in' }).click();
+  }
+  await reopened();
+  if (kept) expect(signIns(), 'passkey sign-ins of a reload that keeps the wallet').toBe(0);
+  else expect(signIns(), 'passkey sign-ins of the login after the reload').toBeGreaterThan(0);
 }
 
 /** A GET of one history entry at wallet-api (GET /v1/wallet/history/:id), not its receipt and not the export. */
