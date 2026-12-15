@@ -230,11 +230,24 @@ async function installSyntheticApi(
   return { unexpectedRequests, seenGets };
 }
 
+// The input of a form field next to its label text. StyledInput renders its label as plain text that is not
+// linked to the input, so getByLabel finds nothing; the input is the one of the label's nearest ancestor.
+function fieldInput(scope: Locator, label: string): Locator {
+  return scope
+    .getByText(label, { exact: true })
+    .first()
+    .locator('xpath=ancestor::*[.//input][1]')
+    .locator('input')
+    .first();
+}
+
 // The assign form is the top of the screen; the screenshot waits for its amount input.
 async function gotoScreen(page: Page): Promise<void> {
   await page.goto(`/partner/onboarding-fee?session=${jwt()}`);
   await page.waitForLoadState('networkidle');
-  await expect(page.getByLabel('Onboarding fee (CHF)')).toBeVisible({ timeout: 20000 });
+  await expect(fieldInput(formSection(page, 'Assign onboarding fee'), 'Onboarding fee (CHF)')).toBeVisible({
+    timeout: 20000,
+  });
 }
 
 function customerItem(page: Page, address: string) {
@@ -300,12 +313,7 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     const item = customerItem(page, assigned);
     await item.getByRole('button', { name: 'Set fee', exact: true }).click();
     const assignSection = formSection(page, 'Assign onboarding fee');
-    const assignAddress = assignSection
-      .getByText('Customer address', { exact: true })
-      .first()
-      .locator('xpath=ancestor::*[.//input][1]')
-      .locator('input')
-      .first();
+    const assignAddress = fieldInput(assignSection, 'Customer address');
     await expect(assignAddress).toHaveValue(assigned);
 
     await expectRegionScreenshot(page, assignSection, 'partner-customer-overview-03-set-fee.png');
