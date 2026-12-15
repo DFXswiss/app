@@ -28,6 +28,9 @@ export const PASSKEY_ERROR_DUST = 'The amount is too small to send. Enter a larg
 export const PASSKEY_ERROR_FEE_EXCEEDS = 'The network fee would be higher than the amount. Enter a larger amount.';
 export const PASSKEY_ERROR_TOO_MANY_INPUTS =
   'This payment would combine too many small amounts. Send a smaller amount.';
+// More than 25 unconfirmed transactions or 101 kvB with them (mempool policy): only a confirmation helps.
+export const PASSKEY_ERROR_UNCONFIRMED_CHAIN =
+  'This payment would depend on too many unconfirmed payments. Please wait for a confirmation and try again.';
 export const PASSKEY_ERROR_EXPIRED = 'This payment has expired. Nothing was sent. Please start it again.';
 export const PASSKEY_ERROR_REQUEST_EXPIRED = 'This request has expired. Please start again.';
 export const PASSKEY_ERROR_NOT_SENT = 'The payment was not sent. Please start it again.';
@@ -35,6 +38,10 @@ export const PASSKEY_ERROR_OUTCOME_UNKNOWN =
   'It is not clear whether the payment was sent. Check the history before you send it again.';
 export const PASSKEY_ERROR_CANCELLED = 'The payment was cancelled. Nothing was sent.';
 export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
+// A custom fee rate (switch walletCustomFee) that the device refuses before wallet-api is asked (no multiple of 0.1
+// from 0.1 to 1000 sat/vB): the words of wallet-api's own refusal of a rate outside its bounds (FeeRateOutOfRange).
+export const PASSKEY_ERROR_FEE_RATE =
+  'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
 
 // Texts other wallet modules already show; repeated here so this module imports nothing of the app (the modules
 // that define them import passkey-host, which imports this one). A test pins each to its constant.
@@ -58,6 +65,19 @@ export const PASSKEY_ERROR_LOGIN_MISMATCH = 'The DFX login request does not matc
 export const PASSKEY_ERROR_PASSWORD_WRONG = 'This password is not correct.';
 export const PASSKEY_ERROR_PASSWORD_TOO_SHORT = 'The password needs at least {{min}} characters.';
 export const PASSKEY_ERROR_PASSWORD_RATE_LIMITED = 'Too many attempts. Please wait a while and try again.';
+// A descriptor brought to Add wallet (DFXswiss/packages#325 and wallet-api's POST wallet/wallets/descriptor): copied
+// incompletely, or a kind the wallet cannot watch. The user can fix the first and choose another wallet for the second.
+export const PASSKEY_ERROR_DESCRIPTOR_CHECKSUM =
+  'The checksum of this descriptor is wrong. Check that it was copied completely.';
+export const PASSKEY_ERROR_DESCRIPTOR_KIND =
+  'This kind of descriptor cannot be added. Multisig wallets are not supported yet.';
+// Recovery words brought to Add wallet (WalletManagement.addSeed, normalizeImportMnemonic of DFXswiss/packages#325):
+// a word that is no BIP-39 word or a wrong checksum, a count the package does not take, Electrum's own words, none.
+export const PASSKEY_ERROR_SEED_INVALID = 'These recovery words are not valid. Check every word and its order.';
+export const PASSKEY_ERROR_SEED_WORD_COUNT = 'Enter 12, 15, 18, 21 or 24 recovery words.';
+export const PASSKEY_ERROR_SEED_ELECTRUM =
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.';
+export const PASSKEY_ERROR_SEED_EMPTY = 'Enter the recovery words.';
 // Cancel payment (feature walletBitcoinCancel): wallet-api's refusals of the cancellation and the device's own check.
 export const PASSKEY_ERROR_CANCEL_NOT_POSSIBLE = 'This payment can no longer be cancelled.';
 export const PASSKEY_ERROR_CANCEL_CONFIRMED = 'This payment is already confirmed and can no longer be cancelled.';
@@ -138,6 +158,8 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   FeeEstimatesUnavailable: PASSKEY_ERROR_SYNCING,
   FeeExceedsAmount: PASSKEY_ERROR_FEE_EXCEEDS,
   FeeRateChoiceInvalid: null,
+  // wallet-api feature customFeeRate; its answer carries its own sentence (userMessage), which wins.
+  FeeRateOutOfRange: PASSKEY_ERROR_FEE_RATE,
   HistoryLimitInvalid: null,
   HttpError: null,
   InsufficientFunds: PASSKEY_ERROR_FUNDS,
@@ -158,9 +180,6 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   PrepareNotFound: PASSKEY_ERROR_OUTCOME_UNKNOWN,
   PrepareRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   PrfResultsRefused: null,
-  // No longer answered by wallet-api (it became PricesNotSynced), still listed in @dfx.swiss/core's WalletApiErrorCode:
-  // the price history has no source, so this part of the wallet is not there.
-  PriceSourceNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
   PricesNotSynced: PASSKEY_ERROR_SYNCING,
   PsbtTooLarge: PASSKEY_ERROR_TOO_MANY_INPUTS,
   RegistrationRateLimited: PASSKEY_ERROR_RATE_LIMITED,
@@ -190,6 +209,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   TooManyAddresses: null,
   TooManyDescriptors: null,
   TooManyInputs: PASSKEY_ERROR_TOO_MANY_INPUTS,
+  TooManyUnconfirmedAncestors: PASSKEY_ERROR_UNCONFIRMED_CHAIN,
   TransactionInvalid: null,
   // Answered at submit, after the device signed: wallet-api queued nothing.
   TransactionMismatch: PASSKEY_ERROR_NOT_SENT,
@@ -212,8 +232,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // wallet-api develop d50bf67: a prepare request that mixes the addresses of several wallets; only an app error can
   // send it, so the general sentence shows and the code goes to the diagnostic.
   AddressesOfSeveralWallets: null,
-  // Imported seeds, key slots and the last passkey (M-03, M-05): the app does not offer these yet; their own texts
-  // come with those changes. Until then the general sentence shows and the code goes to the diagnostic.
+  // Imported seeds and key slots (M-03): the app does not offer these yet; their own texts come with those changes.
+  // Until then the general sentence shows and the code goes to the diagnostic. The last passkey (M-05): the block
+  // sheet of passkey-desk.tsx catches LastCredential itself and asks again, so this text is not reached there.
   CredentialNotOwned: null,
   DescriptorRegisteredInAccount: null,
   DescriptorTypeRegistered: null,
@@ -270,10 +291,13 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   WalletNotFound: null,
   WalletPaymentPending: null,
   WalletSeedExists: null,
+  // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
+  DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.11 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.0.0-beta.29 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -298,7 +322,7 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-derivation-path': null,
   'invalid-endpoint': null,
   'invalid-evm-address': null,
-  'invalid-fee-rate': null,
+  'invalid-fee-rate': PASSKEY_ERROR_FEE_RATE,
   'invalid-jwt': PASSKEY_ERROR_SESSION,
   'invalid-message': null,
   'invalid-mnemonic': null,
@@ -367,8 +391,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'unsupported-sighash': PASSKEY_ERROR_PAYMENT_MISMATCH,
   'user-activation-missing': PASSKEY_ERROR_NOT_CONFIRMED,
   'wrong-origin': PASSKEY_ERROR_WRONG_HOST,
-  // Added in @dfx.swiss/wallet 1.0. Imported seeds, encrypted secrets and the last passkey (M-03, M-05) are not
-  // offered by the app yet; their own texts come with those changes.
+  // Added in @dfx.swiss/wallet 1.0. Imported seeds and encrypted secrets (M-03) are not offered by the app yet; their
+  // own texts come with those changes. The block sheet catches `last-credential` (M-05) itself and asks again.
   'encrypted-secret-unreadable': null,
   'import-duplicate': null,
   'import-limit-reached': null,
@@ -406,12 +430,12 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'wallet-seed-exists': null,
   'wallet-seed-missing': null,
   'weak-password': null,
-  // ImportMnemonicError of the seed import (M-03, imported-seed/bip39), which the app does not offer yet.
-  'mnemonic-checksum': null,
-  'mnemonic-electrum': null,
-  'mnemonic-empty': null,
-  'mnemonic-unknown-word': null,
-  'mnemonic-word-count': null,
+  // ImportMnemonicError of the recovery words Add wallet adds (WalletManagement.addSeed, imported-seed/bip39).
+  'mnemonic-checksum': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-electrum': PASSKEY_ERROR_SEED_ELECTRUM,
+  'mnemonic-empty': PASSKEY_ERROR_SEED_EMPTY,
+  'mnemonic-unknown-word': PASSKEY_ERROR_SEED_INVALID,
+  'mnemonic-word-count': PASSKEY_ERROR_SEED_WORD_COUNT,
   // Added in @dfx.swiss/wallet 1.0.0-beta.10. Hardware wallets, watch-only accounts and external signers are not
   // offered by the passkey wallet; the options codes are mistakes of the caller.
   'async-signer': null,
@@ -436,6 +460,10 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-signature': PASSKEY_ERROR_NOT_SENT,
   'signature-missing': PASSKEY_ERROR_NOT_SENT,
   'signed-psbt-mismatch': PASSKEY_ERROR_NOT_SENT,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#325: the device's check of a descriptor (addDescriptor and the
+  // recognition), before anything is sent.
+  'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
+  'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
@@ -518,6 +546,12 @@ function codesOf(error: unknown): string[] {
   return chain(error)
     .map((item) => item.code)
     .filter((code): code is string => code !== undefined);
+}
+
+// Whether an error is the refusal of a fee rate: wallet-api's FeeRateOutOfRange or the wallet package's own check,
+// also when another error wraps it.
+export function isFeeRateRefusal(error: unknown): boolean {
+  return codesOf(error).some((code) => code === 'FeeRateOutOfRange' || code === 'invalid-fee-rate');
 }
 
 // The outermost known code, except a deferring wrapper with a code below it that has a text.

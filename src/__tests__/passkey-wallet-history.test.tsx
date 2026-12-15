@@ -22,7 +22,7 @@ describe('Passkey wallet history', () => {
   it.each([
     ['buy', 'in', '-1 BTC', 'text-dfxGreen-300', 'M12 5v14M5 12h14'],
     ['buy', 'out', '+1 BTC', '', 'M12 5v14M5 12h14'],
-    ['receive', 'in', '1 BTC', 'text-dfxGreen-300', 'M17 7L7 17M15 17H7V9'],
+    ['receive', 'in', '1 BTC', 'text-dfxGreen-300', 'M7 7L17 17M17 9V17H9'],
     [
       'sell',
       'out',
@@ -204,6 +204,25 @@ describe('Passkey wallet history', () => {
     }
   });
 
+  it('names the final state of a row that ended without success in red, and not for a pending row', () => {
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], statusLabel: 'Failed' },
+            { ...items[1], pending: true, pendingLabel: 'Processing', statusLabel: 'Returned' },
+          ],
+          hasMore: false,
+        }}
+      />,
+    );
+    expect(screen.getByText('Failed')).toHaveClass('text-dfxRedBlue-400');
+    expect(screen.getByText('Processing')).toHaveClass('text-dfxYellow-700');
+    expect(screen.queryByText('Returned')).not.toBeInTheDocument();
+    // A row that ended is not marked as pending: its amount keeps the colour of its direction.
+    expect(screen.getAllByText('1 BTC')[0]).toHaveClass('text-dfxGreen-300');
+  });
+
   it('opens an entry with a txid as a focusable button and keeps entries without one static', () => {
     const onOpen = jest.fn();
     render(
@@ -230,6 +249,28 @@ describe('Passkey wallet history', () => {
     expect(onOpen).toHaveBeenCalledWith('abc');
     expect(screen.queryByRole('button', { name: /Without id/ })).not.toBeInTheDocument();
     expect(screen.getByText('Without id').parentElement?.parentElement?.tagName).toBe('DIV');
+  });
+
+  it('opens an entry by the page id the caller names and keeps an entry without one static', () => {
+    const onOpen = jest.fn();
+    const historyId = `h-${'H'.repeat(22)}`;
+    render(
+      <PasskeyWalletHistory
+        history={{
+          items: [
+            { ...items[0], txid: 'abc', historyId },
+            { ...items[1], txid: 'def', title: 'Without history id' },
+          ],
+          hasMore: false,
+        }}
+        pageId={(tx) => tx.historyId}
+        onOpen={onOpen}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Transaction 0/ }));
+    expect(onOpen).toHaveBeenCalledWith(historyId);
+    expect(screen.queryByRole('button', { name: /Without history id/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Without history id').parentElement?.parentElement?.tagName).toBe('DIV');
   });
 
   it('keeps an entry with a txid static when nobody opens it', () => {

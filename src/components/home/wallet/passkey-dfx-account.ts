@@ -1,4 +1,4 @@
-import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';
+import { Blockchain, useApi, useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { LoginAutoSigner, LoginMessageMismatchError, type KeyRing } from '@dfx.swiss/wallet';
 import { useRef } from 'react';
 import { WalletType, useWalletContext } from '../../../contexts/wallet.context';
@@ -17,10 +17,34 @@ export const DFX_LOGIN_MISMATCH = 'The DFX login request does not match this wal
 // one signed in with this wallet's DFX login address (useTxHelper refuses to sign then).
 export const DFX_SESSION_MISMATCH = 'The DFX session does not belong to this wallet. Nothing was signed.';
 
+// The DFX API route that issues the read-only history grant of the signed-in DFX account (`POST /v1/historyGrant`,
+// answered `{ id, token, created }`; the owner's order of 2026-12-08 in wallet-api's docs/architecture-rule.md). The
+// token is `dfxh_` and 43 base64url characters; `DELETE /v1/historyGrant/:id` with the same DFX session revokes it.
+export const HISTORY_GRANT_PATH = 'historyGrant';
+export const HISTORY_CREDENTIAL_PATTERN = /^dfxh_[A-Za-z0-9_-]{43}$/;
+// Shown when the DFX API answers without a history credential; nothing reaches wallet-api then.
+export const HISTORY_GRANT_INVALID = 'DFX did not issue the read-only access to your history.';
+// When the DFX session is no longer the one the login opened by the time the grant would be asked for (another wallet
+// or account signed in, or a logout): nothing is asked for then, and the next DFX login of this wallet tries again.
+export const HISTORY_GRANT_SESSION_CHANGED = 'The DFX session changed. The read-only access was not requested.';
+
+// A history grant the DFX API issued: the credential for wallet-api and the revocation of this one grant, for a grant
+// that wallet-api did not store (the DFX API keeps at most 10 active grants per account).
+export interface HistoryGrant {
+  credential: string;
+  revoke: () => Promise<void>;
+}
+
 export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open; while an
   // invitation is due, also over that session, which was opened without it.
   connect: (keys: KeyRing) => Promise<void>;
+  // The history grant at the DFX login: called right after connect, it binds the grant to the DFX session that login
+  // opened (none without a session). The grant it returns asks the DFX API for the read-only history grant of that DFX
+  // account with that session's token (no second login), and only while it is still the open DFX session; its
+  // revocation carries the same token. The request has no body: no seed, key, password or wallet-api session leaves the
+  // device with it. A 401 of these calls neither clears nor retries the DFX session the user has open.
+  sessionHistoryGrant: () => (() => Promise<HistoryGrant>) | undefined;
   // Ends the DFX session only when it belongs to the passkey wallet.
   disconnect: () => Promise<void>;
   // The open DFX session is this wallet's own: signed in through the passkey wallet with the DFX login address of
@@ -41,8 +65,9 @@ export function dfxLoginAddress(keys: KeyRing): string {
 // `invitation`: the page came through an invitation link, as the caller outside the wallet folder read it.
 export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
   const { login, activeWallet } = useWalletContext();
-  const { session } = useAuthContext();
+  const { session, getAuthToken } = useAuthContext();
   const { isLoggedIn, logout } = useSessionContext();
+  const { call } = useApi();
   // set once a sign-in of this wallet carried the invitation; the caller's delivery mark is read again only later
   const invitationCarried = useRef(false);
   const invitationDue = (): boolean => invitation && !invitationCarried.current;
@@ -69,10 +94,41 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     if (due) invitationCarried.current = true;
   }
 
+  function sessionHistoryGrant(): (() => Promise<HistoryGrant>) | undefined {
+    const sessionToken = getAuthToken();
+    if (!sessionToken) return undefined;
+    const revoke = (id: number) =>
+      call<void>({
+        url: `${HISTORY_GRANT_PATH}/${id}`,
+        method: 'DELETE',
+        token: sessionToken,
+        skipAuthHandling: true,
+      });
+    return async () => {
+      if (getAuthToken() !== sessionToken) throw new Error(HISTORY_GRANT_SESSION_CHANGED);
+      const answer = await call<{ id?: unknown; token?: unknown } | undefined>({
+        url: HISTORY_GRANT_PATH,
+        method: 'POST',
+        token: sessionToken,
+        skipAuthHandling: true,
+      });
+      const id = answer?.id;
+      const credential = answer?.token;
+      if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error(HISTORY_GRANT_INVALID);
+      if (typeof credential !== 'string' || !HISTORY_CREDENTIAL_PATTERN.test(credential)) {
+        // DFX issued grant `id`, but its answer carries no credential wallet-api could store: revoke it at once, so no
+        // unused grant stays active at DFX.
+        await revoke(id).catch(() => undefined);
+        throw new Error(HISTORY_GRANT_INVALID);
+      }
+      return { credential, revoke: () => revoke(id) };
+    };
+  }
+
   async function disconnect(): Promise<void> {
     if (activeWallet !== WalletType.PASSKEY) return;
     await logout();
   }
 
-  return { connect, disconnect, isOwnSession, invitationPending: invitationDue() };
+  return { connect, sessionHistoryGrant, disconnect, isOwnSession, invitationPending: invitationDue() };
 }

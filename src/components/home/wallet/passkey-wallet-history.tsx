@@ -1,9 +1,13 @@
+import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { RECEIVE_ICON, SEND_ICON } from './passkey-wallet-icons';
 
 export interface PasskeyTx {
-  // On-chain transaction id; a row with one opens its detail page.
+  // On-chain transaction id.
   txid?: string;
+  // wallet-api's opaque id of the entry (feature `opaqueHistoryIds`); with opaque links it names the detail page.
+  historyId?: string;
   type: 'buy' | 'sell' | 'swap' | 'send' | 'receive' | 'pay';
   title: string;
   date: string;
@@ -13,6 +17,8 @@ export interface PasskeyTx {
   pending?: boolean;
   // Text under a pending row; DFX payouts say "Payout pending", own on-chain rows "Unconfirmed".
   pendingLabel?: string;
+  // Text under a row that ended without success (a failed or returned DFX transaction), in red; not for a pending row.
+  statusLabel?: string;
 }
 export interface PasskeyHistory {
   items: PasskeyTx[];
@@ -29,18 +35,23 @@ const icons: Record<PasskeyTx['type'] | 'clock', string> = {
   buy: 'M12 5v14M5 12h14',
   sell: 'M3 8a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2zM12 9.5a2.5 2.5 0 110 5 2.5 2.5 0 010-5z',
   swap: 'M5 8h13l-3-3M19 16H6l3 3',
-  send: 'M7 17L17 7M9 7h8v8',
-  receive: 'M17 7L7 17M15 17H7V9',
+  send: SEND_ICON,
+  receive: RECEIVE_ICON,
   pay: 'M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10',
   clock: 'M12 7v5l3 2M12 3a9 9 0 110 18 9 9 0 010-18z',
 };
 
+// A row opens its detail page with the id pageId names; without pageId, with its txid.
+const txidPage = (tx: PasskeyTx): string | undefined => tx.txid;
+
 export default function PasskeyWalletHistory({
   history,
   onOpen,
+  pageId = txidPage,
 }: {
   history?: PasskeyHistory;
-  onOpen?: (txid: string) => void;
+  onOpen?: (id: string) => void;
+  pageId?: (tx: PasskeyTx) => string | undefined;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [expanded, setExpanded] = useState(false);
@@ -122,6 +133,11 @@ export default function PasskeyWalletHistory({
                         {translate('screens/home', tx.pendingLabel ?? 'Payout pending')}
                       </span>
                     )}
+                    {!tx.pending && tx.statusLabel && (
+                      <span className="block font-semibold text-dfxRedBlue-400">
+                        {translate('screens/home', tx.statusLabel)}
+                      </span>
+                    )}
                   </span>
                 </span>
                 <span className="block text-right">
@@ -138,14 +154,15 @@ export default function PasskeyWalletHistory({
             );
             const row =
               'grid min-h-[64px] grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3 border-b border-dfxGray-400 py-3 text-left';
-            const txid = tx.txid;
-            // An entry with a transaction id opens its own page; the button carries keyboard and focus.
-            return onOpen && txid ? (
+            const id = pageId(tx);
+            // An entry with a page id opens its own page; the button carries keyboard and focus. An entry without one
+            // (with opaque links: no historyId) is shown without a link.
+            return onOpen && id ? (
               <button
                 key={key}
                 type="button"
                 className={`${row} w-full cursor-pointer hover:bg-dfxGray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2`}
-                onClick={() => onOpen(txid)}
+                onClick={() => onOpen(id)}
               >
                 {content}
               </button>

@@ -1,6 +1,6 @@
 import { Blockchain, Utils, useApiSession, useSessionContext, useUserContext } from '@dfx.swiss/react';
 import { AuthWalletType } from '@dfx.swiss/react/dist/definitions/auth';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import browserLang from 'browser-lang';
 import { jwtDecode } from 'jwt-decode';
 import { PropsWithChildren, createContext, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
@@ -11,6 +11,7 @@ import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
+import { isPendingInviteOn } from '../util/pending-invite';
 import { storageGet } from '../util/safe-storage';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
@@ -122,6 +123,24 @@ export function supportsBlockchain(wallet: WalletType, blockchain: Blockchain): 
   return !supportedChains || supportedChains.includes(blockchain);
 }
 
+// The in-app target of the `redirect` URL parameter. React Router 6 opened the path of an absolute http(s) URL
+// of any origin in the app (`https://host/buy?x=1` -> `/buy?x=1`); version 7 refuses another origin, so the
+// path is taken here. Every other value goes to the router as it is: a relative one (`?tab=1`, `#h`, `sell`)
+// resolves against the current page as before, and the router refuses another scheme such as javascript:.
+const ABSOLUTE_HTTP_URL = /^(?:https?:)?\/\//i;
+
+function redirectTarget(redirect: string): string {
+  if (!ABSOLUTE_HTTP_URL.test(redirect.trim())) return redirect;
+  try {
+    // The pattern admits only http(s) and protocol-relative URLs, which take the protocol of the page.
+    const target = new URL(redirect.trim(), window.location.origin);
+    return `${target.pathname}${target.search}${target.hash}`;
+  } catch {
+    // not a valid URL
+    return redirect;
+  }
+}
+
 const WalletTypeMap: { [k in WalletType]: AuthWalletType | undefined } = {
   [WalletType.META_MASK]: AuthWalletType.METAMASK,
   [WalletType.LEDGER_BTC]: AuthWalletType.LEDGER,
@@ -194,7 +213,13 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
   const { isInitialized: isSessionInitialized, isLoggedIn, logout } = useSessionContext();
   const { updateSession } = useApiSession();
   const api = useSessionContext();
-  const { isInitialized: isParamsInitialized, params: appParams, isWidget } = useAppHandlingContext();
+  const {
+    isInitialized: isParamsInitialized,
+    params: appParams,
+    isWidget,
+    inviteKeyForSignIn,
+    inviteRedeemed,
+  } = useAppHandlingContext();
   const { getSignInfo, authenticate: authenticateWithChallenge } = useSignInChallenge();
   const { readBalances } = useBalanceContext();
   const { activeWallet: activeWalletStore } = useStore();
@@ -251,7 +276,9 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       handleParamSession().then((hasSession) => {
         if (hasSession) {
           setWallet(appParams.type as WalletType);
-          appParams.redirect && props.router.navigate(appParams.redirect);
+          // The router refuses an external target (a scheme such as javascript:) with a rejection; the
+          // customer then stays on the current page.
+          appParams.redirect && props.router.navigate(redirectTarget(appParams.redirect)).catch(() => undefined);
         }
         setIsInitialized(true);
       });
@@ -408,10 +435,16 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
+    // The key of an invite the DFX API keeps (walletPendingInvite): the sign-in sends it, and the API takes the
+    // invitation's wallet and redeems the invite. The SDK's sign-in cannot send it, so such a sign-in goes through the
+    // app's own call, as one with a challenge does. A sign-in that starts while the invite of the link is still being
+    // handed to the API (a link or widget with invite, address and signature) waits for the key.
+    const sentInviteKey = isPendingInviteOn() ? await inviteKeyForSignIn() : undefined;
+
     // The API adds a special code sent with the login to the account, also to an existing one: the special code of
     // a link waits for the customer's confirmation after the login instead (special-code-confirmation.tsx, SEC-082).
     let session: string;
-    if (!challenge) {
+    if (!challenge && !sentInviteKey) {
       session = await api.authenticate(
         address,
         signature,
@@ -435,12 +468,17 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
         appParams.recommendationCode,
         browserLanguage,
         challenge,
+        sentInviteKey,
       );
       updateSession(session);
     }
-    // The passkey wallet's own account has signed in with the invitation, and the API has decided on it: the open
-    // wallet no longer signs in for it alone. Any other sign-in is another account and leaves the passkey wallet's due.
-    if (wallet === WalletType.PASSKEY && appParams.invite) markInviteDelivered(appParams.invite);
+    // The first sign-in with the key has redeemed the invite on the DFX API: the device deletes the key.
+    if (sentInviteKey) inviteRedeemed(sentInviteKey);
+    // Without the DFX API keeping it: the passkey wallet's own account has signed in with the invitation, and the API
+    // has decided on it, so the open wallet no longer signs in for it alone. Any other sign-in is another account and
+    // leaves the passkey wallet's due.
+    if (!isPendingInviteOn() && wallet === WalletType.PASSKEY && appParams.invite)
+      markInviteDelivered(appParams.invite);
     return session;
   }
 

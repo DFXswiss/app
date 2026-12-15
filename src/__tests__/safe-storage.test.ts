@@ -1,6 +1,6 @@
 const mockReportClientError = jest.fn();
 
-const mockFeatureFlags = { walletInvitation: true };
+const mockFeatureFlags = { walletInvitation: true, walletPendingInvite: false };
 jest.mock('../config/feature-flags', () => ({ FeatureFlags: mockFeatureFlags }));
 
 jest.mock('../util/client-error', () => ({
@@ -420,6 +420,28 @@ describe('safe-storage', () => {
       }
 
       expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+      expect(mockReportClientError).not.toHaveBeenCalled();
+    },
+  );
+
+  // walletPendingInvite: the DFX API keeps the invite, the device only its key, which a launch leaves alone
+  it.each([JSON.stringify({ invite: 'Partner', wallet: 'Other' }), '{bad'])(
+    'clearLoginSessionStorage keeps no invite of %s and keeps the key of the pending invite while the DFX API keeps it',
+    (stored) => {
+      const { local } = installWorkingStorage();
+      const key = 'Z'.repeat(43);
+      local.setItem('dfx.srv.queryParams', stored);
+      local.setItem('dfx.srv.inviteKey', key);
+      mockFeatureFlags.walletPendingInvite = true;
+
+      try {
+        loadSafeStorage().clearLoginSessionStorage();
+      } finally {
+        mockFeatureFlags.walletPendingInvite = false;
+      }
+
+      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+      expect(local.getItem('dfx.srv.inviteKey')).toBe(key);
       expect(mockReportClientError).not.toHaveBeenCalled();
     },
   );

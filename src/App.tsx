@@ -1,6 +1,6 @@
 import { DfxContextProvider, PaymentRoutesContextProvider, SupportChatContextProvider } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
-import { Router } from '@remix-run/router';
+import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
@@ -142,6 +142,7 @@ const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
 const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
+const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
@@ -579,14 +580,27 @@ export const Routes = [
         element: withSuspense(<PartnerOnboardingFeeScreen />),
       },
       {
+        // staff sign-in with a YubiKey (switch staffHardwareKey): while it is off, the path answers like an unknown one
         path: 'hardware-key',
+        loader: () => featureRoute('staffHardwareKey'),
+        // its element is HardwareKeyScreen, not HardwareKeyGate, so React never reuses another route's gate here
         element: withSuspense(<HardwareKeyScreen />),
       },
       {
+        // a further YubiKey (a replacement after a lost one, a second key), with the pending session of the first factor
+        // as well (switch staffHardwareKey): no gate, the page asks for no proof
+        path: 'hardware-key/add',
+        loader: () => featureRoute('staffHardwareKey'),
+        element: withSuspense(<HardwareKeyAddScreen />),
+      },
+      {
         path: 'admin/hardware-keys',
-        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet
+        // switch staffHardwareKey: while it is off, the path answers like an unknown one, so no key is registered
+        loader: () => featureRoute('staffHardwareKey'),
+        // the API's hardware-key administration needs a proven session even while the proof is not enforced yet; the
+        // key gives the gate its own identity, so React does not reuse the open gate of the route before (sitemap)
         element: withSuspense(
-          <HardwareKeyGate proofFor={['Admin', 'SuperAdmin']}>
+          <HardwareKeyGate key="admin-hardware-keys" proofFor={['Admin']}>
             <AdminHardwareKeysScreen />
           </HardwareKeyGate>,
         ),
@@ -809,25 +823,28 @@ function App({ routerFactory, params }: AppProps) {
     <WindowContextProvider>
       <DfxContextProvider api={{}} data={{}} includePrivateAssets={true}>
         <SessionUserProvider>
-        <BalanceContextProvider>
-          <OrderUIContextProvider>
-            <AppHandlingContextProvider
-              isWidget={params != null}
-              service={params?.service}
-              closeCallback={params?.onClose}
-              params={params}
-              router={router}
-            >
-              <SettingsContextProvider>
-                <WalletContextProvider router={router}>
-                  <DeletedAddressGate router={router}>
-                    <RouterProvider router={router} />
-                  </DeletedAddressGate>
-                </WalletContextProvider>
-              </SettingsContextProvider>
-            </AppHandlingContextProvider>
-          </OrderUIContextProvider>
-        </BalanceContextProvider>
+          <BalanceContextProvider>
+            <OrderUIContextProvider>
+              <AppHandlingContextProvider
+                isWidget={params != null}
+                service={params?.service}
+                closeCallback={params?.onClose}
+                params={params}
+                router={router}
+              >
+                <SettingsContextProvider>
+                  <WalletContextProvider router={router}>
+                    <DeletedAddressGate router={router}>
+                      {/* React Router 7 wraps every navigation in startTransition by default, which keeps the
+                        previous screen visible while a lazy screen loads instead of showing its spinner;
+                        false keeps the behaviour of version 6. */}
+                      <RouterProvider router={router} useTransitions={false} />
+                    </DeletedAddressGate>
+                  </WalletContextProvider>
+                </SettingsContextProvider>
+              </AppHandlingContextProvider>
+            </OrderUIContextProvider>
+          </BalanceContextProvider>
         </SessionUserProvider>
       </DfxContextProvider>
     </WindowContextProvider>
@@ -845,8 +862,9 @@ function withSuspense(WrappedComponent: JSX.Element): JSX.Element {
   return <Suspense fallback={<SuspenseFallback />}>{WrappedComponent}</Suspense>;
 }
 
-// A staff screen: it opens only after the hardware-key proof of a staff session (docs/hardware-key-login.md of
-// the API). Customer sessions pass straight through to the screen and its own role guard.
+// A staff screen behind HardwareKeyGate (its header says when the proof, the status request or the session-expired
+// step comes first; docs/hardware-key-login.md of the API). Customer sessions pass straight through to the screen and
+// its own role guard.
 function withHardwareKey(WrappedComponent: JSX.Element): JSX.Element {
   return withSuspense(<HardwareKeyGate>{WrappedComponent}</HardwareKeyGate>);
 }

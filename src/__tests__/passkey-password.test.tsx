@@ -24,6 +24,7 @@ import PasskeyPassword, {
   passkeyPasswordError,
   passkeyPasswordFeatureOff,
   passkeyPasswordRateLimited,
+  passkeyPasswordUsername,
   passkeyPasswordWrong,
 } from '../components/home/wallet/passkey-password';
 
@@ -42,6 +43,7 @@ function Screen({
   rememberDays: number;
   onSubmit: (password: string, remember: boolean) => void;
   onCancel: () => void;
+  accountId?: string;
 }): JSX.Element {
   const [remember, setRemember] = useState(true);
   return (
@@ -210,6 +212,64 @@ describe('PasskeyPassword', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('This password is not correct.');
     expect(screen.getByLabelText('Password')).toHaveValue('');
     expect(screen.getByLabelText('Password')).toHaveFocus();
+  });
+});
+
+// Without a username next to the password field, Chrome offered to update an unrelated saved login of this origin (an
+// address of the CLI login) with the wallet password. Every password step names the wallet for the password manager.
+function expectWalletUsername(accountId?: string): void {
+  const usernames = document.querySelectorAll('input[autocomplete="username"]');
+  expect(usernames).toHaveLength(1);
+  const username = usernames[0] as HTMLInputElement;
+  expect(username).toHaveAttribute('type', 'text');
+  expect(username).toHaveValue(accountId ? `DFX Wallet ${accountId}` : 'DFX Wallet');
+  expect(username.readOnly).toBe(true);
+  expect(username).toHaveAttribute('tabindex', '-1');
+  expect(username).toHaveAttribute('aria-hidden', 'true');
+  // Present in the page, only visually hidden: a field with display:none is skipped by some password managers.
+  expect(username).toHaveClass('sr-only');
+  expect(username).not.toHaveAttribute('hidden');
+  expect(username.style.display).not.toBe('none');
+  // It comes before the password fields, as a password manager expects the username.
+  const firstPassword = document.querySelector('input[type="password"]') as HTMLInputElement;
+  expect(username.compareDocumentPosition(firstPassword) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
+
+describe('the username for the password manager', () => {
+  it('names the wallet by its wallet-api account, or the app alone without one', () => {
+    expect(passkeyPasswordUsername('account-1')).toBe('DFX Wallet account-1');
+    expect(passkeyPasswordUsername(undefined)).toBe('DFX Wallet');
+    expect(passkeyPasswordUsername('')).toBe('DFX Wallet');
+  });
+
+  it.each(['set', 'unlock'] as const)('is part of the login step in the mode %s', (mode) => {
+    render(
+      <Screen mode={mode} busy={false} rememberDays={7} onSubmit={jest.fn()} onCancel={jest.fn()} accountId="acc-7" />,
+    );
+    expectWalletUsername('acc-7');
+    // The password field keeps its focus and the hidden field is no textbox of the screen.
+    expect(screen.getByLabelText('Password')).toHaveFocus();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('is part of the change sheet', async () => {
+    await act(async () => {
+      render(
+        <PasskeyPasswordSheet
+          onChange={jest.fn()}
+          loadDeviceUntil={() => Promise.resolve(undefined)}
+          onForgetDevice={() => Promise.resolve()}
+          onClose={jest.fn()}
+          accountId="acc-8"
+        />,
+      );
+    });
+    expectWalletUsername('acc-8');
+  });
+
+  it('falls back to the app name when the form gets no account', () => {
+    render(<PasskeyPasswordForm mode="unlock" busy={false} onSubmit={jest.fn()} onCancel={jest.fn()} />);
+    expectWalletUsername(undefined);
   });
 });
 

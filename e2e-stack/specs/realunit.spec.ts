@@ -18,6 +18,7 @@
  * no RealUnit graph URL; Aktionariat price is mocked.
  */
 
+import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import {
   apiGet,
@@ -32,6 +33,8 @@ import {
   queryRows,
   required,
   test,
+  TRANSACTIONS_PAUSED,
+  withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
 
@@ -68,6 +71,7 @@ const STAFF_READS = [
   'realunit/referral/admin/prize-wallet/alerts',
   'realunit/support/counts',
   'realunit/compliance/customers',
+  'realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01',
 ];
 
 const IMPLAUSIBLE_ID = '999999999';
@@ -263,8 +267,8 @@ test.describe('RealUnit area', () => {
     assertNoErrors(pageErrors, consoleErrors);
   });
 
-  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (the e2e
-  // database holds no promo code and no relation). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
+  // The staff referral and stats controllers are mounted: the promo list and the redemption table load (empty, or with
+  // the relation the detail case below seeds). GET /v1/realunit/admin/stats/holders needs the RealUnit graph,
   // which the e2e API has no URL for, so it answers 503 and Insights shows its holder-count hint.
   test('Compliance opens treasury, promo codes, referrals and insights from the section nav', async ({ page }) => {
     const { jwt } = await loginAs('Compliance');
@@ -293,7 +297,7 @@ test.describe('RealUnit area', () => {
     // redemption table filters: credited-only starts off, a search without a match shows the empty hint
     await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
-    const promoSearch = page.getByPlaceholder('Search name, guest account or remittance info');
+    const promoSearch = page.getByPlaceholder('Search name or guest account');
     await promoSearch.fill('no-such-redemption-e2e');
     await expect(page.getByText('No entries found')).toBeVisible();
     await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
@@ -305,7 +309,7 @@ test.describe('RealUnit area', () => {
     await expect(page.getByRole('checkbox', { name: /Held for review only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Credited only/ })).not.toBeChecked();
     await expect(page.getByRole('checkbox', { name: /Show incomplete/ })).not.toBeChecked();
-    await expect(page.getByPlaceholder('Search name, guest account or remittance info')).toBeVisible();
+    await expect(page.getByPlaceholder('Search name or guest account')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Referrals' })).toHaveAttribute('aria-current', 'page');
 
     await page.getByRole('link', { name: 'Insights' }).click();
@@ -315,6 +319,125 @@ test.describe('RealUnit area', () => {
     expect(holderStats503, 'GET admin/stats/holders answered 503').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, withoutCounted503(consoleErrors, holderStats503));
+  });
+
+  /**
+   * SQL seed of a credited promo redemption of a RealUnit customer, with the completed REALU buy whose Aktionariat
+   * payment reference the relation detail shows: the starting state of the relation detail case. The tenant marker,
+   * the promo code, the binding and the buy are written directly, not created through the RealUnit app and a
+   * settlement run (see e2e-stack/docs/test-data.md).
+   */
+  async function seedCreditedPromoRelation(reference: string, guestName: string): Promise<number> {
+    const guest = await createUser({ tag: 'ru-relation' });
+    await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit', "verifiedName" = $1 WHERE id = $2`, [
+      guestName,
+      guest.userDataId,
+    ]);
+    // Must match RealUnitService.getRealuAsset() in loc (Sepolia + Token), the asset the qualifying buy targets.
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    const realuId = required(realu?.id, 'seedCreditedPromoRelation: no loc REALU token on Sepolia in seed data');
+
+    const suffix = `${Date.now().toString(36)}${guest.userId}`.toUpperCase();
+    const promo = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_promo_code (code, "minBuyRealu", "redemptionCap", "redemptionCount", "validFrom", "validUntil")
+       VALUES ($1, 1, 1, 1, now() - interval '1 day', now() + interval '1 day')
+       RETURNING id`,
+      [`E2E${suffix}`.slice(0, 40)],
+    );
+    const promoId = required(promo?.id, 'seeded real_unit_promo_code must return an id');
+    trackRow('real_unit_promo_code', promoId);
+
+    const binding = await queryOne<{ id: number }>(
+      `INSERT INTO real_unit_code_binding ("userId", kind, "promoCodeId", "consumedAt", credited)
+       VALUES ($1, 'Promo', $2, now(), true)
+       RETURNING id`,
+      [guest.userId, promoId],
+    );
+    const bindingId = required(binding?.id, 'seeded real_unit_code_binding must return an id');
+    trackRow('real_unit_code_binding', bindingId);
+
+    const buy = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid",
+          "aktionariatResponse")
+       VALUES ('Buy', true, $1, 'Completed', 100, 10, $2, $3,
+               0, 0, 'Bank', 'Crypto', 1, 1, true, $4)
+       RETURNING id`,
+      [realuId, `RR${suffix}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20), guest.userId, JSON.stringify({ reference })],
+    );
+    trackRow('transaction_request', required(buy?.id, 'seeded transaction_request must return an id'));
+
+    return bindingId;
+  }
+
+  // GET /v1/realunit/referral/admin/relations/:id answers Compliance with one relation and its payment reference, and
+  // refuses the RealUnit role and a plain User. The redemption list does not carry the reference: opening the row shows
+  // it on the detail, and searching the list for it finds nothing. An id that names no relation shows "Relation not
+  // found". This proves the read and the screens against the real API; the relation itself is seeded (see above).
+  test('Compliance opens a credited promo redemption from the list and sees its payment reference only on the detail', async ({
+    page,
+  }) => {
+    const reference = `REALU-E2E-${Date.now().toString(36).toUpperCase()}`;
+    const guestName = `E2E Relation Guest ${Date.now().toString(36)}`;
+    const relationId = await seedCreditedPromoRelation(reference, guestName);
+
+    const jwts = {
+      User: (await loginAs('User')).jwt,
+      RealUnit: (await loginAs('RealUnit')).jwt,
+      Compliance: (await loginAs('Compliance')).jwt,
+    };
+    for (const [role, expected] of [
+      ['User', 403],
+      ['RealUnit', 403],
+      ['Compliance', 200],
+    ] as const) {
+      let status: number | undefined;
+      await apiGet(`realunit/referral/admin/relations/${relationId}`, {
+        jwt: jwts[role],
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      expect(status, `GET /v1/realunit/referral/admin/relations/:id as ${role}`).toBe(expected);
+    }
+    const detail = await apiGet<{ id: number; qualifyingBuyReference?: string }>(
+      `realunit/referral/admin/relations/${relationId}`,
+      { jwt: jwts.Compliance },
+    );
+    expect(detail).toMatchObject({ id: relationId, qualifyingBuyReference: reference });
+    const list = await apiGet<{ id: number }[]>('realunit/referral/admin/relations', { jwt: jwts.Compliance });
+    const listed = list.find((relation) => relation.id === relationId);
+    expect(listed, 'the seeded relation is in the staff list').toBeDefined();
+    expect(listed).not.toHaveProperty('qualifyingBuyReference');
+
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const detailReads: string[] = [];
+    page.on('response', (response) => {
+      const { pathname } = new URL(response.url());
+      if (pathname.startsWith('/v1/realunit/referral/admin/relations/')) detailReads.push(pathname);
+    });
+
+    await openScreen(page, '/realunit/promo', jwts.Compliance);
+    await expect(tableHeader(page, 'Remittance info')).toHaveCount(0);
+    const search = page.getByPlaceholder('Search name or guest account');
+    await search.fill(reference);
+    await expect(page.getByText('No entries found')).toBeVisible();
+    await search.fill(guestName);
+    await page.getByText(guestName, { exact: true }).click();
+
+    await expect(page).toHaveURL(new RegExp(`/realunit/promo/${relationId}(\\?|$)`));
+    const remittanceRow = page.getByRole('row').filter({ hasText: 'Remittance info' });
+    await expect(remittanceRow).toContainText(reference);
+    // Only this relation is read; a repeated read of it (the SDK call may be renewed during navigation) is no leak.
+    expect([...new Set(detailReads)]).toEqual([`/v1/realunit/referral/admin/relations/${relationId}`]);
+
+    await openScreen(page, `/realunit/promo/${IMPLAUSIBLE_ID}`, jwts.Compliance);
+    await expect(page.getByText('Relation not found')).toBeVisible();
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+
+    assertNoErrors(pageErrors, consoleErrors);
   });
 
   // The API serves GET /v1/realunit/referral/admin/payouts to Compliance. The payouts panel loads the list from it;
@@ -715,6 +838,165 @@ test.describe('RealUnit area', () => {
     expect(nameCheck200, 'GET compliance/name-check answered 200').toBeGreaterThan(0);
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  /**
+   * SQL seed: a customer with one completed REALU buy that RealUnit completed at `completedAt`; by default a RealUnit
+   * customer (the `RealUnit` service provider on the account, which is the API's export scope), with `realUnit` false
+   * a customer without it. Not a buy through the app: the settlement that completes it runs outside this stack (see
+   * e2e-stack/docs/test-data.md).
+   */
+  async function seedRealUnitBuyer(tag: string, completedAt: string, realUnit = true): Promise<{ mail: string }> {
+    const customer = await createUser({ tag });
+    if (realUnit) {
+      await queryOne(`UPDATE user_data SET "serviceProviders" = 'RealUnit' WHERE id = $1`, [customer.userDataId]);
+    }
+    const realu = await queryOne<{ id: number }>(
+      `SELECT id FROM asset WHERE name = 'REALU' AND blockchain = 'Sepolia' AND type = 'Token' ORDER BY id ASC LIMIT 1`,
+    );
+    const uid = `RX${Date.now().toString(36)}${customer.userId}`.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20);
+    const row = await queryOne<{ id: number }>(
+      `INSERT INTO transaction_request
+         (type, "isComplete", "targetId", status, amount, "estimatedAmount", uid, "userId", "completedAt",
+          "routeId", "sourceId", "sourcePaymentMethod", "targetPaymentMethod", "exchangeRate", rate, "isValid")
+       VALUES ('Buy', true, $1, 'Completed', 100, 10, $2, $3, $4,
+               0, 0, 'Bank', 'Crypto', 1, 1, true)
+       RETURNING id`,
+      [required(realu?.id, 'loc REALU token on Sepolia'), uid, customer.userId, completedAt],
+    );
+    trackRow('transaction_request', required(row?.id, 'seeded transaction_request must return an id'));
+    return { mail: required(customer.mail, 'createUser sets a mail') };
+  }
+
+  // The customer export against the real API: Compliance downloads the CSV of a period. A RealUnit customer whose
+  // first REALU purchase falls in the period is in the file with that day, one whose purchase is after it is not, a
+  // customer without the RealUnit service provider is not although the purchase falls in the period, and the API
+  // records the export with its period and the clerk.
+  test('/realunit/compliance downloads the customer export of a period', async ({ page }) => {
+    const inside = await seedRealUnitBuyer('ru-export-in', '2001-02-03T10:00:00Z');
+    const outside = await seedRealUnitBuyer('ru-export-out', '2001-03-01T10:00:00Z');
+    const notRealUnit = await seedRealUnitBuyer('ru-export-other', '2001-02-04T10:00:00Z', false);
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/compliance', jwt);
+    await page.getByLabel('From').fill('2001-02-01');
+    await page.getByLabel('Until').fill('2001-02-28');
+
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+    );
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    expect((await answered).status(), 'GET compliance/customers/export answered 200').toBe(200);
+    const file = await download;
+    // the name of the API's Content-Disposition, which reaches the browser through front-api; the app's own fallback
+    // name is RealUnit_customers.csv
+    expect(file.suggestedFilename()).toBe('RealUnit_customers_2001-02-01_2001-02-28.csv');
+    const lines = (await readFile(required(await file.path(), 'download path'), 'utf8')).split('\r\n');
+    expect(lines[0]).toBe(
+      'E-Mail-Adresse,Vorname,Nachname,Telefon,Strasse und Hausnummer,PLZ,Ort,Wohnsitzland,Datum Erstkauf,' +
+        'Promo-Code,Lifecycle-Phase,Zielgruppe,Beteiligungs-Typ,Import Quelle',
+    );
+    const row = lines.find((line) => line.startsWith(`${inside.mail},`));
+    expect(row?.split(',')[8], 'the first purchase day of the customer in the period').toBe('2001-02-03');
+    expect(lines.some((line) => line.startsWith(`${outside.mail},`))).toBe(false);
+    expect(
+      lines.some((line) => line.startsWith(`${notRealUnit.mail},`)),
+      'a customer without the RealUnit service provider is not in the export',
+    ).toBe(false);
+    await expect(page.getByText(ERROR_HINT)).toHaveCount(0);
+
+    // the staff audit rows of the export (RealUnitStaffAuditService.run): no customer, the period, the clerk
+    const audit = (
+      await queryRows<{ message: string | null; clerk: string | null }>(
+        `SELECT message, clerk FROM support_log WHERE type = 'SupportLog' AND "userDataId" IS NULL ORDER BY id`,
+      )
+    )
+      .map((r) => ({ message: decryptPii(r.message), clerk: r.clerk }))
+      .filter((r) => r.message?.startsWith('RealUnit customer export 2001-02-01 to 2001-02-28 '));
+    expect(audit.slice(-2), 'the support log names the period and the verified name of the clerk').toEqual([
+      { message: 'RealUnit customer export 2001-02-01 to 2001-02-28 requested', clerk: 'E2E Test Staff' },
+      { message: 'RealUnit customer export 2001-02-01 to 2001-02-28 accepted', clerk: 'E2E Test Staff' },
+    ]);
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The refusal of the real API: a period that ends before it starts answers 400, and the panel shows its sentence.
+  test('/realunit/compliance shows the refusal of the customer export', async ({ page }) => {
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+
+    await openScreen(page, '/realunit/compliance', jwt);
+    await page.getByLabel('From').fill('2000-01-31');
+    await page.getByLabel('Until').fill('2000-01-01');
+
+    const answered = page.waitForResponse((response) =>
+      new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+    );
+    await page.getByRole('button', { name: 'Download CSV' }).click();
+
+    expect((await answered).status(), 'GET compliance/customers/export answered 400').toBe(400);
+    await expect(page.getByText('From must not be after to')).toBeVisible();
+
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The export paused on purpose: the API's runtime switch (setting `disabledProcess`, reloaded every 30 s) lists
+  // RealUnitCustomerExport, as on staging and production, so the panel shows the paused answer of the real API.
+  test('/realunit/compliance shows the paused customer export', async ({ page }) => {
+    test.setTimeout(300_000); // two waits of up to 120 s for the process map below
+    const { jwt } = await loginAs('Compliance');
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    const exportStatus = async (): Promise<number> => {
+      let status = 0;
+      await apiGet('realunit/compliance/customers/export?from=2000-01-01&to=2000-01-01', {
+        jwt,
+        expectOk: false,
+        onStatus: (s) => (status = s),
+      });
+      return status;
+    };
+    const before = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = 'disabledProcess'`);
+
+    await withDb((client) =>
+      client.query(
+        `INSERT INTO setting (key, value) VALUES ('disabledProcess', $1)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [JSON.stringify(['RealUnitCustomerExport'])],
+      ),
+    );
+    try {
+      await expect.poll(exportStatus, { timeout: 120000, intervals: [2500] }).toBe(503);
+
+      await openScreen(page, '/realunit/compliance', jwt);
+      await page.getByLabel('From').fill('2000-01-01');
+      await page.getByLabel('Until').fill('2000-01-31');
+      const answered = page.waitForResponse((response) =>
+        new URL(response.url()).pathname.endsWith('/v1/realunit/compliance/customers/export'),
+      );
+      await page.getByRole('button', { name: 'Download CSV' }).click();
+
+      const answer = await answered;
+      expect(answer.status(), 'GET compliance/customers/export answered 503').toBe(503);
+      const body = (await answer.json()) as { code?: string; message?: string };
+      expect(body.code).toBe(TRANSACTIONS_PAUSED);
+      await expect(page.getByText(required(body.message, 'the paused answer carries a message'))).toBeVisible();
+      // the clerk can try again once the export is back
+      await expect(page.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    } finally {
+      await withDb((client) =>
+        before
+          ? client.query(`UPDATE setting SET value = $1 WHERE key = 'disabledProcess'`, [before.value])
+          : client.query(`DELETE FROM setting WHERE key = 'disabledProcess'`),
+      );
+      await expect.poll(exportStatus, { timeout: 120000, intervals: [2500] }).toBe(200);
+    }
+
+    // the one 503 of the download leaves its browser line
+    assertNoErrors(pageErrors, withoutCounted503(consoleErrors, 1));
   });
 
   test('/realunit/compliance/user/:id with implausible id shows clean ErrorHint', async ({ page }) => {

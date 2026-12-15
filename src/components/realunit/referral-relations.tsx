@@ -1,4 +1,5 @@
 import { SpinnerSize, StyledLoadingSpinner, StyledSearchInput } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { ErrorHint } from 'src/components/error-hint';
 import { RealUnitCodeKind, RealUnitManualReviewStatus, RealUnitReferralRelation } from 'src/dto/realunit-referral.dto';
@@ -15,13 +16,14 @@ interface ReferralRelationsProps {
   translate: (ns: string, key: string) => string;
 }
 
-// Case-insensitive substring match on the columns staff search by: guest name, guest account id and
-// the remittance info of the qualifying buy. An empty or blank query matches every row.
+// Case-insensitive substring match on the columns staff search by: guest name and guest account id. The
+// list carries no payment reference (only the detail screen loads it), so it is not searchable here. An
+// empty or blank query matches every row.
 export function matchesRelationSearch(relation: RealUnitReferralRelation, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
 
-  const haystack = [relation.guestName, relation.guestAccountId?.toString(), relation.qualifyingBuyReference];
+  const haystack = [relation.guestName, relation.guestAccountId?.toString()];
   return haystack.some((value) => value != null && value.toLowerCase().includes(needle));
 }
 
@@ -106,7 +108,7 @@ export function RealunitReferralRelations({ kind, title, withReview, translate }
         </label>
         <div className="w-full sm:w-[30rem]">
           <StyledSearchInput
-            placeholder={translate('screens/referral', 'Search name, guest account or remittance info')}
+            placeholder={translate('screens/referral', 'Search name or guest account')}
             onChange={setSearch}
           />
         </div>
@@ -148,9 +150,6 @@ export function RealunitReferralRelations({ kind, title, withReview, translate }
                     {translate('screens/referral', 'Credited')}
                   </th>
                   <th className="px-3 py-2 text-left font-semibold text-dfxBlue-800">
-                    {translate('screens/referral', 'Remittance info')}
-                  </th>
-                  <th className="px-3 py-2 text-left font-semibold text-dfxBlue-800">
                     {translate('screens/referral', 'Created')}
                   </th>
                 </tr>
@@ -175,9 +174,6 @@ export function RealunitReferralRelations({ kind, title, withReview, translate }
                     )}
                     <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white">
                       {r.credited ? translate('general/actions', 'Yes') : translate('general/actions', 'No')}
-                    </td>
-                    <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white break-all">
-                      {r.qualifyingBuyReference ?? '-'}
                     </td>
                     <td className="px-3 py-2 text-dfxBlue-800 group-hover:text-white">
                       {formatSwissDateTimeWithSeconds(r.created)}
