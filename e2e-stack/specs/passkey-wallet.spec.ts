@@ -627,7 +627,26 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(refused).not.toContainText('InsufficientFunds');
     await expect(page.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
     // wallet-api calls the refusal final, so the page offers no Try again.
-    await expect(page.getByTestId('passkey-send-review').getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    const refusedReview = page.getByTestId('passkey-send-review');
+    await expect(refusedReview.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    // The screen is no dead end (DFXswiss/app#2110): the fee choice with wallet-api's rates and Change amount stay, and
+    // the hint says so. Another fee is prepared by wallet-api again on the same screen; it refuses this amount as well.
+    await expect(refused).toContainText('Nothing was sent. Choose another network fee below or change the amount.');
+    const fees = refusedReview.getByRole('group', { name: 'Network fee' });
+    await expect(fees).toBeEnabled();
+    await expect(fees.getByRole('button', { name: /^Fast/ })).toContainText('sat/vB');
+    const otherFee = fees.getByRole('button', { name: /^(Fast|Normal)/ }).and(fees.locator('[aria-pressed="false"]'));
+    await otherFee.first().click();
+    await expect(fees).toBeEnabled({ timeout: 30_000 });
+    await expect(refused).toContainText('Your balance is not enough for this amount and the network fee.');
+    // Change amount leads to the amount step with the amount kept; an amount the balance pays is prepared by
+    // wallet-api and can be confirmed.
+    await refusedReview.getByRole('button', { name: 'Change amount' }).click();
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
+    await amount.getByLabel('Amount (sats)').fill('30000');
+    await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Confirm and send' })).toBeEnabled({ timeout: 30_000 });
+    await expect(refusedReview.getByText('30000 sats', { exact: true })).toBeVisible();
 
     // An amount of 0 is below the dust limit of the P2WPKH receiver (294 sats): the app refuses it at the amount field
     // and nothing goes to wallet-api.
