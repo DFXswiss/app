@@ -9,7 +9,19 @@ import { fulfillJson, installPasskeySpecHooks, openDesk, openSettings } from './
 // routes know (401 EmailLoginFailed, 429 EmailLoginRateLimited with its retry time, 409 EmailTaken, 403
 // WalletFeatureDisabled). Every other wallet route is the desk's (helpers/passkey-spec.ts).
 
-test.describe.configure({ mode: 'parallel' });
+// Every step runs Argon2id in the page (64 MiB, 3 passes, one or several times): longer than the default test time.
+test.describe.configure({ mode: 'parallel', timeout: 240_000 });
+
+// The Argon2id parameters of the login proof wallet-api answers for an address without an account (its floor: 64 MiB,
+// 3 passes, a 16-byte salt).
+const FAKE_KDF = {
+  name: 'argon2id',
+  version: 19,
+  memoryKiB: 65536,
+  iterations: 3,
+  parallelism: 1,
+  salt: 'AAECAwQFBgcICQoLDA0ODw',
+};
 
 installPasskeySpecHooks();
 
@@ -53,8 +65,8 @@ async function openEmail(page: Page): Promise<EmailState> {
     const path = new URL(request.url()).pathname;
     const body = JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
     if (path.endsWith('/email/prelogin')) {
-      // An unknown address gets parameters as well (wallet-api answers fake ones for it).
-      return fulfillJson(route, { kdf: state.kdf ?? { unknown: true } });
+      // An unknown address gets valid parameters as well (wallet-api answers deterministic fake ones for it).
+      return fulfillJson(route, { kdf: state.kdf ?? FAKE_KDF });
     }
     if (path.endsWith('/email/register')) {
       if (state.registerRefusal) return refuse(route, state.registerRefusal);
@@ -97,6 +109,12 @@ async function openEmail(page: Page): Promise<EmailState> {
   });
   // An e-mail account has no passkey: wallet-api lists none.
   await page.route('**/v1/wallet/credentials', (route) => fulfillJson(route, []));
+  // A password change re-wraps every secret with a password slot: this account has no import, and wallet management is
+  // off, as in the password wallet's cases of passkey-login.spec.ts.
+  await page.route('**/v1/wallet/imported-seeds', (route) => fulfillJson(route, { items: [] }));
+  await page.route('**/v1/wallet/wallets', (route) =>
+    fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'off' }, 403),
+  );
   await page.getByRole('button', { name: 'Use e-mail and password' }).click();
   await expect(page.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
   return state;
