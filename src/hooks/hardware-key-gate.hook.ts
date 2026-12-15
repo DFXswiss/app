@@ -6,7 +6,9 @@ import {
   getHelperStatus,
   HardwareKeyHelperError,
   HardwareKeyHelperStatus,
+  HELPER_NAMESPACE_REFUSED,
   HELPER_PROBE_TIMEOUT_MS,
+  helperSignsNamespace,
   signWithHelper,
 } from 'src/util/hardware-key-helper';
 import {
@@ -76,6 +78,9 @@ interface GateState {
   // only. False for a revoked or rejected YubiKey and for one refused as registered already, which that page would
   // refuse as well
   addable?: boolean;
+  // the helper answers but cannot register its YubiKey (it does not sign in the namespace of the registration
+  // challenge): the gate took the WebAuthn path for this step, and its screens ask to set the helper up again
+  helperOutdated?: boolean;
 }
 
 // How often the gate looks again by itself while it waits for something outside the page. A WebAuthn screen is never
@@ -112,6 +117,28 @@ const codeOf = (error: unknown): string | undefined => (error as { code?: string
 
 // The answer of an attempt that a newer attempt replaced, or that ended with the gate.
 const STALE = Symbol('stale');
+
+// The helper cannot sign the registration challenge: its status does not name the challenge's namespace (a helper from
+// before the contract names none), or it refused that namespace when asked to sign.
+const HELPER_OUTDATED = Symbol('helper-outdated');
+
+// Signs a registration challenge with the helper, only in the namespace the API's challenge names. A helper that does
+// not name that namespace is not asked at all; a refusal of the namespace is HELPER_OUTDATED, every other refusal
+// stays what it is. Never another namespace, never a second try.
+export async function signEnrollmentWithHelper(
+  helper: HardwareKeyHelperStatus,
+  challenge: { message: string; namespace: string },
+): Promise<string> {
+  if (!helperSignsNamespace(helper, challenge.namespace)) throw HELPER_OUTDATED;
+  try {
+    return await signWithHelper(challenge.message, challenge.namespace);
+  } catch (e) {
+    if (e instanceof HardwareKeyHelperError && e.code === HELPER_NAMESPACE_REFUSED) throw HELPER_OUTDATED;
+    throw e;
+  }
+}
+
+export const isHelperOutdated = (error: unknown): boolean => error === HELPER_OUTDATED;
 
 type Guard = <T>(promise: Promise<T>) => Promise<T>;
 
@@ -193,6 +220,7 @@ export interface HardwareKeyGate {
   errorKind?: HardwareKeyGateErrorKind;
   cancelledRegistration?: boolean;
   addable?: boolean;
+  helperOutdated?: boolean;
   confirm: () => void; // WebAuthn: touch to sign in
   register: () => void; // WebAuthn: touch to add the YubiKey and sign in
   retry: () => void;
@@ -358,7 +386,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     (accessToken: string) => {
       openTokens.add(accessToken);
       setAuthTokenRef.current(accessToken);
-      update({ step: 'open', renewal: false });
+      // the step is done: a later screen (a renewal, its error) says nothing about the helper of this step
+      update({ step: 'open', renewal: false, helperOutdated: false });
     },
     [update],
   );
@@ -381,12 +410,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
   // --- HELPER PATH --- //
 
-  // The registration of the helper's slot 9a key: attestation, enrollment challenge, signature. Active at once.
+  // The registration of the helper's slot 9a key: attestation, enrollment challenge, signature. Active at once. A helper
+  // that cannot sign the challenge's namespace ends it with HELPER_OUTDATED (run() takes the WebAuthn path then).
   const registerWithHelper = useCallback(
-    async (guard: Guard): Promise<void> => {
+    async (guard: Guard, helper: HardwareKeyHelperStatus): Promise<void> => {
       const attestation = await guard(getHelperAttestation());
       const challenge = await guard(api.createEnrollmentChallenge());
-      const signature = await guard(signWithHelper(challenge.message, challenge.namespace));
+      const signature = await guard(signEnrollmentWithHelper(helper, challenge));
       await guard(
         api.enroll({
           challenge: challenge.challenge,
@@ -433,7 +463,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           if (code === HardwareKeyErrorCode.PENDING && !added) {
             added = true;
             try {
-              await registerWithHelper(guard);
+              await registerWithHelper(guard, helper);
             } catch (r) {
               // registered already: revoked, rejected, or a key of another account
               if (codeOf(r) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper, false);
@@ -460,14 +490,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // No WebAuthn credential of the account (no key at all, or keys of the helper only): the touch adds this YubiKey.
   // After a refusal of WebAuthn by the API or the browser the unsupported screen holds: a touch would only fail again.
   // accountHasKey is set on every screen: a register screen reached later through "Try again" names it right.
+  // helperOutdated: the helper answers but cannot register its YubiKey; the screens of this step say so.
   const toWebAuthn = useCallback(
-    (paths: HardwareKeyPath[]) => {
+    (paths: HardwareKeyPath[], helperOutdated = false) => {
       const accountHasKey = paths.length > 0;
-      if (webAuthnUnavailable.current || !isWebAuthnSupported())
-        return update({ step: 'unsupported', mode: 'webauthn', accountHasKey });
-      if (!paths.includes(HardwareKeyPath.WEBAUTHN))
-        return update({ step: 'register', mode: 'webauthn', accountHasKey });
-      return update({ step: 'confirm', mode: 'webauthn', accountHasKey });
+      const patch = { mode: 'webauthn' as const, accountHasKey, helperOutdated };
+      if (webAuthnUnavailable.current || !isWebAuthnSupported()) return update({ step: 'unsupported', ...patch });
+      if (!paths.includes(HardwareKeyPath.WEBAUTHN)) return update({ step: 'register', ...patch });
+      return update({ step: 'confirm', ...patch });
     },
     [update],
   );
@@ -507,7 +537,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
         // the helper answers and takes over; a WebAuthn refusal of before no longer matters
         webAuthnUnavailable.current = false;
-        update({ mode: 'helper' });
+        update({ mode: 'helper', helperOutdated: false });
         if (!helper.keyPresent) return update({ step: 'key-missing' });
         // a re-check of a refused YubiKey signs again only when the helper names another one
         if (
@@ -517,29 +547,38 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         )
           return;
 
-        if (nextStep === HardwareKeyNextStep.REGISTER) {
-          // no active key of the account at all: the helper adds its YubiKey as the first key and signs in with it,
-          // without a touch or a click
-          update({ step: 'working' });
-          try {
-            await registerWithHelper(guard);
-          } catch (e) {
-            // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged in;
-            // the wrong-key screen re-checks by itself and names no page that would refuse it as well
-            if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper, false);
-            return fail(e, 'register');
+        try {
+          if (nextStep === HardwareKeyNextStep.REGISTER) {
+            // no active key of the account at all: the helper adds its YubiKey as the first key and signs in with it,
+            // without a touch or a click
+            update({ step: 'working' });
+            try {
+              await registerWithHelper(guard, helper);
+            } catch (e) {
+              if (isHelperOutdated(e)) throw e;
+              // a YubiKey registered already (revoked, rejected, of another account): another YubiKey has to be plugged
+              // in; the wrong-key screen re-checks by itself and names no page that would refuse it as well
+              if (codeOf(e) === HardwareKeyErrorCode.ALREADY_REGISTERED) return otherKey(helper, false);
+              return fail(e, 'register');
+            }
+            return await loginWithHelper(guard, helper);
           }
-          return await loginWithHelper(guard, helper);
+
+          // the account has keys, none on the helper path (WebAuthn credentials only): the helper's YubiKey cannot sign
+          // in, and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the
+          // first factor
+          if (!paths.includes(HardwareKeyPath.PIV)) return otherKey(helper, true);
+
+          // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
+          update({ step: 'working' });
+          await loginWithHelper(guard, helper);
+        } catch (e) {
+          // the helper cannot register its YubiKey (outdated; the first key, or the account's own Pending key): this step
+          // takes the WebAuthn path, and its screens ask to set the helper up again. The sign-in with an active key the
+          // helper holds never registers, so it is not affected.
+          if (isHelperOutdated(e)) return toWebAuthn(paths, true);
+          throw e;
         }
-
-        // the account has keys, none on the helper path (WebAuthn credentials only): the helper's YubiKey cannot sign in,
-        // and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the first
-        // factor
-        if (!paths.includes(HardwareKeyPath.PIV)) return otherKey(helper, true);
-
-        // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
-        update({ step: 'working' });
-        await loginWithHelper(guard, helper);
       } catch (e) {
         fail(e, 'run');
       }
@@ -572,8 +611,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
   // Does this session need the proof at all? If so, the proof starts by itself.
   const check = useCallback(async () => {
-    // a new session (token) may try WebAuthn again
+    // a new session (token) may try WebAuthn again, and asks the helper anew
     webAuthnUnavailable.current = false;
+    update({ helperOutdated: false });
     const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofRoles);
     // a new proven token (another tab) neither closes a renewal nor stops the renewal that is running
     if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) return;
@@ -641,8 +681,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // on it: trying again by itself would hide why it failed. A screen of the WebAuthn fallback waits for the person.
   const isError = state.step === 'error';
   const waitsForTouch = state.step === 'wrong-key' && state.mode === 'webauthn';
+  // an outdated helper stays outdated until it is set up again: a re-check by itself would only ask the API for another
+  // registration challenge, so every screen of that step, its connection error included, waits for the click on its
+  // button ("Check again", "Try again")
   const interval =
-    (isError && state.errorKind !== 'network') || waitsForTouch ? undefined : HARDWARE_KEY_POLL_MS[state.step];
+    (isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated
+      ? undefined
+      : HARDWARE_KEY_POLL_MS[state.step];
   // The next re-check is planned only after the previous one finished, so a slow signature is never cut off.
   useEffect(() => {
     if (interval == null) return;
@@ -697,6 +742,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     errorKind: state.errorKind,
     cancelledRegistration: state.cancelledRegistration,
     addable: state.addable,
+    helperOutdated: state.helperOutdated,
     confirm: () => void confirm(),
     register: () => void register(),
     retry,
