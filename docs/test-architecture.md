@@ -2596,9 +2596,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     `refuse-enrollment`: once, in the registration namespace), shows "Add your YubiKey" with the hint to set the
     helper up again instead of "The DFX YubiKey app refused the request", and the touch stores a `WebAuthn`/`Active`
     row with its login row. An account with an active helper key still signs in through the outdated helper (login
-    namespace), without the hint. `/hardware-key/add` with an outdated helper: the click signs nothing, the page offers
-    the touch with the hint, and the second click adds a `WebAuthn`/`Active` row, the registered credential
-    unchanged. A green run does not prove that a real helper from before the namespace contract answers exactly this
+    namespace), without the hint. The account's own Pending YubiKey next to an active helper key (`outdated`): the
+    login answers `HardwareKeyPending`, the only signature is the login one, the register screen shows the hint, and
+    the touch stores a `WebAuthn`/`Active` row with its login row while the Pending key stays `Pending`.
+    `/hardware-key/add` with an outdated helper (both modes): the click signs nothing (`refuse-enrollment`: one refused
+    request in the registration namespace), the page offers the touch with the hint, and the second click adds a
+    `WebAuthn`/`Active` row, the registered credential unchanged. A green run does not prove that a real helper from before the namespace contract answers exactly this
     way (a status without `namespaces`, 400 with `namespace_refused` for the registration namespace); the stand-in
     follows that description, not the helper program.
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two

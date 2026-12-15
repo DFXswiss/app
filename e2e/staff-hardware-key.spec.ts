@@ -489,6 +489,48 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-26-helper-outdated-unsupported.png');
   });
 
+  // the account's own Pending YubiKey in an outdated app, next to an active WebAuthn key: the login answers
+  // HardwareKeyPending, the app cannot register the YubiKey, and the account confirms with a touch, with the hint
+  const OUTDATED_PENDING: Scenario = {
+    helper: 'outdated',
+    paths: ['Piv', 'WebAuthn'],
+    verifyCode: 'HardwareKeyPending',
+    verifyStatus: 403,
+  };
+  const HINT = 'hardware-key-helper-outdated';
+
+  test('27 the DFX YubiKey app is outdated: the account confirms with a touch', async ({ page }) => {
+    await openGate(page, OUTDATED_PENDING, CONFIRM);
+    await expect(page.getByTestId(HINT)).toContainText('setup-yubikey-ssh.sh --person');
+    await shot(page, 'hardware-key-27-helper-outdated-confirm.png');
+  });
+
+  test('28 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
+    await openGate(page, { ...OUTDATED_PENDING, webAuthn: 'cancel' }, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Die Bestätigung wurde abgebrochen' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-28-helper-outdated-cancelled.png');
+  });
+
+  test('29 the DFX YubiKey app is outdated: the touched YubiKey is not a key of the account', async ({ page }) => {
+    await openGate(page, OUTDATED_PENDING, CONFIRM);
+    await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
+    await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-29-helper-outdated-wrong-key.png');
+  });
+
+  test('30 the DFX YubiKey app is outdated: the registration in the browser has a connection problem', async ({
+    page,
+  }) => {
+    await openGate(page, { keyState: 'None', helper: 'outdated', webAuthnRegister: 500 }, 'Deinen YubiKey hinzufügen');
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: 'Verbindungsproblem' })).toBeVisible();
+    await expect(page.getByTestId(HINT)).toBeVisible();
+    await shot(page, 'hardware-key-30-helper-outdated-error.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
@@ -654,6 +696,27 @@ test.describe('Page for a further YubiKey', () => {
     );
     await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
     await shot(page, 'hardware-key-add-20-helper-outdated-unsupported.png');
+  });
+
+  // after the fallback of an outdated app: the click starts the touch, whose screens keep the hint
+  async function addInBrowserAfterOutdated(page: Page, scenario: Scenario, heading: string): Promise<void> {
+    await addAndExpect(page, { ...scenario, helper: 'outdated' }, START);
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+    await page.getByRole('button', { name: ADD }).click();
+    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
+  }
+
+  test('21 the DFX YubiKey app is outdated: the touch was cancelled', async ({ page }) => {
+    await addInBrowserAfterOutdated(page, { webAuthn: 'cancel' }, 'Die Bestätigung wurde abgebrochen');
+    await shot(page, 'hardware-key-add-21-helper-outdated-cancelled.png');
+  });
+
+  test('22 the DFX YubiKey app is outdated: the registration in the browser has a connection problem', async ({
+    page,
+  }) => {
+    await addInBrowserAfterOutdated(page, { webAuthnRegister: 500 }, 'Verbindungsproblem');
+    await shot(page, 'hardware-key-add-22-helper-outdated-error.png');
   });
 });
 

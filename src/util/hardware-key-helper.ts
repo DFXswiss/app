@@ -81,8 +81,9 @@ async function request<T>(
   let timeout: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timeout = setTimeout(() => {
-      controller.abort();
+      // first the deadline, then the abort: a body read that the abort ends loses the race to the deadline
       reject(notAnswering());
+      controller.abort();
     }, timeoutMs);
   });
   // the deadline is only awaited inside a race; once the answer is complete nobody waits for it

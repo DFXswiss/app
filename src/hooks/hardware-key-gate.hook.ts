@@ -133,8 +133,7 @@ export async function signEnrollmentWithHelper(
   try {
     return await signWithHelper(challenge.message, challenge.namespace);
   } catch (e) {
-    if (e instanceof HardwareKeyHelperError && e.kind === 'denied' && e.code === HELPER_NAMESPACE_REFUSED)
-      throw HELPER_OUTDATED;
+    if (e instanceof HardwareKeyHelperError && e.code === HELPER_NAMESPACE_REFUSED) throw HELPER_OUTDATED;
     throw e;
   }
 }
@@ -387,7 +386,8 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     (accessToken: string) => {
       openTokens.add(accessToken);
       setAuthTokenRef.current(accessToken);
-      update({ step: 'open', renewal: false });
+      // the step is done: a later screen (a renewal, its error) says nothing about the helper of this step
+      update({ step: 'open', renewal: false, helperOutdated: false });
     },
     [update],
   );
@@ -611,8 +611,9 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
   // Does this session need the proof at all? If so, the proof starts by itself.
   const check = useCallback(async () => {
-    // a new session (token) may try WebAuthn again
+    // a new session (token) may try WebAuthn again, and asks the helper anew
     webAuthnUnavailable.current = false;
+    update({ helperOutdated: false });
     const known = stepWithoutApi(token, hardwareKeySession, isInitialized, isLoggedIn, proofRoles);
     // a new proven token (another tab) neither closes a renewal nor stops the renewal that is running
     if (known === 'open' && renewalRef.current && hardwareKeySession?.proven) return;
@@ -681,9 +682,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const isError = state.step === 'error';
   const waitsForTouch = state.step === 'wrong-key' && state.mode === 'webauthn';
   // an outdated helper stays outdated until it is set up again: a re-check by itself would only ask the API for another
-  // registration challenge, so the screen waits for the click on "Check again"
+  // registration challenge, so every screen of that step, its connection error included, waits for the click on its
+  // button ("Check again", "Try again")
   const interval =
-    (isError && state.errorKind !== 'network') || waitsForTouch || (state.helperOutdated && !isError)
+    (isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated
       ? undefined
       : HARDWARE_KEY_POLL_MS[state.step];
   // The next re-check is planned only after the previous one finished, so a slow signature is never cut off.

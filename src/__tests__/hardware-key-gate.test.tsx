@@ -928,7 +928,8 @@ describe('HardwareKeyGate', () => {
       expect(hint()).toBeInTheDocument();
     });
 
-    it('keeps the hint on an error of the WebAuthn registration', async () => {
+    it('keeps the hint on an error of the WebAuthn registration and does not check again by itself', async () => {
+      jest.useFakeTimers();
       withOutdatedHelper();
       mockApi.getStatus.mockResolvedValue(noKey);
       mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(503));
@@ -937,6 +938,61 @@ describe('HardwareKeyGate', () => {
       await click('Add this YubiKey');
       expect(await heading('Connection problem')).toBeInTheDocument();
       expect(hint()).toBeInTheDocument();
+
+      // each re-check would ask the API for another registration challenge: the screen waits for "Try again"
+      const statusCalls = mockApi.getStatus.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(3 * (HARDWARE_KEY_POLL_MS.error as number));
+      });
+      expect(screen.getByRole('heading', { name: 'Connection problem' })).toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(statusCalls);
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(mockApi.createEnrollmentChallenge).toHaveBeenCalledTimes(2);
+    });
+
+    // the flag belongs to the step: once the step is done, a later screen (the renewal, its error) shows no hint
+    it('shows no hint on an error of the renewal after a registration over the fallback', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockResolvedValueOnce({
+        key: { id: 4, status: 'Active', path: 'WebAuthn' },
+        accessToken: provenToken(11 * 60 + 30),
+      });
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await tool()).toBeInTheDocument();
+
+      mockApi.getStatus.mockRejectedValue(apiError(403, 'HardwareKeyUserInactive'));
+      await act(async () => {
+        jest.advanceTimersByTime(2 * 60 * 1000);
+      });
+      expect(await heading('The staff area is not available for your account')).toBeInTheDocument();
+      expect(hint()).not.toBeInTheDocument();
+    });
+
+    it('shows no hint on an error of the renewal after a proof of another tab', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      renderGate();
+      expect(await heading('Add your YubiKey')).toBeInTheDocument();
+      expect(hint()).toBeInTheDocument();
+
+      // another tab proves the session: the gate opens without a step of its own
+      fireEvent.click(screen.getByTestId('other-tab-token'));
+      expect(await tool()).toBeInTheDocument();
+
+      mockApi.getStatus.mockRejectedValue(apiError(503));
+      await act(async () => {
+        jest.advanceTimersByTime(2 * 60 * 1000);
+      });
+      expect(await heading('Connection problem')).toBeInTheDocument();
+      expect(hint()).not.toBeInTheDocument();
     });
 
     it('shows no hint under "Please sign in again" when the sign-in runs out on the outdated path', async () => {

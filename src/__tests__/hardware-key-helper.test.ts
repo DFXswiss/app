@@ -141,6 +141,27 @@ describe('hardware-key helper client', () => {
       await expect(result).resolves.toMatchObject({ kind: 'unreachable' });
     });
 
+    // as a browser does: the abort ends the read of the body with an AbortError; the deadline still decides
+    it('ends a body read that the abort ends as unreachable, not as an unreadable body', async () => {
+      jest.useFakeTimers();
+      mockFetch.mockImplementation((_url: string, init: RequestInit) =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            new Promise((_resolve, reject) =>
+              init.signal?.addEventListener('abort', () => reject(new Error('The operation was aborted'))),
+            ),
+        } as Response),
+      );
+
+      const result = getHelperStatus().catch((e) => e);
+      await advance(0);
+      await advance(5000);
+
+      await expect(result).resolves.toMatchObject({ kind: 'unreachable' });
+    });
+
     it('keeps a refusal whose body stalls a refusal, without a code', async () => {
       jest.useFakeTimers();
       mockFetch.mockResolvedValue(stalled(400));
