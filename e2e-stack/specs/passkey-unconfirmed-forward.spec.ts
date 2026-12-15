@@ -43,6 +43,7 @@ import {
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
+  registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
@@ -89,18 +90,9 @@ async function createWallet(page: Page, kind: WalletKind, name: string): Promise
   if (kind === 'prf') {
     await registerWallet(page, name);
   } else {
-    // A passkey without PRF: the app asks for a password and keeps the wallet unlocked on this device.
-    await page.getByRole('button', { name: 'Log in' }).click();
-    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
-    await page.getByLabel('Wallet name').fill(name);
-    await page.getByRole('button', { name: 'Create wallet' }).click();
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
-    await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
-    await page.getByLabel('Confirm password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Set password' }).click();
-    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60_000 });
-    await expectDesk(page);
+    // A passkey without PRF: the app asks for a password; the wallet stays unlocked on this device, so the reloads
+    // below find the desk again without the password.
+    await registerPasswordWallet(page, name, PASSWORD, true);
   }
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
