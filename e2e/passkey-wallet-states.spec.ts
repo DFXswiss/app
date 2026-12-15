@@ -1964,6 +1964,8 @@ test.describe('Passkey wallet list', () => {
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add wallet' }).click();
     const add = page.getByRole('dialog', { name: 'Add wallet' });
+    // Add wallet opens on the entry screen (#1908); the kinds are behind Choose type.
+    await add.getByRole('button', { name: 'Choose type' }).click();
     await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);

@@ -709,7 +709,9 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
-      await fillAmount(amount, '0.009');
+      // The whole balance (0.0015 BTC): the amount step refuses more than the balance itself (#2003), so only the
+      // network fee on top of it reaches wallet-api's refusal.
+      await fillAmount(amount, '0.0015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');

@@ -1,4 +1,4 @@
-import { expect, imagesLoaded, Page, Route, test } from './visual/fixtures';
+import { expect, imagesLoaded, Locator, Page, Route, test } from './visual/fixtures';
 
 /**
  * Handbook baselines: the hardware-key gate in front of the staff areas and the admin page of the staff YubiKeys.
@@ -559,13 +559,18 @@ test.describe('Page for a further YubiKey', () => {
   async function openAdd(page: Page, scenario: Scenario, heading: string, token = pendingToken()): Promise<void> {
     await installSyntheticApi(page, scenario);
     await page.goto(`/hardware-key/add?session=${token}`);
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(stepHeading(page, heading)).toBeVisible();
+  }
+
+  // The step's own heading (h2); the page title of the layout (h1) is "Weiteren YubiKey hinzufügen" as well.
+  function stepHeading(page: Page, heading: string): Locator {
+    return page.getByRole('heading', { level: 2, name: heading });
   }
 
   async function addAndExpect(page: Page, scenario: Scenario, heading: string): Promise<void> {
     await openAdd(page, scenario, START);
     await page.getByRole('button', { name: ADD }).click();
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(stepHeading(page, heading)).toBeVisible();
   }
 
   test('01 with the DFX YubiKey app: the click adds the plugged-in YubiKey', async ({ page }) => {
@@ -712,7 +717,7 @@ test.describe('Page for a further YubiKey', () => {
     await addAndExpect(page, { ...scenario, helper: 'outdated' }, START);
     await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
     await page.getByRole('button', { name: ADD }).click();
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    await expect(stepHeading(page, heading)).toBeVisible();
     await expect(page.getByTestId('hardware-key-helper-outdated')).toBeVisible();
   }
 
