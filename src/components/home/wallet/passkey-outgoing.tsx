@@ -81,9 +81,7 @@ export function outgoingOfHistoryRow(
   chainTxids: string[] = [],
 ): WalletBitcoinOutgoing | undefined {
   const shown = shownOutgoing(unresolved, outgoing);
-  const direct = shown.find(
-    (row) => pageId(row) === id || paymentTxids(row).some((txid) => chainTxids.includes(txid)),
-  );
+  const direct = shown.find((row) => pageId(row) === id || paymentTxids(row).some((txid) => chainTxids.includes(txid)));
   if (direct) return direct;
   // Switch walletBitcoinSpeedUp: the history row of a faster version names the payment it speeds up.
   const faster = [...(unresolved ? [unresolved] : []), ...outgoing].find(
