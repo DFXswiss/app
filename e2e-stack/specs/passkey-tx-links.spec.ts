@@ -9,8 +9,10 @@
  * sync service and database behind its front-api and wallet link), not on the loc app. The first case reads the
  * position of `opaqueHistoryIds` in the pair's wallet-api and in the loc app's at runtime before any screen, and fails
  * when either names no such feature. The cases follow the app switches of the switch set of the run
- * (fixtures/feature-switches.ts) and assert no position of their own: while `walletOpaqueTxIds` and wallet-api's
- * `opaqueHistoryIds` are on the link case proves the opaque links, otherwise it proves the txid links.
+ * (fixtures/feature-switches.ts, fixtures/history-form.ts) and assert no position of their own. A row of the merged
+ * history opens under wallet-api's id of the entry: h-… while `opaqueHistoryIds` is on, c-<network id>-<txid> while it
+ * is off, whatever `walletOpaqueTxIds` says. A row of the Bitcoin history opens under h-… only while
+ * `walletOpaqueTxIds` and `opaqueHistoryIds` are both on, else under its txid. The old txid link runs while both are on.
  *
  * While `walletBusinessHistory` is on, the desk shows wallet-api's merged history (the pair's wallet-api serves it with
  * its feature `dfxHistory`), whose rows open the merged entry page (a received payment titled «Received», its txid under
@@ -32,7 +34,8 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
+import { followWalletApiFeature } from './fixtures/feature-switches';
+import { historyForm, historyRowUrl } from './fixtures/history-form';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -100,17 +103,19 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
   test('a received payment opens by its opaque history id, and its old txid link opens the wallet home', async ({
     page,
   }) => {
-    // The page the history opens: the merged entry while the app switch walletBusinessHistory and the pair's wallet-api
-    // feature dfxHistory (read here) are on, the Bitcoin page while either is off.
-    const appMerged = followSwitch('walletBusinessHistory');
-    const merged = followWalletApiFeature(await walletApiFeatures(ENV), 'dfxHistory') && appMerged;
+    // The page the history opens and its address follow the switches (fixtures/history-form.ts): the merged entry while
+    // the app switch walletBusinessHistory and the pair's wallet-api feature dfxHistory are on, the Bitcoin page while
+    // either is off. A merged row opens under wallet-api's id of the entry (h-… with opaqueHistoryIds, else
+    // c-<network id>-<txid>), whatever walletOpaqueTxIds says; a Bitcoin row under h-… only while walletOpaqueTxIds and
+    // opaqueHistoryIds are both on, else under the txid.
+    const form = await historyForm(ENV);
+    const merged = form.merged;
     // Without the merged history, wallet-api refuses its routes where its feature is off (403 WalletFeatureDisabled).
     if (!merged) await expectWalletApiSideOff('walletBusinessHistory', ENV);
-    const title = merged ? 'Received' : 'Received Bitcoin';
-    // Opaque links while the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds are on; otherwise the payment
-    // opens under its txid, which the case then proves (the off position of walletOpaqueTxIds).
-    const appOpaque = followSwitch('walletOpaqueTxIds');
-    const opaque = followWalletApiFeature(await walletApiFeatures(ENV), 'opaqueHistoryIds') && appOpaque;
+    const title = form.received;
+    // Whether the row's own page opens under an opaque id, and whether the app's opaque links are on (the old txid
+    // link below is their proof).
+    const rowOpaque = merged ? form.apiOpaque : form.opaque;
     test.setTimeout(600_000);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
@@ -135,14 +140,6 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
     await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
     if (merged) await expect(history.getByText('Received Bitcoin')).toHaveCount(0);
 
-    if (!opaque) {
-      // Without opaque links the row opens the transaction under its txid, as before the switch.
-      await received.click();
-      await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible({ timeout: 30_000 });
-      expect(lastSegment(page)).toBe(txid);
-      return;
-    }
-
     // The page names the txid, from wallet-api's answer, for the visitor to copy: the merged entry under «Chain
     // transactions», the Bitcoin page among its facts.
     const shownTxid = () =>
@@ -150,15 +147,20 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
         ? page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true })
         : page.getByText(txid, { exact: true });
 
-    // The row opens its page under wallet-api's opaque id; the txid is in no URL.
+    // The row opens its page under the address of its form.
     await received.click();
     await expect(page.getByRole('heading', { level: 1, name: title, exact: true })).toBeVisible({
       timeout: 30_000,
     });
+    await expect(page).toHaveURL(historyRowUrl(form, txid));
+    await expect(shownTxid()).toBeVisible();
+    // Not opaque, the address above names the txid (Bitcoin page) or wallet-api's c-<network id>-<txid> (merged entry).
+    if (!rowOpaque) return;
+
+    // Opaque: wallet-api's opaque id; the txid is in no URL.
     const historyId = lastSegment(page);
     expect(historyId).toMatch(HISTORY_ID);
     expect(page.url()).not.toContain(txid);
-    await expect(shownTxid()).toBeVisible();
 
     // Where wallet-api keeps it: the opaque id of this account's entry of that chain transaction.
     const [stored] = await walletDb<{ id: string; entry_key: string }>(
@@ -167,6 +169,9 @@ test.describe('Passkey wallet transaction links with wallet-api', () => {
       ENV,
     );
     expect(stored?.entry_key).toMatch(new RegExp(`^c-.+-${txid}$`));
+    // The old txid link below proves the app's opaque links (walletOpaqueTxIds with opaqueHistoryIds); with the app
+    // switch off only the merged rows are opaque, and the case ends here.
+    if (!form.opaque) return;
 
     // An old link with the txid opens no transaction page: the merged history does not hold the txid
     // (HistoryEntryNotFound), the Bitcoin page does not look it up under opaque links, and the wallet home replaces it.

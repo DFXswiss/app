@@ -1,6 +1,6 @@
 /**
- * The merged business history of the passkey wallet against the real wallet-api (switch walletBusinessHistory, on in
- * test.json): the real frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain
+ * The merged business history of the passkey wallet against the real wallet-api (switch walletBusinessHistory of the
+ * run's set): the real frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain
  * of the harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts, fixtures/wallet-api.ts). The visitor opens /wallet,
  * sees the history wallet-api answers (GET /v1/wallet/history), opens an entry
  * (GET /v1/wallet/history/:id), downloads its PDF receipt (GET /v1/wallet/history/:id/receipt) and both CoinTracking
@@ -149,7 +149,7 @@ async function businessReceiptsOn(): Promise<boolean> {
 /** Opens the history entry of the payment and waits for its page. */
 async function openEntry(page: Page, received: Locator, txid: string): Promise<void> {
   await received.click();
-  await expect(page).toHaveURL(/\/wallet\/tx\/c-/);
+  await expect(page).toHaveURL(/\/wallet\/tx\/[ch]-/); // wallet-api's id: h-… with opaqueHistoryIds, else c-…
   await expect(page.getByRole('heading', { level: 1, name: 'Received' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true })).toBeVisible();
 }

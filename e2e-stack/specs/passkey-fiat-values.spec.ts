@@ -127,8 +127,8 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     // The desk asked about the next receive addresses after the payment; prepare refuses them until synced.
     await waitForAccountSynced(accountId, 90_000, ENV);
 
-    // walletBtcAmount (test.json): the amount step opens in BTC. It asks the value route for the whole sats
-    // of the typed BTC and shows its answer with the test-value mark; in sats the value is the same.
+    // The amount step opens in the unit of walletBtcAmount (fillSendAmount follows it). It asks the value route for the
+    // whole sats of the typed amount and shows its answer with the test-value mark; in sats the value is the same.
     const destination = await receiverAddress();
     const amount = await openSendAmount(page, destination);
     const shownAmount = await fillSendAmount(amount, 15_000);

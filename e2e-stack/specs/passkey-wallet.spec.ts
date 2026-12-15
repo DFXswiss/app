@@ -134,7 +134,7 @@ import {
   storedInviteKey,
 } from './fixtures/invitation';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
-import { historyForm, txPageUrl } from './fixtures/history-form';
+import { historyForm, historyRowUrl, paymentPageUrl } from './fixtures/history-form';
 import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -440,7 +440,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // Its transaction page while it is unconfirmed, under the link form of the run: the Bitcoin page says it is not yet
     // in a block; the merged entry names the txid under «Chain transactions».
     await received.click();
-    await expect(page).toHaveURL(txPageUrl(form, txid));
+    await expect(page).toHaveURL(historyRowUrl(form, txid));
     await expect(page.getByRole('heading', { level: 1, name: form.received, exact: true })).toBeVisible({
       timeout: 30_000,
     });
@@ -678,7 +678,7 @@ test.describe('Passkey wallet with wallet-api', () => {
         throw error;
       }
     }).toPass({ timeout: 120_000 });
-    await expect(page).toHaveURL(txPageUrl(form, sent.txid));
+    await expect(page).toHaveURL(paymentPageUrl(form, sent.txid));
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -701,7 +701,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await reloadUntilShown(page, confirmed);
     await expect(pending).toHaveCount(0);
     await confirmed.click();
-    await expect(page).toHaveURL(txPageUrl(form, sent.txid));
+    await expect(page).toHaveURL(historyRowUrl(form, sent.txid));
     await expect(page.getByRole('heading', { level: 1, name: form.sent, exact: true })).toBeVisible({
       timeout: 30_000,
     });
@@ -871,9 +871,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       .filter({ hasText: 'Refused by the Bitcoin network' });
     await reloadUntilShown(page, refusedRow);
     await refusedRow.click();
-    // The row of a payment wallet-api could not send is the same in either history; its page opens under the link form
-    // of the run (fixtures/history-form.ts).
-    await expect(page).toHaveURL(txPageUrl(await historyForm(), rejected.txid));
+    // The row of a payment wallet-api could not send is the same in either history and opens the payment's Bitcoin page
+    // under the payment link form of the run (fixtures/history-form.ts, paymentPageUrl).
+    await expect(page).toHaveURL(paymentPageUrl(await historyForm(), rejected.txid));
     await expect(page.getByRole('heading', { level: 1, name: 'Refused by the Bitcoin network' })).toBeVisible({
       timeout: 30_000,
     });
