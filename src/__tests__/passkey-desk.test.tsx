@@ -671,7 +671,7 @@ describe('PasskeyDesk', () => {
       await renderDesk();
       await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
       expect(document.documentElement.style.overscrollBehaviorY).toBe('contain');
-      const card = screen.getByRole('banner');
+      const card = totalButton();
 
       // Too short a pull: the indicator follows and closes again, nothing is loaded.
       pull(card, 40);
@@ -719,7 +719,7 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
       expect(document.documentElement.style.overscrollBehaviorY).toBe('');
-      const card = screen.getByRole('banner');
+      const card = totalButton();
       pull(card, 400);
       expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
       await release(card);
