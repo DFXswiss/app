@@ -4,8 +4,9 @@ import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixt
 // selection renders without a live API; branded wallet logos are the app's own files under public/images/wallets/.
 // DFX Bitcoin Wallet keeps develop's fallback wallet icon: its feature-tree tile is not a wallet tile (no `wallet` field), so the choice does not render the tile image.
 // The suite runs on localhost, a test network host, so the DFX Wallet tile shows without
-// ?feature=Passkey. A green run does not prove the PRD rule (tile only with ?feature=Passkey); the Jest
-// suite feature-tree.test.tsx covers that, and e2e-stack/specs/auth.spec.ts runs on a non-test host.
+// ?feature=Passkey. A green run does not prove the rule on other hosts (the tile with the switch walletEntryPoints,
+// otherwise only with ?feature=Passkey); the Jest suites feature-tree.test.tsx and wallet-ungated.test.tsx cover that,
+// and e2e-stack/specs/auth.spec.ts and wallet-entry-points.spec.ts run on a non-test host.
 
 const LANGUAGES = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },

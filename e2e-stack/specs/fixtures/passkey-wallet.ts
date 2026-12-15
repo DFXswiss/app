@@ -119,6 +119,31 @@ export async function registerWallet(page: Page, walletName?: string): Promise<v
   await expectDesk(page);
 }
 
+/**
+ * Creates a new password wallet the way a visitor with a passkey without PRF does: the same steps as
+ * {@link registerWallet}, then the password step ("Set your wallet password"): the password twice, without keeping
+ * the wallet unlocked on this device (with `keepUnlocked`, keeping it, as the box is set by default), and the desk opens.
+ */
+export async function registerPasswordWallet(
+  page: Page,
+  walletName: string,
+  password: string,
+  keepUnlocked = false,
+): Promise<void> {
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(walletName);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  if (keepUnlocked) await page.getByRole('checkbox').check();
+  else await page.getByRole('checkbox').uncheck();
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await expectDesk(page);
+}
+
 /** Logs in with the passkey the device holds and waits for the desk. */
 export async function loginWallet(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Log in' }).click();
@@ -148,9 +173,12 @@ export function countPasskeySignIns(page: Page): () => number {
 }
 
 /**
- * The desk loads the wallet when it opens and when the visitor asks for it: Settings › Reload data. A payment
- * that arrives later shows up after such a reload. Reloads, as a visitor would, until `shown` is visible; each
- * round waits for «Data reloaded.» and closes the sheet again.
+ * The desk loads the wallet when it opens, when the visitor asks for it (Settings › Reload data) and through its
+ * live updates: on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when
+ * the window gets the focus and when the tab becomes visible again. A state that no event announces shows, while the
+ * stream is up, only after such a load (Reload data, or a focus or a tab that becomes visible again). Reloads, as a
+ * visitor would, until `shown` is visible, so a case does not depend on which of these brings it first; each round
+ * waits for «Data reloaded.» and closes the sheet again.
  */
 export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();

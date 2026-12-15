@@ -1,4 +1,6 @@
-import type { JSX } from 'react';
+import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
+import { useState, type JSX, type ReactNode } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   formatAssetBalance,
@@ -10,64 +12,240 @@ import {
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
+// The receive address of a network family as the expanded asset row shows it: the address with the name of its
+// network, or the sentence that says why it cannot be shown.
+export type AssetAddress = { label: string; address: string } | { label: string; error: string };
+
+// The addresses the open wallet can show in its asset rows (none in the offline view, none without keys).
+export interface AssetAddresses {
+  // Whether the wallet has an address on this registry network of this family; a row of another network, or a fiat
+  // balance, has none.
+  offers: (network: string, family: string) => boolean;
+  // Derives the address of a family; read only while a row of that family is expanded.
+  read: (family: string) => AssetAddress;
+  // A note under the address of a family, for example that all Bitcoin addresses are used.
+  note?: (family: string) => ReactNode;
+  onCopy: (address: string) => void;
+}
+
 interface PasskeyAssetListProps {
   // The holdings as `assetRows` reads them (registry assets and fiat balances); undefined while loading or after a
   // failure. Only the fields of `ShownPortfolioRow` are read, so the offline view passes its display copy as it is.
   rows?: ShownPortfolioRow[];
   failed?: boolean;
   currency: WalletCurrency;
+  addresses?: AssetAddresses;
 }
 
 const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
 
+// The icon the app's asset selectors show for a symbol (an asset's or a fiat currency's; they name the variant by the
+// symbol, as `assetIconFunc` of the sell page does), or undefined when the icon set has none for it.
+export function knownAssetIcon(symbol: string): AssetIconVariant | undefined {
+  return (Object.values(AssetIconVariant) as string[]).includes(symbol) ? (symbol as AssetIconVariant) : undefined;
+}
+
+// Whether a subtitle only repeats the title (for example the network Bitcoin under the asset Bitcoin).
+export function repeatsTitle(title: string, subtitle: string): boolean {
+  return title.trim().toLowerCase() === subtitle.trim().toLowerCase();
+}
+
+// The icon of an asset. Without a label it is decorative, because the name shows next to it; with a label it stands in
+// for the name and carries it as its accessible name.
+function AssetIcon({ icon, label }: { icon: AssetIconVariant; label?: string }): JSX.Element {
+  const name = label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
+  return (
+    <span
+      data-testid="passkey-asset-icon"
+      data-icon={icon}
+      className="inline-flex h-6 w-6 shrink-0 items-center justify-center"
+      {...name}
+    >
+      <DfxAssetIcon asset={icon} size={AssetIconSize.MD} />
+    </span>
+  );
+}
+
+function CopyIcon(): JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-5 w-5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 9h10v10H9zM5 15V5h10" />
+    </svg>
+  );
+}
+
 // The assets of the central registry and the fiat balances with their balance and value, as wallet-api names them. A
-// holding that is still syncing says so instead of showing a zero.
-export default function PasskeyAssetList({ rows, failed, currency }: PasskeyAssetListProps): JSX.Element {
+// holding that is still syncing says so instead of showing a zero. A registry asset of a network family the wallet
+// offers expands, collapsed at first, to the receive address of that family with a copy button.
+export default function PasskeyAssetList({ rows, failed, currency, addresses }: PasskeyAssetListProps): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+
+  function toggle(key: string): void {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+
+  // With an icon that depicts the label (switch walletAssetIcons: the Bitcoin icon over a Bitcoin address), the icon
+  // stands in for the label over the address.
+  function addressPanel(id: string, family: string, shown: AssetAddresses, icon?: AssetIconVariant): JSX.Element {
+    const row = shown.read(family);
+    return (
+      <div id={id} data-testid="passkey-asset-address" className="border-t border-dfxGray-400">
+        <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2">
+          <div className="min-w-0">
+            {icon ? <AssetIcon icon={icon} label={row.label} /> : <b className="font-medium">{row.label}</b>}
+            {'address' in row ? (
+              <p
+                className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"
+                title={row.address}
+              >
+                {row.address.slice(0, 10)}…{row.address.slice(-8)}
+              </p>
+            ) : (
+              <p className="text-sm leading-[1.43] text-dfxRedBlue-400">{row.error}</p>
+            )}
+          </div>
+          {'address' in row && (
+            <button
+              type="button"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-[12px] bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              aria-label={`${t('Copy address')} ${row.label}`}
+              onClick={() => shown.onCopy(row.address)}
+            >
+              <CopyIcon />
+            </button>
+          )}
+        </div>
+        {shown.note?.(family)}
+      </div>
+    );
+  }
+
+  // Switch walletAssetIcons: each row starts with the icon of its asset (a neutral circle for an asset the icon set
+  // lacks), a subtitle that only repeats the name is left out, and the expanded row of native BTC on a Bitcoin network
+  // shows the Bitcoin icon in place of the label over the address.
+  const icons = FeatureFlags.walletAssetIcons;
 
   let body: JSX.Element;
   if (rows && rows.length > 0) {
     body = (
       <ul>
-        {rows.map((row) => {
+        {rows.map((row, index) => {
           const { holding } = row;
           let fiat: FiatHoldingCurrency | undefined;
+          // The family whose address the row can show, if the wallet has one on the asset's network.
+          let family: string | undefined;
           let title: string;
           let subtitle: string;
           let balance: string;
+          let icon: AssetIconVariant | undefined;
           if (isFiatHoldingRow(row)) {
             fiat = row.fiat;
             title = t(FIAT_NAMES[row.fiat]);
             subtitle = t('Cash balance');
             balance = holding.balance === null ? t(SYNCING) : formatFiatHolding(holding.balance, row.fiat, locale);
+            if (icons) icon = knownAssetIcon(row.fiat);
           } else {
+            const rowFamily = row.network?.family;
+            if (rowFamily !== undefined && addresses?.offers(row.asset.network, rowFamily)) family = rowFamily;
             title = row.asset.name;
             subtitle = row.network?.name ?? row.asset.network;
             balance = holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, row.asset);
+            if (icons) icon = knownAssetIcon(row.asset.symbol);
           }
+          const showSubtitle = !icons || !repeatsTitle(title, subtitle);
           // A fiat balance shown in its own currency already is its value: no second line with the same amount.
           const showValue = holding.value !== null && fiat !== currency;
+          const key = `${holding.assetId}:${holding.source}`;
+          const expandable = family !== undefined;
+          const open = expandable && expanded.has(key);
+          const panelId = `passkey-asset-addresses-${index}`;
+          const content = (
+            <>
+              {icons &&
+                (icon ? (
+                  <AssetIcon icon={icon} />
+                ) : (
+                  <span
+                    data-testid="passkey-asset-icon-placeholder"
+                    aria-hidden="true"
+                    className="h-6 w-6 shrink-0 rounded-full bg-dfxGray-400"
+                  />
+                ))}
+              <span className="block min-w-0">
+                <b className="font-semibold">{title}</b>
+                {showSubtitle && <span className="block text-sm leading-[1.43] text-dfxBlue-400">{subtitle}</span>}
+              </span>
+              <span className="ml-auto block text-right">
+                <span className="block">{balance}</span>
+                {showValue && (
+                  <span className="block text-sm leading-[1.43] text-dfxBlue-400">
+                    {formatMoney(holding.value as number, currency, locale)}
+                  </span>
+                )}
+              </span>
+            </>
+          );
+          const header = 'flex min-h-[60px] w-full items-center gap-2 px-4 py-3 text-left';
           return (
             <li
-              key={`${holding.assetId}:${holding.source}`}
+              key={key}
               data-testid="passkey-asset-row"
               data-state={holding.state}
               data-source={holding.source}
-              className="flex min-h-[60px] items-center justify-between gap-2 border-b border-dfxGray-400 px-4 py-3 last:border-b-0"
+              className="border-b border-dfxGray-400 last:border-b-0"
             >
-              <div className="min-w-0">
-                <b className="font-semibold">{title}</b>
-                <p className="text-sm leading-[1.43] text-dfxBlue-400">{subtitle}</p>
-              </div>
-              <div className="text-right">
-                <div>{balance}</div>
-                {showValue && (
-                  <div className="text-sm leading-[1.43] text-dfxBlue-400">
-                    {formatMoney(holding.value as number, currency, locale)}
-                  </div>
+              {expandable ? (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={open ? panelId : undefined}
+                  className={`${header} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px]`}
+                  onClick={() => toggle(key)}
+                >
+                  {content}
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`h-5 w-5 shrink-0 text-dfxBlue-400 motion-safe:transition-transform motion-safe:duration-[240ms] ${
+                      open ? 'rotate-180' : ''
+                    }`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 9l6 6 6-6" />
+                  </svg>
+                </button>
+              ) : (
+                <div className={header}>{content}</div>
+              )}
+              {open &&
+                addressPanel(
+                  panelId,
+                  family as string,
+                  addresses as AssetAddresses,
+                  // The label names the address family; only the Bitcoin icon depicts it (family bitcoin). Every other
+                  // family, such as the EVM address all EVM chains share, keeps its label.
+                  family === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,
                 )}
-              </div>
             </li>
           );
         })}

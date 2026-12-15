@@ -1,5 +1,6 @@
 import { renderHook } from '@testing-library/react';
-import { parseFeatures, PASSKEY_FLAG, useFeatureFlags } from '../hooks/feature-flag.hook';
+import { FeatureFlags } from '../config/feature-flags';
+import { parseFeatures, PASSKEY_FLAG, useFeatureFlags, walletEntryPointsOn } from '../hooks/feature-flag.hook';
 
 // undefined: no provider around the hook; otherwise the provider's value
 let mockAppHandling: { isWidget: boolean } | undefined;
@@ -14,6 +15,14 @@ function setSearch(search: string) {
     value: { ...window.location, search },
   });
 }
+
+// Every case sets the switch it needs itself, whatever src/config/features/ holds.
+const configuredEntryPoints = FeatureFlags.walletEntryPoints;
+
+afterEach(() => {
+  FeatureFlags.walletEntryPoints = configuredEntryPoints;
+  delete window.__dfxWalletEntryPointsOff;
+});
 
 describe('parseFeatures (?feature= URL flag)', () => {
   it('reads a single case-insensitive feature', () => {
@@ -39,9 +48,10 @@ describe('PASSKEY_FLAG', () => {
   });
 });
 
-describe('useFeatureFlags', () => {
+describe('useFeatureFlags with the switch walletEntryPoints off', () => {
   beforeEach(() => {
     mockAppHandling = undefined;
+    FeatureFlags.walletEntryPoints = false;
   });
 
   it('enables flags in the standalone app', () => {
@@ -81,5 +91,100 @@ describe('useFeatureFlags', () => {
     const { result } = renderHook(() => useFeatureFlags());
 
     expect(result.current.isEnabled('passkey')).toBe(false);
+  });
+});
+
+describe('useFeatureFlags with the switch walletEntryPoints on', () => {
+  beforeEach(() => {
+    mockAppHandling = undefined;
+    FeatureFlags.walletEntryPoints = true;
+  });
+
+  it('enables the passkey entry points in the standalone app without ?feature=Passkey', () => {
+    setSearch('');
+    mockAppHandling = { isWidget: false };
+    const { result } = renderHook(() => useFeatureFlags());
+
+    expect(result.current.isEnabled('passkey')).toBe(true);
+    expect(result.current.isEnabled('Passkey')).toBe(true);
+    expect(result.current.isEnabled('other')).toBe(false);
+  });
+
+  it('enables them outside the provider too, and keeps the other URL flags', () => {
+    setSearch('?feature=Other');
+    const { result } = renderHook(() => useFeatureFlags());
+
+    expect(result.current.isEnabled('passkey')).toBe(true);
+    expect(result.current.isEnabled('other')).toBe(true);
+  });
+
+  it('enables them with ?feature=Passkey as well', () => {
+    setSearch('?feature=Passkey');
+    const { result } = renderHook(() => useFeatureFlags());
+
+    expect(result.current.isEnabled('passkey')).toBe(true);
+  });
+
+  it('never enables them in widget and library mode', () => {
+    setSearch('');
+    mockAppHandling = { isWidget: true };
+    const { result } = renderHook(() => useFeatureFlags());
+
+    expect(result.current.isEnabled('passkey')).toBe(false);
+  });
+
+  it('falls back to the URL flag when the runtime override switches the entry points off', () => {
+    window.__dfxWalletEntryPointsOff = true;
+
+    setSearch('');
+    expect(renderHook(() => useFeatureFlags()).result.current.isEnabled('passkey')).toBe(false);
+
+    setSearch('?feature=Passkey');
+    expect(renderHook(() => useFeatureFlags()).result.current.isEnabled('passkey')).toBe(true);
+  });
+});
+
+describe('walletEntryPointsOn', () => {
+  it('is off while the switch is off, also without the override', () => {
+    FeatureFlags.walletEntryPoints = false;
+
+    expect(walletEntryPointsOn('production', 'prd')).toBe(false);
+    expect(walletEntryPointsOn('development', 'loc')).toBe(false);
+  });
+
+  it('is on while the switch is on and no override is set', () => {
+    FeatureFlags.walletEntryPoints = true;
+
+    expect(walletEntryPointsOn('production', 'prd')).toBe(true);
+    expect(walletEntryPointsOn('production', 'test')).toBe(true);
+    expect(walletEntryPointsOn('development', 'loc')).toBe(true);
+    expect(walletEntryPointsOn()).toBe(true);
+  });
+
+  it('reads the override only in a development build or a build of the test switch set', () => {
+    FeatureFlags.walletEntryPoints = true;
+    window.__dfxWalletEntryPointsOff = true;
+
+    expect(walletEntryPointsOn('development', 'loc')).toBe(false);
+    expect(walletEntryPointsOn('test', 'loc')).toBe(false);
+    expect(walletEntryPointsOn('production', 'test')).toBe(false);
+    // A shipped build ignores it.
+    expect(walletEntryPointsOn('production', 'prd')).toBe(true);
+    expect(walletEntryPointsOn('production', 'stg')).toBe(true);
+    expect(walletEntryPointsOn('production', 'dev')).toBe(true);
+  });
+
+  it('takes only true as the override', () => {
+    FeatureFlags.walletEntryPoints = true;
+    (window as unknown as { __dfxWalletEntryPointsOff: unknown }).__dfxWalletEntryPointsOff = 'true';
+
+    expect(walletEntryPointsOn('development', 'loc')).toBe(true);
+  });
+
+  it('never switches the entry points on: the override cannot turn a switch that is off on', () => {
+    FeatureFlags.walletEntryPoints = false;
+    window.__dfxWalletEntryPointsOff = false;
+
+    expect(walletEntryPointsOn('development', 'test')).toBe(false);
   });
 });

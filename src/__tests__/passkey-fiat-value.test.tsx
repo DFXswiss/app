@@ -15,6 +15,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev.app.dfx.swiss', stg: 'stg.app.dfx.swiss', loc: 'localhost' },
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
 }));
 jest.mock('react-qr-code', () => ({ __esModule: true, default: () => <svg data-testid="qr" /> }));
 
@@ -38,7 +39,8 @@ import {
 import { TEST_VALUE_HINT } from '../components/home/wallet/passkey-wallet-card';
 import { FeatureFlags } from '../config/feature-flags';
 
-const ADDR = `bcrt1q${'q'.repeat(38)}`;
+// A valid regtest address: the panel checks the recipient against the wallet's network as it is entered.
+const ADDR = 'bcrt1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqdku202';
 const FEES: SendFees = { rates: { fast: 9, normal: 4, slow: 1 } };
 const INPUT: SendInput = { destination: ADDR, amount: '15000', feeRate: 'normal' };
 const FIAT = {
@@ -75,26 +77,194 @@ describe('the fiat value helpers', () => {
   });
 
   it('adds fiat of the prepare answer to the review only when wallet-api sent it', () => {
-    const review = { amount: '1' };
-    expect(withPrepareFiat(review, { fiat: FIAT })).toEqual({ amount: '1', fiat: FIAT });
+    // 15 000 sats at CHF 10.88 is CHF 0.000725 per sat: 141 sats CHF 0.1023, sent as 0.10.
+    const review = { amount: 15000, fee: 141 };
+    expect(withPrepareFiat(review, { fiat: FIAT })).toEqual({ ...review, fiat: FIAT });
+    expect(withPrepareFiat({ amount: '15000', fee: '141' }, { fiat: FIAT })).toEqual({
+      amount: '15000',
+      fee: '141',
+      fiat: FIAT,
+    });
     expect(withPrepareFiat(review, {})).toBe(review);
+  });
+
+  // SEC-277: the values shown are the verified sats at one price, or none.
+  it('drops a currency whose fee value does not fit the verified sats at the price of its amount value', () => {
+    const review = { amount: 15000, fee: 141 };
+    // A fee of 141 sats valued CHF 0.01 (it is CHF 0.10), and EUR as wallet-api computes it.
+    const understated = { ...FIAT, chf: { amount: '10.88', fee: '0.01' } };
+    expect(withPrepareFiat(review, { fiat: understated }).fiat).toEqual({ ...FIAT, chf: undefined, eur: FIAT.eur });
+    expect(reviewFiat(withPrepareFiat(review, { fiat: understated }).fiat, 'CHF')).toBeUndefined();
+    expect(reviewFiat(withPrepareFiat(review, { fiat: understated }).fiat, 'EUR')).toEqual({
+      amount: '11.67',
+      fee: '0.11',
+      testValue: false,
+    });
+    // An amount valued far below the sats of the fee's value: both lines go.
+    const amountLow = { ...FIAT, eur: { amount: '1.00', fee: '0.11' } };
+    expect(withPrepareFiat(review, { fiat: amountLow }).fiat).not.toHaveProperty('eur');
+    // The metadata of the prices stays.
+    expect(withPrepareFiat(review, { fiat: amountLow }).fiat).toMatchObject({
+      sourceTime: FIAT.sourceTime,
+      stale: false,
+      testValue: false,
+    });
+  });
+
+  it('keeps values within the rounding of both to 2 decimals and drops them one cent beyond', () => {
+    // 10 000 sats valued 7.25: the price per sat lies in [7.245, 7.255] ÷ 10 000, so 50 000 sats of fee are worth
+    // 36.225 to 36.275; with the fee's own rounding 36.22 to 36.28 fit, 36.21 and 36.29 do not.
+    const review = { amount: '10000', fee: '50000' };
+    const fiat = (fee: string) => ({ ...FIAT, eur: undefined, chf: { amount: '7.25', fee } });
+    for (const fee of ['36.22', '36.25', '36.28']) {
+      expect(withPrepareFiat(review, { fiat: fiat(fee) }).fiat).toHaveProperty('chf', { amount: '7.25', fee });
+    }
+    for (const fee of ['36.21', '36.29']) {
+      expect(withPrepareFiat(review, { fiat: fiat(fee) }).fiat).not.toHaveProperty('chf');
+    }
+    // An amount below one cent still names a price within its rounding: 100 sats at 0.00, 141 sats of fee at most 0.01.
+    const tiny = { amount: 100, fee: 141 };
+    expect(withPrepareFiat(tiny, { fiat: { ...FIAT, chf: { amount: '0.00', fee: '0.01' } } }).fiat).toHaveProperty(
+      'chf',
+    );
+    expect(withPrepareFiat(tiny, { fiat: { ...FIAT, chf: { amount: '0.00', fee: '0.02' } } }).fiat).not.toHaveProperty(
+      'chf',
+    );
+  });
+
+  it.each<[string, unknown, { amount: number | string; fee: number | string }]>([
+    ['a value that is no decimal', { amount: 'ten', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a missing fee value', { amount: '10.88' }, { amount: 15000, fee: 141 }],
+    ['a negative fee value', { amount: '10.88', fee: '-0.10' }, { amount: 15000, fee: 141 }],
+    ['a negative amount value', { amount: '-10.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a value that is no object', '10.88', { amount: 15000, fee: 141 }],
+    ['an amount of no sats', { amount: '0.00', fee: '0.00' }, { amount: 0, fee: 141 }],
+    ['sats that are no number', { amount: '10.88', fee: '0.10' }, { amount: 'max', fee: 141 }],
+    ['a negative fee in sats', { amount: '10.88', fee: '0.00' }, { amount: 15000, fee: -1 }],
+    // Values that are no plain decimal, although BigNumber would read a number that fits: the display reads them
+    // differently (NaN, infinity) or wallet-api never writes them so.
+    ['a hexadecimal fraction', { amount: '10.88', fee: '0x1.8' }, { amount: 15000, fee: 2069 }],
+    ['a hexadecimal value', { amount: '10.88', fee: '0x10' }, { amount: 15000, fee: 22059 }],
+    ['a signed hexadecimal value', { amount: '10.88', fee: '+0x10' }, { amount: 15000, fee: 22059 }],
+    ['an exponent beyond the range of a number', { amount: '1e400', fee: '1e400' }, { amount: 15000, fee: 15000 }],
+    ['an exponent', { amount: '10.88', fee: '1e1' }, { amount: 15000, fee: 13787 }],
+    ['a plus sign', { amount: '+10.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['blanks around the value', { amount: ' 10.88 ', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    // Values that fit the sats but are not wallet-api's form `${units}.${cents}` with exactly 2 decimals: the display
+    // rounds to 2 decimals, so a third decimal is a value the bound checked and the review would not show.
+    ['3 decimals', { amount: '10.880', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['4 decimals in the fee value', { amount: '10.88', fee: '0.1023' }, { amount: 15000, fee: 141 }],
+    ['1 decimal', { amount: '10.9', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['no decimals', { amount: '11', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a point without decimals', { amount: '11.', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a point without units', { amount: '10.88', fee: '.10' }, { amount: 15000, fee: 141 }],
+    ['a leading zero', { amount: '010.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    // 14 digits can lose the cent in Number: 99999999999999.01 would show 99,999,999,999,999.02.
+    ['14 digits before the point', { amount: '99999999999999.01', fee: '0.00' }, { amount: 15000, fee: 0 }],
+    // The probes of the review of #2028: each pair fits the sats within the bound, but shows a pair of 2 decimals that
+    // the bound drops (CHF 0.00 | CHF 0.02 for 100 / 141 sats; a fee of 0.11 for 141 sats at CHF 10.88 per 15 000).
+    ['the probe 0.0049 / 0.0189', { amount: '0.0049', fee: '0.0189' }, { amount: 100, fee: 141 }],
+    ['the probe 10.88 / 0.1073', { amount: '10.88', fee: '0.1073' }, { amount: 15000, fee: 141 }],
+    ['the probe 7.2549 / 36.3045', { amount: '7.2549', fee: '36.3045' }, { amount: 10000, fee: 50000 }],
+    // 15 digits lose the cent in Number: 900000000000000.49 would show ...000.50, 999999999999999.99 1,000,…,000.00.
+    ['the probe 900000000000000.49', { amount: '900000000000000.49', fee: '0.00' }, { amount: 15000, fee: 0 }],
+    ['the probe 999999999999999.99', { amount: '999999999999999.99', fee: '0.00' }, { amount: 15000, fee: 0 }],
+  ])('drops a currency with %s', (_case, chf, review) => {
+    const fiat = { ...FIAT, eur: undefined, chf } as unknown as typeof FIAT;
+    expect(withPrepareFiat(review, { fiat }).fiat).not.toHaveProperty('chf');
+  });
+
+  it('shows a kept pair exactly as the bound checked it, up to 13 digits before the point', () => {
+    const shown = (amount: string, fee: string, review: { amount: number; fee: number }) => {
+      const kept = reviewFiat(withPrepareFiat(review, { fiat: { ...FIAT, chf: { amount, fee } } }).fiat, 'CHF');
+      return kept && [formatFiatValue(kept.amount, 'CHF', 'en-US'), formatFiatValue(kept.fee, 'CHF', 'en-US')];
+    };
+    // The two-decimal neighbours of the probes that fit the sats show exactly as sent.
+    expect(shown('0.00', '0.01', { amount: 100, fee: 141 })).toEqual(['≈ CHF 0.00', '≈ CHF 0.01']);
+    expect(shown('10.88', '0.10', { amount: 15000, fee: 141 })).toEqual(['≈ CHF 10.88', '≈ CHF 0.10']);
+    expect(shown('7.25', '36.25', { amount: 10000, fee: 50000 })).toEqual(['≈ CHF 7.25', '≈ CHF 36.25']);
+    // The limit: 13 digits before the point.
+    expect(shown('9999999999999.99', '0.00', { amount: 15000, fee: 0 })).toEqual([
+      '≈ CHF 9,999,999,999,999.99',
+      '≈ CHF 0.00',
+    ]);
+    // Every cent of the largest units the bound accepts, and of both sides of the last power of two below them (2^43),
+    // reads back to the same cent through Number: the display can show no other decimal than the one checked.
+    for (const units of ['9999999999999', '8796093022208', '8796093022207']) {
+      for (let cent = 0; cent < 100; cent++) {
+        const value = `${units}.${String(cent).padStart(2, '0')}`;
+        expect(shown(value, '0.00', { amount: 15000, fee: 0 })?.[0]).toBe(
+          `≈ CHF ${Number(units).toLocaleString('en-US')}.${String(cent).padStart(2, '0')}`,
+        );
+      }
+    }
+  });
+
+  // SEC-277: only the known keys of the answer, each as its own property.
+  it('ignores a key __proto__ of the answer and shows no value it carries', () => {
+    const review = { amount: 15000, fee: 141 };
+    // JSON.parse makes __proto__ an own key of the answer, as response.json() does. Its value is a pair that fits the
+    // verified sats, with a currency inside that was never checked.
+    const fiat = JSON.parse(
+      `{"sourceTime":"${FIAT.sourceTime}","stale":false,"testValue":false,` +
+        '"__proto__":{"amount":"10.88","fee":"0.10","eur":{"amount":"99.99","fee":"0.01"}}}',
+    ) as typeof FIAT;
+    expect(Object.prototype.hasOwnProperty.call(fiat, '__proto__')).toBe(true);
+    const kept = withPrepareFiat(review, { fiat }).fiat;
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
+    expect(kept).toEqual({ sourceTime: FIAT.sourceTime, stale: false, testValue: false });
+    expect(reviewFiat(kept, 'CHF')).toBeUndefined();
+    expect(reviewFiat(kept, 'EUR')).toBeUndefined();
+  });
+
+  it.each(['constructor', 'toString'])('ignores a key %s of the answer', (key) => {
+    const review = { amount: 15000, fee: 141 };
+    const fiat = JSON.parse(JSON.stringify({ ...FIAT, [key]: { amount: '10.88', fee: '0.10' } })) as typeof FIAT;
+    const kept = withPrepareFiat(review, { fiat }).fiat;
+    expect(kept).toEqual(FIAT);
+    expect(Object.prototype.hasOwnProperty.call(kept, key)).toBe(false);
+    expect(reviewFiat(kept, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
+  });
+
+  it('ignores a key of the answer that is no known currency and no metadata', () => {
+    const review = { amount: 15000, fee: 141 };
+    const fiat = { ...FIAT, gbp: { amount: '9.40', fee: '0.09' } } as unknown as typeof FIAT;
+    expect(withPrepareFiat(review, { fiat }).fiat).toEqual(FIAT);
+  });
+
+  it('reads the currency and the test-value mark only as own properties of fiat', () => {
+    const inherited = Object.create({ chf: { amount: '99.99', fee: '0.01' }, testValue: true }) as typeof FIAT;
+    expect(reviewFiat(inherited, 'CHF')).toBeUndefined();
+    const ownChf = Object.assign(Object.create({ testValue: true }), { chf: FIAT.chf }) as typeof FIAT;
+    expect(reviewFiat(ownChf, 'CHF')).toEqual({ amount: '10.88', fee: '0.10', testValue: false });
   });
 });
 
 describe('fiat values in the send flow', () => {
   // The cases type the amount in sats, the position of the switch walletBtcAmount off, and see three fee options; the
-  // last cases switch walletBtcAmount and walletCustomFee on themselves.
-  const switches = { btc: FeatureFlags.walletBtcAmount, custom: FeatureFlags.walletCustomFee };
+  // last cases switch walletBtcAmount and walletCustomFee on themselves. The fee choice is the one of the switch
+  // walletUltraFee off (Normal preselected). walletFiatAmount stays off here: the fiat entry has its own cases
+  // (passkey-fiat-amount.test.tsx).
+  const switches = {
+    btc: FeatureFlags.walletBtcAmount,
+    custom: FeatureFlags.walletCustomFee,
+    ultra: FeatureFlags.walletUltraFee,
+    fiatAmount: FeatureFlags.walletFiatAmount,
+  };
   beforeEach(() => {
     jest.useFakeTimers();
     FeatureFlags.walletBtcAmount = false;
     FeatureFlags.walletCustomFee = false;
+    FeatureFlags.walletUltraFee = false;
+    FeatureFlags.walletFiatAmount = false;
   });
 
   afterEach(() => {
     jest.useRealTimers();
     FeatureFlags.walletBtcAmount = switches.btc;
     FeatureFlags.walletCustomFee = switches.custom;
+    FeatureFlags.walletUltraFee = switches.ultra;
+    FeatureFlags.walletFiatAmount = switches.fiatAmount;
   });
 
   async function renderPanel(fiat: SendFiat | undefined, send: SendPayment = jest.fn(), progress?: SendProgress) {

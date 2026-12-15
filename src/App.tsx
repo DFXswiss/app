@@ -142,6 +142,7 @@ const DashboardFinancialKundengelderLinesScreen = lazyScreen(() =>
 const SitemapScreen = lazyScreen(() => import('./screens/sitemap.screen'));
 const PartnerOnboardingFeeScreen = lazyScreen(() => import('./screens/partner-onboarding-fee.screen'));
 const HardwareKeyScreen = lazyScreen(() => import('./screens/hardware-key.screen'));
+const HardwareKeyAddScreen = lazyScreen(() => import('./screens/hardware-key-add.screen'));
 const AdminHardwareKeysScreen = lazyScreen(() => import('./screens/admin-hardware-keys.screen'));
 const HardwareWalletScreen = lazyScreen(() => import('./screens/hardware-wallet.screen'));
 
@@ -584,6 +585,13 @@ export const Routes = [
         loader: () => featureRoute('staffHardwareKey'),
         // its element is HardwareKeyScreen, not HardwareKeyGate, so React never reuses another route's gate here
         element: withSuspense(<HardwareKeyScreen />),
+      },
+      {
+        // a further YubiKey (a replacement after a lost one, a second key), with the pending session of the first factor
+        // as well (switch staffHardwareKey): no gate, the page asks for no proof
+        path: 'hardware-key/add',
+        loader: () => featureRoute('staffHardwareKey'),
+        element: withSuspense(<HardwareKeyAddScreen />),
       },
       {
         path: 'admin/hardware-keys',
