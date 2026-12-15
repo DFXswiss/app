@@ -1208,8 +1208,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
   `useSettingsContext` wraps every key in guillemets, and the payments are fixed rows in the shape of wallet-api's
-  `outgoing`. A green run proves which statuses the list shows, their order and that a row opens its page; it does not
-  prove that the real wallet-api lists a payment or moves its status.
+  `outgoing`. A green run proves which payments the history shows as rows, with which status, in which order, which
+  pending history row names a payment's status instead of its own, and that a row opens its page; it does not prove
+  that the real wallet-api lists a payment or moves its status.
 - **Receive scan in the fixtures.**
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-payment.test.ts`, `src/__tests__/passkey-tx-detail.test.tsx`
   and the gate fixtures (`e2e/helpers/passkey-wallet.ts`, `e2e/helpers/passkey-spec.ts`) answer
@@ -1354,7 +1355,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-transfer`, `passkey-submit`, `passkey-payment`) and the visual gate's fixtures cover these from wallet-api's
   documented answers. Cancel payment (switch `walletBitcoinCancel`) runs in `e2e-stack/specs/passkey-cancel.spec.ts` on
   the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on, always from the
-  payment's transaction page (the home screen offers none; the payment's row and its pending history row open it): the replacement
+  payment's transaction page (the home screen offers none; the payment's history row opens it): the replacement
   replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
   whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
@@ -1450,9 +1451,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   in the running app (a history entry, not a page load): the merged history does not hold it (`HistoryEntryNotFound`),
   the Bitcoin page does not look it up, and the wallet home replaces it; the opaque link opens the entry again.
   `e2e-stack/specs/passkey-cancel.spec.ts` follows the same switches: its pages open under the payment's opaque id
-  while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on an unconfirmed payment
-  of Outgoing payments opens the Bitcoin page («Sent Bitcoin»), and once that page is left the payment's merged history
-  row opens its merged entry («Sent»), under the same id with opaque links (the case is skipped while the switch is
+  while opaque links are on, else under its txid; while `walletBusinessHistory` is on, a tap on the merged history row
+  of an unconfirmed payment (which names wallet-api's status of the payment) opens the Bitcoin page («Sent Bitcoin»),
+  also again after that page was left, under the same id with opaque links (the case is skipped while the switch is
   off). A green run does not prove the history the build does not show under opaque links, a row without a
   `historyId` under opaque links (the harness cannot produce one), nor a position of a switch other than the one the
   test switch set `test.json` holds; the unit tests `passkey-desk`, `passkey-tx-detail`, `passkey-outgoing` and
@@ -2129,7 +2130,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call gets `404` and fails the test. A green run proves how the add-bank-account dialog of `/wallet/sell`
   renders over the sell form and that its close control, Escape and its backdrop return to the form with the amount
   kept. It does not prove a DFX sign-in or its signature check, a quote, that a bank account is stored, or any sell.
-  The same spec opens the app's own `/sell` with a synthetic unsigned session JWT (`alg: none`, role User, Ethereum
+  Its over-balance case answers `GET /v1/bankAccount` with one synthetic active account instead and fills an amount
+  above the fixture wallet's 150,000 sats; a green run proves only how the blocked state renders (balance message,
+  no payment text, no general error, a disabled confirmation with its disabled colour), not the balance wallet-api
+  reports, a quote or that nothing is sent. The same spec opens the app's own `/sell` with a synthetic unsigned session JWT (`alg: none`, role User, Ethereum
   address) and fulfils `GET /v1/language`, `/v1/fiat`, `/v1/asset`, `/v1/bankAccount` (one synthetic account),
   `/v1/country`, `/v1/setting/infoBanner`, `/v1/sell/address-check`, `/v2/user`, `PUT /v1/sell/paymentInfos` from
   `quoteFixture` and `POST /v1/log/clientError`; any other `/v1/**` or `/v2/**` call gets `501` and fails the test. A

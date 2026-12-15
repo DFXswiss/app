@@ -25,7 +25,7 @@
  * regtest chain to the address the wallet shows, and the blocks the test mines. Outcomes are checked on the screen
  * first, then where the sync service left them: the portfolio tables of wallet-api. Two cases take wallet-api away: an
  * outage (wallet-link-dev cut, front-api's 503), which the desk answers with the last synced state read-only (switch
- * `walletOfflineView`, on in test.json), and a refusal of wallet-api itself (the account's budget of portfolio requests
+ * `walletOfflineView`, followed in the switch set of the run), and a refusal of wallet-api itself (the account's budget of portfolio requests
  * used up with the page's own request, 429 PortfolioRateLimited), which the desk answers with "Chart not available"
  * and "Assets not available".
  *
@@ -268,6 +268,24 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
 
     const offline = page.getByTestId('passkey-offline-desk');
     const notice = offline.getByTestId('passkey-offline');
+    // Switch walletOfflineView off (in the set of the run): the outage shows no read-only state. The reload reaches
+    // front-api's 503 and the desk shows no offline view, no "Last synchronized on" and no "Data reloaded.".
+    if (!followSwitch('walletOfflineView')) {
+      await whileWalletApiUnreachable(async () => {
+        const refused = page.waitForResponse(
+          (response) => new URL(response.url()).pathname.startsWith('/v1/wallet/') && response.status() === 503,
+          { timeout: 30_000 },
+        );
+        await page.getByRole('button', { name: 'Settings' }).click();
+        await page.getByRole('button', { name: 'Reload data' }).click();
+        await refused;
+        await page.waitForTimeout(2_000);
+        await expect(offline).toHaveCount(0);
+        await expect(page.getByText(/^Last synchronized on /)).toHaveCount(0);
+        await expect(page.getByText('Data reloaded.')).toHaveCount(0);
+      }, ENV);
+      return;
+    }
     await whileWalletApiUnreachable(async () => {
       // The visitor reloads the data: wallet-api cannot be reached, so the desk shows the state of the last sync,
       // read-only and marked as such, and no value it does not have: no chart, the asset and the total of that sync.

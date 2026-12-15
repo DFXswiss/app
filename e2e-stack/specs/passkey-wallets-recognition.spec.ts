@@ -14,8 +14,9 @@
  * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
  * passkey-wallets.spec.ts. Paste reads the real clipboard of the browser.
  *
- * The password case runs a passkey without PRF (fixtures/passkey-wallet.ts): it needs wallet-api's `passwordWallet` on
- * in the harness, as the password steps of the app do.
+ * The password cases run a passkey without PRF (fixtures/passkey-wallet.ts): they follow the app switch
+ * `passwordWallet` in the switch set of the run (newWallet, fixtures/further-wallets.ts) and need wallet-api's
+ * `passwordWallet` on while it is on, as the password steps of the app do.
  *
  * Needs wallet-api with `POST /v1/wallet/wallets/descriptor` and `POST /v1/wallet/wallets/xpub/candidates` and the
  * package release with `recognizeWalletImport` (task 01a2666a); until they are merged, a run names the wallet-api pull

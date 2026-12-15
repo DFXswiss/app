@@ -17,13 +17,14 @@
  * page, the only place of Cancel payment, opens as /wallet/tx/<historyId>, wallet-api's opaque id of the payment's
  * history entry, and the txid is in no URL (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves);
  * while either is off, it opens as /wallet/tx/<txid>. The home screen offers no Cancel payment. While
- * `walletBusinessHistory` is on (the merged history, wallet-api's `dfxHistory`), a tap on a payment of Outgoing payments
- * opens its Bitcoin page («Sent Bitcoin»), and so does the payment's pending merged history row; that case is skipped
- * while the switch is off. The hand-off lives
+ * `walletBusinessHistory` is on (the merged history, wallet-api's `dfxHistory`), a tap on the history row of a payment
+ * wallet-api still sends opens its Bitcoin page («Sent Bitcoin»); while the switch is off that case proves the Bitcoin
+ * history's row opens the same page without any request for the merged history. There
+ * is no list of outgoing payments of its own: the history row names wallet-api's status. The hand-off lives
  * only in the tab's memory: with the merged history and opaque links, a page reload of /wallet/tx/<historyId> shows the
  * merged history's entry of that id, not the Bitcoin page, which is accepted behaviour. So the cases reopen a payment
- * through Outgoing payments to read wallet-api's answer again, and a confirmed payment, which leaves Outgoing payments,
- * is checked after a reload on the page its link opens: the merged entry or the Bitcoin page.
+ * through its history row to read wallet-api's answer again, and a confirmed payment, whose row then opens its own
+ * entry, is checked after a reload on the page its link opens: the merged entry or the Bitcoin page.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -108,26 +109,37 @@ function expectPaymentLink(page: Page, txid: string, opaque: boolean): void {
 }
 
 /**
+ * The history row of a payment wallet-api still sends, by the status wallet-api names under its date (the Bitcoin
+ * history's unconfirmed row, the merged history's pending entry, or the payment's own row while the history does not
+ * hold it yet). There is no list of outgoing payments of its own.
+ */
+function paymentRow(
+  page: Page,
+  status: string | RegExp = /Being sent|Sent, waiting for confirmation|Cancelling…/,
+): Locator {
+  return page.getByRole('region', { name: 'History' }).getByRole('button').filter({ hasText: status });
+}
+
+/**
  * From the payment's page (Bitcoin page or merged entry, both have Back) to the home screen and back through the
- * payment's row of Outgoing payments: the hand-off that opens the Bitcoin page with wallet-api's current answer. The
- * account holds one payment; its cancelling replacement is not listed.
+ * payment's history row: the hand-off that opens the Bitcoin page with wallet-api's current answer. The account holds
+ * one payment; its cancelling replacement is no row of its own.
  */
 async function reopenPayment(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
-  const row = page.getByTestId('passkey-outgoing').getByRole('listitem').first().getByRole('button').first();
+  const row = paymentRow(page).first();
   await expect(row).toBeVisible({ timeout: 30_000 });
   await row.click();
 }
 
 /**
- * Opens the review of Cancel payment as a visitor does: the payment's row of Outgoing payments, which offers no Cancel
- * payment itself, opens the payment's Bitcoin page; that page offers Cancel payment once wallet-api says the payment can
- * be cancelled. Until then the visitor goes back and opens the payment again, which reads wallet-api's answer again.
+ * Opens the review of Cancel payment as a visitor does: the payment's history row, which offers no Cancel payment
+ * itself, opens the payment's Bitcoin page; that page offers Cancel payment once wallet-api says the payment can be
+ * cancelled. Until then the visitor goes back and opens the payment again, which reads wallet-api's answer again.
  */
 async function openCancelReview(page: Page): Promise<Locator> {
-  const outgoing = page.getByTestId('passkey-outgoing');
-  const row = outgoing.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
+  const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   await row.click();
@@ -212,14 +224,13 @@ let cancelRequests: string[] = [];
 
 /**
  * The switch walletBitcoinCancel in the set of the run (fixtures/feature-switches.ts). While it is off Cancel payment is
- * unreachable for the unconfirmed payment `txid`: Outgoing payments lists the payment without it, its transaction page
- * shows none, no request goes to the cancel route, and wallet-api refuses that route where its own switch is off.
- * Returns whether the case goes on with the function.
+ * unreachable for the unconfirmed payment `txid`: the home screen and the payment's history row offer none, its
+ * transaction page shows none, no request goes to the cancel route, and wallet-api refuses that route where its own
+ * switch is off. Returns whether the case goes on with the function.
  */
 async function cancelOn(page: Page, txid: string): Promise<boolean> {
   if (followSwitch('walletBitcoinCancel')) return true;
-  const outgoing = page.getByTestId('passkey-outgoing');
-  const payment = outgoing.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
+  const payment = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, payment);
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
   await payment.click();
@@ -267,7 +278,7 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     if (!(await cancelOn(page, txid))) return;
     const opaque = await opaqueLinks();
 
-    // wallet-api says the payment can be cancelled: its transaction page, opened from Outgoing payments, offers it.
+    // wallet-api says the payment can be cancelled: its transaction page, opened from its history row, offers it.
     const review = await openCancelReview(page);
     // With opaque links the page opens under wallet-api's history id of the payment, never under its txid; without them
     // under its txid.
@@ -289,7 +300,7 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     // The transaction page has no Reload data: it reloaded wallet-api's answer after the submit. The visitor reopens the
     // payment from the home screen, which reads wallet-api's answer again, until the sync service has seen the
     // replacement. (With the merged history and opaque links, a page reload of /wallet/tx/<historyId> would show the
-    // merged history's entry of that id, not the Bitcoin page: the hand-off of Outgoing payments lives only in this
+    // merged history's entry of that id, not the Bitcoin page: the hand-off of the payment's row lives only in this
     // tab's memory.)
     await expect(async () => {
       await reopenPayment(page);
@@ -321,41 +332,36 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     expectPaymentLink(page, txid, opaque);
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
 
-    // Back home, the cancelled payment is no outgoing payment any more: Outgoing payments does not list it.
+    // Back home, the cancelled payment is no payment wallet-api still sends: no history row names a sending state, and
+    // there is no list of outgoing payments.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+    await expect(paymentRow(page)).toHaveCount(0, { timeout: 30_000 });
   });
 
-  test('a tap on an unconfirmed payment opens its Bitcoin page with Cancel payment, from Outgoing payments and from its merged history row', async ({
+  test('a tap on the merged history row of an unconfirmed payment opens its Bitcoin page with Cancel payment', async ({
     page,
   }) => {
     test.setTimeout(360_000);
     const historyRequests = recordRequests(page, ['/v1/wallet/history', '/v1/wallet/dfx-link']);
     const { txid } = await walletWithUnconfirmedPayment(page, 'E2E outgoing tap wallet');
     const opaque = await opaqueLinks();
-    // Switch walletBusinessHistory off: the desk shows the Bitcoin history, which holds the payment as «Sent Bitcoin»;
-    // the tap on Outgoing payments and the history row both open the Bitcoin page, there is no merged entry, and the
-    // page asks wallet-api for no merged history or DFX link (refused by wallet-api where its own switch is off).
+    // Switch walletBusinessHistory off: there is no merged history row to hand off from. The desk shows the Bitcoin
+    // history, whose row of the payment («Sent Bitcoin», wallet-api's status under its date) opens the Bitcoin page;
+    // there is no merged entry, no list of outgoing payments, and the page asks wallet-api for no merged history or DFX
+    // link (refused by wallet-api where its own switch is off).
     if (!followSwitch('walletBusinessHistory')) {
       const history = page.getByRole('region', { name: 'History' });
-      const bitcoinRow = history.getByRole('button').filter({ hasText: 'Sent Bitcoin' });
+      const bitcoinRow = paymentRow(page, 'Sent, waiting for confirmation');
       await reloadUntilShown(page, bitcoinRow, 180_000);
-      await page
-        .getByTestId('passkey-outgoing')
-        .getByRole('button')
-        .filter({ hasText: 'Sent, waiting for confirmation' })
-        .click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
-        timeout: 30_000,
-      });
-      expectPaymentLink(page, txid, opaque);
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await expectDesk(page);
+      await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+      await expect(history.getByRole('button', { name: /^Sent(?! Bitcoin)/ })).toHaveCount(0);
       await bitcoinRow.first().click();
       await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
         timeout: 30_000,
       });
+      expectPaymentLink(page, txid, opaque);
       await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
       expect(historyRequests, 'requests for the merged history').toEqual([]);
       await expectWalletApiSideOff('walletBusinessHistory', ENV);
@@ -363,21 +369,21 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     }
 
     // The merged history (walletBusinessHistory, wallet-api's dfxHistory) holds the payment once the sync service has
-    // read it from the mempool, titled «Sent»; the Bitcoin history then holds it too.
+    // read it from the mempool, titled «Sent», with wallet-api's status of the payment instead of «Pending»; until then
+    // the payment is a row of its own («Sent Bitcoin»). One row of the payment in either case, no list of its own.
     const history = page.getByRole('region', { name: 'History' });
-    const sentRow = history.getByRole('button').filter({ hasText: 'Sent' });
-    await reloadUntilShown(page, sentRow, 180_000);
-
-    // A tap on the payment in Outgoing payments opens its Bitcoin page («Sent Bitcoin», the txid among its facts), not
-    // the merged entry: with opaque links under wallet-api's opaque id, the same id as the merged entry's, and the txid
-    // in no URL; without them under its txid. The home screen itself offers no Cancel payment.
-    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
-    const payment = page
-      .getByTestId('passkey-outgoing')
-      .getByRole('button')
+    const sentRow = history
+      .getByRole('button', { name: /^Sent(?! Bitcoin)/ })
       .filter({ hasText: 'Sent, waiting for confirmation' });
-    await expect(payment).toBeVisible({ timeout: 30_000 });
-    await payment.click();
+    await reloadUntilShown(page, sentRow, 180_000);
+    await expect(paymentRow(page, 'Sent, waiting for confirmation')).toHaveCount(1);
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
+
+    // A tap on the row opens the payment's Bitcoin page («Sent Bitcoin», the txid among its facts), not the merged
+    // entry: with opaque links under wallet-api's opaque id, the same id as the merged entry's, and the txid in no URL;
+    // without them under its txid. The home screen itself offers no Cancel payment.
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+    await sentRow.click();
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
       timeout: 30_000,
     });
@@ -387,8 +393,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     await expect(page.getByRole('region', { name: 'Chain transactions' })).toHaveCount(0);
     await expectCancelOffered(page);
 
-    // Back on the desk, the merged history row of the same payment, still pending, opens the same Bitcoin page (with
-    // opaque links under the same opaque id) with Cancel payment, not its history entry («Sent»), without a reload.
+    // Back on the desk, the row of the same payment, still pending, opens the same Bitcoin page again (with opaque links
+    // under the same opaque id) with Cancel payment, not its history entry («Sent»), without a reload.
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
     await sentRow.click();
@@ -440,13 +446,10 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
   }) => {
     test.setTimeout(360_000);
     const { accountId } = await walletWithUnconfirmedPayment(page, 'E2E confirm while open wallet');
-    const payment = page
-      .getByTestId('passkey-outgoing')
-      .getByRole('button')
-      .filter({ hasText: 'Sent, waiting for confirmation' });
+    const payment = paymentRow(page, 'Sent, waiting for confirmation');
     await reloadUntilShown(page, payment);
 
-    // The visitor opens the payment's page from Outgoing payments: it waits for a block and can be cancelled (while the
+    // The visitor opens the payment's page from its history row: it waits for a block and can be cancelled (while the
     // switch walletBitcoinCancel is on; while it is off the page offers no Cancel payment).
     await payment.click();
     const status = page.getByText('Status', { exact: true }).locator('xpath=following-sibling::dd');
@@ -512,7 +515,7 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
       () => outbox(accountId),
       (rows) => rows[0]?.status === 'confirmed',
     );
-    // A confirmed payment leaves Outgoing payments, so the visitor reaches it through the link of its page. While
+    // A confirmed payment's row opens its own history entry, so the visitor reaches its page through its link. While
     // walletBusinessHistory and opaque links are on, a reload of /wallet/tx/<historyId> shows the merged history's
     // entry of that id («Sent», Completed once the sync service has read the block); otherwise the reload shows the
     // Bitcoin page of the payment (Confirmed), also with the merged history, which does not hold a txid. Neither offers

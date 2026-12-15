@@ -87,13 +87,33 @@ export function walletRow(page: Page, name: string) {
 }
 
 /**
+ * The switch passwordWallet off (in the set of the run): a passkey without PRF holds no wallet. The registration of
+ * `name` ends on the old answer, shows no password step, asks wallet-api for no password account (`sent` holds no
+ * request to the seed route), and wallet-api refuses the seed where its own switch is off.
+ */
+async function expectNoPasswordWallet(page: Page, name: string, sent: string[]): Promise<void> {
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(name);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
+    timeout: 30_000,
+  });
+  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+  expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/seed/.test(request))).toEqual([]);
+  await expectWalletApiSideOff('passwordWallet', FURTHER_WALLETS_ENV);
+}
+
+/**
  * A new passkey wallet on the build of FURTHER_WALLETS_ENV, every request of the page recorded: with the PRF
  * authenticator, or with `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on
  * this device). `origin` is the page's origin, for example for the clipboard permissions. `on` is the position of the
  * switch walletManagement in the set of the run (fixtures/feature-switches.ts); while it is off the further wallets are
  * unreachable, which this proves before it returns: Settings has no Wallets entry, the page asks wallet-api for no
- * wallet, and wallet-api refuses the wallet list where its own switch is off. A case goes on with the function only
- * while `on` is true.
+ * wallet, and wallet-api refuses the wallet list where its own switch is off. With `password` the case also follows
+ * the switch passwordWallet: while it is off this proves the password wallet unreachable (expectNoPasswordWallet) and
+ * returns `on` false with no account. A case goes on with the function only while `on` is true.
  */
 export async function newWallet(
   page: Page,
@@ -107,6 +127,10 @@ export async function newWallet(
   const sent = recordRequests(page);
   const origin = await ensureLocalBuildPage(FURTHER_WALLETS_ENV);
   await openWalletAt(page, origin);
+  if (password !== undefined && !followSwitch('passwordWallet')) {
+    await expectNoPasswordWallet(page, name, sent);
+    return { walletAccountId: '', sent, origin, on: false };
+  }
   if (password === undefined) await registerWallet(page, name);
   else await registerPasswordWallet(page, name, password, keepUnlocked);
   const credentialId = await device.onlyCredentialId();
