@@ -105,6 +105,10 @@ const addedHomeKeys = [
   'Record a diagnostic',
   'You will sign in again',
   'Advanced',
+  // The support row of the settings (switch walletSettingsGroups).
+  'Support',
+  'Contact support',
+  'FAQ and support tickets for your questions',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',
@@ -427,6 +431,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Legacy (1…)',
     'Passphrase (optional)',
     'Descriptor',
+    'Support',
     ...sameEverywhere,
   ],
   fr: [
@@ -444,6 +449,7 @@ const unchangedTranslations: Record<string, string[]> = {
     '{{count}} transactions',
     'Taproot (bc1p…)',
     'Total',
+    'Support',
     ...sameEverywhere,
   ],
   it: [

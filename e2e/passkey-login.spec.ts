@@ -19,6 +19,7 @@ import {
   stubPasskeyPlatform,
   waitForPlatform,
 } from './helpers/passkey-spec';
+import { openSettingsGroup } from './helpers/passkey-wallet';
 
 // Every test opens its own page with its own routes, so the tests of this file spread over the workers and the
 // CI shards instead of running one after another in one worker (a render shard timed out on them).
@@ -162,6 +163,7 @@ test.describe('Passkey login', () => {
   test('returns to the form when starting another ceremony', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Use another passkey' }).click();
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
@@ -211,6 +213,7 @@ test.describe('Passkey login', () => {
   test('signs out from the settings', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
@@ -565,6 +568,7 @@ test.describe('Passkey login', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
 
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     // A password wallet has "Change password" in its Security group.
     await expect(page.getByRole('button', { name: 'Change password' })).toBeVisible();
     await page.getByRole('button', { name: 'Change password' }).scrollIntoViewIfNeeded();
@@ -583,6 +587,7 @@ test.describe('Passkey login', () => {
     // are random and not photographed.
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const words = page.getByRole('dialog', { name: 'Export recovery phrase' });
     for (const box of await words.getByRole('checkbox').all()) await box.check();
@@ -667,6 +672,7 @@ test.describe('Passkey login', () => {
     await page.keyboard.press('Escape');
     await expect(add).toBeHidden();
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Use another passkey' }).click();
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
@@ -738,6 +744,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Set password' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Change password' }).click();
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     // Every state of this test shows the device line above the form (the box was ticked).
@@ -870,6 +877,7 @@ test.describe('Passkey login', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });
 
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Use another passkey' }).click();
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible();
@@ -964,6 +972,7 @@ test.describe('Passkey login', () => {
 
     const openImports = async () => {
       await openSettings(page);
+      await openSettingsGroup(page, 'Security');
       await page.getByRole('button', { name: 'Imported wallets' }).click();
       return page.getByRole('dialog', { name: 'Imported wallets' });
     };
@@ -981,6 +990,7 @@ test.describe('Passkey login', () => {
 
     // Signed in again, the wallet opens from this device without the password, and so without the password key.
     await openSettings(page);
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30000 });

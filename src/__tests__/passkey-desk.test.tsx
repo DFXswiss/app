@@ -207,9 +207,12 @@ const onRevoked = jest.fn();
 // turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
 // (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
-// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on.
+// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on. The
+// settings groups are open (walletSettingsGroups off); the block "PasskeyDesk settings in groups that open in place"
+// switches it on, and passkey-settings-sheet.test.tsx covers the sheet in both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
+  FeatureFlags.walletSettingsGroups = false;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
@@ -3933,6 +3936,35 @@ describe('PasskeyDesk', () => {
     expect(getWalletLockReason()).toBe('signed-out');
     expect(mockDisconnect).toHaveBeenCalledTimes(1);
     setWalletLockReason(undefined);
+  });
+
+  describe('PasskeyDesk settings in groups that open in place (switch walletSettingsGroups on)', () => {
+    beforeEach(() => {
+      FeatureFlags.walletSettingsGroups = true;
+    });
+
+    it('signs out through the Help group, which starts closed', async () => {
+      const keys = ring();
+      open(keys);
+      await renderDesk();
+      await click('Settings');
+      expect(screen.queryByRole('button', { name: 'Sign out' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Help' })).toHaveAttribute('aria-expanded', 'false');
+      await click('Help');
+      await click('Sign out');
+      expect(keys.wipe).toHaveBeenCalledTimes(1);
+      expect(getWalletLockReason()).toBe('signed-out');
+      setWalletLockReason(undefined);
+    });
+
+    it("opens the app's support page from the Support row", async () => {
+      open();
+      await renderDesk();
+      await click('Settings');
+      mockNavigate.mockClear();
+      await click(/Contact support/);
+      expect(mockNavigate).toHaveBeenCalledWith('/support');
+    });
   });
 
   it('revokes with the wallet token, closes the wallet and reports it', async () => {
