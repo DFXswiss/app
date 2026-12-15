@@ -116,13 +116,14 @@ Neuladen oder einer neuen Anmeldung da; die App hält dafür nichts selbst fest.
 Verlauf, nicht in dieser Liste. Ein Eintrag öffnet seine Transaktionsseite mit demselben Status.
 
 Mit dem Schalter `walletPullToRefresh` (sein Wert je Umgebung steht in `src/config/features/`) lädt die Startseite
-Guthaben, Verlauf und **Outgoing payments** auch ohne die Einstellungen neu, auf demselben Weg wie **Reload data**:
-Neben **Settings** steht in jeder Ansicht ein Knopf **Reload wallet**, dessen Pfeil sich dreht, solange das Laden
-läuft. In der installierten App (vom Home-Bildschirm, ohne Adressleiste und ohne Neuladen-Knopf des Browsers) lädt
-zusätzlich ein Zug nach unten neu: Steht die Seite ganz oben, zeigt sie beim Ziehen **Pull down to reload**, ab der
-Schwelle **Release to reload**, und nach dem Loslassen **Reloading…**, bis die Daten da sind. Ein Zug, während schon
-geladen wird oder ein Fenster wie die Einstellungen offen ist, lädt nichts. Ist der Schalter aus, gibt es weder Knopf
-noch Zug, und die Daten lädt **Reload data** in den Einstellungen neu.
+der installierten App (vom Home-Bildschirm, ohne Adressleiste und ohne Neuladen-Knopf des Browsers) Guthaben, Verlauf
+und **Outgoing payments** auch ohne die Einstellungen neu, auf demselben Weg wie **Reload data**: Neben **Settings**
+steht ein Knopf **Reload wallet**, dessen Pfeil sich dreht, solange das Laden läuft, und ein Zug nach unten lädt
+ebenfalls neu: Steht die Seite ganz oben, zeigt sie beim Ziehen **Pull down to reload**, ab der Schwelle **Release to
+reload**, und nach dem Loslassen **Reloading…**, bis die Daten da sind. Ein Zug, während schon geladen wird, ein
+Fenster wie die Einstellungen offen ist oder die Wallet offline ist, lädt nichts. Im Browser-Tab, der sein eigenes
+Neuladen hat, gibt es weder Knopf noch Zug; ist der Schalter aus, auch in der installierten App nicht, und die Daten
+lädt **Reload data** in den Einstellungen neu.
 
 ![Startseite der installierten App, während nach unten gezogen wird](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-armed-chromium-linux.png)
 

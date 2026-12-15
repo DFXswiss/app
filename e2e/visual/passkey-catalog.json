@@ -463,7 +463,7 @@
       "id": "card-reload-running",
       "source": "src/components/home/wallet/passkey-wallet-card.tsx",
       "baseline": "passkey-pull-refresh.spec.ts-passkey-reload-button-reloading",
-      "description": "Switch walletPullToRefresh: the reload button beside Settings spins while the reload runs"
+      "description": "Installed app, switch walletPullToRefresh: the reload button beside Settings spins while the reload runs"
     },
     {
       "id": "pull-pulling",

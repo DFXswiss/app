@@ -237,7 +237,7 @@
   },
   "passkey-pull-refresh": {
     "title": "Passkey-Wallet: neu laden",
-    "description": "Mit eingeschaltetem Schalter walletPullToRefresh hat die Wallet-Startseite neben «Settings» den Knopf «Reload wallet» (deutsch «Wallet neu laden»), der Guthaben, Verlauf und ausgehende Zahlungen auf demselben Weg wie «Reload data» der Einstellungen neu lädt; sein Pfeil dreht sich, solange das Laden läuft (passkey-reload-button-reloading). In der installierten App (ohne Adressleiste) lädt auch ein Zug nach unten am oberen Rand der Startseite neu: passkey-pull-pulling zeigt den Zug vor der Schwelle mit «Pull down to reload», passkey-pull-armed den Zug über die Schwelle mit «Release to reload», passkey-pull-reloading das laufende Neuladen nach dem Loslassen mit «Reloading…». Ein Zug, während schon geladen wird, lädt nichts."
+    "description": "Mit eingeschaltetem Schalter walletPullToRefresh hat die Wallet-Startseite der installierten App (nicht im Browser-Tab) neben «Settings» den Knopf «Reload wallet» (deutsch «Wallet neu laden»), der Guthaben, Verlauf und ausgehende Zahlungen auf demselben Weg wie «Reload data» der Einstellungen neu lädt; sein Pfeil dreht sich, solange das Laden läuft (passkey-reload-button-reloading). In der installierten App (ohne Adressleiste) lädt auch ein Zug nach unten am oberen Rand der Startseite neu: passkey-pull-pulling zeigt den Zug vor der Schwelle mit «Pull down to reload», passkey-pull-armed den Zug über die Schwelle mit «Release to reload», passkey-pull-reloading das laufende Neuladen nach dem Loslassen mit «Reloading…». Ein Zug, während schon geladen wird, lädt nichts."
   },
   "passkey-wallet-states": {
     "title": "Passkey-Wallet: alle Zustände",

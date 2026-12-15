@@ -560,16 +560,20 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  // Switch walletPullToRefresh: the reload button of the home, and pull to reload in the installed app, run the reload
-  // of «Reload data» (passkey-pull-refresh.ts, passkey-pull-indicator.tsx).
+  // Switch walletPullToRefresh: in the installed app the reload button of the home and pull to reload run the reload of
+  // «Reload data» (passkey-pull-refresh.ts, passkey-pull-indicator.tsx); a browser tab has neither.
   describe('the reload of the home', () => {
     const standaloneQuery = '(display-mode: standalone)';
-    let standalone = false;
+    let standalone = true;
     const matchMedia = window.matchMedia;
+    // The layout's scroll box (`.dfx-wallet-scroll`), which the wallet screens get as scrollRef.
+    let scrollBox: HTMLDivElement;
 
     beforeEach(() => {
       FeatureFlags.walletPullToRefresh = true;
-      standalone = false;
+      standalone = true;
+      scrollBox = document.createElement('div');
+      document.documentElement.style.overscrollBehaviorY = '';
       window.matchMedia = ((query: string) => ({
         matches: standalone && query === standaloneQuery,
         media: query,
@@ -584,8 +588,18 @@ describe('PasskeyDesk', () => {
 
     afterEach(() => {
       window.matchMedia = matchMedia;
-      document.documentElement.style.overscrollBehaviorY = '';
+      FeatureFlags.walletOfflineView = false;
     });
+
+    async function renderHome() {
+      const view = await renderDesk({ scrollRef: { current: scrollBox } });
+      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      return view;
+    }
+
+    function overscroll(): string {
+      return scrollBox.style.overscrollBehaviorY;
+    }
 
     function reloadButton(): HTMLElement {
       return screen.getByRole('button', { name: 'Reload wallet' });
@@ -593,7 +607,7 @@ describe('PasskeyDesk', () => {
 
     function touch(type: string, target: EventTarget, clientY?: number): void {
       const event = new Event(type, { bubbles: true, cancelable: true });
-      Object.defineProperty(event, 'touches', { value: clientY === undefined ? [] : [{ clientY }] });
+      Object.defineProperty(event, 'touches', { value: clientY === undefined ? [] : [{ clientX: 0, clientY }] });
       act(() => {
         target.dispatchEvent(event);
       });
@@ -609,15 +623,29 @@ describe('PasskeyDesk', () => {
       await act(async () => undefined);
     }
 
+    it('has neither the reload button nor pull to reload in a browser tab', async () => {
+      standalone = false;
+      open();
+      await renderHome();
+      expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
+      expect(overscroll()).toBe('');
+      const card = totalButton();
+      pull(card, 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+    });
+
     it('reloads balance and history from the reload button as Reload data does, and spins while it runs', async () => {
       open();
-      await renderDesk();
-      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      await renderHome();
       expect(mockGetConfig).toHaveBeenCalledTimes(1);
       expect(mockGetAccount).toHaveBeenCalledTimes(1);
       expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
-      // Not the installed app: no pull indicator and the page's overscroll stays the browser's.
       expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      // The scroll box keeps its overscroll to itself, not the document.
+      expect(overscroll()).toBe('contain');
       expect(document.documentElement.style.overscrollBehaviorY).toBe('');
 
       let answer: (value: unknown) => void = () => undefined;
@@ -630,6 +658,7 @@ describe('PasskeyDesk', () => {
       expect(reloadButton()).toHaveAttribute('aria-busy', 'true');
       expect(reloadButton()).toBeDisabled();
       expect(reloadButton().querySelector('svg')).toHaveClass('motion-safe:animate-spin');
+      expect(screen.getByTestId('passkey-pull-indicator')).toHaveAttribute('data-state', 'reloading');
       // A second click while it runs starts nothing.
       fireEvent.click(reloadButton());
       expect(mockGetAccount).toHaveBeenCalledTimes(2);
@@ -649,28 +678,85 @@ describe('PasskeyDesk', () => {
       expect(mockGetAccount).toHaveBeenCalledTimes(3);
     });
 
+    const failure = Object.assign(new Error('busy'), {
+      statusCode: 503,
+      code: 'WalletApiBusy',
+      userMessage: 'The wallet is busy. Try again in a moment.',
+    });
+
     it('shows a failed reload of the reload button as a toast', async () => {
       open();
-      await renderDesk();
-      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
-      const failure = Object.assign(new Error('busy'), {
-        statusCode: 503,
-        code: 'WalletApiBusy',
-        userMessage: 'The wallet is busy. Try again in a moment.',
-      });
+      await renderHome();
       mockGetAccount.mockRejectedValueOnce(failure);
       await click('Reload wallet');
-      expect(await screen.findByRole('status')).toHaveTextContent(walletAnswerText(failure));
+      expect(await screen.findByText(walletAnswerText(failure))).toBeInTheDocument();
       expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
       expect(reloadButton()).toBeEnabled();
     });
 
-    it('reloads on a pull past the threshold in the installed app and ignores pulls while the reload runs', async () => {
-      standalone = true;
+    it('shows nothing for a failed reload the visitor left for another page', async () => {
       open();
-      await renderDesk();
-      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('contain');
+      await renderHome();
+      let refuse: (error: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+      await click('Reload wallet');
+      await browse('/wallet/receive');
+      await act(async () => refuse(failure));
+      expect(screen.queryByText(walletAnswerText(failure))).not.toBeInTheDocument();
+      await browse('/wallet');
+      expect(reloadButton()).toHaveAttribute('aria-busy', 'false');
+    });
+
+    it('changes nothing on the screen when the desk is gone before its reload ends', async () => {
+      const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      open();
+      const view = await renderHome();
+      let answer: (value: unknown) => void = () => undefined;
+      mockGetAccount.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+      await click('Reload wallet');
+      view.unmount();
+      await act(async () => answer(await account(2)({ receiveAddresses: mockReceiveAddresses })));
+      expect(overscroll()).toBe('');
+      expect(error).not.toHaveBeenCalled();
+      error.mockRestore();
+    });
+
+    it('follows no pull while the browser is offline or the desk shows its offline view', async () => {
+      const onLine = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+      open();
+      await renderHome();
+      act(() => {
+        window.dispatchEvent(new Event('offline'));
+      });
+      expect(overscroll()).toBe('');
+      const card = totalButton();
+      pull(card, 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      await release(card);
+      expect(mockGetAccount).toHaveBeenCalledTimes(1);
+
+      onLine.mockReturnValue(true);
+      act(() => {
+        window.dispatchEvent(new Event('online'));
+      });
+      expect(overscroll()).toBe('contain');
+      onLine.mockRestore();
+
+      // wallet-api could not be reached on the last load (walletOfflineView): no pull until a load succeeds.
+      FeatureFlags.walletOfflineView = true;
+      mockGetAccount.mockRejectedValueOnce(Object.assign(new Error('no answer'), { statusCode: 504 }));
+      fireEvent.click(reloadButton());
+      await waitFor(() => expect(overscroll()).toBe(''));
+      const calls = mockGetAccount.mock.calls.length;
+      pull(document.body, 400);
+      await release(document.body);
+      expect(mockGetAccount).toHaveBeenCalledTimes(calls);
+    });
+
+    it('reloads on a pull past the threshold in the installed app and ignores pulls while the reload runs', async () => {
+      open();
+      await renderHome();
+      expect(overscroll()).toBe('contain');
       const card = totalButton();
 
       // Too short a pull: the indicator follows and closes again, nothing is loaded.
@@ -704,7 +790,7 @@ describe('PasskeyDesk', () => {
 
       // A sheet over the home ends pull to reload.
       await click('Settings');
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+      expect(overscroll()).toBe('');
       pull(document.body, 400);
       await release(document.body);
       expect(mockGetAccount).toHaveBeenCalledTimes(2);
@@ -712,13 +798,11 @@ describe('PasskeyDesk', () => {
 
     it('has no reload button and follows no pull with the switch off', async () => {
       FeatureFlags.walletPullToRefresh = false;
-      standalone = true;
       open();
-      await renderDesk();
-      await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+      await renderHome();
       expect(screen.queryByRole('button', { name: 'Reload wallet' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Settings' })).toHaveClass('ml-auto');
-      expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+      expect(overscroll()).toBe('');
       const card = totalButton();
       pull(card, 400);
       expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();

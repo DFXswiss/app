@@ -70,7 +70,7 @@ import {
 } from './passkey-portfolio';
 import PasskeyPortfolioChart from './passkey-portfolio-chart';
 import PasskeyPullIndicator from './passkey-pull-indicator';
-import { isStandaloneDisplay, usePullToRefresh } from './passkey-pull-refresh';
+import { usePullToRefresh, useStandaloneDisplay } from './passkey-pull-refresh';
 import {
   fiatKey,
   formatWalletAmount,
@@ -413,8 +413,9 @@ export default function PasskeyDesk({
   const [reloading, setReloading] = useState(false);
   // Switch walletPullToRefresh: the reload of the home's reload button or of a pull runs (refreshHome).
   const [refreshing, setRefreshing] = useState(false);
-  // Pull to reload only where the browser has no reload of its own: the installed app.
-  const [standalone] = useState(() => isStandaloneDisplay());
+  // The reload button and pull to reload only where the browser has no reload of its own: the installed app.
+  const standalone = useStandaloneDisplay();
+  const homeReload = FeatureFlags.walletPullToRefresh && standalone;
   const shownDisplay = useWalletDisplay();
   // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
   const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
@@ -730,8 +731,9 @@ export default function PasskeyDesk({
     if (session) reloadWallet(session).catch(() => undefined);
   }
 
-  // Switch walletPullToRefresh: the reload button of the home and a pull run the reload of «Reload data» (run and
-  // reloadWallet). No sheet is open to hold a note, so a failure shows as a toast, as the first load's does.
+  // Switch walletPullToRefresh: the reload button and a pull on the home of the installed app run the reload of
+  // «Reload data» (run and reloadWallet). No sheet is open to hold a note, so a failure shows as a toast, as the first
+  // load's does; a reload the visitor left (another page or session) shows nothing.
   function refreshHome(): void {
     void run(async (_client, session, isCurrent) => {
       setRefreshing(true);
@@ -1136,12 +1138,19 @@ export default function PasskeyDesk({
     );
   }, [sendProgress]);
 
-  // Pull to reload on the home of the installed app, while no sheet lies over it and the browser is online; a pull
-  // while any run of the desk or a payment holds it is ignored.
-  const pulled = usePullToRefresh(
-    FeatureFlags.walletPullToRefresh && standalone && open !== undefined && page === 'home' && !sheet && online,
+  // Pull to reload on the home of the installed app, while no sheet lies over it, the browser is online and the desk is
+  // not the offline view (wallet-api unreachable, switch walletOfflineView); a pull while any run of the desk or a
+  // payment holds it is ignored. The scroll box of the page is the layout's (`.dfx-wallet-scroll`).
+  const pull = usePullToRefresh(
+    homeReload &&
+      open !== undefined &&
+      page === 'home' &&
+      !sheet &&
+      online &&
+      !(FeatureFlags.walletOfflineView && unreachable),
     busy || submissionPending,
     refreshHome,
+    scrollRef,
   );
 
   if (!open) return <StyledVerticalStack gap={2} center />;
@@ -1690,9 +1699,7 @@ export default function PasskeyDesk({
 
   return (
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
-      {FeatureFlags.walletPullToRefresh && standalone && (
-        <PasskeyPullIndicator offset={pulled} reloading={refreshing} />
-      )}
+      {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing} />}
       <PasskeyWalletCard
         onHome={onHome}
         total={total}
@@ -1727,7 +1734,7 @@ export default function PasskeyDesk({
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
-        onReload={FeatureFlags.walletPullToRefresh ? refreshHome : undefined}
+        onReload={homeReload ? refreshHome : undefined}
         reloading={refreshing}
       />
       <PasskeyWalletActions

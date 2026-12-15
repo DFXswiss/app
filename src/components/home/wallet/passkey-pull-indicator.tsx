@@ -1,20 +1,22 @@
 import type { JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { PULL_THRESHOLD } from './passkey-pull-refresh';
+import { PULL_THRESHOLD, usePullOffset, type PullOffset } from './passkey-pull-refresh';
 
-// The indicator of pull to reload (switch walletPullToRefresh, passkey-pull-refresh.ts) above the wallet card: it opens
-// with the pull, turns its arrow with it, says "Release to reload" past the threshold and spins while the reload runs.
+// The indicator of pull to reload (switch walletPullToRefresh, passkey-pull-refresh.ts) above the wallet card of the
+// installed app: it opens with the pull, turns its arrow with it, says "Release to reload" past the threshold and spins
+// while the reload runs. It follows the pull on its own, so the wallet screen does not render while the finger moves.
 // Nothing is rendered while nothing is pulled and no reload runs.
 
 export const RELOADING_HEIGHT = 48;
 
 interface PasskeyPullIndicatorProps {
-  offset: number;
+  pull: PullOffset;
   reloading: boolean;
 }
 
-export default function PasskeyPullIndicator({ offset, reloading }: PasskeyPullIndicatorProps): JSX.Element | null {
+export default function PasskeyPullIndicator({ pull, reloading }: PasskeyPullIndicatorProps): JSX.Element | null {
   const { translate } = useSettingsContext();
+  const offset = usePullOffset(pull);
   if (offset <= 0 && !reloading) return null;
   const armed = offset >= PULL_THRESHOLD;
   const label = reloading ? 'Reloading…' : armed ? 'Release to reload' : 'Pull down to reload';

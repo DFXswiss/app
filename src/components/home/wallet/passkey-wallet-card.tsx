@@ -34,8 +34,8 @@ interface PasskeyWalletCardProps {
   // The user just came back from a page the settings opened; Settings takes the focus again.
   focusSettings?: boolean;
   onHome: () => void;
-  // Switch walletPullToRefresh: the reload button beside Settings, which starts the reload of «Reload data». Without it
-  // the header has no such button.
+  // Switch walletPullToRefresh, installed app only: the reload button beside Settings, which starts the reload of
+  // «Reload data». Without it the header has no such button.
   onReload?: () => void;
   // The reload of the button (or of a pull) runs: its arrow spins.
   reloading?: boolean;
