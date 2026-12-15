@@ -184,7 +184,8 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
 # specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
 # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
-# specs/passkey-custom-fee.spec.ts, specs/passkey-fiat-values.spec.ts, specs/passkey-cancel.spec.ts and
+# specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
+# specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts, specs/passkey-cancel.spec.ts and
 # specs/passkey-tx-links.spec.ts): the app
 # built
 # for STG and DEV,
