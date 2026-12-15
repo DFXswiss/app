@@ -1140,7 +1140,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   - both forms of the entry id in one run: `openEntry` follows wallet-api's `opaqueHistoryIds` (`followOpaqueHistoryIds`), and a run proves only the branch the wallet-api it runs against selects (the opaque `h-` id, or `c-<network>-<txid>` for a chain entry), never the other (DFXswiss/app#2107);
   - both branches of the reload in one run: the reload on an entry page and the reload of the buy-order case follow the app switch `walletReload` (`src/config/features/test.json`) and wallet-api's `sessionReloadSecret` (`GET /v1/wallet/config` of wallet-api in DEV) through `reloadOpenWallet`; a run proves only the branch those positions select (the kept wallet without a passkey sign-in while both are on, otherwise the login form and «Log in»), never the other (DFXswiss/app#2107);
   - both branches of the buy page in one run, and a buy order without the wallet's own buy page: every case that opens a buy follows the app switch `walletTradePages` (`followTradePages`, `openBuy`): while it is on the DFX login opens `/wallet/buy`, otherwise it hands off to the app's earlier `/buy` after the same link step, which the cases check; a run proves only the branch the switch selects, and the buy-order case places its order only on the wallet's own buy page, so an order placed on the earlier `/buy` and its history entry have no automated case (the case records it as a gap; DFXswiss/app#2107);
-  - both branches of the password account in one run: the password-account case follows the app switch `passwordWallet` and wallet-api's feature `passwordWallet` (`followPasswordWallet`); while both are on it runs the password account, otherwise it proves that a passkey without PRF makes no password account (the login's error, no password step, and 403 `WalletFeatureDisabled` of `GET /v1/wallet/seed` where wallet-api's feature is off); a run proves only the branch those positions select (DFXswiss/app#2107);
+  - both branches of the password account in one run: the password-account case follows the app switch `passwordWallet` and wallet-api's feature `passwordWallet` (`passwordWalletOn` of `e2e-stack/specs/fixtures/password-wallet.ts`); while both are on it runs the password account, otherwise it proves that a passkey without PRF makes no password account (the login's error, no password step, no account at wallet-api for the passkey, and 403 `WalletFeatureDisabled` of `GET /v1/wallet/seed` where wallet-api's feature is off); a run proves only the branch those positions select (DFXswiss/app#2107);
   - both units of the amount in one run: the send of the chain-receipt case types its amount in BTC or in sats as the app switch `walletBtcAmount` selects, never both (DFXswiss/app#2107);
   - the off position of the DFX API's switch `walletHistoryGrant` (DFXswiss/backend `src/config/environments/<env>.ts`): the five cases that make the link (the DFX login of a buy links once, the link made only once, the refusal with 503 `DfxLinkNotConfigured`, the buy order and the password account) need it on to get the grant and do not follow it, because the harness can neither read the position the `api` service runs with nor run an API process with it off (as `api-switch-off` does for `hardwareKeyLogin`); against an API with the switch off they fail at `POST /v1/historyGrant`, and no case proves that the grant routes are refused and the app makes no link then (DFXswiss/app#2107);
   - the entries of the fiat balance of a linked DFX account (wallet-api#120: a bank payout, ids `f-<hash>`, the balance movements of an entry and what came back of a failed or returned one): no real case exists, because the harness's API cannot produce a DFX account with fiat balance movements; only the unit tests `passkey-business.test.ts` and `passkey-business-detail.test.tsx` and the visual states of `e2e/passkey-wallet-states.spec.ts` (the payout row of `business-history`, `business-detail-payout-returned`, `business-detail-deposit-returned`) check them, against fixtures, and none of them is a real test (the missing case: DFXswiss/app#2107).
@@ -1368,13 +1368,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
   passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
-  session's row to now instead of waiting 12 hours; it does not prove the end of the token's own `exp`, which only the
+  session's row to now instead of waiting 12 hours, and so does the case of a password wallet kept unlocked in
+  `e2e-stack/specs/passkey-reload-pages.spec.ts`; neither proves the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
   real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
-  `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
-  answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
-  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet that opens (only its token
-  is kept). The idle limit of a reload (SEC-260) runs there in four DEV cases: the app alone jumps the page clock 15
+  `passkey-reload.ts` with real WebCrypto. A reload while wallet-api cannot be reached (the link cut: the entry stays,
+  the offline view or Log in shows) and the reload of a password wallet that opens, kept unlocked or not, run in
+  `passkey-reload-pages.spec.ts`; a reload while wallet-api answers too slowly (Log in after `RESTORE_CHECK_MS`) is
+  covered only by the unit tests of `passkey-reload.ts` and `connect-passkey.tsx` (DFXswiss/app#2108). The idle limit
+  of a reload (SEC-260) runs in `passkey-reload.spec.ts` in four DEV cases: the app alone jumps the page clock 15
   minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
   waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
   `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
@@ -1533,6 +1535,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   tpub. It does not prove that any of the named wallets imports the descriptors, the zpub/vpub or the 12 words or
   reads the QR code, it does not check the master fingerprint against the seed (Bitcoin Core ignores the key origin),
   it does not show the MetaMask row (EVM stays off in the harness), and it does not open the guide on docs.dfx.swiss.
+- **`e2e-stack/specs/passkey-reload-pages.spec.ts` jumps the clock of a new tab past the idle limit.** The cases of a
+  new tab more than 15 minutes after the last one closed (PW-RL-010, a PRF wallet and a password wallet kept unlocked)
+  install the clock of the new tab 20 minutes ahead instead of waiting; the app alone then finds the last activity it
+  wrote older than its idle limit (SEC-260) and removes the entry before it asks wallet-api, and the login shows. A
+  green run does not prove 15 minutes of a real clock, or that wallet-api's own idle limit would refuse the session at
+  that time (wallet-api's side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
   The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
@@ -1544,6 +1552,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   without the confirmation is the app's own `revoke/finish` request with `confirmLast` removed by `page.route`. A
   green run does not prove a second passkey that was really registered and can sign, the block of that second
   passkey through its own ceremony, or a real client that sends no `confirmLast`.
+  `e2e-stack/specs/passkey-password-wallet.spec.ts` plants the same second `passkey_credential` row for a password
+  account (the case of the same passkey on another device and a second passkey kept when this one is blocked), with
+  the same limits.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with
@@ -2761,7 +2772,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`,
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
-  `passkey-business-history.spec.ts` and `passkey-business-history-cases.spec.ts`, none of which checks anything about the worker. A green run does not prove the update from one build to the next or
+  `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
+  `passkey-business-history.spec.ts` and `passkey-business-history-cases.spec.ts`; of these only
+  `passkey-reload-pages.spec.ts` uses the worker (a reload while the browser is offline under it) and checks nothing
+  about the worker itself. A green run does not prove the update from one build to the next or
   the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
   browser.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The

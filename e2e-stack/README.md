@@ -204,8 +204,10 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
-`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-business-history.spec.ts` and
-`specs/passkey-business-history-cases.spec.ts`):
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
+`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+`specs/passkey-business-history.spec.ts` and `specs/passkey-business-history-cases.spec.ts`; the password wallet's
+helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -223,7 +225,7 @@ Every case follows the switches it depends on (`followBusinessHistory`): the app
 wallet-api features it needs, as wallet-api reports them; it runs the function while they are on and proves it
 unreachable otherwise, and never skips. The cases that pass through other switches follow those too: the buy page of the
 DFX login (`walletTradePages`, `followTradePages`), the reload (`walletReload` and wallet-api's `sessionReloadSecret`,
-`reloadOpenWallet`), the password account (`passwordWallet` of the app and of wallet-api, `followPasswordWallet`) and
+`reloadOpenWallet`), the password account (`passwordWallet` of the app and of wallet-api, `passwordWalletOn`) and
 the unit of the send amount (`walletBtcAmount`). The switches are set where the services keep them, not in the
 harness: the app switches in `src/config/features/test.json` (the set of the harness builds); the wallet-api features
 `dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet` in

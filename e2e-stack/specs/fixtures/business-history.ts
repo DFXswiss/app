@@ -27,8 +27,9 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet`
  * (src/config/environments/<env>.ts of DFXswiss/wallet-api) and the DFX API's switch `walletHistoryGrant` of the
  * history-grant routes (src/config/environments/<env>.ts of DFXswiss/backend). followBusinessHistory,
- * followOpaqueHistoryIds, followWalletReload, followTradePages, followPasswordWallet and followAppSwitch read the app
- * switches from the set and the wallet-api features from GET /v1/wallet/config, and each case follows what it finds.
+ * followOpaqueHistoryIds, followWalletReload, followTradePages and followAppSwitch here, and passwordWalletOn of
+ * fixtures/password-wallet.ts for `passwordWallet`, read the app switches from the set and the wallet-api features from
+ * GET /v1/wallet/config, and each case follows what it finds.
  *
  * `walletHistoryGrant` is the exception: the cases that make the link (expectLinked, and the refusal case, which
  * needs the grant before wallet-api refuses it) need it on and do not follow it. The harness can neither read the
@@ -86,37 +87,6 @@ export async function registerDevWallet(
   return { device, walletAccountId: account!.wallet_account_id };
 }
 
-/** The sentence the login shows when a passkey can hold no wallet (PASSKEY_PRF_UNSUPPORTED of passkey-host.ts). */
-export const PRF_UNSUPPORTED = 'This passkey cannot hold a wallet on this device.';
-
-/**
- * Follows the password account (a passkey without PRF), and never skips: the app switch `passwordWallet` of the harness
- * builds and wallet-api's feature `passwordWallet` of ENV (GET /v1/wallet/config), both recorded on the case. Returns
- * true while both are on: the case then creates a password account (newDevWallet with 'password'). Otherwise the case
- * proves here that no password account can be made, and returns false so the case ends there: while wallet-api's
- * feature is off its seed route answers 403 WalletFeatureDisabled; and with either one off a new wallet on a passkey
- * without PRF ends on the login's error «This passkey cannot hold a wallet on this device.» (connect-passkey.tsx: the
- * app registers without the password account, or wallet-api refuses it), with no password step and no desk.
- */
-export async function followPasswordWallet(page: Page): Promise<boolean> {
-  const appOn = followAppSwitch('passwordWallet');
-  const apiOn = await walletApiFeature('passwordWallet');
-  if (appOn && apiOn) return true;
-  if (!apiOn) await expectFeatureRefused('/v1/wallet/seed', 'passwordWallet');
-  await allowHostedNames(page);
-  await installPrfAuthenticator(page, { prf: false });
-  await openWalletAt(page, await ensureLocalBuildPage(ENV));
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Create a new wallet' }).click();
-  await page.getByLabel('Wallet name').fill('E2E business password wallet off');
-  await page.getByRole('button', { name: 'Create wallet' }).click();
-  await expect(page.getByText(PRF_UNSUPPORTED, { exact: true })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-  return false;
-}
-
 /** The app switch of the merged business history. */
 export const BUSINESS_HISTORY_SWITCH = 'walletBusinessHistory';
 
@@ -161,16 +131,6 @@ export function followAppSwitch(name: string): boolean {
  */
 export function recordGap(description: string): void {
   test.info().annotations.push({ type: 'gap', description });
-}
-
-/** The position of the wallet-api feature `name` that wallet-api of ENV runs with, from GET /v1/wallet/config. */
-async function walletApiFeature(name: string): Promise<boolean> {
-  const config = await walletApiGet('/v1/wallet/config', ENV);
-  expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
-  const value = (config.body as { features?: Record<string, unknown> }).features?.[name];
-  if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} names no feature ${name}`);
-  recordPosition(`wallet-api:${name}`, value);
-  return value;
 }
 
 /** wallet-api answers `route` (GET, without a session) with 403 WalletFeatureDisabled, as for a feature that is off. */

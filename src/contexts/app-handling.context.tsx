@@ -398,6 +398,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // identity stored never reaches the next account.
   const [linkSignInParams] = useState(() => signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params))));
   const urlInvite = linkSignInParams.invite;
+  // the session this page load's own address or widget brought (`session`), and whether the SDK has opened it
+  const [launchSession] = useState(() => extractUrlParams(props.params).session);
+  const launchSessionOpened = useRef(false);
   const linkInvite = useRef(urlInvite);
   const linkInviteKey = useRef<string | undefined>(undefined);
   // what a sign-in sends, read when it is sent: a sign-in that started before a logout sends no invite it ended
@@ -437,6 +440,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // address, a logout - ends it, also one this page load's address brought. Only a sign-in that replaces a live session
   // (the connect flow's logout and sign-in) still sends what this page load's own link brought (signInParams); what an
   // earlier visit or another identity stored never reaches another account.
+  // The session this page load's own address or widget brought (`session`) carried no invitation: when it opens, what
+  // that address or widget brought stays for the sign-in that carries it (the passkey wallet signs in for it over that
+  // session), and only what an earlier visit left ends (keepLaunchInvitation).
   // A session that has already expired at the start is no session the invitation was kept for: the SDK keeps it set
   // with isLoggedIn false and ends it with no change the app sees. What an earlier visit stored for a sign-in ends at
   // once, and what this page load's own address brought waits for the first sign-in that opens a session.
@@ -451,7 +457,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     const identity = session && JSON.stringify([session.account, session.address]);
     // a session that ends without another one is a logout (see clearCustomerSessionState)
-    if (inviteSession.current && inviteSession.current.identity !== identity) endInvitation(identity !== undefined);
+    if (inviteSession.current && inviteSession.current.identity !== identity) {
+      if (identity !== undefined && opensLaunchSession()) keepLaunchInvitation();
+      else endInvitation(identity !== undefined);
+    }
     inviteSession.current = { identity };
   }, [isAuthInitialized, session?.account, session?.address]);
 
@@ -536,6 +545,28 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     inviteKeyRef.current = undefined;
     setPendingInvite({ pending: false });
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
+  }
+
+  // The session the SDK holds now is the one this page load's own address or widget brought (`session`), seen for the
+  // first time: a later return to the same token is a change like any other.
+  function opensLaunchSession(): boolean {
+    if (launchSession === undefined || launchSessionOpened.current || getAuthToken() !== launchSession) return false;
+    launchSessionOpened.current = true;
+    return true;
+  }
+
+  // SEC-275: the session of a launch link carried no invitation, so the invitation that link or widget brought itself
+  // stays with its key for the sign-in that carries it (the passkey wallet over that session sends it, signInParams and
+  // inviteKeyForSignIn); a key an earlier visit left ends. Without an invitation of its own, the change ends every
+  // invitation, as every other change of the session does. A launch with `address` and `signature` signs in with the
+  // invitation, so its session ends it (endInvitation).
+  function keepLaunchInvitation() {
+    if (urlInvite === undefined) {
+      endInvitation(true);
+      return;
+    }
+    const earlierKey = earlierInviteKey.current;
+    if (earlierKey && earlierKey !== linkInviteKey.current) forgetInviteKey(earlierKey);
   }
 
   // SEC-275: the first session seen had already expired, so it is not the one the invitation was kept for. What an

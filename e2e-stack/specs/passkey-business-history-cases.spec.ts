@@ -29,9 +29,9 @@
  *   A run proves only the branch its positions select (DFXswiss/app#2107).
  * - A password account (a passkey without PRF) gets the same link, history, entry page and receipt as a PRF account
  *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"). It follows the app switch passwordWallet and
- *   wallet-api's feature passwordWallet (followPasswordWallet): with either off it proves that a passkey without PRF
- *   makes no password account (no password step, the login's error, and wallet-api's 403 WalletFeatureDisabled where its
- *   feature is off).
+ *   wallet-api's feature passwordWallet (passwordWalletOn of fixtures/password-wallet.ts): with either off it proves
+ *   that a passkey without PRF makes no password account (no password step, the login's error, no account at wallet-api
+ *   for the passkey, and wallet-api's 403 WalletFeatureDisabled where its feature is off).
  * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.
  *
  * Every case follows the app switch and the wallet-api features it depends on and never skips (followBusinessHistory of
@@ -64,7 +64,6 @@ import {
   expectLinkRequests,
   followAppSwitch,
   followBusinessHistory,
-  followPasswordWallet,
   followTradePages,
   GRANT_DELETE,
   GRANT_POST,
@@ -99,6 +98,7 @@ import {
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { blockCount, mineBlocks, receiverAddress } from './fixtures/regtest';
 import { TEST_IBAN } from './fixtures/test-data';
@@ -435,8 +435,8 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     test.setTimeout(720_000);
     if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
     // The password account needs the app switch passwordWallet and wallet-api's feature of the same name; with either off
-    // the case proves that no password account can be made (followPasswordWallet) and ends there.
-    if (!(await followPasswordWallet(page))) return;
+    // the case proves that no password account can be made (passwordWalletOn, fixtures/password-wallet.ts) and ends.
+    if (!(await passwordWalletOn(page, 'E2E business password wallet off'))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business password wallet', 'password');
     const { txid, row } = await receivePayment(page, 60_000);
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);
