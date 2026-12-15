@@ -111,22 +111,27 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
   });
 
   it.each([
-    ['pending', 'Cancelling…', 'Unconfirmed'],
-    ['cancelled', 'Cancelled', 'Confirmed'],
-    ['confirmedFirst', 'Confirmed', 'Could not be sent'],
-    ['failed', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network'],
-  ] as const)('names the statuses of a cancellation %s: %s and %s', (state, original, cancellation) => {
-    const paid = payment({
-      status: 'broadcast',
-      cancellation: { txid: REPLACEMENT_TXID, state, fee: 251, refund: 38_181, reason: null },
-    });
-    const pair = cancelPair(paid, [paid]);
-    expect(pair?.state).toBe(state);
-    expect(pair?.original.status).toBe(original);
-    expect(pair?.replacement.status).toBe(cancellation);
-    // The replacement's outbox row is not in the answer: its date is unknown, its fee is the cancellation's.
-    expect(pair?.replacement).toEqual(expect.objectContaining({ fee: 251, sent: null }));
-  });
+    ['pending', 'Cancelling…', 'Unconfirmed', 38_181],
+    ['cancelled', 'Cancelled', 'Confirmed', 38_181],
+    ['confirmedFirst', 'Confirmed', 'Could not be sent', undefined],
+    ['failed', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network', undefined],
+  ] as const)(
+    'names the statuses of a cancellation %s: %s and %s, refund %s',
+    (state, original, cancellation, refund) => {
+      const paid = payment({
+        status: 'broadcast',
+        cancellation: { txid: REPLACEMENT_TXID, state, fee: 251, refund: 38_181, reason: null },
+      });
+      const pair = cancelPair(paid, [paid]);
+      expect(pair?.state).toBe(state);
+      expect(pair?.original.status).toBe(original);
+      expect(pair?.replacement.status).toBe(cancellation);
+      // Only a waiting or confirmed cancellation pays anything back.
+      expect(pair?.refund).toBe(refund);
+      // The replacement's outbox row is not in the answer: its date is unknown, its fee is the cancellation's.
+      expect(pair?.replacement).toEqual(expect.objectContaining({ fee: 251, sent: null }));
+    },
+  );
 
   it('keeps the payment status of a refused cancellation', () => {
     const queued = payment({
@@ -143,16 +148,20 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
       replacement: { txid: REPLACEMENT_TXID, fee: 251, status: 'Confirmed', sent: at('2026-12-08T10:20:02.000Z') },
       refund: 38_181,
     });
-    expect(cancelPair(replacement({ status: 'broadcast' }), [])?.state).toBe('pending');
+    expect(cancelPair(replacement({ status: 'broadcast' }), [])).toEqual(
+      expect.objectContaining({ state: 'pending', refund: 38_181 }),
+    );
     expect(cancelPair(replacement({ status: 'queued' }), [])?.state).toBe('pending');
-    expect(cancelPair(replacement({ status: 'rejected' }), [])?.state).toBe('failed');
+    expect(cancelPair(replacement({ status: 'rejected' }), [])).toEqual(
+      expect.objectContaining({ state: 'failed', refund: undefined }),
+    );
     expect(cancelPair(replacement({ status: 'failed' }), [])?.state).toBe('failed');
     // A payment whose newest cancellation is another replacement: this replacement's own state.
     const other = payment({
       cancellation: { txid: 'f'.repeat(64), state: 'pending', fee: 300, refund: 38_000, reason: null },
     });
     expect(cancelPair(replacement({ status: 'rejected' }), [other])).toEqual(
-      expect.objectContaining({ state: 'failed', refund: 38_181, original: expect.objectContaining({ fee: 141 }) }),
+      expect.objectContaining({ state: 'failed', refund: undefined, original: expect.objectContaining({ fee: 141 }) }),
     );
   });
 

@@ -82,9 +82,10 @@ export function outgoingRow(payment: WalletBitcoinOutgoing): PasskeyBitcoinHisto
     confirmed: payment.status === 'confirmed',
     height: payment.blockHeight,
     time: outgoingTime(payment),
-    netAmount: -(payment.amount + payment.fee),
+    // A cancelling replacement pays the wallet itself: only its fee leaves the wallet, as in wallet-api's history.
+    netAmount: payment.replacesTxid ? -payment.fee : -(payment.amount + payment.fee),
     fee: payment.fee,
-    direction: 'outgoing',
+    direction: payment.replacesTxid ? 'self' : 'outgoing',
     historyId: (payment as { historyId?: string }).historyId,
   };
 }
@@ -290,6 +291,7 @@ export default function PasskeyTxDetail({
         <CancelTxs
           pair={pair}
           // The note above already says how much came back once the payment is cancelled: the card does not repeat it.
+          // Whether anything comes back at all is cancelPair's (no refund for confirmedFirst or failed).
           showRefund={payment?.cancellation?.state !== 'cancelled'}
           network={network}
           locale={locale}
@@ -442,12 +444,14 @@ function TxFacts({
           </div>
         ))}
         {recipients.map((recipient) => (
-          <div key={recipient.address} className="border-b border-white px-4 py-3" data-testid="passkey-tx-recipient">
-            <div className="flex items-center justify-between gap-3">
-              <dt className="text-dfxGray-800">{t(RECIPIENT)}</dt>
-              <dd className="text-right font-semibold">{formatBtc(recipient.amount)}</dd>
-            </div>
-            <dd className="mt-1 flex items-start justify-between gap-2">
+          <div
+            key={recipient.address}
+            className="grid grid-cols-[1fr_auto] items-center gap-x-3 border-b border-white px-4 py-3"
+            data-testid="passkey-tx-recipient"
+          >
+            <dt className="text-dfxGray-800">{t(RECIPIENT)}</dt>
+            <dd className="text-right font-semibold">{formatBtc(recipient.amount)}</dd>
+            <dd className="col-span-2 mt-1 flex items-start justify-between gap-2">
               <span className="min-w-0 break-all font-mono text-sm [font-feature-settings:'calt'_0]">
                 {recipient.address}
               </span>

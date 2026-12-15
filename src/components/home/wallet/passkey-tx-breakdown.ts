@@ -64,8 +64,9 @@ export interface CancelPair {
   state: WalletBitcoinCancellationState;
   original: CancelTx;
   replacement: CancelTx;
-  // Sats the cancellation pays back to the wallet.
-  refund: number;
+  // Sats the cancellation pays (pending) or paid (cancelled) back to the wallet; undefined when it pays nothing back
+  // (confirmedFirst, failed).
+  refund?: number;
 }
 
 // The status of the cancelled payment per state of its cancellation: «Cancelling…» while the replacement waits,
@@ -146,6 +147,7 @@ export function cancelPair(
       status: REPLACEMENT_STATUS[state],
       sent: sentAt(replacement),
     },
-    refund: cancellation.refund,
+    // Only a cancellation that waits or is in a block pays anything back; a refused one or one the payment beat does not.
+    refund: state === 'pending' || state === 'cancelled' ? cancellation.refund : undefined,
   };
 }

@@ -573,6 +573,37 @@ describe('PasskeyTxDetail', () => {
       expect(card('passkey-tx-replacement')).toHaveTextContent('Refund to your wallet0.00038181 BTC');
     });
 
+    // Nothing came back when the payment beat its cancellation or the network refused the cancellation.
+    it.each([
+      ['confirmedFirst', 'confirmed', 'failed', 'Confirmed', 'Could not be sent'],
+      ['failed', 'broadcast', 'rejected', 'Sent, waiting for confirmation', 'Refused by the Bitcoin network'],
+    ])(
+      'shows no refund for a cancellation %s, from the page of the payment and of the cancellation',
+      async (state, paymentStatus, replacementStatus, originalTitle, replacementTitle) => {
+        mockGetAccount.mockImplementation(
+          answer(
+            [],
+            { historyComplete: true },
+            { outgoing: [original(state, paymentStatus), replacement(replacementStatus)] },
+          ),
+        );
+        open();
+        const first = await renderDetail(ORIGINAL);
+        expect(card('passkey-tx-original-status')).toHaveTextContent(originalTitle);
+        expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementTitle);
+        expect(card('passkey-tx-replacement')).toHaveTextContent('Network fee0.00000251 BTC');
+        expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
+        expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
+        first.unmount();
+
+        await renderDetail(REPLACEMENT);
+        expect(card('passkey-tx-original-status')).toHaveTextContent(originalTitle);
+        expect(card('passkey-tx-replacement-status')).toHaveTextContent(replacementTitle);
+        expect(screen.queryByText('Refund to your wallet')).not.toBeInTheDocument();
+        expect(screen.queryByText(/0\.00038181 BTC/)).not.toBeInTheDocument();
+      },
+    );
+
     it('shows no cancellation section for a payment without a cancellation', async () => {
       mockGetAccount.mockImplementation(
         answer(
@@ -619,6 +650,15 @@ describe('PasskeyTxDetail', () => {
     expect(outgoingRow(payment('e', 'queued')).time).toBeNull();
     expect(outgoingRow({ ...payment('f', 'confirmed'), confirmedAt: null }).time).toBeNull();
     expect(outgoingRow({ ...payment('g', 'rejected'), createdAt: 'not a date' }).time).toBeNull();
+  });
+
+  it('shows a cancelling replacement of the outbox as a payment to yourself that costs only its fee', () => {
+    expect(outgoingRow({ ...payment('r', 'broadcast'), amount: 38_181, fee: 251, replacesTxid: 'o' })).toEqual(
+      expect.objectContaining({ direction: 'self', netAmount: -251, fee: 251 }),
+    );
+    expect(outgoingRow({ ...payment('p', 'broadcast'), replacesTxid: null })).toEqual(
+      expect.objectContaining({ direction: 'outgoing', netAmount: -5141 }),
+    );
   });
 
   it('shows a refused payment of the account answer and a payment listed only as outgoing', async () => {
