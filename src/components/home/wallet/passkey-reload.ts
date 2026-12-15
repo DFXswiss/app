@@ -7,6 +7,14 @@ import {
   unreachableError,
   type WalletDisplay,
 } from './passkey-offline';
+import {
+  clearOpenTabMark,
+  forgetReloadedEntry,
+  markOpenTab,
+  passkeyOnOpen,
+  reloadedEntry,
+  walletHeldByATab,
+} from './passkey-opening';
 import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 
 // A page reload, or a new tab of the same browser while no other tab holds the wallet (one open wallet per browser,
@@ -32,6 +40,14 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // next start of the app remove it), and every lock of the wallet removes it and ends its session on wallet-api, which
 // erases its reload secret: "Use another passkey", the revoke, a DFX logout (lockOpenPasskey). A newer sign-in
 // replaces it.
+//
+// Switch `walletPasskeyOnOpen` (owner order of 2026-12-15): every opening of the app or the website asks for the passkey,
+// also a new tab, a reopened tab or browser, the installed app, a link into the wallet and a return through the
+// back/forward cache. Only the reload of the tab that held the wallet opens the entry, and only that tab's entry
+// (passkey-opening.ts decides it once per load). An opening removes the entry and ends its session at the start of the
+// app, unless a tab of this browser holds the wallet now (its Web Lock): that tab's entry stays for it, opens nothing
+// here, and goes at the restore of this tab once that tab gave the wallet up, at the next opening, with a lock or when it
+// ends. A page that goes into the back/forward cache removes the entry it kept and ends its session.
 export const RELOAD_NAMESPACE = 'passkey-open-session';
 export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
@@ -485,11 +501,20 @@ function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T> {
 // password wallet comes back without keys (`password` unset): its password step or its device unlock follows. The words
 // of a PRF wallet open only with the session's reload secret, which wallet-api hands out only while the session is
 // live: a refusal removes the entry, no answer keeps it. A lock while the restore runs wins: it opens nothing. While the
-// switch `walletReload` is off nothing is restored.
+// switch `walletReload` is off nothing is restored. While the switch `walletPasskeyOnOpen` is on, only the reload of the
+// tab that held this entry opens it; any other load (an opening) removes it and ends its session, and asks for the
+// passkey: the restore runs after this tab claimed the wallet, so no other tab holds it.
 export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (!FeatureFlags.walletReload) return undefined;
   restoreUnreachable = false;
   await queue;
+  if (passkeyOnOpen()) {
+    const end = readMarker();
+    if (end !== undefined && end !== reloadedEntry()) {
+      await forgetOpenPasskey();
+      return undefined;
+    }
+  }
   const started = removals;
   let client: ReloadClient;
   let value: unknown;
@@ -584,6 +609,43 @@ async function keptAccountOf(device: ReloadDevice, entry: unknown, end: number |
   return entry.accountId;
 }
 
+// The start of the app with a reload marker that ends at `end`: an entry that ended goes, one that is still valid is
+// removed when it ends, and a display copy without a valid entry goes.
+function followEnd(end: number): void {
+  if (!(end > Date.now())) void dropEntry();
+  else removeAt(end);
+  void sweepDisplay();
+}
+
+// The start of the app at an opening (switch walletPasskeyOnOpen) with a reload marker that ends at `end`: the entry goes
+// with its display copy and its session ends, so nothing of the wallet that was closed opens without the passkey. While
+// a tab of this browser holds the wallet (its Web Lock), the entry is that tab's: it stays and is followed as at any
+// other start, and it opens nothing in this tab (restoreOpenPasskey). A session this page opened meanwhile stays.
+async function forgetAtOpening(end: number): Promise<void> {
+  if (await walletHeldByATab()) {
+    followEnd(end);
+    return;
+  }
+  if (keptToken === undefined) await forgetOpenPasskey();
+}
+
+// At `pagehide` (switch walletPasskeyOnOpen), for the next load of this tab. A tab that holds the kept entry (the session
+// this page kept or restored, also in its password step, or the offline view of that entry) writes its mark, so that
+// its reload opens that entry again (passkey-opening.ts); any other tab removes it. A page that goes into the
+// back/forward cache comes back as an opening: its mark goes, this document no longer counts as a reload, and the
+// entry this page kept goes with its session (passkey-guard.ts locks the open wallet and the offline view).
+function markOnPageHide(event: PageTransitionEvent): void {
+  if (event.persisted) {
+    clearOpenTabMark();
+    forgetReloadedEntry();
+    if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
+    return;
+  }
+  const end = keptToken !== undefined ? keptEnd : getWalletDisplay()?.end;
+  if (end !== undefined && readMarker() === end) markOpenTab(end);
+  else clearOpenTabMark();
+}
+
 export function installReloadPersistence(): () => void {
   if (unsubscribe) return unsubscribe;
   if (!FeatureFlags.walletReload) {
@@ -604,15 +666,19 @@ export function installReloadPersistence(): () => void {
     void keepOpenPasskey(open);
   });
   const end = readMarker();
+  // Switch walletPasskeyOnOpen: the mark of this tab is taken now, before anything else could write it.
+  const onOpen = passkeyOnOpen();
+  const opening = onOpen && end !== reloadedEntry();
   if (end !== undefined) {
-    if (!(end > Date.now())) void dropEntry();
-    else removeAt(end);
-    void sweepDisplay();
+    if (opening) void forgetAtOpening(end);
+    else followEnd(end);
   }
   window.addEventListener('storage', followOtherTabs);
+  if (onOpen) window.addEventListener('pagehide', markOnPageHide);
   unsubscribe = () => {
     stop();
     window.removeEventListener('storage', followOtherTabs);
+    window.removeEventListener('pagehide', markOnPageHide);
     clearTimeout(endTimer);
     unsubscribe = undefined;
   };

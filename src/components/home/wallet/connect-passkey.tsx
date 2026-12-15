@@ -63,6 +63,7 @@ import {
   walletEnvForHost,
 } from './passkey-host';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
+import { passkeyOnOpen } from './passkey-opening';
 import {
   RESTORE_CHECK_MS,
   reloadRemovals,
@@ -793,6 +794,18 @@ export default function ConnectPasskey(
   // screen shows Log in at once and loads nothing of the wallet for a restore.
   useEffect(() => {
     if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
+  }, []);
+
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
+  // cache leaves its password step (as Cancel does): back, the passkey is asked first, never the password alone. The
+  // open wallet and the offline view are locked by passkey-guard.ts.
+  useEffect(() => {
+    if (!passkeyOnOpen()) return;
+    const leave = (event: PageTransitionEvent) => {
+      if (event.persisted && lockedSessionRef.current) cancelPassword();
+    };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
   }, []);
 
   // The offline view of a kept wallet (no session open): back online, the restore runs again.
