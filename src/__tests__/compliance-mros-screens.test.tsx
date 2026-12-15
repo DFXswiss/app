@@ -428,7 +428,7 @@ describe('ComplianceMrosCreateScreen', () => {
     );
   });
 
-  it('creates nothing without a case manager (no profile, or a failed load)', async () => {
+  it('creates nothing without a case manager (an empty profile)', async () => {
     await renderCreateWithoutCaseManager('empty');
     expect(screen.getByRole('button', { name: 'Create MROS' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Create MROS' }));
