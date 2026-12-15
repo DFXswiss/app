@@ -1,4 +1,4 @@
-// The e-mail account of the wallet client (switch walletEmailLogin): the calls of @dfx.swiss/wallet's EmailPasswordAccount
+// The e-mail account of the wallet client (switch walletEmailLogin): the calls of @dfx.swiss/wallet's EmailPasswordWallet
 // and what the client makes of their answers. The package itself (proof derivation, routes) is tested in DFXswiss/packages.
 const mockSyncAddresses = jest.fn();
 const mockApiLogout = jest.fn();
@@ -28,7 +28,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   PasswordWallet: function PasswordWallet() {
     return {};
   },
-  EmailPasswordAccount: function EmailPasswordAccount(deps: unknown) {
+  EmailPasswordWallet: function EmailPasswordWallet(deps: unknown) {
     mockAccountCreated(deps);
     return mockAccount;
   },

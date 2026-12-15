@@ -1,28 +1,27 @@
 // TEMPORARY, removed together with the version bump of @dfx.swiss/core and @dfx.swiss/wallet to the beta release of
-// DFXswiss/packages#356. Until that release exists, this declares the device side of the e-mail and password account
-// (switch walletEmailLogin) as wallet-client.ts calls it, so the app type-checks against the installed release. The
-// release brings these types itself; this file then goes, and any difference in names or shapes shows as a type error
-// in wallet-client.ts, the only file that calls them.
-import type { BitcoinNetwork, KeyRing, PasswordWallet, WalletEnv } from '@dfx.swiss/wallet';
+// DFXswiss/packages#356. The installed release has no e-mail account yet; this declares the exports of that pull request
+// (packages/wallet/src/email-wallet/email-password-wallet.ts) that the app uses, as they are there, so the app
+// type-checks against the installed release. The release brings these types itself; this file then goes.
 import type { WalletApi } from '@dfx.swiss/core';
+import type { KeyRing, PasswordWallet, PasswordWalletDeps } from '@dfx.swiss/wallet';
 
 declare module '@dfx.swiss/wallet' {
-  /** What a sign-in or a registration of an e-mail account hands back: an open session with its unlocked wallet. */
-  export interface EmailAccountSession {
+  /** The address as wallet-api keys it (NFC, trimmed, lower case); throws `invalid-email` for an invalid one. */
+  export function normalizeEmail(email: unknown): string;
+
+  export interface EmailWalletSignIn {
     token: string;
     accountId: string;
-    /** The account's password wallet, unlocked with the password: its data key and password key in memory only. */
     wallet: PasswordWallet;
     keys: KeyRing;
   }
 
-  export class EmailPasswordAccount {
-    constructor(deps: { api: WalletApi; bitcoinNetwork: BitcoinNetwork; env?: WalletEnv });
-    /** POST wallet/email/register, then the password wallet's seed set-up (409 EmailTaken). */
-    register(input: { email: string; password: string; walletName?: string }): Promise<EmailAccountSession>;
-    /** POST wallet/email/prelogin and /login, GET wallet/seed, unwrap (401 EmailLoginFailed, 429 EmailLoginRateLimited). */
-    login(input: { email: string; password: string }): Promise<EmailAccountSession>;
-    /** POST wallet/email/password on the wallet's session: the current password is the step-up. */
+  export type EmailPasswordWalletDeps = PasswordWalletDeps & { api: WalletApi };
+
+  export class EmailPasswordWallet {
+    constructor(deps: EmailPasswordWalletDeps);
+    register(input: { email: string; password: string; walletName?: string }): Promise<EmailWalletSignIn>;
+    login(input: { email: string; password: string }): Promise<EmailWalletSignIn>;
     changePassword(input: {
       wallet: PasswordWallet;
       email: string;

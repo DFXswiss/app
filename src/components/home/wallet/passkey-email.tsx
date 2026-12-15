@@ -4,6 +4,7 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   PASSKEY_ERROR_EMAIL_LOGIN_FAILED,
+  PASSKEY_ERROR_EMAIL_INVALID,
   PASSKEY_ERROR_EMAIL_TAKEN,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_RATE_LIMITED,
@@ -104,6 +105,8 @@ export function passkeyEmailErrorText(error: unknown): PasskeyEmailErrorText {
   const code = passkeyErrorCode(error);
   if (code === 'EmailLoginFailed' || passkeyPasswordWrong(error)) return { key: PASSKEY_EMAIL_LOGIN_FAILED };
   if (code === 'EmailTaken') return { key: PASSKEY_EMAIL_TAKEN };
+  // wallet-api's 400 EmailInvalid, or the package's own refusal before any request.
+  if (code === 'EmailInvalid' || code === 'invalid-email') return { key: PASSKEY_ERROR_EMAIL_INVALID };
   if (code === 'EmailLoginRateLimited') {
     const seconds = passkeyEmailRetryAfter(error);
     if (seconds === undefined) return { key: PASSKEY_ERROR_RATE_LIMITED };

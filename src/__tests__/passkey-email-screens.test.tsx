@@ -18,6 +18,18 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 
 jest.mock('@dfx.swiss/wallet', () => ({
   PASSWORD_MIN_LENGTH: 10,
+  // The package's address rule (normalizeEmail of DFXswiss/packages#356), as the installed release will have it.
+  normalizeEmail: (email: unknown) => {
+    const normalized = typeof email === 'string' ? email.normalize('NFC').trim().toLowerCase() : '';
+    if (
+      [...normalized].length > 254 ||
+      /[\s\p{Cc}]/u.test(normalized) ||
+      !/^[^@]+@[^@.]+(\.[^@.]+)+$/u.test(normalized)
+    ) {
+      throw Object.assign(new Error('Enter a valid e-mail address'), { code: 'invalid-email' });
+    }
+    return normalized;
+  },
   checkNewPassword: (password: string) => {
     if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
   },

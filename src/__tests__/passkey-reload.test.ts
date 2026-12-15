@@ -646,6 +646,15 @@ describe('passkey-reload', () => {
         expect(restored?.email).toBeUndefined();
       });
 
+      // wallet-api lists revoked passkeys too (with `revokedAt`): an account whose passkeys were all blocked is no e-mail
+      // account.
+      it('takes an account whose passkeys were all revoked for a passkey account', async () => {
+        FeatureFlags.walletEmailLogin = true;
+        mockCredentials.mockResolvedValue([{ id: 'cred', revokedAt: '2026-12-15T09:00:00.000Z', lastActive: false }]);
+        await keepOpenPasskey(passwordSession());
+        expect((await restoreOpenPasskey())?.email).toBeUndefined();
+      });
+
       it('takes an answer that is no list for a passkey account', async () => {
         FeatureFlags.walletEmailLogin = true;
         mockCredentials.mockResolvedValue(undefined);

@@ -47,6 +47,8 @@ export const PASSKEY_ERROR_FEE_RATE =
 // get the same answer (401 EmailLoginFailed), and an address with an account is refused at registration (409 EmailTaken).
 export const PASSKEY_ERROR_EMAIL_LOGIN_FAILED = 'The e-mail address or the password is not correct.';
 export const PASSKEY_ERROR_EMAIL_TAKEN = 'There is already a wallet with this e-mail address. Log in instead.';
+// An address wallet-api (400 EmailInvalid) or the package (`invalid-email`) refuses.
+export const PASSKEY_ERROR_EMAIL_INVALID = 'Please enter a valid e-mail address.';
 
 // Texts other wallet modules already show; repeated here so this module imports nothing of the app (the modules
 // that define them import passkey-host, which imports this one). A test pins each to its constant.
@@ -301,6 +303,7 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
   // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
   // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.
+  EmailInvalid: PASSKEY_ERROR_EMAIL_INVALID,
   EmailLoginFailed: PASSKEY_ERROR_EMAIL_LOGIN_FAILED,
   EmailLoginRateLimited: PASSKEY_ERROR_RATE_LIMITED,
   EmailTaken: PASSKEY_ERROR_EMAIL_TAKEN,
@@ -474,6 +477,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // recognition), before anything is sent.
   'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Added in @dfx.swiss/wallet of DFXswiss/packages#356: an e-mail address the package refuses before any request.
+  'invalid-email': PASSKEY_ERROR_EMAIL_INVALID,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

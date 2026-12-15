@@ -1,4 +1,4 @@
-import { checkNewPassword, PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
+import { checkNewPassword, normalizeEmail, PASSWORD_MIN_LENGTH } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
@@ -40,20 +40,22 @@ export const PASSKEY_EMAIL_INVALID = 'Please enter a valid e-mail address.';
 export const PASSKEY_EMAIL_REMEMBER = 'Keep the wallet unlocked on this device for {{days}} days.';
 export const PASSKEY_EMAIL_UNLOCK_INTRO = 'Enter the password of your e-mail wallet.';
 
-// The longest address the app accepts (RFC 5321) and the shape it checks on the device: something, an @, a domain with
-// a dot, no white space. Whether an account exists is wallet-api's answer, never a check here.
-export const PASSKEY_EMAIL_MAX = 254;
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-// The address as the wallet sends it: trimmed. wallet-api normalises it further (lower case, NFC) before its lookup.
+// The address as the wallet hands it to the package: trimmed. The package normalises it (NFC, lower case) before it
+// sends it, and wallet-api keys it the same way.
 export function normalizePasskeyEmail(raw: string): string {
   return raw.trim();
 }
 
-// Translation key of an address the device refuses, or undefined.
+// Translation key of an address the device refuses, or undefined: the package's own rule (normalizeEmail, at most
+// EMAIL_MAX_LENGTH characters, one `@` before a domain with a dot, no white space), so the step refuses exactly what the
+// package would refuse before any request. Whether an account exists is wallet-api's answer, never a check here.
 export function passkeyEmailError(raw: string): string | undefined {
-  const address = normalizePasskeyEmail(raw);
-  return address.length <= PASSKEY_EMAIL_MAX && EMAIL_SHAPE.test(address) ? undefined : PASSKEY_EMAIL_INVALID;
+  try {
+    normalizeEmail(normalizePasskeyEmail(raw));
+    return undefined;
+  } catch {
+    return PASSKEY_EMAIL_INVALID;
+  }
 }
 export const PASSKEY_PASSWORD_REMEMBER =
   'Keep the wallet unlocked on this device for {{days}} days. Signing in with your passkey is still required.';

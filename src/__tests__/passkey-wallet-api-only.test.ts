@@ -149,6 +149,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
+    // The address rule of an e-mail account (switch walletEmailLogin), checked on the device: a pure function, no request.
+    'normalizeEmail',
     // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
     // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
     // A secret it recognises stays in memory; the preview never holds it.
@@ -261,7 +263,7 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'WalletManagement',
       // The account of an e-mail address and a password (switch walletEmailLogin) on the same WalletApi: the login proof
       // and the password wallet's seed on the device, only wallet-api's e-mail routes and the seed route.
-      'EmailPasswordAccount',
+      'EmailPasswordWallet',
     ]),
   },
   // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
