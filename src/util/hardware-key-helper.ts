@@ -89,17 +89,15 @@ async function request<T>(
   deadline.catch(() => undefined);
 
   try {
+    // headers that do not arrive in time: the abort of the deadline ends the request
     let response: Response;
     try {
-      response = await Promise.race([
-        fetch(`${HARDWARE_KEY_HELPER_URL}${path}`, {
-          ...init,
-          cache: 'no-store',
-          credentials: 'omit',
-          signal: controller.signal,
-        }),
-        deadline,
-      ]);
+      response = await fetch(`${HARDWARE_KEY_HELPER_URL}${path}`, {
+        ...init,
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: controller.signal,
+      });
     } catch {
       throw notAnswering();
     }
