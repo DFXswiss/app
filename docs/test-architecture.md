@@ -1397,6 +1397,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real
   price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of its
   `dev` environment.
+  `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the DEV build, for the same
+  reason, once with a PRF passkey and once with a password account. A green run proves that the values of the amount
+  and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats
+  and show. It does not prove the refusal of values that disagree with the sats or are not in wallet-api's form (the
+  real wallet-api never sends them; the unit tests of `src/__tests__/passkey-fiat-value.test.tsx` cover it).
   `e2e-stack/specs/passkey-portfolio.spec.ts` runs the same way, but on the DEV build of the app
   (API and public URL of `scripts/build.sh dev`, the test switch set) on `http://localhost:3003` against wallet-api in its `dev` environment
   (`wallet-api-dev`, `wallet-sync-dev`, `wallet-db-dev`, behind front-api-dev and `wallet-link-dev`), because it
@@ -2712,8 +2717,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   (`frontend`, switch on). The harness also builds the app for STG (`frontend-stg`, switch off) and DEV
   (`frontend-dev`, switch on) for `passkey-wallet-hosted.spec.ts`, `passkey-portfolio.spec.ts`,
   `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`, `passkey-wallets-recognition.spec.ts`,
-  `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`,
-  none of which checks anything about the worker. A green run does not prove the update from one build to the next or
+  `passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+  `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`, none of which checks anything about the worker. A green run does not prove the update from one build to the next or
   the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
   browser.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The

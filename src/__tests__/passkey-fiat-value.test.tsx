@@ -150,9 +150,53 @@ describe('the fiat value helpers', () => {
     ['an exponent', { amount: '10.88', fee: '1e1' }, { amount: 15000, fee: 13787 }],
     ['a plus sign', { amount: '+10.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
     ['blanks around the value', { amount: ' 10.88 ', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    // Values that fit the sats but are not wallet-api's form `${units}.${cents}` with exactly 2 decimals: the display
+    // rounds to 2 decimals, so a third decimal is a value the bound checked and the review would not show.
+    ['3 decimals', { amount: '10.880', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['4 decimals in the fee value', { amount: '10.88', fee: '0.1023' }, { amount: 15000, fee: 141 }],
+    ['1 decimal', { amount: '10.9', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['no decimals', { amount: '11', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a point without decimals', { amount: '11.', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a point without units', { amount: '10.88', fee: '.10' }, { amount: 15000, fee: 141 }],
+    ['a leading zero', { amount: '010.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['14 digits before the point', { amount: '10000000000000.00', fee: '0.00' }, { amount: 15000, fee: 0 }],
+    // The probes of the review of #2028: each pair fits the sats within the bound, but shows a pair of 2 decimals that
+    // the bound drops (CHF 0.00 | CHF 0.02 for 100 / 141 sats; a fee of 0.11 for 141 sats at CHF 10.88 per 15 000).
+    ['the probe 0.0049 / 0.0189', { amount: '0.0049', fee: '0.0189' }, { amount: 100, fee: 141 }],
+    ['the probe 10.88 / 0.1073', { amount: '10.88', fee: '0.1073' }, { amount: 15000, fee: 141 }],
+    ['the probe 7.2549 / 36.3045', { amount: '7.2549', fee: '36.3045' }, { amount: 10000, fee: 50000 }],
+    // 15 digits lose the cent in Number: 900000000000000.49 would show ...000.50, 999999999999999.99 1,000,…,000.00.
+    ['the probe 900000000000000.49', { amount: '900000000000000.49', fee: '0.00' }, { amount: 15000, fee: 0 }],
+    ['the probe 999999999999999.99', { amount: '999999999999999.99', fee: '0.00' }, { amount: 15000, fee: 0 }],
   ])('drops a currency with %s', (_case, chf, review) => {
     const fiat = { ...FIAT, eur: undefined, chf } as unknown as typeof FIAT;
     expect(withPrepareFiat(review, { fiat }).fiat).not.toHaveProperty('chf');
+  });
+
+  it('shows a kept pair exactly as the bound checked it, up to 13 digits before the point', () => {
+    const shown = (amount: string, fee: string, review: { amount: number; fee: number }) => {
+      const kept = reviewFiat(withPrepareFiat(review, { fiat: { ...FIAT, chf: { amount, fee } } }).fiat, 'CHF');
+      return kept && [formatFiatValue(kept.amount, 'CHF', 'en-US'), formatFiatValue(kept.fee, 'CHF', 'en-US')];
+    };
+    // The two-decimal neighbours of the probes that fit the sats show exactly as sent.
+    expect(shown('0.00', '0.01', { amount: 100, fee: 141 })).toEqual(['≈ CHF 0.00', '≈ CHF 0.01']);
+    expect(shown('10.88', '0.10', { amount: 15000, fee: 141 })).toEqual(['≈ CHF 10.88', '≈ CHF 0.10']);
+    expect(shown('7.25', '36.25', { amount: 10000, fee: 50000 })).toEqual(['≈ CHF 7.25', '≈ CHF 36.25']);
+    // The limit: 13 digits before the point.
+    expect(shown('9999999999999.99', '0.00', { amount: 15000, fee: 0 })).toEqual([
+      '≈ CHF 9,999,999,999,999.99',
+      '≈ CHF 0.00',
+    ]);
+    // Every cent of the largest units the bound accepts, and of both sides of the last power of two below them (2^43),
+    // reads back to the same cent through Number: the display can show no other decimal than the one checked.
+    for (const units of ['9999999999999', '8796093022208', '8796093022207']) {
+      for (let cent = 0; cent < 100; cent++) {
+        const value = `${units}.${String(cent).padStart(2, '0')}`;
+        expect(shown(value, '0.00', { amount: 15000, fee: 0 })?.[0]).toBe(
+          `≈ CHF ${Number(units).toLocaleString('en-US')}.${String(cent).padStart(2, '0')}`,
+        );
+      }
+    }
   });
 
   // SEC-277: only the known keys of the answer, each as its own property.
