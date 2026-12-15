@@ -1049,6 +1049,9 @@ describe('PasskeyDesk', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       const settings = screen.getByRole('dialog', { name: 'Settings' });
       expect(within(settings).getByRole('heading', { name: 'Export' })).toBeInTheDocument();
+      // Export starts closed (owner order of 2026-12-15).
+      expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
+      fireEvent.click(within(settings).getByRole('button', { name: 'Export' }));
       expect(within(settings).getByRole('button', { name: 'Export for CoinTracking (CSV)' })).toBeEnabled();
       await act(async () =>
         fireEvent.click(within(settings).getByRole('button', { name: 'Export without the DFX account (CSV)' })),
@@ -1069,7 +1072,9 @@ describe('PasskeyDesk', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       const settings = screen.getByRole('dialog', { name: 'Settings' });
-      expect(within(settings).queryByRole('heading', { name: 'Export' })).not.toBeInTheDocument();
+      // Export holds the recovery phrase in every case, but no CoinTracking export without the merged history.
+      fireEvent.click(within(settings).getByRole('button', { name: 'Export' }));
+      expect(within(settings).getByRole('button', { name: 'Export recovery phrase' })).toBeInTheDocument();
       expect(within(settings).queryByRole('button', { name: /CSV/ })).not.toBeInTheDocument();
     });
   });
