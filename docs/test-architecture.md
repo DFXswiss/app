@@ -1449,16 +1449,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   payment sent at a custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
   `PaymentConfirmed`, nothing queued), a reload while it is shown, two devices of one password account (the later
   cancellation wins, the earlier one answers 410 `PrepareExpired`, and once its page has read wallet-api again it shows
-  «Cancelling…» with no Cancel payment) and a cancellation shown longer than wallet-api's 10 minutes. It asserts nothing
+  «Cancelling…» with no Cancel payment), a payment too small to cancel (422 `CancelNotAffordable`: wallet-api's
+  replacement always pays more than the payment, so a payment of exactly the dust limit, all of one coin to one output,
+  leaves a refund under it at any rates; the case plants that coin from the fee of a first wallet's same payment at the
+  lowest preset rate, and proves the page's refusal and that nothing is replaced) and a cancellation shown longer than
+  wallet-api's 10 minutes. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
   page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
   itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
-  `src/__tests__/passkey-cancel-payment.test.tsx`), 422 `CancelNotAffordable` (wallet-api's replacement pays at least Fast for its size
-  and more than the payment's fee, so a payment sent below Fast, at Normal, which is preselected while `walletUltraFee`
-  is off and can be chosen by hand while it is on, can leave a refund under the dust limit, for example Send everything
-  of 560 sats at 2 sat/vB and its cancellation at 3 sat/vB; reaching it needs a balance inside a window of
-  (Fast − Normal) × the replacement's size above the dust limit, both rates are wallet-api's at run time and may leave
-  no window, and the harness has no control of fee estimates that would fix them, DFXswiss/app#2107), 409 `PaymentHasDescendants` (the transaction page offers
+  `src/__tests__/passkey-cancel-payment.test.tsx`), 409 `PaymentHasDescendants` (the transaction page offers
   Cancel payment only while wallet-api calls the payment cancellable, which a payment with a descendant is not), 409
   `PaymentNotBroadcast` (the harness cannot hold the broadcaster back), the values on mainnet (the harness runs regtest,
   whose values wallet-api always marks `testValue`), the loc app (the harness runs no loc app against these
