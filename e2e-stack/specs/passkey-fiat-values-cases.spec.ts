@@ -1,7 +1,7 @@
 /**
  * The values in the display currency of the passkey wallet's send flow against the real wallet-api, the cases beyond
- * passkey-fiat-values.spec.ts (switch `walletFiatValues` of the app, followed in the switch set of the run; wallet-api's feature
- * `fiatValues`): an amount typed in sats (switch `walletBtcAmount`) with its values and the rounding of the smallest
+ * passkey-fiat-values.spec.ts (switch `walletFiatValues` of the app, followed in the switch set of the run;
+ * wallet-api's feature `fiatValues`): an amount typed in sats (switch `walletBtcAmount`) with its values and the rounding of the smallest
  * and the largest amounts, for a PRF and for a password account (a passkey without PRF); the display currency EUR and
  * then USD (Settings › Display) on a phone-wide screen; and a wallet-api without a stored price (503 PricesNotSynced),
  * which shows no value and still sends.

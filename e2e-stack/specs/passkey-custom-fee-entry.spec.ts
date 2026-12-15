@@ -1,7 +1,8 @@
 /**
  * What the Custom fee field of the passkey wallet takes, against the real wallet-api (switch `walletCustomFee` of the
- * app; wallet-api's feature `customFeeRate`): a rate is a number of sat/vB in steps of 0.1 within wallet-api's bounds
- * (DFXswiss/app#2015, DFXswiss/app#2021), such as 1.5 or 7, with the point as separator in English. A comma in English
+ * app; wallet-api's feature `customFeeRate`): a rate is a number of sat/vB in steps of 0.1 from the relay minimum 0.1
+ * (#2015, #2097) up to wallet-api's highest rate (DFXswiss/app#2021), such as 0.5, 1.5 or 7, with the point as separator
+ * in English. A comma in English
  * (2,5), an exponent (1e1), a sign, letters, digits of another script, a space inside the number and 0 stay in the field
  * as typed and are refused on the device in wallet-api's words; none of them is turned into the number its digits make,
  * and none reaches wallet-api. Spaces around a rate are no part of it. Before the fix of this case the field dropped
@@ -123,10 +124,12 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     const apply = review.getByRole('button', { name: 'Apply' });
     const custom = review.getByRole('button', { name: /^Custom/ });
     const inline = review.getByTestId('passkey-custom-fee-error');
-    // wallet-api's bounds as the open field names them ("0.1 to 15 sat/vB"), read from the screen instead of assuming
-    // wallet-api's rule (customBounds).
-    const { min, max } = await customBounds(review);
-    expect(min, 'the lowest custom rate lies at or below 1.5').toBeLessThanOrEqual(1.5);
+    // wallet-api's bounds as the open field names them ("0.1 to 15 sat/vB"): the lowest is the relay minimum of Bitcoin
+    // Core since 29.1, 0.1 sat/vB (#2015, #2097); the highest is read from the screen instead of assuming wallet-api's
+    // rule (customBounds).
+    const { min, max, text: boundsText } = await customBounds(review);
+    expect(min, 'the lowest custom rate is the relay minimum 0.1 sat/vB').toBe(0.1);
+    expect(boundsText).toBe(`0.1 to ${max} sat/vB`);
     // The texts below are made of the digits of a two-digit rate inside the bounds (15, or the highest rate when it is
     // lower; the bounds reach at least 10), so read as their digits they would name a rate wallet-api prepares.
     expect(max, 'the bounds hold a two-digit rate').toBeGreaterThanOrEqual(10);
@@ -159,7 +162,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
       // Refused at the field; the payment at the preselected rate stays on the review and cannot be confirmed.
-      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`, {
+      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from 0.1 to ${max} sat/vB.`, {
         timeout: 30_000,
       });
       await expect(notice).toHaveCount(0);
@@ -171,6 +174,15 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     // Only the payment at the preselected rate that opened the review was prepared, nothing at a rate made of the
     // digits.
     expect((await preparedRates()).map(Number)).toEqual([preselected.rate]);
+
+    // A rate below 1 sat/vB and above the relay minimum: 0.5 is prepared at 0.5 and is confirmable.
+    await field.fill('0.5');
+    await apply.click();
+    await expect(custom).toContainText('0.5 sat/vB', { timeout: 30_000 });
+    await expect(notice).toHaveCount(0);
+    await expect(inline).toHaveCount(0);
+    await expect(confirm).toBeEnabled();
+    await waitFor('the payment to be prepared at 0.5 sat/vB', preparedRates, (rates) => Number(rates.at(-1)) === 0.5);
 
     // A rate in steps of 0.1 is that rate: 1.5 is prepared at 1.5, not at 15, and is confirmable.
     await field.fill('1.5');

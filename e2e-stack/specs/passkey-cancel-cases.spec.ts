@@ -1,13 +1,15 @@
 /**
  * Cancel payment of the passkey wallet against the real wallet-api, the cases beyond passkey-cancel.spec.ts (switch
- * `walletBitcoinCancel` of the app, followed in the switch set of the run; wallet-api's feature `bitcoinCancel`): Cancel payment on the
- * payment's page with the refund and the new fee of wallet-api's replacement, on a phone-wide screen; a payment sent at
- * a custom rate (switch `walletCustomFee`); a password account (a passkey without PRF); a confirmation that arrives while the cancellation is shown; a page reload while it is shown; two devices of one
- * password account that cancel the same payment; and a cancellation shown longer than wallet-api keeps it.
+ * `walletBitcoinCancel` of the app, followed in the switch set of the run; wallet-api's feature `bitcoinCancel`):
+ * Cancel payment on the payment's page with the refund and the new fee of wallet-api's replacement, on a phone-wide
+ * screen; a payment sent at a custom rate (switch `walletCustomFee`); a password account (a passkey without PRF); a
+ * confirmation that arrives while the cancellation is shown; a page reload while it is shown; two devices of one
+ * password account that cancel the same payment; a payment too small to cancel; and a cancellation shown longer than
+ * wallet-api keeps it.
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), with the Chromium
- * virtual authenticator; the chain is the regtest chain of the harness (Bitcoin Core with full RBF). The home screen
+ * (compose.yml, "The hosted relying parties"), with the Chromium virtual authenticator; the chain is the regtest chain
+ * of the harness (Bitcoin Core with full RBF). The home screen
  * offers no Cancel payment: the payment's history row (there is no list of outgoing payments of its own) opens its
  * transaction page, which offers it while wallet-api says the payment can be cancelled (fixtures/passkey-send-flow.ts,
  * openCancelPayment). The positions of the switches come from src/config/features/ (the set of the run) and those of
@@ -29,13 +31,13 @@
  * market rate; the case asserts the page's refusal and that nothing is replaced. It follows walletCustomFee with
  * customFeeRate and walletBitcoinCancel with bitcoinCancel.
  *
- * Not covered here (docs/test-architecture.md): a payment that
- * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
- * the payment cancellable, which such a payment is not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
- * broadcaster back, DFXswiss/app#2107), a Cancel payment on a page that still offers it while another device's cancellation is being sent
- * (409 CancelPending; the page reads wallet-api again by itself and after Close, and that re-read cannot be held back
- * without a mock, DFXswiss/app#2093), and the race of a payment mined before its queued replacement (see
- * passkey-cancel.spec.ts).
+ * Not covered here (docs/test-architecture.md): a payment that another payment spends (PaymentHasDescendants; the
+ * transaction page offers Cancel payment only while wallet-api calls the payment cancellable, which such a payment is
+ * not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
+ * broadcaster back, DFXswiss/app#2107), a Cancel payment on a page that still offers it while another device's
+ * cancellation is being sent (409 CancelPending; the page reads wallet-api again by itself and after Close, and that
+ * re-read cannot be held back without a mock, DFXswiss/app#2093), and the race of a payment mined before its queued
+ * replacement (see passkey-cancel.spec.ts).
  */
 
 import type { Page } from '@playwright/test';

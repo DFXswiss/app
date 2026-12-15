@@ -1,7 +1,8 @@
 /**
  * The amount of a payment of the passkey wallet in BTC or sats against the real wallet-api (switch `walletBtcAmount` of
- * the app, followed in the switch set of the run): the visitor types the amount in BTC (the default) or in sats and switches between them;
- * wallet-api always receives whole sats, and «Check the payment» and «Payment sent» show the amount in the unit chosen.
+ * the app, followed in the switch set of the run): the visitor types the amount in BTC (the default) or in sats and
+ * switches between them; wallet-api always receives whole sats, and «Check the payment» and «Payment sent» show the
+ * amount in the unit chosen.
  * The text is read on its digits only: '.' is always a decimal separator, ',' only where the app language or a language
  * of the browser writes it so, and at most 8 decimals; anything else is no amount. An amount below the dust limit of the
  * recipient is refused at the amount field in the unit typed; whether the balance pays the amount and the fee is
@@ -225,10 +226,8 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Deutsch' }).click();
     const sheet = page.getByRole('dialog', { name: 'Einstellungen' });
     await expect(sheet).toBeVisible({ timeout: 30_000 });
-    await expect(sheet.getByRole('group', { name: 'Sprache' }).getByRole('button', { name: 'Deutsch' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const german = sheet.getByRole('group', { name: 'Sprache' }).getByRole('button', { name: 'Deutsch' });
+    await expect(german).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Senden', exact: true })).toBeVisible();
 

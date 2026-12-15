@@ -1,7 +1,7 @@
 /**
  * The custom fee rate of the passkey wallet against the real wallet-api, the cases beyond passkey-custom-fee.spec.ts
- * and passkey-custom-fee-entry.spec.ts (switch `walletCustomFee` of the app, followed in the switch set of the run; wallet-api's feature
- * `customFeeRate`): the bounds named before anything is typed, the lowest and the highest rate of those bounds (the
+ * and passkey-custom-fee-entry.spec.ts (switch `walletCustomFee` of the app, followed in the switch set of the run;
+ * wallet-api's feature `customFeeRate`): the bounds named before anything is typed, the lowest and the highest rate of those bounds (the
  * highest sent and paid at it, behind the confirmation of a high fee of the switch `walletUltraFee`), the way back from
  * Custom to Fast and Normal with the rate each shows as the rate of the prepared payment (wallet-api#138), a connection
  * that drops on the review (the offline view replaces it; the next prepare releases the earlier one), and wallet-api's
@@ -192,10 +192,7 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       await expect(listValue(review, 'Network fee')).toContainText(`${fee} sats`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled({ timeout: 30_000 });
       const now = await preparedPayments(accountId);
-      expect(
-        now.filter((row) => row.live),
-        'only the newest prepare holds the coins',
-      ).toHaveLength(1);
+      expect(now.filter((row) => row.live), 'only the newest prepare holds the coins').toHaveLength(1);
       expect(now.at(-1)!.fee).toBe(String(await reviewFeeSats(review)));
     };
 
@@ -204,10 +201,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const rates = await reviewRates(review);
     const preselected = preselectedFee(rates);
     const customRate = [7, 8, 9, 6, 5, 4].find((rate) => !Object.values(rates).includes(rate)) as number;
-    await expect(group.getByRole('button', { name: new RegExp(`^${preselected.label}`) })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
+    const preselectedOption = group.getByRole('button', { name: new RegExp(`^${preselected.label}`) });
+    await expect(preselectedOption).toHaveAttribute('aria-pressed', 'true');
     await expectPrepared(preselected.rate);
 
     // Switch walletOfflineView: the connection drops before Apply; the wallet shows its offline view, read-only, and
