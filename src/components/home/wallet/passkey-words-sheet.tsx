@@ -6,6 +6,7 @@ import {
 } from '@dfx.swiss/wallet';
 import { Fragment, useCallback, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
+import { PasskeyPasswordUsername } from './passkey-password';
 import PasskeySheet from './passkey-sheet';
 
 // The voluntary self-check after the words were shown (gap analysis M-22): a few positions, each answered by choosing
@@ -31,6 +32,8 @@ interface PasskeyWordsSheetProps {
   // A password wallet (a passkey without PRF): the words open with the password of the wallet, entered here, instead
   // of the passkey. The password goes straight to onReveal and is not kept by the sheet after the click.
   askPassword?: boolean;
+  // wallet-api account of the wallet, the username the password manager saves the password under.
+  accountId?: string;
   onReveal: (password?: string) => void;
   onDone: () => void;
   onClose: () => void;
@@ -83,6 +86,7 @@ export default function PasskeyWordsSheet({
   busy,
   returnFocus,
   askPassword = false,
+  accountId,
   onReveal,
   onDone,
   onClose,
@@ -317,6 +321,7 @@ export default function PasskeyWordsSheet({
           </p>
           {askPassword ? (
             <div className="mt-3 grid gap-2">
+              <PasskeyPasswordUsername accountId={accountId} />
               <label htmlFor="passkey-words-password" className="text-sm font-semibold leading-[1.43]">
                 {t('Password')}
               </label>

@@ -6,10 +6,18 @@ const mockWalletEnvForHost = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockLoggedIn = false;
 let mockSessionAddress: string | undefined;
+// The token of the DFX session open now (useAuthContext().getAuthToken reads it at call time).
+let mockAuthToken: string | undefined;
+
+const mockCall = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { BITCOIN: 'Bitcoin' },
-  useAuthContext: () => ({ session: mockSessionAddress ? { address: mockSessionAddress } : undefined }),
+  useApi: () => ({ call: mockCall }),
+  useAuthContext: () => ({
+    session: mockSessionAddress ? { address: mockSessionAddress } : undefined,
+    getAuthToken: () => mockAuthToken,
+  }),
   useSessionContext: () => ({ isLoggedIn: mockLoggedIn, logout: mockLogout }),
 }));
 
@@ -46,8 +54,18 @@ import {
   DFX_LOGIN_INDEX,
   DFX_LOGIN_MISMATCH,
   dfxLoginAddress,
+  HISTORY_GRANT_INVALID,
+  HISTORY_GRANT_PATH,
+  HISTORY_GRANT_SESSION_CHANGED,
   usePasskeyDfxAccount,
 } from '../components/home/wallet/passkey-dfx-account';
+
+const CREDENTIAL = `dfxh_${'a-_9'.repeat(10)}xyz`;
+const DFX_TOKEN = 'dfx-session-of-the-login';
+const ISSUED = { id: 7, token: CREDENTIAL, created: '2026-12-09T10:00:00.000Z' };
+// Every history grant call carries the DFX session of the login itself, and a 401 of it never touches the open session.
+const POST_GRANT = { url: 'historyGrant', method: 'POST', token: DFX_TOKEN, skipAuthHandling: true };
+const DELETE_GRANT_7 = { url: 'historyGrant/7', method: 'DELETE', token: DFX_TOKEN, skipAuthHandling: true };
 
 // KeyRing double: bitcoinAddress(chain, index) returns { address }. The implementation is (re)set in
 // beforeEach, because react-scripts sets resetMocks:true, which wipes implementations before each test.
@@ -76,11 +94,13 @@ describe('usePasskeyDfxAccount', () => {
     mockSignerCreated.mockReset();
     mockWalletEnvForHost.mockReset();
     mockWalletEnvForHost.mockReturnValue('stg');
+    mockCall.mockReset();
     bitcoinAddress.mockReset();
     bitcoinAddress.mockImplementation(loginAddressOf);
     mockActiveWallet = undefined;
     mockLoggedIn = false;
     mockSessionAddress = undefined;
+    mockAuthToken = DFX_TOKEN;
   });
 
   it('uses receive chain 0 index 0 of the ring as the DFX login address', () => {
@@ -165,6 +185,121 @@ describe('usePasskeyDfxAccount', () => {
     await result.current.connect(keys);
 
     expect(mockLogin).toHaveBeenCalledTimes(1);
+  });
+
+  describe('sessionHistoryGrant', () => {
+    // The grant bound right after the login, as passkey-desk's openDfx does.
+    function boundGrant(): () => Promise<{ credential: string; revoke: () => Promise<void> }> {
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+      const grant = result.current.sessionHistoryGrant();
+      if (!grant) throw new Error('no grant bound');
+      return grant;
+    }
+
+    it('binds no grant while no DFX session is open and asks DFX for nothing', () => {
+      mockAuthToken = undefined;
+      const { result } = renderHook(() => usePasskeyDfxAccount());
+
+      expect(result.current.sessionHistoryGrant()).toBeUndefined();
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+
+    it('asks the DFX API for the history credential with the DFX session of the login, without a second login', async () => {
+      mockCall.mockResolvedValueOnce(ISSUED);
+      const grant = boundGrant();
+      // Binding asks for nothing; the grant asks once it runs.
+      expect(mockCall).not.toHaveBeenCalled();
+
+      await expect(grant()).resolves.toMatchObject({ credential: CREDENTIAL });
+
+      // No login and no body: the token is the DFX session the login opened, and a 401 does not clear that session.
+      expect(mockLogin).not.toHaveBeenCalled();
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockCall).toHaveBeenCalledTimes(1);
+      expect(mockCall).toHaveBeenCalledWith(POST_GRANT);
+      expect(HISTORY_GRANT_PATH).toBe('historyGrant');
+      expect(bitcoinAddress).not.toHaveBeenCalled();
+    });
+
+    it('asks DFX for nothing once another DFX session is open than the one of the login', async () => {
+      const grant = boundGrant();
+      mockAuthToken = 'dfx-session-of-another-wallet';
+
+      await expect(grant()).rejects.toThrow(HISTORY_GRANT_SESSION_CHANGED);
+
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+
+    it('asks DFX for nothing once the DFX session of the login was closed', async () => {
+      const grant = boundGrant();
+      mockAuthToken = undefined;
+
+      await expect(grant()).rejects.toThrow(HISTORY_GRANT_SESSION_CHANGED);
+
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+
+    it('revokes exactly the issued grant with the DFX session of the login, also after another session opened', async () => {
+      mockCall.mockResolvedValueOnce(ISSUED);
+      mockCall.mockResolvedValueOnce(undefined);
+      const issued = await boundGrant()();
+      mockAuthToken = 'dfx-session-of-another-wallet';
+
+      await expect(issued.revoke()).resolves.toBeUndefined();
+
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      expect(mockCall).toHaveBeenLastCalledWith(DELETE_GRANT_7);
+      expect(mockLogin).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['no token', { id: 7 }],
+      ['a token that is no string', { id: 7, token: 42 }],
+      ['a token of another kind', { id: 7, token: 'eyJhbGciOiJIUzI1NiJ9.jwt.of-the-session' }],
+      ['a token of the wrong length', { id: 7, token: 'dfxh_short' }],
+    ])('refuses %s and revokes the grant DFX issued', async (_name, answer) => {
+      mockCall.mockResolvedValueOnce(answer);
+      mockCall.mockResolvedValueOnce(undefined);
+
+      await expect(boundGrant()()).rejects.toThrow(HISTORY_GRANT_INVALID);
+
+      expect(mockCall).toHaveBeenCalledTimes(2);
+      expect(mockCall).toHaveBeenNthCalledWith(1, POST_GRANT);
+      expect(mockCall).toHaveBeenNthCalledWith(2, DELETE_GRANT_7);
+    });
+
+    it('refuses an answer without a credential also when its revocation fails', async () => {
+      mockCall.mockResolvedValueOnce({ id: 7 });
+      mockCall.mockRejectedValueOnce(new Error('DFX down'));
+
+      await expect(boundGrant()()).rejects.toThrow(HISTORY_GRANT_INVALID);
+
+      expect(mockCall).toHaveBeenLastCalledWith(DELETE_GRANT_7);
+    });
+
+    it.each([
+      ['no answer', undefined],
+      ['no id', { token: CREDENTIAL }],
+      ['an id that is no number', { id: '7', token: CREDENTIAL }],
+      ['an id that is no whole number', { id: 7.5, token: CREDENTIAL }],
+      ['an id that is not positive', { id: 0, token: CREDENTIAL }],
+      ['the old answer shape', { credential: CREDENTIAL }],
+    ])('refuses %s and has no grant to revoke', async (_name, answer) => {
+      mockCall.mockResolvedValue(answer);
+
+      await expect(boundGrant()()).rejects.toThrow(HISTORY_GRANT_INVALID);
+
+      expect(mockCall).toHaveBeenCalledTimes(1);
+      expect(mockCall).toHaveBeenCalledWith(POST_GRANT);
+    });
+
+    it('passes a failure of the DFX API through', async () => {
+      const refused = { statusCode: 403, message: 'Forbidden' };
+      mockCall.mockRejectedValue(refused);
+
+      await expect(boundGrant()()).rejects.toBe(refused);
+      expect(mockCall).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("knows the open DFX session as the wallet's own only for its login address through the passkey wallet", () => {

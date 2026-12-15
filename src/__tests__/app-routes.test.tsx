@@ -116,7 +116,7 @@ function collectPaths(routes: RouteObject[]): string[] {
 
 async function load(path: string, url: string): Promise<Response> {
   const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => Promise<Response>;
-  return loader({ request: new Request(url), params: {} });
+  return loader({ request: new Request(url), url: new URL(url), params: {}, pattern: path, context: undefined });
 }
 
 describe('App routes', () => {
@@ -244,7 +244,14 @@ describe('App routes', () => {
 
     function loadUltraRoute(): unknown {
       const loader = findRoute(Routes as RouteObject[], 'wallet/ultra').loader as (args: LoaderFunctionArgs) => unknown;
-      return loader({ request: new Request('https://app.example/wallet/ultra'), params: {} });
+      const url = 'https://app.example/wallet/ultra';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'wallet/ultra',
+        context: undefined,
+      });
     }
 
     it('opens /wallet/ultra while the switch is on', () => {
@@ -328,6 +335,69 @@ describe('App routes', () => {
     it('serves the staff sign-in screen itself without a second gate', () => {
       expect(gated).not.toContain('hardware-key');
     });
+
+    it('serves the page for a further YubiKey without the gate: the pending session adds a key there', () => {
+      expect(gated).not.toContain('hardware-key/add');
+    });
+
+    it('asks only Admin for the proof on the admin page, the one role its guard admits', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+      const gate = element.props.children as JSX.Element;
+
+      expect(gate.type).toBe(HardwareKeyGate);
+      expect(gate.props.proofFor).toEqual(['Admin']);
+    });
+
+    // React Router renders sibling routes without a key: the gate of /admin/hardware-keys has the same type as the
+    // sitemap's gate, so only its own key keeps it from taking over that open gate
+    it('gives the gate of /admin/hardware-keys its own identity', () => {
+      const element = findRoute(Routes as RouteObject[], 'admin/hardware-keys').element as JSX.Element;
+
+      expect((element.props.children as JSX.Element).key).toBe('admin-hardware-keys');
+    });
+  });
+
+  describe('switch staffHardwareKey', () => {
+    const original = FeatureFlags.staffHardwareKey;
+
+    afterEach(() => {
+      FeatureFlags.staffHardwareKey = original;
+    });
+
+    function loadRoute(path: string): unknown {
+      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
+      return loader({ request: new Request(`https://app.example/${path}`), params: {} });
+    }
+
+    const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
+
+    // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
+    it('serves /hardware-key/add without the gate, as a screen of its own', () => {
+      const screenOf = (path: string) =>
+        ((findRoute(Routes as RouteObject[], path).element as JSX.Element).props.children as JSX.Element).type;
+
+      expect(screenOf('hardware-key/add')).not.toBe(screenOf('hardware-key'));
+      expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-add.screen');
+    });
+
+    it.each(paths)('opens /%s while the switch is on', (path) => {
+      FeatureFlags.staffHardwareKey = true;
+
+      expect(loadRoute(path)).toBeNull();
+    });
+
+    it.each(paths)('answers /%s like an unknown path while the switch is off', (path) => {
+      FeatureFlags.staffHardwareKey = false;
+
+      let thrown: unknown;
+      try {
+        loadRoute(path);
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Response);
+      expect((thrown as Response).status).toBe(404);
+    });
   });
 
   describe('switch debugQuery', () => {
@@ -341,7 +411,14 @@ describe('App routes', () => {
       const loader = findRoute(Routes as RouteObject[], 'support/debug').loader as (
         args: LoaderFunctionArgs,
       ) => unknown;
-      return loader({ request: new Request('https://app.example/support/debug'), params: {} });
+      const url = 'https://app.example/support/debug';
+      return loader({
+        request: new Request(url),
+        url: new URL(url),
+        params: {},
+        pattern: 'support/debug',
+        context: undefined,
+      });
     }
 
     it('opens /support/debug while the switch is on', () => {

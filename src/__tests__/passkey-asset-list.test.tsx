@@ -1,5 +1,5 @@
 import type { WalletRegistryAsset } from '@dfx.swiss/react';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import PasskeyAssetList from '../components/home/wallet/passkey-asset-list';
 import type { AssetRow, FiatHoldingRow } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
@@ -143,6 +143,92 @@ describe('PasskeyAssetList', () => {
   it('says the assets are not available after a failure', () => {
     render(<PasskeyAssetList failed currency="CHF" />);
     expect(screen.getByTestId('passkey-assets-error')).toHaveTextContent('Assets not available');
+  });
+
+  describe('with the addresses of the open wallet', () => {
+    const fiatRow: FiatHoldingRow = {
+      fiat: 'EUR',
+      holding: { assetId: 'fiat:EUR', source: 'fiat', balance: '1250', value: 12.5, state: 'synced', testValue: false },
+    };
+    const etherRow: AssetRow = {
+      asset: ETH,
+      network: { id: 'Ethereum', name: 'Ethereum', family: 'evm', testnet: false },
+      holding: { assetId: ETH.id, source: 'chain', balance: '0', value: 0, state: 'synced', testValue: false },
+    };
+
+    function addresses(families: string[]) {
+      return {
+        offers: jest.fn((_network: string, family: string) => families.includes(family)),
+        read: jest.fn((family: string) =>
+          family === 'bitcoin'
+            ? { label: 'Bitcoin Mainnet', address: 'bc1qexampleaddress0000000000000000000wallet' }
+            : { label: 'Ethereum & EVM', error: 'The address could not be derived.' },
+        ),
+        note: jest.fn((family: string) => (family === 'bitcoin' ? <p data-testid="note">All used</p> : null)),
+        onCopy: jest.fn(),
+      };
+    }
+
+    it('keeps every row collapsed at first and derives no address before a row is expanded', () => {
+      const shown = addresses(['bitcoin', 'evm']);
+      render(<PasskeyAssetList rows={[...rows, etherRow, fiatRow]} currency="EUR" addresses={shown} />);
+      const [bitcoin, syncing, ether, euro] = within(list()).getAllByTestId('passkey-asset-row');
+      expect(within(bitcoin).getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(ether).getByRole('button', { name: /^Ether/ })).toHaveAttribute('aria-expanded', 'false');
+      // A row without a registry network, and a fiat balance, have no address to show.
+      expect(within(syncing).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(euro).queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-asset-address')).not.toBeInTheDocument();
+      expect(shown.read).not.toHaveBeenCalled();
+      expect(shown.offers).toHaveBeenCalledWith('Bitcoin', 'bitcoin');
+      expect(shown.offers).toHaveBeenCalledWith('Ethereum', 'evm');
+    });
+
+    it('shows the address of the row family with a copy button and its note once the row is expanded', () => {
+      const shown = addresses(['bitcoin', 'evm']);
+      render(<PasskeyAssetList rows={rows} currency="EUR" addresses={shown} />);
+      const [bitcoin] = within(list()).getAllByTestId('passkey-asset-row');
+      const toggle = within(bitcoin).getByRole('button', { name: /^Bitcoin/ });
+      fireEvent.click(toggle);
+
+      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      const panel = within(bitcoin).getByTestId('passkey-asset-address');
+      expect(toggle).toHaveAttribute('aria-controls', panel.id);
+      expect(shown.read).toHaveBeenCalledWith('bitcoin');
+      expect(panel).toHaveTextContent('Bitcoin Mainnet');
+      expect(within(panel).getByTitle('bc1qexampleaddress0000000000000000000wallet')).toHaveTextContent(
+        'bc1qexampl…00wallet',
+      );
+      expect(within(panel).getByTestId('note')).toHaveTextContent('All used');
+      fireEvent.click(within(panel).getByRole('button', { name: 'Copy address Bitcoin Mainnet' }));
+      expect(shown.onCopy).toHaveBeenCalledWith('bc1qexampleaddress0000000000000000000wallet');
+
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle).not.toHaveAttribute('aria-controls');
+      expect(within(bitcoin).queryByTestId('passkey-asset-address')).not.toBeInTheDocument();
+    });
+
+    it('says why an address cannot be shown, without a copy button, and expands each row on its own', () => {
+      const shown = addresses(['bitcoin', 'evm']);
+      render(<PasskeyAssetList rows={[rows[0], etherRow]} currency="EUR" addresses={{ ...shown, note: undefined }} />);
+      const [bitcoin, ether] = within(list()).getAllByTestId('passkey-asset-row');
+      fireEvent.click(within(ether).getByRole('button', { name: /^Ether/ }));
+
+      const panel = within(ether).getByTestId('passkey-asset-address');
+      expect(panel).toHaveTextContent('Ethereum & EVM');
+      expect(panel).toHaveTextContent('The address could not be derived.');
+      expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
+      expect(within(bitcoin).getByRole('button', { name: /^Bitcoin/ })).toHaveAttribute('aria-expanded', 'false');
+      expect(within(bitcoin).queryByTestId('passkey-asset-address')).not.toBeInTheDocument();
+    });
+
+    it('does not expand a row of a family the wallet does not offer', () => {
+      render(<PasskeyAssetList rows={[rows[0], etherRow]} currency="EUR" addresses={addresses(['bitcoin'])} />);
+      const [bitcoin, ether] = within(list()).getAllByTestId('passkey-asset-row');
+      expect(within(bitcoin).getByRole('button', { name: /^Bitcoin/ })).toBeInTheDocument();
+      expect(within(ether).queryByRole('button')).not.toBeInTheDocument();
+    });
   });
 
   it('shows a skeleton with an accessible note while loading', () => {
