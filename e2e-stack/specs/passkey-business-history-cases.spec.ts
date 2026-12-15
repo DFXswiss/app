@@ -19,6 +19,7 @@
  * - A reload on an entry page opens the same entry again. Like the reload of the buy-order case it follows the app
  *   switch walletReload and wallet-api's sessionReloadSecret (reloadOpenWallet of fixtures/business-history.ts): with
  *   both on the reload keeps the wallet without a passkey sign-in, otherwise the login form shows and «Log in» opens it.
+ *   A run proves only the branch its positions select (DFXswiss/app#2107).
  * - A password account (a passkey without PRF) gets the same link, history, entry page and receipt as a PRF account
  *   (CONTRIBUTING.md, "Password wallets are equal to PRF wallets").
  * - A phone-width screen shows the history, the entry page and the receipt without horizontal scrolling.

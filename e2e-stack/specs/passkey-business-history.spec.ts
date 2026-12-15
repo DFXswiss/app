@@ -16,8 +16,9 @@
  *
  * Every case follows the app switch walletBusinessHistory and the wallet-api features dfxHistory, businessReceipts and
  * chainReceipts it needs and never skips (followBusinessHistory of fixtures/business-history.ts). While all are on it
- * runs the function; otherwise it proves the function unreachable and ends there. The form of an entry's id follows
- * opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link case needs it on to get
+ * runs the function; otherwise it proves the function unreachable and ends there. The harness builds only test.json, so
+ * the off branch of walletBusinessHistory does not run, and while a wallet-api feature is off the cases prove only its
+ * 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id follows opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link case needs it on to get
  * the grant, because the harness can neither read nor vary its position (fixtures/business-history.ts,
  * DFXswiss/app#2107).
  *
@@ -32,7 +33,8 @@
  * or returned one). Such a case needs a DFX account with fiat balance movements in the harness's API (a deposit
  * credited and a payout), which the harness cannot produce today. Until then only the unit tests of
  * passkey-business.test.ts and passkey-business-detail.test.tsx and the visual states of
- * e2e/passkey-wallet-states.spec.ts check these screens, against fixtures; none of them is a real test.
+ * e2e/passkey-wallet-states.spec.ts check these screens, against fixtures; none of them is a real test. The missing
+ * case is tracked in DFXswiss/app#2107.
  */
 
 import type { Page } from '@playwright/test';
