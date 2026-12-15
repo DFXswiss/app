@@ -226,19 +226,44 @@ describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-
   it("shows the incoming payment without the sender's fee and the child with its own fee and state", () => {
     const parent = { ...row({ direction: 'incoming', netAmount: 50_000, fee: undefined }), time: 1_765_000_000 };
     const child = replacement({ txid: 'c'.repeat(64), fee: 300, status: 'broadcast', replacesTxid: null });
-    expect(childPair(parent as never, { state: 'pending', child })).toEqual({
+    expect(childPair(parent as never, { state: 'pending', child, version: child })).toEqual({
       original: { txid: ORIGINAL_TXID, status: 'Unconfirmed', sent: 1_765_000_000 },
       replacement: { txid: 'c'.repeat(64), fee: 300, status: 'Unconfirmed', sent: at('2026-12-08T10:20:02.000Z') },
     });
     const confirmed = childPair({ ...parent, confirmed: true, time: undefined } as never, {
       state: 'confirmed',
       child,
+      version: child,
     });
     expect(confirmed.original).toEqual({ txid: ORIGINAL_TXID, status: 'Confirmed', sent: null });
     expect(confirmed.replacement.status).toBe('Confirmed');
-    expect(childPair(parent as never, { state: 'refused', child }).replacement.status).toBe(
+    expect(childPair(parent as never, { state: 'refused', child, version: child }).replacement.status).toBe(
       'Refused by the Bitcoin network',
     );
-    expect(childPair(parent as never, { state: 'notSent', child }).replacement.status).toBe('Could not be sent');
+    expect(childPair(parent as never, { state: 'notSent', child, version: child }).replacement.status).toBe(
+      'Could not be sent',
+    );
+    // A faster version of the child: its txid, fee and date (the version that pays for the incoming payment), and the
+    // states of a child's cancellation.
+    const version = replacement({
+      txid: 'e'.repeat(64),
+      fee: 3_000,
+      status: 'broadcast',
+      replacesTxid: 'c'.repeat(64),
+      replacementKind: 'speedUp',
+      broadcastAt: '2026-12-08T10:25:00.000Z',
+    });
+    expect(childPair(parent as never, { state: 'pending', child, version }).replacement).toEqual({
+      txid: 'e'.repeat(64),
+      fee: 3_000,
+      status: 'Unconfirmed',
+      sent: at('2026-12-08T10:25:00.000Z'),
+    });
+    expect(childPair(parent as never, { state: 'cancelling', child, version: child }).replacement.status).toBe(
+      'Cancelling…',
+    );
+    expect(childPair(parent as never, { state: 'cancelled', child, version: child }).replacement.status).toBe(
+      'Cancelled',
+    );
   });
 });

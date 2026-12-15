@@ -315,6 +315,79 @@ describe('the child of an incoming payment', () => {
     expect(view).toMatchObject({ state: 'pending', child: { txid: S2 } });
   });
 
+  // The live version of a child: its faster version that waits or is in a block, its cancellation, or the child itself.
+  it('reads the live version of a child: a faster version, a cancellation, or the child', () => {
+    const at = '2026-12-15T00:01:00.000Z';
+    const S3 = 'e'.repeat(64);
+    const X = '9'.repeat(64);
+    const kid = (change: Partial<WalletBitcoinOutgoing> = {}) => ({ ...child(S1, 'broadcast', at), ...change });
+    const kidFaster = (change: Partial<WalletBitcoinOutgoing> = {}) =>
+      row({
+        txid: S3,
+        status: 'broadcast',
+        createdAt: '2026-12-15T00:02:00.000Z',
+        replacesTxid: S1,
+        replacementKind: 'speedUp',
+        fee: 3_000,
+        ...change,
+      });
+    const cancellation = (state: 'pending' | 'cancelled' | 'confirmedFirst' | 'failed') => ({
+      txid: X,
+      state,
+      fee: 2_000,
+      refund: 57_000,
+      reason: null,
+    });
+    // A faster version that waits, or that is in a block (by the outbox or by the chain view).
+    expect(childOf(P, [kid(), kidFaster()])).toMatchObject({
+      state: 'pending',
+      child: { txid: S1 },
+      version: { txid: S3 },
+    });
+    expect(childOf(P, [kid({ status: 'replaced' }), kidFaster({ status: 'confirmed' })])).toMatchObject({
+      state: 'confirmed',
+      version: { txid: S3 },
+    });
+    expect(childOf(P, [kid(), kidFaster()], [{ txid: S3, confirmed: true }])).toMatchObject({
+      state: 'confirmed',
+      version: { txid: S3 },
+    });
+    // A refused or unsent faster version leaves the child as it is; the child in a block by its chain row.
+    expect(childOf(P, [kid(), kidFaster({ status: 'rejected' })])).toMatchObject({
+      state: 'pending',
+      version: { txid: S1 },
+    });
+    expect(childOf(P, [kid(), kidFaster({ status: 'failed' })], [{ txid: S1, confirmed: true }])).toMatchObject({
+      state: 'confirmed',
+      version: { txid: S1 },
+    });
+    // A cancellation that waits or is done; the chain view decides before the outbox (either way).
+    expect(childOf(P, [kid({ cancellation: cancellation('pending') })])?.state).toBe('cancelling');
+    expect(childOf(P, [kid({ status: 'replaced', cancellation: cancellation('cancelled') })])?.state).toBe('cancelled');
+    expect(childOf(P, [kid({ cancellation: cancellation('pending') })], [{ txid: X, confirmed: true }])?.state).toBe(
+      'cancelled',
+    );
+    expect(childOf(P, [kid({ cancellation: cancellation('pending') })], [{ txid: X, confirmed: false }])?.state).toBe(
+      'cancelling',
+    );
+    expect(childOf(P, [kid({ cancellation: cancellation('pending') })], [{ txid: S1, confirmed: true }])).toMatchObject(
+      {
+        state: 'confirmed',
+        version: { txid: S1 },
+      },
+    );
+    expect(childOf(P, [kid({ status: 'confirmed', cancellation: cancellation('confirmedFirst') })])?.state).toBe(
+      'confirmed',
+    );
+    expect(childOf(P, [kid({ cancellation: cancellation('failed') })])?.state).toBe('pending');
+    // What the incoming payment's page says of a cancelled child: the incoming payment's own state, nothing else.
+    expect(childOutcome({ confirmed: false }, 'cancelling', null)).toBe('cancelling');
+    expect(childOutcome({ confirmed: true, height: 120 }, 'cancelling', null)).toBe('cancellingAfter');
+    expect(childOutcome({ confirmed: true, height: 120 }, 'cancelled', 121)).toBe('cancelled');
+    expect(childOutcome(undefined, 'cancelled', null)).toBe('cancelled');
+    expect(childOf(P, [])).toBeUndefined();
+  });
+
   it('reads the state of one child, which its own page says in words of its own', () => {
     expect(childState({ status: 'queued' })).toBe('pending');
     expect(childState({ status: 'broadcast' })).toBe('pending');

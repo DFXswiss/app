@@ -98,7 +98,23 @@ export type ChildState = 'pending' | 'confirmed' | 'refused' | 'notSent';
 // said); `refused`, `notSent`: the child will never be in a block and the incoming payment is not known to be
 // confirmed; `without`: the same with the incoming payment confirmed.
 export type ChildOutcome =
-  'pending' | 'before' | 'after' | 'together' | 'confirmed' | 'refused' | 'notSent' | 'without';
+  | 'pending'
+  | 'before'
+  | 'after'
+  | 'together'
+  | 'confirmed'
+  | 'refused'
+  | 'notSent'
+  | 'without'
+  | 'cancelling'
+  | 'cancellingAfter'
+  | 'cancelled';
+
+// A child that is being cancelled or was cancelled (its cancellation of wallet-api, `cancellation.state`): its page shows
+// the cancellation like any payment's, and the incoming payment's page says only that. The cancellation spends the same
+// output of the incoming payment, so no sentence claims the incoming payment was confirmed without it.
+export type ChildCancelState = 'cancelling' | 'cancelled';
+type ChildCancelOutcome = ChildCancelState | 'cancellingAfter';
 
 const WITHOUT_SPEED_UP =
   'This payment was confirmed before the transaction that was meant to speed it up. It was confirmed without the speed-up.';
@@ -115,11 +131,15 @@ export const CHILD_TEXTS: Record<ChildOutcome, string> = {
   notSent:
     'The transaction that was meant to speed up this payment could not be sent. This payment is still waiting for confirmation.',
   without: 'This payment was confirmed without the speed-up.',
+  cancelling:
+    'The transaction that was meant to speed up this payment is being cancelled. This payment is still waiting for confirmation.',
+  cancellingAfter: 'This payment is confirmed. The transaction that was meant to speed it up is being cancelled.',
+  cancelled: 'The transaction that was meant to speed up this payment was cancelled.',
 };
 
 // The child's own page: the transfer to the wallet itself says what it did for the incoming payment. A refused or unsent
 // child says so whatever the incoming payment did (`without` takes the text of the child's state).
-export const CHILD_OWN_TEXTS: Record<Exclude<ChildOutcome, 'without'>, string> = {
+export const CHILD_OWN_TEXTS: Record<Exclude<ChildOutcome, 'without' | ChildCancelOutcome>, string> = {
   pending: 'This transfer to your wallet was made to speed up an incoming payment. It waits for confirmation.',
   before:
     'The incoming payment was confirmed without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.',
@@ -139,8 +159,20 @@ export function childOutcome(
   incoming: InBlock | undefined,
   state: ChildState,
   childHeight: number | null | undefined,
+): Exclude<ChildOutcome, ChildCancelOutcome>;
+export function childOutcome(
+  incoming: InBlock | undefined,
+  state: ChildState | ChildCancelState,
+  childHeight: number | null | undefined,
+): ChildOutcome;
+export function childOutcome(
+  incoming: InBlock | undefined,
+  state: ChildState | ChildCancelState,
+  childHeight: number | null | undefined,
 ): ChildOutcome {
   const incomingConfirmed = incoming?.confirmed === true;
+  if (state === 'cancelling') return incomingConfirmed ? 'cancellingAfter' : 'cancelling';
+  if (state === 'cancelled') return 'cancelled';
   if (state === 'refused' || state === 'notSent') return incomingConfirmed ? 'without' : state;
   if (state === 'pending') return incomingConfirmed ? 'before' : 'pending';
   const height = incoming?.height;
@@ -151,8 +183,8 @@ export function childOutcome(
   return 'confirmed';
 }
 
-// The sentence of the child's own page for an outcome.
-export function childOwnText(outcome: ChildOutcome, state: ChildState): string {
+// The sentence of the child's own page for an outcome (never a cancellation's: its page shows the cancellation).
+export function childOwnText(outcome: Exclude<ChildOutcome, ChildCancelOutcome>, state: ChildState): string {
   return CHILD_OWN_TEXTS[outcome === 'without' ? (state as 'refused' | 'notSent') : outcome];
 }
 
@@ -279,17 +311,54 @@ export function confirmedVersion(
   return history.find((row) => row.confirmed && versions.has(row.txid))?.txid;
 }
 
-// The newest child that pays for the incoming transaction `parentTxid`, with its state; undefined without one.
+// A child with its live version: the child itself, or the faster version of it that waits or is in a block (a child is a
+// payment of the account, which wallet-api speeds up and cancels like any other). `state` is the state of that version,
+// or the state of the child's cancellation.
+export interface ChildView {
+  state: ChildState | ChildCancelState;
+  child: WalletBitcoinOutgoing;
+  version: WalletBitcoinOutgoing;
+}
+
+// The live version of a child, from the outbox rows and the chain view (`history`). A chain row in a block decides first
+// (wallet-api's outbox may lag behind it): the cancellation's, else the child's or a faster version's (confirmedVersion).
+// Else a cancellation that waits or is done, else a faster version that waits or is in a block (speedUpOf), else the
+// child itself. A refused or unsent faster version leaves the child as it is. Undefined for a child that ended without
+// any of these (replaced by something neither waiting nor in a block).
+export function liveChild(
+  child: WalletBitcoinOutgoing,
+  payments: WalletBitcoinOutgoing[],
+  history: { txid: string; confirmed: boolean }[],
+): ChildView | undefined {
+  const cancellation = child.cancellation;
+  if (cancellation && history.some((row) => row.confirmed && row.txid === cancellation.txid)) {
+    return { state: 'cancelled', child, version: child };
+  }
+  const inBlock = confirmedVersion(child, payments, history);
+  if (!inBlock && cancellation?.state === 'pending') return { state: 'cancelling', child, version: child };
+  if (!inBlock && cancellation?.state === 'cancelled') return { state: 'cancelled', child, version: child };
+  const faster = speedUpOf(child, payments, inBlock);
+  if (faster?.state === 'spedUp') return { state: 'confirmed', child, version: faster.replacement };
+  if (faster?.state === 'pending') return { state: 'pending', child, version: faster.replacement };
+  if (inBlock === child.txid) return { state: 'confirmed', child, version: child };
+  const state = childState(child);
+  return state ? { state, child, version: child } : undefined;
+}
+
+// The newest child that pays for the incoming transaction `parentTxid` and has a live version, with that version;
+// undefined without one. A child replaced by nothing that waits or is in a block pays for nothing any more.
 export function childOf(
   parentTxid: string,
   payments: WalletBitcoinOutgoing[],
-): { state: ChildState; child: WalletBitcoinOutgoing } | undefined {
-  const children = payments.filter(
-    (row) => isChildRow(row) && row.parentTxid === parentTxid && childState(row) !== undefined,
-  );
-  if (children.length === 0) return undefined;
-  const child = newest(children);
-  return { state: childState(child) as ChildState, child };
+  history: { txid: string; confirmed: boolean }[] = [],
+): ChildView | undefined {
+  const views = payments
+    .filter((row) => isChildRow(row) && row.parentTxid === parentTxid)
+    .map((row) => liveChild(row, payments, history))
+    .filter((view): view is ChildView => view !== undefined);
+  if (views.length === 0) return undefined;
+  const child = newest(views.map((view) => view.child));
+  return views.find((view) => view.child === child);
 }
 
 // The state of a child from its outbox status: in a block, refused by the network, not sent, or still on its way;

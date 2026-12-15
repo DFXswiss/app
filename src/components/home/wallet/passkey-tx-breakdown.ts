@@ -1,7 +1,7 @@
 import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
-import { isCancellationRow, type ChildState, type SpeedUpView } from './passkey-speed-up-state';
+import { isCancellationRow, type ChildView, type SpeedUpView } from './passkey-speed-up-state';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -200,18 +200,18 @@ export function speedUpPair(view: SpeedUpView): TxPair {
   };
 }
 
-const CHILD_STATUS: Record<ChildState, string> = {
+const CHILD_STATUS: Record<ChildView['state'], string> = {
   pending: 'Unconfirmed',
   confirmed: OUTGOING_TITLES.confirmed,
   refused: OUTGOING_TITLES.rejected,
   notSent: OUTGOING_TITLES.failed,
+  cancelling: CANCELLING_TITLE,
+  cancelled: OUTGOING_TITLES.replaced,
 };
 
 // The incoming payment (the sender's fee is not this wallet's, so none is shown) and the child that pays for it.
-export function childPair(
-  parent: PasskeyBitcoinHistoryRow,
-  child: { state: ChildState; child: WalletBitcoinOutgoing },
-): TxPair {
+// The child's card shows its live version (childOf): a faster version of the child that waits or is in a block.
+export function childPair(parent: PasskeyBitcoinHistoryRow, child: ChildView): TxPair {
   return {
     original: {
       txid: parent.txid,
@@ -219,10 +219,10 @@ export function childPair(
       sent: typeof parent.time === 'number' ? parent.time : null,
     },
     replacement: {
-      txid: child.child.txid,
-      fee: child.child.fee,
+      txid: child.version.txid,
+      fee: child.version.fee,
       status: CHILD_STATUS[child.state],
-      sent: sentAt(child.child),
+      sent: sentAt(child.version),
     },
   };
 }

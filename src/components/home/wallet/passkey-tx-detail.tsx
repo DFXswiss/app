@@ -386,23 +386,26 @@ export default function PasskeyTxDetail({
     ? (history.find((candidate) => candidate.txid === liveVersion.txid) ??
       outgoingRow(liveVersion, isChildRow(payment as WalletBitcoinOutgoing)))
     : row;
-  // The child that pays for an incoming transaction shown here (not for a payment of the account).
-  // A child is in a block once its chain row is (wallet-api's outbox may lag behind it); its height is the chain row's,
-  // else the outbox row's.
-  const foundChild = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments) : undefined;
-  const childChain = foundChild && history.find((candidate) => candidate.txid === foundChild.child.txid);
-  const child =
-    foundChild && childChain?.confirmed ? { state: 'confirmed' as const, child: foundChild.child } : foundChild;
+  // The child that pays for an incoming transaction shown here (not for a payment of the account), with its live version
+  // (childOf: the child, its faster version that waits or is in a block, or its cancellation). That version's chain row,
+  // in a block, decides (wallet-api's outbox may lag behind it); its height is the chain row's, else the outbox row's.
+  const child = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments, history) : undefined;
+  const childChain = child && history.find((candidate) => candidate.txid === child.version.txid);
   const childText =
     child && row
-      ? CHILD_TEXTS[childOutcome(row, child.state, childChain?.height ?? child.child.blockHeight)]
+      ? CHILD_TEXTS[childOutcome(row, child.state, childChain?.height ?? child.version.blockHeight)]
       : undefined;
   // The page of a child of this wallet: its own state and the incoming payment it pays for (when the loaded history
   // holds it). A child that was itself replaced pays for nothing any more and says nothing of it.
   // While the child itself is sped up, its speed-up says what happens (the block of the speed-up below).
+  // While the child is being cancelled or was cancelled, the cancellation says what happens, as for any payment.
   const ownState =
-    row && payment && isChildRow(payment) && !speedUp ? (row.confirmed ? 'confirmed' : childState(payment)) : undefined;
-  const ownChild = ownState && payment ? { state: ownState, child: payment } : undefined;
+    row && payment && isChildRow(payment) && !speedUp && !cancelling
+      ? row.confirmed
+        ? 'confirmed'
+        : childState(payment)
+      : undefined;
+  const ownChild = ownState && payment ? { state: ownState, child: payment, version: payment } : undefined;
   const parent = ownChild && history.find((candidate) => candidate.txid === ownChild.child.parentTxid);
   const ownChildText =
     ownChild && row
@@ -412,7 +415,7 @@ export default function PasskeyTxDetail({
     view.status === 'found' && shownRow
       ? { row: shownRow, ...entryStatus(view.row, view.payment, view.sending, speedUp?.state) }
       : undefined;
-  const waiting = entry !== undefined && (!entry.over || child?.state === 'pending');
+  const waiting = entry !== undefined && (!entry.over || child?.state === 'pending' || child?.state === 'cancelling');
   useEffect(() => {
     if (!waiting || reviewing || !online) return;
     const timer = setInterval(refreshView, TX_REFRESH_MS);
