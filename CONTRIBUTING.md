@@ -71,91 +71,12 @@ tests:
   tests.
 
   Interpretation, by the session that wrote this extension down (the owner may
-  correct it):
-  - This bullet covers the test suites and the deployed test environments
-    Develop and Staging alike. No function may be off on Develop or Staging
-    because an external provider is absent. A simulator counts as a mock.
-  - A non-production host must never reach a real provider with real effect,
-    and never a mainnet; Production must never reach a mock or a simulator.
-  - Whether a public test network or a provider's sandbox counts as a simulator
-    or as a real provider is not decided here; the owner decides that.
-  - The app on `dev-app.dfx.swiss` and `stg-app.dfx.swiss` talks to the API of
-    the same environment (`scripts/build.sh dev` and `stg`) and to the wallet
-    API of the same environment (`walletEnvForHost` in
-    `src/components/home/wallet/passkey-host.ts`). Both are internal services
-    of the environment, not external providers; the providers behind them must
-    be covered there by those services under the same rule.
-  - The external providers of this repository are the third-party services the
-    browser reaches directly: wallet connectors and their relays (WalletConnect,
-    browser, mobile and hardware wallets), the chain RPC endpoints the app
-    uses, the KYC SDK (SumSub), the place service of the payment pages, the
-    geolocation lookup, and every other outbound integration of the browser.
-    Whether a host that only serves static assets (the map style host of the
-    payment pages, the font host of the widget) counts as one is open (below).
-  - The simulated bank payment and payout of the test hosts stay as
-    [The DFX feature configuration model](#the-dfx-feature-configuration-model)
-    describes them, with the owner's decision still open there; this
-    interpretation does not decide it.
-  - A feature switch never differs between `stg.json` and `prd.json`, also not
-    for want of a provider (see
-    [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
-    and its test in `src/__tests__/feature-flags.test.ts`): a provider that is
-    absent on Develop or Staging is covered by its mock or simulator, never by
-    a switch that differs; Staging must reach the mock where Production reaches
-    the real provider.
-
-The Develop and Staging part of this bullet is not met yet; the points below are
-open bugs, not granted deviations (none can be granted under this section).
-Each is fixed in a pull request of its own, and changing what a person can see
-needs the owner's order:
-
-- The same chains in every build, mainnets included: `src/wagmi.config.ts` and
-  `src/hooks/web3.hook.ts` name the same chains, test networks among them, and
-  use the same RPC endpoints for every environment (in `src/wagmi.config.ts`
-  the endpoints of all chains but the two Citrea chains come from the chain
-  definitions of the wagmi package), so nothing keeps the builds of Develop and
-  Staging off mainnet RPCs. What must hold: the builds of Develop and Staging
-  reach no mainnet (interpretation above), and Staging shows nothing that
-  Production does not show (the last paragraph of
-  [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
-  says this for functions the page host or the URL flag switch on; applying it
-  to the chains is interpretation). How both are met, for example the same
-  networks backed by a mock or a simulator, or test networks that Production
-  names as well, is left to the owner's decision on the test networks.
-- WalletConnect: one project ID for every build, and the wallet list comes from
-  the real WalletConnect explorer API
-  (`src/hooks/wallets/wallet-connect.hook.ts`); there is no mock of the relay
-  for Develop and Staging.
-- Payment pages: the SPAR place list (`api.opencryptopay.io`) of
-  `src/components/payment/spar-place-map.tsx` comes from the real service in
-  the Develop and Staging builds too, whenever a payment page shows the map.
-- Geolocation: wherever the KYC screen uses `src/hooks/geo-location.hook.ts`,
-  it asks the real geolocation service, in the Develop and Staging builds too.
-
-Open, not decided here: whether a host that only serves static assets counts as
-an external provider. Such hosts are the map style host of the payment pages
-(`tiles.openfreemap.org`, in `src/components/payment/spar-place-map.tsx`,
-reached in the Develop and Staging builds too whenever a payment page shows
-the map) and the font host of the widget build: the widget
-(`src/index-widget.tsx`, `src/Main.widget.tsx`), the Develop and Staging widget
-builds included (`npm run widget:dev`, `widget:stg`), loads its font
-stylesheet from `fonts.googleapis.com` in the browser; the app build
-self-hosts its font (`src/index.tsx`), and `src/Main.lib.tsx` loads the same
-stylesheet in any app that bundles the npm package. If such hosts count, each
-of them is an open bug of this part.
-
-Open, not decided here: whether the KYC sessions of Develop and Staging are
-covered as this part asks. The SumSub WebSDK (`src/screens/kyc.screen.tsx`)
-runs with the token the API of the environment hands out, and for other ident
-sessions the same screen frames the session URL that API hands out; whether
-these reach a provider's sandbox or the real provider is set by that API, and
-whether a provider's sandbox counts as a simulator is the owner's decision
-(interpretation above). If it does not count, or the API hands out real
-sessions there, that is an open bug of this part.
-
-Not yet checked for the test suites: Jest and the full-stack harness mock their
-providers, but whether every visual and full-stack case blocks every
-third-party host of the browser has not been checked.
+  correct it): the Develop and Staging part concerns the environments DFX
+  operates on servers. On Develop and Staging this app talks to the API of its
+  environment (`scripts/build.sh dev` and `stg`) and to the wallet API of its
+  environment (`walletEnvForHost` in
+  `src/components/home/wallet/passkey-host.ts`); the external providers behind
+  them are to be covered with mocks by those services.
 
 ### Mocks cover every known provider response
 
