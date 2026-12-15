@@ -32,7 +32,7 @@
   "complianceOrganizationEdit": false,
   "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
-  "walletEntryPoints": false,
+  "walletEntryPoints": true,
   "walletLiveUpdates": true,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
