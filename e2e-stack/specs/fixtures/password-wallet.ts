@@ -36,12 +36,6 @@ export const MISMATCH = 'The passwords do not match.';
 export const EMPTY = 'Please enter the password.';
 export const KEEP_UNLOCKED = /^Keep the wallet unlocked on this device for 7 days/;
 
-/**
- * The further features a password account must get exactly as their switches say (wallet management, imported seeds,
- * hardware wallets, DFX Ultra): the settings and the requests of the cases follow each of them in either position.
- */
-export const EXCLUDED_FEATURES = ['walletManagement', 'walletSeedImport', 'hardwareWallets', 'ultra'] as const;
-
 /** Records a position on the running case (annotation `switch`), as the switch report of the harness reads it. */
 function recordPosition(description: string): void {
   const annotations = test.info().annotations;

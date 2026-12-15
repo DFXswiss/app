@@ -22,8 +22,8 @@
  * wallet kept unlocked still opens), PW-RL-011 on the loc pair as its positions allow (a DFX logout on another page
  * removes the entry and ends its session), the second tab (other-tab view), PW-RL-003
  * and PW-RL-006 for a password account (a session wallet-api ended: the login, the entry gone), PW-RL-009 (the idle lock
- * removes the entry: a reload shows the login), a reload with wallet-api unreachable (PRF and password kept: the copy
- * read-only; password not kept: the login, no copy; the wallet opens once wallet-api answers), a reload while the
+ * removes the entry: a reload shows the login), a reload with wallet-api unreachable (password kept: the copy read-only,
+ * as passkey-reload.spec.ts shows it for a PRF account; password not kept: the login, no copy; the wallet opens once wallet-api answers), a reload while the
  * browser is offline under the app-shell worker (password kept: the copy read-only, and back online the wallet opens
  * without a reload; password not kept: the login, no copy; offline-start.spec.ts covers the PRF account), a reload
  * while a payment is being entered (nothing is sent; the open wallet shows the send page again), and twenty reloads of a
