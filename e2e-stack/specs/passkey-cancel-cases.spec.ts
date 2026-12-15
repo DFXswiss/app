@@ -75,6 +75,7 @@ import {
   installPrfAuthenticator,
   openReceiveAddress,
   openSendAmount,
+  reloadUntilShown,
   type StoredPasskey,
 } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
@@ -470,6 +471,14 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
           ENV,
         ),
       (rows) => rows.length === 1 && rows[0].value === '100000',
+    );
+    // The amount step offers what the desk's account answer holds (Continue stays disabled above it), and the desk reads
+    // that answer again only on a reload, Reload data or a live event: reload until it shows both coins, as fund() does.
+    const [allWhole, allCents] = fiatOf(coin + 100_000).split('.');
+    await reloadUntilShown(
+      page,
+      page.getByRole('button', { name: new RegExp(`^Total balance ${allWhole} \\.${allCents} CHF`) }),
+      180_000,
     );
 
     // A first review of 50 000 sats at the preselected rate: only the unconfirmed coin pays it. preparedReview tries

@@ -103,12 +103,10 @@ async function fiatValuesOn(page: Page): Promise<boolean> {
   const step = await openSendAmount(page, await receiverAddress());
   const amountFiat = step.getByTestId('passkey-amount-fiat');
   if (appOn) {
-    // Only wallet-api's feature off: the page asks the value route (FIAT_VALUE_DEBOUNCE_MS after the last change) and
-    // gets wallet-api's refusal; only after that answer is the missing value a result.
-    const answer = page.waitForResponse(
-      (response) => new URL(response.url()).pathname === '/v1/wallet/prices/btc/value',
-      { timeout: 30_000 },
-    );
+    // Only wallet-api's feature off: the page asks the value route for the typed 15 000 sats (FIAT_VALUE_DEBOUNCE_MS
+    // after the last change) and gets wallet-api's refusal; only after that answer is the missing value a result. The
+    // wait is for that request's sats: the desk's own price requests (sats=100000000) use the same route.
+    const answer = valueAnswer(page, '15000');
     await fillAmount(step, 15_000);
     expect((await answer).status(), 'the value route of wallet-api with fiatValues off').toBe(403);
     await expect(amountFiat).toHaveCount(0);
