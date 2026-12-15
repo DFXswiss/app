@@ -8,7 +8,9 @@ import { join, relative } from 'path';
 //   2. on a screen that switches the way back of the app header off (`backButton` anything but `true`, or `noHeader`),
 //      outside the files listed below with the reason;
 //   3. when one of the shared controls (app header, Modal, the passkey sheet, the passkey sign-in frame) no longer puts
-//      its way back first, at the top left.
+//      its way back first, at the top left;
+//   4. on a screen that clears its URL parameters by a push (`set…Params(new URLSearchParams())` without
+//      `{ replace: true }`): the pushed copy of the page would make its way back lead to the page itself.
 // The way back of every route itself is tested in app-routes.test.tsx ("the way back of every route").
 
 const SRC = join(__dirname, '..');
