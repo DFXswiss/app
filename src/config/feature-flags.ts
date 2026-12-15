@@ -46,6 +46,7 @@ export const FEATURE_FLAG_NAMES = [
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
   'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
+  'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

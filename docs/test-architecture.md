@@ -1798,7 +1798,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   fixtures and every `/v2/**` call with 401, so the home toolbox stays signed out. The
   navigation test replaces `window.PublicKeyCredential` with a class that reports passkeys as
   available. The BUY, SELL and SWAP images and the bottom picture come from their copies in
-  `e2e/fixtures/external/`. A green run proves that the toolbox shows three tiles
+  `e2e/fixtures/external/`. A green run proves that the toolbox shows a fourth tile with the
+  switch `walletEntryPoints` on and no flag, and, with the switch off (the two baselines), three tiles
   without `?feature=Passkey`, a fourth tile with alt text `Wallet` and the bundled
   `/images/wallet.jpg` after SWAP with it, and that clicking that tile opens `/wallet`
   with the `feature` parameter kept and the idle passkey card. It does not prove a real API,
@@ -1810,9 +1811,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   label), `useNavigation` and `NavigationLink` with stubs, and fakes `getBoundingClientRect`.
   The feature-flag hook is the real one; the tests set `?feature=` with
   `window.history.replaceState` because the menu reads `window.location.search`, not the
-  `MemoryRouter` entry. A green run proves which entries the menu lists for a role, a custody
-  user and the passkey flag — including «Wallet» to `/wallet` with the wallet icon right after
-  Swap only with `?feature=Passkey`, and never in the small menu. It does not prove the real
+  `MemoryRouter` entry, and each case sets the switch `walletEntryPoints` itself. A green run
+  proves which entries the menu lists for a role, a custody user and the passkey gate — including
+  «Wallet» to `/wallet` with the wallet icon right after Swap with the switch on, with it off only
+  with `?feature=Passkey`, never embedded and never in the small menu. It does not prove the real
   link component, the real router, the translated labels or the published icons.
 - **`src/__tests__/navigation-link.test.tsx`: stubbed link component and app-handling context.**
   The file replaces `DfxIcon` and `StyledLink` from `@dfx.swiss/react-components` and
@@ -2681,6 +2683,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   none of which checks anything about the worker. A green run does not prove the update from one build to the next or
   the removal of the worker by a build with `pwaAppShell` off; the unit tests of `src/pwa/` cover those paths without a
   browser.
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` switches `walletEntryPoints` off at runtime, not by a build.** The
+  harness builds only the test switch set `test.json`, where the switch is on; the cases with the switch off set
+  `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
+  development build and a build of the test switch set). A green run does not prove a build whose file holds the
+  switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file.
+- **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
+  `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
+  and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
+  runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,

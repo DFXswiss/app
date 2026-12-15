@@ -201,6 +201,7 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      walletEntryPoints: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -241,6 +242,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -276,6 +278,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
     });
     expect(flags).not.toBe(config);
   });

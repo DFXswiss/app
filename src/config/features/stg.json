@@ -29,5 +29,6 @@
   "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
-  "complianceCustomerBankData": false
+  "complianceCustomerBankData": false,
+  "walletEntryPoints": false
 }
