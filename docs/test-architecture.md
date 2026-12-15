@@ -2473,6 +2473,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   stubbed `useHardwareKeyAuth` and stubbed helper calls, with fake timers for the automatic re-checks and the
   renewal. A green run proves which screen each answer leads to and that the staff screen stays mounted during a
   renewal. It does not prove the API's answers, the helper's behaviour or the browser's access to the loopback port.
+  The outdated helper is a stubbed status without `namespaces` and a stubbed refusal with the code `namespace_refused`;
+  a green run proves which path and which screens follow from those answers, not that a real outdated helper gives
+  them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
+  answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
   The app's feature switch `staffHardwareKey` (its value per environment is in `src/config/features/`) is
   tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
@@ -2588,6 +2592,22 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
     registers the helper's YubiKey (one `Registered` event), and "Continue" proves through the helper with it; the
     WebAuthn credential stays `Active`.
   - A helper that refuses the signature with an error status: its own screen, asked again only with "Try again".
+  - An outdated helper. A current helper lists the namespaces it signs in and its contract version in
+    `GET /status`; the stand-in's mode `outdated` lists neither, signs in the login namespace only and refuses every
+    other namespace with 400 `{"error":"namespace_refused"}`; the mode `refuse-enrollment` lists both and still refuses
+    the registration namespace that way. The first YubiKey of an account (both modes): the gate asks the API for the
+    registration challenge, never has the helper sign it in another namespace (`outdated`: not at all;
+    `refuse-enrollment`: once, in the registration namespace), shows "Add your YubiKey" with the hint to set the
+    helper up again instead of "The DFX YubiKey app refused the request", and the touch stores a `WebAuthn`/`Active`
+    row with its login row. An account with an active helper key still signs in through the outdated helper (login
+    namespace), without the hint. The account's own Pending YubiKey next to an active helper key (`outdated`): the
+    login answers `HardwareKeyPending`, the only signature is the login one, the register screen shows the hint, and
+    the touch stores a `WebAuthn`/`Active` row with its login row while the Pending key stays `Pending`.
+    `/hardware-key/add` with an outdated helper (both modes): the click signs nothing (`refuse-enrollment`: one refused
+    request in the registration namespace), the page offers the touch with the hint, and the second click adds a
+    `WebAuthn`/`Active` row, the registered credential unchanged. A green run does not prove that a real helper from before the namespace contract answers exactly this
+    way (a status without `namespaces`, 400 with `namespace_refused` for the registration namespace); the stand-in
+    follows that description, not the helper program.
   - The end of the sign-in token with "Sign in again", and the renewal shortly before the proof runs out. These two
     move only the browser's clock (`page.clock`); the API's clock and token checks stay real, so they do not prove
     that the API refuses a token that ran out.
