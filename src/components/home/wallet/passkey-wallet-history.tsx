@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
@@ -51,10 +51,13 @@ export default function PasskeyWalletHistory({
   history,
   onOpen,
   pageId = txidPage,
+  children,
 }: {
   history?: PasskeyHistory;
   onOpen?: (id: string) => void;
   pageId?: (tx: PasskeyTx) => string | undefined;
+  // Shown under the rows, for example the state of a list that still loads or could not load.
+  children?: ReactNode;
 }): JSX.Element {
   const { translate } = useSettingsContext();
   const [expanded, setExpanded] = useState(false);
@@ -152,7 +155,9 @@ export default function PasskeyWalletHistory({
                   >
                     {tx.amount}
                   </span>
-                  <span className="block whitespace-nowrap text-sm font-semibold leading-[1.43] text-dfxGray-800">{tx.fiatValue}</span>
+                  <span className="block whitespace-nowrap text-sm font-semibold leading-[1.43] text-dfxGray-800">
+                    {tx.fiatValue}
+                  </span>
                 </span>
               </>
             );
@@ -207,6 +212,7 @@ export default function PasskeyWalletHistory({
           )}
         </>
       )}
+      {children}
     </section>
   );
 }
