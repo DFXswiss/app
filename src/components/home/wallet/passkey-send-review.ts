@@ -168,9 +168,10 @@ export function sendReview(prepared: PreparedBitcoinSend, request: SendRequest):
 
 // The part of a prepared payment's fee that pays for unconfirmed parents (wallet-api's `packageFee`, child pays for
 // parent), with the vsize of those parents; 0 when the payment spends no unconfirmed output. @dfx.swiss/wallet has
-// already checked it against the PSBT, the requested rate and the mempool limits; its type may not name it yet.
+// already checked it against the PSBT, the requested rate and the mempool limits (verifyBitcoinPrepare); the values
+// are checked again here because they come from the network.
 export function packageFeeOf(prepared: PreparedBitcoinSend): { fee: BigNumber; ancestorVsize: BigNumber } {
-  const reported = (prepared.prepare as { packageFee?: { fee?: unknown; ancestorVsize?: unknown } }).packageFee;
+  const reported = prepared.prepare.packageFee;
   const fee = new BigNumber(String(reported?.fee ?? 0));
   const ancestorVsize = new BigNumber(String(reported?.ancestorVsize ?? 0));
   if (!fee.isInteger() || fee.isNegative() || !ancestorVsize.isInteger() || ancestorVsize.isNegative()) {
