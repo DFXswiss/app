@@ -832,6 +832,7 @@ export default function PasskeyWalletsSheet({
             onCancel={() => setAskPassword(undefined)}
             cancelLabel={t('Back')}
             cancelDisabled={passwordBusy}
+            accountId={session.accountId}
           />
         </>
       );

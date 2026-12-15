@@ -983,6 +983,7 @@ export default function ConnectPasskey(
         onRememberChange={setRememberDevice}
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
         onCancel={cancelPassword}
+        accountId={lockedSessionRef.current?.accountId}
       />
     );
   }
