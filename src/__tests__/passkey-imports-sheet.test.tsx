@@ -748,18 +748,22 @@ describe('imported wallets sheet (M-03 part B)', () => {
     expect(mockSubmit).not.toHaveBeenCalled();
   });
 
-  it('shows the general error for a message no wallet module throws', async () => {
+  it.each([
+    ['a message no wallet module throws', new Error('internal detail')],
+    ['a thrown value that is no error', { reason: 'internal detail' }],
+  ])('shows the general error for %s', async (_name, thrown) => {
     mockSend.mockImplementation(async (_params, confirm) => {
       await confirm(PREPARED);
-      throw new Error('internal detail');
+      throw thrown;
     });
-    await openSavings(fakeImports());
+    const view = await openSavings(fakeImports());
     await reviewPayment();
     await act(async () => {
       fireEvent.click(screen.getByText('Confirm and send'));
     });
     expect(screen.getByText('Something went wrong. Please try again.')).toBeTruthy();
     expect(screen.queryByText('internal detail')).toBeNull();
+    view.unmount();
   });
 
   it('shows a final refusal with wallet-api words and offers only to drop it', async () => {
