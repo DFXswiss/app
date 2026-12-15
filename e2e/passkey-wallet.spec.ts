@@ -709,11 +709,26 @@ test.describe('Passkey wallet', () => {
       await registerUnlockedDesk(page);
       await openSend(page);
       const amount = await openSendAmount(page);
+      // More than the balance (0.0015 BTC) is refused at the amount step itself (exceedsBalance, switch
+      // walletFiatAmount, on in test.json): the inline message, Continue disabled, wallet-api not asked.
+      const continueButton = amount.getByRole('button', { name: 'Continue', exact: true });
+      const sendCount = () =>
+        page.evaluate(() => (window as unknown as HistoryWindow).__dfxHandbookPasskeySendCount ?? 0);
       await fillAmount(amount, '0.009');
-      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
+        'Your balance is not enough for this (including the network fee).',
+      );
+      await expect(continueButton).toBeDisabled();
+      expect(await sendCount()).toBe(0);
+      // The whole balance passes the amount step but leaves nothing for the fee: wallet-api refuses it (the mock
+      // answers InsufficientFunds), and the review shows its sentence.
+      await fillAmount(amount, '0.0015');
+      await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+      await continueButton.click();
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
+      expect(await sendCount()).toBe(1);
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
       await expect(notice).not.toContainText('InsufficientFunds');
       const name =
@@ -863,6 +878,10 @@ test.describe('Passkey wallet', () => {
       await expect(highFee).toContainText('This fee rate is far above what the network asks for right now.');
       await expect(confirm).toBeDisabled();
       await field.blur();
+      // The warning for a high fee (switch walletUltraFee) makes the review about 850 px tall: it scrolls in the 720 px
+      // desk window (127 px), and a fitted shot needs the whole review in view. The desk shots from here on are taken in
+      // a window of 900 px; the phone window of 844 px fits it. The layout is top-aligned, so the extra height is blank.
+      if (viewport.tag === 'desk') await page.setViewportSize({ width: viewport.width, height: 900 });
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
       await review.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
       await expect(confirm).toBeEnabled();
