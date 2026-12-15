@@ -1,4 +1,6 @@
+import { AssetIconSize, AssetIconVariant, DfxAssetIcon } from '@dfx.swiss/react-components';
 import { useState, type JSX, type ReactNode } from 'react';
+import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   formatAssetBalance,
@@ -38,6 +40,33 @@ interface PasskeyAssetListProps {
 
 const FIAT_NAMES: Record<FiatHoldingCurrency, string> = { EUR: 'Euro', CHF: 'Swiss franc' };
 
+// The icon the app's asset selectors show for a symbol (an asset's or a fiat currency's; they name the variant by the
+// symbol, as `assetIconFunc` of the sell page does), or undefined when the icon set has none for it.
+export function knownAssetIcon(symbol: string): AssetIconVariant | undefined {
+  return (Object.values(AssetIconVariant) as string[]).includes(symbol) ? (symbol as AssetIconVariant) : undefined;
+}
+
+// Whether a subtitle only repeats the title (for example the network Bitcoin under the asset Bitcoin).
+export function repeatsTitle(title: string, subtitle: string): boolean {
+  return title.trim().toLowerCase() === subtitle.trim().toLowerCase();
+}
+
+// The icon of an asset. Without a label it is decorative, because the name shows next to it; with a label it stands in
+// for the name and carries it as its accessible name.
+function AssetIcon({ icon, label }: { icon: AssetIconVariant; label?: string }): JSX.Element {
+  const name = label === undefined ? { 'aria-hidden': true } : { role: 'img', 'aria-label': label };
+  return (
+    <span
+      data-testid="passkey-asset-icon"
+      data-icon={icon}
+      className="inline-flex h-6 w-6 shrink-0 items-center justify-center"
+      {...name}
+    >
+      <DfxAssetIcon asset={icon} size={AssetIconSize.MD} />
+    </span>
+  );
+}
+
 function CopyIcon(): JSX.Element {
   return (
     <svg
@@ -72,13 +101,15 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
     });
   }
 
-  function addressPanel(id: string, family: string, shown: AssetAddresses): JSX.Element {
+  // With an icon that depicts the label (switch walletAssetIcons: the Bitcoin icon over a Bitcoin address), the icon
+  // stands in for the label over the address.
+  function addressPanel(id: string, family: string, shown: AssetAddresses, icon?: AssetIconVariant): JSX.Element {
     const row = shown.read(family);
     return (
       <div id={id} data-testid="passkey-asset-address" className="border-t border-dfxGray-400">
         <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2">
           <div className="min-w-0">
-            <b className="font-medium">{row.label}</b>
+            {icon ? <AssetIcon icon={icon} label={row.label} /> : <b className="font-medium">{row.label}</b>}
             {/* The Spark address is no on-chain address: it gets no chain. */}
             {'address' in row && family !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
             {'address' in row ? (
@@ -108,6 +139,11 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
     );
   }
 
+  // Switch walletAssetIcons: each row starts with the icon of its asset (a neutral circle for an asset the icon set
+  // lacks), a subtitle that only repeats the name is left out, and the expanded row of native BTC on a Bitcoin network
+  // shows the Bitcoin icon in place of the label over the address.
+  const icons = FeatureFlags.walletAssetIcons;
+
   let body: JSX.Element;
   if (rows && rows.length > 0) {
     body = (
@@ -120,18 +156,22 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
           let title: string;
           let subtitle: string;
           let balance: string;
+          let icon: AssetIconVariant | undefined;
           if (isFiatHoldingRow(row)) {
             fiat = row.fiat;
             title = t(FIAT_NAMES[row.fiat]);
             subtitle = t('Cash balance');
             balance = holding.balance === null ? t(SYNCING) : formatFiatHolding(holding.balance, row.fiat, locale);
+            if (icons) icon = knownAssetIcon(row.fiat);
           } else {
             const rowFamily = row.network?.family;
             if (rowFamily !== undefined && addresses?.offers(row.asset.network, rowFamily)) family = rowFamily;
             title = row.asset.name;
             subtitle = row.network?.name ?? row.asset.network;
             balance = holding.balance === null ? t(SYNCING) : formatAssetBalance(holding.balance, row.asset);
+            if (icons) icon = knownAssetIcon(row.asset.symbol);
           }
+          const showSubtitle = !icons || !repeatsTitle(title, subtitle);
           // A fiat balance shown in its own currency already is its value: no second line with the same amount.
           const showValue = holding.value !== null && fiat !== currency;
           const key = `${holding.assetId}:${holding.source}`;
@@ -140,9 +180,19 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
           const panelId = `passkey-asset-addresses-${index}`;
           const content = (
             <>
+              {icons &&
+                (icon ? (
+                  <AssetIcon icon={icon} />
+                ) : (
+                  <span
+                    data-testid="passkey-asset-icon-placeholder"
+                    aria-hidden="true"
+                    className="h-6 w-6 shrink-0 rounded-full bg-dfxGray-400"
+                  />
+                ))}
               <span className="block min-w-0">
                 <b className="font-semibold">{title}</b>
-                <span className="block text-sm leading-[1.43] text-dfxBlue-400">{subtitle}</span>
+                {showSubtitle && <span className="block text-sm leading-[1.43] text-dfxBlue-400">{subtitle}</span>}
               </span>
               <span className="ml-auto block text-right">
                 <span className="block">{balance}</span>
@@ -190,7 +240,15 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
               ) : (
                 <div className={header}>{content}</div>
               )}
-              {open && addressPanel(panelId, family as string, addresses as AssetAddresses)}
+              {open &&
+                addressPanel(
+                  panelId,
+                  family as string,
+                  addresses as AssetAddresses,
+                  // The label names the address family; only the Bitcoin icon depicts it (family bitcoin). Every other
+                  // family, such as the EVM address all EVM chains share, keeps its label.
+                  family === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,
+                )}
             </li>
           );
         })}

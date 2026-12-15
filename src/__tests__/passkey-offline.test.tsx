@@ -40,6 +40,10 @@ jest.mock('@dfx.swiss/react-components', () => ({
   StyledLoadingSpinner: () => <div data-testid="dfx-spinner" />,
   SpinnerSize: { LG: 'LG' },
   SpinnerVariant: { LIGHT_MODE: 'LIGHT_MODE' },
+  // The asset icons of the asset list (switch walletAssetIcons).
+  AssetIconVariant: { BTC: 'BTC', ETH: 'ETH', EUR: 'EUR', CHF: 'CHF' },
+  AssetIconSize: { MD: 'MEDIUM' },
+  DfxAssetIcon: ({ asset }: { asset: string }) => <svg data-asset={asset} />,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
