@@ -1451,7 +1451,8 @@ test.describe('Passkey cancel payment', () => {
       fee: 282,
       direction: 'outgoing',
     };
-    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] } });
+    // Keep payment belongs to the prepared review: wallet-api answers the cancellation.
+    await openLoadedWallet(page, { account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] }, cancel: 'ok' });
     const list = page.getByTestId('passkey-outgoing');
     const row = list.getByRole('button', { name: /Sent, waiting for confirmation/ });
     await expect(row).toBeVisible();
@@ -1467,6 +1468,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // Its pending row in the history opens the same page.
@@ -2080,6 +2082,8 @@ test.describe('Passkey wallet list', () => {
     await expect(dialog.getByText('Extended public key · 0.5 BTC')).toBeVisible();
     await dialog.getByRole('button', { name: 'Add wallet' }).click();
     const add = page.getByRole('dialog', { name: 'Add wallet' });
+    // Add wallet opens on the scanner; the kinds are behind Choose type, as in the cases above.
+    await add.getByRole('button', { name: 'Choose type' }).click();
     await add.getByRole('button', { name: /Watch up to 50 Bitcoin addresses/ }).click();
     await add.getByLabel('Name').fill('Shop till');
     await add.getByLabel('Addresses, one per line').fill(SEND_DESTINATION);
