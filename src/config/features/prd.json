@@ -30,10 +30,12 @@
   "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
+  "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
   "walletEntryPoints": false,
   "walletLiveUpdates": true,
   "buyPriceEstimate": false,
+  "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false
 }

@@ -38,8 +38,11 @@ services:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
       # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
-      # specs/passkey-custom-fee.spec.ts, specs/passkey-fiat-values.spec.ts, specs/passkey-cancel.spec.ts and
-      # specs/passkey-tx-links.spec.ts):
+      # specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
+      # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
+      # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
+      # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
+      # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts and specs/passkey-tx-links.spec.ts):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
@@ -61,9 +64,13 @@ services:
       E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
-      # The same for wallet-api in DEV (the DEV build of passkey-portfolio.spec.ts, passkey-reload.spec.ts,
-      # passkey-wallets.spec.ts, passkey-custom-fee.spec.ts, passkey-fiat-values.spec.ts, passkey-cancel.spec.ts and
-      # passkey-tx-links.spec.ts; fixtures/wallet-api.ts, env `dev`).
+      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts and the DEV build of
+      # passkey-portfolio.spec.ts, passkey-reload.spec.ts, passkey-wallets.spec.ts, passkey-wallets-scan.spec.ts,
+      # passkey-wallets-recognition.spec.ts, passkey-password-once.spec.ts, passkey-password-manager.spec.ts,
+      # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
+      # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts and
+      # passkey-tx-links.spec.ts; fixtures/wallet-api.ts,
+      # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}

@@ -786,6 +786,49 @@ describe('PasskeyDesk offline', () => {
     expect(screen.getByRole('navigation', { name: 'Actions' })).toBeInTheDocument();
   });
 
+  // Switch walletPullToRefresh: the installed app pulls to reload on the home, never on the offline view of a kept copy.
+  // passkey-desk.test.tsx covers a wallet-api that could not be reached before any copy was kept.
+  it('follows no pull on the offline view of the installed app', async () => {
+    const matchMedia = window.matchMedia;
+    const pullToRefresh = FeatureFlags.walletPullToRefresh;
+    FeatureFlags.walletPullToRefresh = true;
+    window.matchMedia = ((query: string) => ({
+      matches: query === '(display-mode: standalone)',
+      addEventListener: jest.fn(),
+      removeEventListener: jest.fn(),
+    })) as unknown as typeof window.matchMedia;
+    const touch = (type: string, clientY?: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'touches', { value: clientY === undefined ? [] : [{ clientX: 0, clientY }] });
+      act(() => {
+        document.body.dispatchEvent(event);
+      });
+    };
+    try {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(getWalletDisplay()?.display.total).toBe(12));
+      expect(document.documentElement.style.overscrollBehaviorY).toBe('contain');
+
+      rejectWalletApi();
+      await click('Reload wallet');
+      await waitFor(() => expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine()));
+      // jsdom has no overscroll-behavior: a value never set reads undefined, as a browser's reads ''.
+      expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
+      const loads = mockGetConfig.mock.calls.length;
+      touch('touchstart', 0);
+      touch('touchmove', 400);
+      expect(screen.queryByTestId('passkey-pull-indicator')).not.toBeInTheDocument();
+      touch('touchend');
+      await act(async () => undefined);
+      expect(mockGetConfig.mock.calls.length).toBe(loads);
+    } finally {
+      window.matchMedia = matchMedia;
+      FeatureFlags.walletPullToRefresh = pullToRefresh;
+      document.documentElement.style.overscrollBehaviorY = '';
+    }
+  });
+
   it('signs out of the offline view: the wallet locks and the copy goes', async () => {
     open();
     await renderDesk();
