@@ -204,6 +204,7 @@ describe('exactFeatureFlags', () => {
       complianceCustomerBankData: true,
       walletEntryPoints: false,
       walletLiveUpdates: false,
+      walletPullToRefresh: true,
       walletAssetIcons: false,
       walletOnchainIcon: false,
     };
@@ -249,6 +250,7 @@ describe('checkedFeatureFlags', () => {
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      walletPullToRefresh: false,
       walletAssetIcons: true,
       walletOnchainIcon: true,
     };
@@ -289,6 +291,7 @@ describe('checkedFeatureFlags', () => {
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      walletPullToRefresh: false,
       walletAssetIcons: true,
       walletOnchainIcon: true,
     });
