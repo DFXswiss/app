@@ -3087,10 +3087,10 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
-`passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send flow is
-`e2e-stack/specs/fixtures/passkey-send-flow.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The
-hosted relying parties").
+`passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`, `passkey-btc-amount.spec.ts`,
+`passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send
+flow is `e2e-stack/specs/fixtures/passkey-send-flow.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`;
+e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs

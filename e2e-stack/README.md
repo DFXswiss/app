@@ -206,7 +206,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
+`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`, `specs/offline-start.spec.ts`,
 `specs/passkey-btc-amount.spec.ts`, `specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts`
 and `specs/passkey-cancel-cases.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
