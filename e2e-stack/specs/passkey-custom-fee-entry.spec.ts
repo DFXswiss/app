@@ -1,10 +1,10 @@
 /**
  * What the Custom fee field of the passkey wallet takes, against the real wallet-api (switch `walletCustomFee` of the
- * app, on in test.json; wallet-api's feature `customFeeRate`): only a whole number of sat/vB names a rate. A fraction
- * (1.5, 2.5, 2,5), an exponent (1e2), a sign, letters, digits of another script and 0 stay in the field as typed and
- * are refused on the device in wallet-api's words; none of them is turned into the number its digits make, and none
- * reaches wallet-api. Spaces around a whole number are no part of it. Before the fix of this case the field dropped
- * every character but digits, so 1.5 became the rate 15 and was prepared.
+ * app, on in test.json; wallet-api's feature `customFeeRate`): a rate is a number of sat/vB in steps of 0.1 from the
+ * relay minimum 0.1 (#2015). A comma in English (2,5), an exponent (1e1), a sign, letters, digits of another script and
+ * 0 stay in the field as typed and are refused on the device in wallet-api's words; none of them is turned into the
+ * number its digits make, and none reaches wallet-api. Spaces around a number are no part of it. Before the fix of this
+ * case the field dropped every character but digits, so 1.5 became the rate 15 and was prepared.
  *
  * The case runs on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
@@ -122,7 +122,9 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     // With wallet-api's feature nextBlockFee on (the Ultra option shows its rate) the bound is 1000 whatever Fast is.
     const ultraShown = (await review.getByRole('button', { name: /^Ultra/ }).count()) > 0;
     const max = ultraShown ? 1000 : Math.min(1000, Math.max(10, 5 * fast));
-    await expect(review.getByText(`1 to ${max} sat/vB`, { exact: true })).toBeVisible();
+    // The lower bound is the relay minimum of Bitcoin Core since 29.1, 0.1 sat/vB (rates in steps of 0.1, #2015).
+    const min = '0.1';
+    await expect(review.getByText(`${min} to ${max} sat/vB`, { exact: true })).toBeVisible();
     expect(max, 'the digits of 1.5 lie inside the bounds').toBeGreaterThanOrEqual(15);
 
     // Nothing, or only spaces: nothing to apply.
@@ -149,7 +151,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
       // Refused at the field; the payment at Fast stays on the review and cannot be confirmed.
-      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from 1 to ${max} sat/vB.`, {
+      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`, {
         timeout: 30_000,
       });
       await expect(notice).toHaveCount(0);
