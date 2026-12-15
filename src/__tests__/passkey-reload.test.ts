@@ -1505,6 +1505,45 @@ describe('passkey-reload', () => {
         expectNothingLeft();
       });
 
+      // A marker that is no time in the future names no entry that is still kept: a past one of another end and a
+      // garbled one go with the time of activity; a future one of another end (the session this page keeps) stays.
+      describe('a removal while the marker names another end (switch on)', () => {
+        const entryOf = (token: string, end: number) => ({
+          v: RELOAD_VERSION,
+          token,
+          accountId: 'account-1',
+          expiresAt: end,
+          password: true,
+        });
+
+        it.each([
+          ['a past time', () => String(Date.now() - 60_000)],
+          ['a value that is no number', () => 'garbage'],
+        ])('%s: the marker and the time of activity go', async (_form, marker) => {
+          mockStoreData.set(ENTRY, entryOf('removed-entry', Date.now() + 3_600_000));
+          window.localStorage.setItem(RELOAD_MARKER, marker());
+          window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
+          await forgetOpenPasskey('removed-entry');
+          await settle(() => stored() === undefined);
+          expect(stored()).toBeUndefined();
+          expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+          expect(active()).toBeNull();
+        });
+
+        it('a future time of another end: the marker and the time of activity stay', async () => {
+          await keepOpenPasskey(prfSession());
+          const own = window.localStorage.getItem(RELOAD_MARKER);
+          mockStoreData.set(ENTRY, entryOf('removed-entry', Number(own) + 5));
+          const time = String(Date.now() - 1_000);
+          window.localStorage.setItem(RELOAD_ACTIVE, time);
+          await forgetOpenPasskey('removed-entry');
+          await settle(() => stored() === undefined);
+          expect(stored()).toBeUndefined();
+          expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(own);
+          expect(active()).toBe(time);
+        });
+      });
+
       it('the retry of a removal whose device part failed (switch on)', async () => {
         const { end } = await leftByReload();
         mockReloadSecret.mockImplementationOnce(async () => {
