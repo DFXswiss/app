@@ -1,99 +1,167 @@
 // The rule of the time of activity (passkey-reload.ts, header): the time exists only together with the reload marker,
 // and every path that clears the marker clears the time in the same step (Review 2 on e5172808). The rule holds because
-// the marker has exactly one writer (setMarker) and one remover (clearMarker), and clearMarker applies the rule. This
-// test reads the source and fails when any other line writes, removes or clears the marker key, or removes the time
-// outside clearMarker, so a new path cannot clear the marker alone.
+// web storage is touched only by a few accessor functions, each with its own key and method: the marker has one writer
+// (setMarker) and one remover (clearMarker), the time is removed only in clearMarker and written only at the sign-in
+// (keepOpenPasskey) and on activity (noteActivity), and only keepOpenPasskey may clear the marker and leave the time
+// (clearMarker('keep')). This test parses the sources with the TypeScript compiler and judges every use of web storage,
+// of writeActive and of clearMarker by the function it is in, so no formatting, element access, assignment, `delete` or
+// alias passes it.
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as ts from 'typescript';
 
-const FILE = join(__dirname, '../components/home/wallet/passkey-reload.ts');
-const source = ts.createSourceFile(FILE, readFileSync(FILE, 'utf8'), ts.ScriptTarget.Latest, true);
-
-interface Call {
-  method: string;
-  args: string[];
-  inside: string | undefined;
-  line: number;
+function parse(file: string): ts.SourceFile {
+  const path = join(__dirname, '../components/home/wallet', file);
+  return ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
 }
 
-// The name of the function declaration that holds `node`, undefined at the top level.
-function enclosingFunction(node: ts.Node): string | undefined {
+const reload = parse('passkey-reload.ts');
+const opening = parse('passkey-opening.ts');
+
+// The name of the function declaration that holds `node`, '(top level)' outside any.
+function enclosingFunction(node: ts.Node): string {
   for (let at = node.parent; at !== undefined; at = at.parent) {
-    if (ts.isFunctionDeclaration(at)) return at.name?.text;
+    if (ts.isFunctionDeclaration(at)) return at.name?.text ?? '(anonymous)';
   }
-  return undefined;
+  return '(top level)';
 }
 
-// Every call of the file whose callee is a property access (`window.localStorage.removeItem(...)`) or a plain name.
-function calls(): Call[] {
-  const found: Call[] = [];
+function nodes(source: ts.SourceFile, match: (node: ts.Node) => boolean): ts.Node[] {
+  const found: ts.Node[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const callee = node.expression;
-      const method = ts.isPropertyAccessExpression(callee)
-        ? callee.name.text
-        : ts.isIdentifier(callee)
-          ? callee.text
-          : '';
-      found.push({
-        method,
-        args: node.arguments.map((arg) => arg.getText(source)),
-        inside: enclosingFunction(node),
-        line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1,
-      });
-    }
+    if (match(node)) found.push(node);
     ts.forEachChild(node, visit);
   };
   visit(source);
   return found;
 }
 
-const all = calls();
-const markerKey = (call: Call) =>
-  call.args[0] === 'RELOAD_MARKER' || /dfx\.wallet\.reload\.v1/.test(call.args[0] ?? '');
-const where = (list: Call[]) =>
-  list.map(({ method, inside, line }) => `${method} in ${inside ?? '(top level)'}:${line}`);
+// Every mention of a name: an identifier, or the name of a property access (`window.localStorage`).
+function mentions(source: ts.SourceFile, name: string): ts.Node[] {
+  return nodes(source, (node) => ts.isIdentifier(node) && node.text === name);
+}
+
+// A use of web storage, as `function: method(KEY)` when it is a plain call `….localStorage.method(KEY, …)`, otherwise
+// as `function: other use (text)`: an element access, an assignment, a `delete`, an alias or anything else.
+function storageUses(source: ts.SourceFile, storage: 'localStorage' | 'sessionStorage'): string[] {
+  return mentions(source, storage).map((node) => {
+    const inside = enclosingFunction(node);
+    const access = node.parent;
+    const call = access?.parent;
+    if (
+      access !== undefined &&
+      ts.isPropertyAccessExpression(access) &&
+      access.name === node &&
+      call !== undefined &&
+      ts.isPropertyAccessExpression(call) &&
+      call.expression === access &&
+      call.parent !== undefined &&
+      ts.isCallExpression(call.parent) &&
+      call.parent.expression === call
+    ) {
+      return `${inside}: ${call.name.text}(${call.parent.arguments[0]?.getText(source) ?? ''})`;
+    }
+    return `${inside}: other use (${(access ?? node).getText(source)})`;
+  });
+}
+
+// The calls of `name` with the function each is in; any mention that is not the callee of a call or the declaration.
+function callsOf(
+  source: ts.SourceFile,
+  name: string,
+): { calls: { inside: string; args: ts.Expression[] }[]; other: string[] } {
+  const calls: { inside: string; args: ts.Expression[] }[] = [];
+  const other: string[] = [];
+  for (const node of mentions(source, name)) {
+    const parent = node.parent;
+    if (ts.isFunctionDeclaration(parent) && parent.name === node) continue;
+    if (ts.isCallExpression(parent) && parent.expression === node) {
+      calls.push({ inside: enclosingFunction(node), args: [...parent.arguments] });
+    } else {
+      other.push(`${enclosingFunction(node)}: ${parent.getText(source)}`);
+    }
+  }
+  return { calls, other };
+}
+
+// An argument that removes: `undefined`, `void …` or `null`.
+function removes(arg: ts.Expression | undefined): boolean {
+  if (arg === undefined) return true;
+  if (ts.isIdentifier(arg) && arg.text === 'undefined') return true;
+  if (ts.isVoidExpression(arg)) return true;
+  return arg.kind === ts.SyntaxKind.NullKeyword;
+}
+
+// The string literals an argument of clearMarker can evaluate to, or undefined when it is anything else.
+function literalChoices(arg: ts.Expression): string[] | undefined {
+  if (ts.isStringLiteral(arg)) return [arg.text];
+  if (ts.isParenthesizedExpression(arg)) return literalChoices(arg.expression);
+  if (ts.isConditionalExpression(arg)) {
+    const a = literalChoices(arg.whenTrue);
+    const b = literalChoices(arg.whenFalse);
+    return a && b ? [...a, ...b] : undefined;
+  }
+  return undefined;
+}
 
 describe('passkey-reload.ts: the one writer and the one remover of the reload marker', () => {
   it('names the marker key only in its constant', () => {
-    const text = source.getFullText();
+    const text = reload.getFullText();
     expect(text.match(/'dfx\.wallet\.reload\.v1'/g)).toHaveLength(1);
     expect(text).toMatch(/export const RELOAD_MARKER = 'dfx\.wallet\.reload\.v1';/);
   });
 
-  it('removes the marker key in exactly one place: clearMarker', () => {
-    expect(where(all.filter((call) => call.method === 'removeItem' && markerKey(call)))).toEqual([
-      expect.stringMatching(/^removeItem in clearMarker:/),
-    ]);
-  });
-
-  it('writes the marker key in exactly one place: setMarker', () => {
-    expect(where(all.filter((call) => call.method === 'setItem' && markerKey(call)))).toEqual([
-      expect.stringMatching(/^setItem in setMarker:/),
-    ]);
-  });
-
-  it('writes and removes nothing else of localStorage but the time of activity, in writeActive', () => {
-    const writes = all.filter((call) => ['setItem', 'removeItem', 'clear'].includes(call.method) && !markerKey(call));
-    expect(writes.length).toBeGreaterThan(0);
-    for (const call of writes) {
-      expect(`${call.method}(${call.args[0]}) in ${call.inside}`).toBe(`${call.method}(RELOAD_ACTIVE) in writeActive`);
-    }
-  });
-
-  it('removes the time of activity only in clearMarker, together with the marker', () => {
-    const removals = all.filter((call) => call.method === 'writeActive' && call.args[0] === 'undefined');
-    expect(where(removals)).toEqual([expect.stringMatching(/^writeActive in clearMarker:/)]);
-  });
-
-  it('has no other way to the marker: no old writer, and the key is not passed on', () => {
-    expect(all.filter((call) => call.method === 'writeMarker')).toEqual([]);
-    const passedOn = all.filter(
-      (call) =>
-        call.args.slice(1).some((arg) => /RELOAD_MARKER/.test(arg)) ||
-        (markerKey(call) && call.method !== 'getItem' && call.method !== 'setItem' && call.method !== 'removeItem'),
+  it('uses localStorage only in its accessors, each with its own key and method', () => {
+    expect(storageUses(reload, 'localStorage').sort()).toEqual(
+      [
+        'clearMarker: removeItem(RELOAD_MARKER)',
+        'markerUnreadable: getItem(RELOAD_MARKER)',
+        'readActive: getItem(RELOAD_ACTIVE)',
+        'readMarker: getItem(RELOAD_MARKER)',
+        'setMarker: setItem(RELOAD_MARKER)',
+        'writeActive: removeItem(RELOAD_ACTIVE)',
+        'writeActive: setItem(RELOAD_ACTIVE)',
+      ].sort(),
     );
-    expect(where(passedOn)).toEqual([]);
+    expect(storageUses(reload, 'sessionStorage')).toEqual([]);
+  });
+
+  it('leaves the tab mark to passkey-opening.ts, which uses sessionStorage only in its three accessors', () => {
+    expect(storageUses(opening, 'localStorage')).toEqual([]);
+    expect(storageUses(opening, 'sessionStorage').sort()).toEqual(
+      [
+        'clearOpenTabMark: removeItem(RELOAD_TAB_MARK)',
+        'markOpenTab: setItem(RELOAD_TAB_MARK)',
+        'takeTabMark: getItem(RELOAD_TAB_MARK)',
+        'takeTabMark: removeItem(RELOAD_TAB_MARK)',
+      ].sort(),
+    );
+  });
+
+  it('removes the time of activity only in clearMarker, and writes it only at the sign-in and on activity', () => {
+    const { calls, other } = callsOf(reload, 'writeActive');
+    expect(other).toEqual([]);
+    const judged = calls.map(({ inside, args }) => `${inside}: ${removes(args[0]) ? 'removes' : 'writes'}`);
+    expect(judged.sort()).toEqual(['clearMarker: removes', 'keepOpenPasskey: writes', 'noteActivity: writes'].sort());
+  });
+
+  it('clears the marker and leaves the time only in keepOpenPasskey', () => {
+    const { calls, other } = callsOf(reload, 'clearMarker');
+    expect(other).toEqual([]);
+    expect(calls.length).toBeGreaterThan(0);
+    for (const { inside, args } of calls) {
+      const choices = args.length === 0 ? ['rule'] : literalChoices(args[0]);
+      expect({ inside, choices: choices ?? 'not a literal' }).toEqual({ inside, choices: expect.any(Array) });
+      for (const choice of choices ?? []) expect(['rule', 'with', 'keep']).toContain(choice);
+      if (choices?.includes('keep')) expect(inside).toBe('keepOpenPasskey');
+    }
+    expect(calls.filter(({ args }) => args[0] !== undefined && literalChoices(args[0])?.includes('keep'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('has no other writer of the marker: setMarker is only called, never passed on', () => {
+    expect(callsOf(reload, 'setMarker').other).toEqual([]);
+    expect(mentions(reload, 'writeMarker')).toEqual([]);
   });
 });
