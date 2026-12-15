@@ -1421,10 +1421,10 @@ describe('PasskeyDesk', () => {
     };
 
     // One payment whose prepare answer carries `fiat`; resolves with the review the panel was asked to confirm.
-    async function reviewOfPayment(): Promise<Record<string, unknown>> {
+    async function reviewOfPayment(answered: Record<string, unknown> = fiat): Promise<Record<string, unknown>> {
       mockPasskeySend.mockImplementationOnce(async (input: unknown, check: ReviewCheck) => {
         const prepared = preparedFor(input);
-        await check({ ...prepared, prepare: { ...prepared.prepare, fiat } }, CHANGE);
+        await check({ ...prepared, prepare: { ...prepared.prepare, fiat: answered } }, CHANGE);
         return { txid: 'declined' };
       });
       const { send } = mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
@@ -1477,6 +1477,28 @@ describe('PasskeyDesk', () => {
       await expect(props.fiat?.load('150000', 'chf', 'BitcoinRegtest')).resolves.toEqual({ value: '12.34' });
       expect(getBtcValue).toHaveBeenCalledWith('150000', 'chf', 'BitcoinRegtest');
       expect(await reviewOfPayment()).toMatchObject({ amount: '100', fee: '141', fiat });
+    });
+
+    // SEC-277: the review keeps only the values that are the verified sats (100 sent, 141 fee) at one price.
+    it.each<[string, () => void]>([
+      ['a PRF wallet', () => open()],
+      [
+        'a password wallet',
+        () =>
+          open(ring(), {
+            token: 'password-token',
+            password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+          }),
+      ],
+    ])('on: %s gets no value of prepare that does not fit the verified sats', async (_wallet, openWallet) => {
+      FeatureFlags.walletFiatValues = true;
+      localStorage.setItem('dfx.wallet.currency', 'CHF');
+      openWallet();
+      await renderDesk({}, '/wallet/send');
+      // CHF 0.08 for 100 sats prices 141 sats at about CHF 0.11, not 0.01; EUR fits.
+      const review = await reviewOfPayment({ ...fiat, chf: { amount: '0.08', fee: '0.01' } });
+      expect(review).toMatchObject({ amount: '100', fee: '141', fiat: { eur: fiat.eur, stale: false } });
+      expect(review.fiat).not.toHaveProperty('chf');
     });
 
     it('off: no fiat for the send page, no request, and the review without the values of prepare', async () => {

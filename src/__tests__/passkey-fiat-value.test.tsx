@@ -75,9 +75,73 @@ describe('the fiat value helpers', () => {
   });
 
   it('adds fiat of the prepare answer to the review only when wallet-api sent it', () => {
-    const review = { amount: '1' };
-    expect(withPrepareFiat(review, { fiat: FIAT })).toEqual({ amount: '1', fiat: FIAT });
+    // 15 000 sats at CHF 10.88 is CHF 0.000725 per sat: 141 sats CHF 0.1023, sent as 0.10.
+    const review = { amount: 15000, fee: 141 };
+    expect(withPrepareFiat(review, { fiat: FIAT })).toEqual({ ...review, fiat: FIAT });
+    expect(withPrepareFiat({ amount: '15000', fee: '141' }, { fiat: FIAT })).toEqual({
+      amount: '15000',
+      fee: '141',
+      fiat: FIAT,
+    });
     expect(withPrepareFiat(review, {})).toBe(review);
+  });
+
+  // SEC-277: the values shown are the verified sats at one price, or none.
+  it('drops a currency whose fee value does not fit the verified sats at the price of its amount value', () => {
+    const review = { amount: 15000, fee: 141 };
+    // A fee of 141 sats valued CHF 0.01 (it is CHF 0.10), and EUR as wallet-api computes it.
+    const understated = { ...FIAT, chf: { amount: '10.88', fee: '0.01' } };
+    expect(withPrepareFiat(review, { fiat: understated }).fiat).toEqual({ ...FIAT, chf: undefined, eur: FIAT.eur });
+    expect(reviewFiat(withPrepareFiat(review, { fiat: understated }).fiat, 'CHF')).toBeUndefined();
+    expect(reviewFiat(withPrepareFiat(review, { fiat: understated }).fiat, 'EUR')).toEqual({
+      amount: '11.67',
+      fee: '0.11',
+      testValue: false,
+    });
+    // An amount valued far below the sats of the fee's value: both lines go.
+    const amountLow = { ...FIAT, eur: { amount: '1.00', fee: '0.11' } };
+    expect(withPrepareFiat(review, { fiat: amountLow }).fiat).not.toHaveProperty('eur');
+    // The metadata of the prices stays.
+    expect(withPrepareFiat(review, { fiat: amountLow }).fiat).toMatchObject({
+      sourceTime: FIAT.sourceTime,
+      stale: false,
+      testValue: false,
+    });
+  });
+
+  it('keeps values within the rounding of both to 2 decimals and drops them one cent beyond', () => {
+    // 10 000 sats valued 7.25: the price per sat lies in [7.245, 7.255] ÷ 10 000, so 50 000 sats of fee are worth
+    // 36.225 to 36.275; with the fee's own rounding 36.22 to 36.28 fit, 36.21 and 36.29 do not.
+    const review = { amount: '10000', fee: '50000' };
+    const fiat = (fee: string) => ({ ...FIAT, eur: undefined, chf: { amount: '7.25', fee } });
+    for (const fee of ['36.22', '36.25', '36.28']) {
+      expect(withPrepareFiat(review, { fiat: fiat(fee) }).fiat).toHaveProperty('chf', { amount: '7.25', fee });
+    }
+    for (const fee of ['36.21', '36.29']) {
+      expect(withPrepareFiat(review, { fiat: fiat(fee) }).fiat).not.toHaveProperty('chf');
+    }
+    // An amount below one cent still names a price within its rounding: 100 sats at 0.00, 141 sats of fee at most 0.01.
+    const tiny = { amount: 100, fee: 141 };
+    expect(withPrepareFiat(tiny, { fiat: { ...FIAT, chf: { amount: '0.00', fee: '0.01' } } }).fiat).toHaveProperty(
+      'chf',
+    );
+    expect(withPrepareFiat(tiny, { fiat: { ...FIAT, chf: { amount: '0.00', fee: '0.02' } } }).fiat).not.toHaveProperty(
+      'chf',
+    );
+  });
+
+  it.each<[string, unknown, { amount: number | string; fee: number | string }]>([
+    ['a value that is no decimal', { amount: 'ten', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a missing fee value', { amount: '10.88' }, { amount: 15000, fee: 141 }],
+    ['a negative fee value', { amount: '10.88', fee: '-0.10' }, { amount: 15000, fee: 141 }],
+    ['a negative amount value', { amount: '-10.88', fee: '0.10' }, { amount: 15000, fee: 141 }],
+    ['a value that is no object', '10.88', { amount: 15000, fee: 141 }],
+    ['an amount of no sats', { amount: '0.00', fee: '0.00' }, { amount: 0, fee: 141 }],
+    ['sats that are no number', { amount: '10.88', fee: '0.10' }, { amount: 'max', fee: 141 }],
+    ['a negative fee in sats', { amount: '10.88', fee: '0.00' }, { amount: 15000, fee: -1 }],
+  ])('drops a currency with %s', (_case, chf, review) => {
+    const fiat = { ...FIAT, eur: undefined, chf } as unknown as typeof FIAT;
+    expect(withPrepareFiat(review, { fiat }).fiat).not.toHaveProperty('chf');
   });
 });
 
