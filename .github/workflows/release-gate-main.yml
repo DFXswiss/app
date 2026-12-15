@@ -3,7 +3,9 @@
 # Before every merge of the release pull request staging -> main, on exactly its head, every heavy suite of this
 # repository has passed, started by hand, and a release review and a Cloudflare security review are recorded as passed.
 # This workflow judges that and sets commit statuses on the head of the release pull request, one per item and one
-# overall, so a person sees each suite's own state there, and no name on it carries the protocol's code name:
+# overall, so a person sees each suite's own state there, and no name of the gate (its workflow, jobs and statuses)
+# carries the protocol's code name (the workflow `a38 pr event` still shows on the release pull request, outside this
+# gate; renaming it changes the pinned guard and needs a decision of its own):
 # - `release gate / <suite>` for each heavy suite (its workflow name: Full-stack E2E, Visual regression, CodeQL
 #   Advanced, PR Review Bot, Handbook Build Check), linked to the run that decides it: `pending` "not started - start by
 #   hand: gh workflow run <file> --ref staging ..." while no counted run exists, `pending` "running (attempt N)" while a
@@ -13,7 +15,10 @@
 # - `release gate / release review` and `release gate / Cloudflare security review`: `pending` "not recorded yet",
 #   `success` "recorded as passed", `failure` "recorded as failed" or the fixed reason of a blocked entry;
 # - `release gate`, the required one: `success` only when every item is `success`, `failure` when any item is `failure`,
-#   `pending` otherwise, and `error` when a run stops on an error while it judges.
+#   `pending` otherwise, and `error` when a run stops on an error while it judges;
+# - `Release gate (main)`, the status this gate set before: while main still requires it (until an admin requires
+#   `release gate` instead), a success of it on the judged head would let the merge through whatever the gate judges
+#   now, so any state of it but `error` is set once to `error` "replaced by release gate".
 # A status is posted only when its state, its (140-character) text or its own link (the run that decides a heavy suite)
 # differs from the newest one of its context; a link to the gate's own run is not compared, as it changes every run. It starts no heavy suite itself, checks out nothing and runs no code of the pull request.
 #
@@ -316,6 +321,16 @@ jobs:
             exit 1
           fi
           judging="$head"
+
+          # 0. The old required status `Release gate (main)`: until an admin requires `release gate` instead, main still
+          #    requires the old one, and a success of it set on this head before would let the merge through whatever
+          #    this gate judges now. Any state of it but error is set once to error.
+          old_context='Release gate (main)'
+          old_state="$(gh api "repos/${REPO}/commits/${head}/status?per_page=100" |
+            jq -r --arg context "$old_context" '(.statuses // []) | map(select(.context == $context)) | .[0].state // "none"')"
+          if [ "$old_state" != 'none' ] && [ "$old_state" != 'error' ]; then
+            post "$head" "$old_context" error 'replaced by release gate' "$RUN_URL"
+          fi
 
           # 1. Every heavy suite: the newest counted run started by hand on exactly this head succeeded, every job of
           #    it succeeded, and no counted run at the head is still queued or running.

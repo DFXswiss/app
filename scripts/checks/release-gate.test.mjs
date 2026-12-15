@@ -35,6 +35,10 @@ export const KIND_NAMES = {
 };
 const itemContext = (key) => `${CONTEXT} / ${SUITE_NAMES[key] ?? KIND_NAMES[key]}`;
 export const ITEM_CONTEXTS = [...Object.keys(SUITE_NAMES), ...Object.keys(KIND_NAMES)].map(itemContext);
+// The status the gate set before `release gate`; main requires it until an admin switches, so a judged head that carries
+// it with any state but error gets it once as error with this text.
+export const OLD_CONTEXT = 'Release gate (main)';
+const REPLACED_TEXT = 'replaced by release gate';
 const RUN_ID = '1';
 const RUN_URL = `https://github.com/${REPO}/actions/runs/${RUN_ID}`;
 const runUrl = (id) => `https://github.com/${REPO}/actions/runs/${id}`;
@@ -309,7 +313,8 @@ const passingStatuses = () => [
 // status may not be posted), `exit` the exit status, `missing` the item that is not success (a heavy suite by file, a
 // review kind, `<kind> failed` for a fail record, `<kind>: <reason>` for a blocked entry), `items` exact expectations of
 // item statuses ({context, state, description, target_url}), `cancel` whether the run must cancel itself, `posts` the
-// number of statuses it may post.
+// number of statuses it may post, `retire` whether it must set the old status `Release gate (main)` to error (once;
+// without `retire` it may not post that status at all).
 export const CASES = [
   { name: 'everything recorded on the head passes', world: passingWorld(), final: 'success' },
   { name: 'it passes on a pull_request event too', world: passingWorld(), event: 'pull_request', final: 'success' },
@@ -1439,6 +1444,28 @@ export const CASES = [
     final: 'error',
     exit: 1,
   },
+  // The old required status `Release gate (main)`: main requires it until an admin switches to `release gate`, so a
+  // judged head that carries it with any state but error gets it once as error, whatever the gate judges now.
+  {
+    name: 'an old Release gate (main) = success on the head is set to error once',
+    world: change((w) => (w.statuses = [status('success', SUCCESS_TEXT, OLD_CONTEXT)])),
+    final: 'success',
+    retire: true,
+  },
+  {
+    name: 'an old Release gate (main) = pending behind a newer status of another context is set to error',
+    world: change((w) => {
+      w.comments = [];
+      w.statuses = [status('error', ERROR_TEXT), status('pending', 'waiting for: x', OLD_CONTEXT)];
+    }),
+    final: 'pending',
+    retire: true,
+  },
+  {
+    name: 'an old Release gate (main) that is already error is not posted again, whatever its text',
+    world: change((w) => (w.statuses = [status('error', 'set by hand', OLD_CONTEXT)])),
+    final: 'success',
+  },
   // On a pull_request event the job never ends green without a passing judgement.
   {
     name: 'a closed pull request fails its pull_request run without a status',
@@ -1490,7 +1517,7 @@ function judge(c, got) {
   const expectedExit = c.exit ?? 0;
   const problems = [];
   if (got.status !== expectedExit) problems.push(`exit ${got.status}, expected ${expectedExit}`);
-  const contexts = [CONTEXT, ...ITEM_CONTEXTS];
+  const contexts = [CONTEXT, ...ITEM_CONTEXTS, OLD_CONTEXT];
   for (const s of got.statuses) {
     if (!contexts.includes(s.context)) problems.push(`a status with another context: ${s.context}`);
     if (/a38/i.test(s.context)) problems.push(`a context names the protocol's code name: ${s.context}`);
@@ -1509,6 +1536,17 @@ function judge(c, got) {
   for (const context of contexts) {
     if (byContext(context).length > 1) problems.push(`${context} was posted ${byContext(context).length} times`);
   }
+  // The old required status: only ever set to error with its fixed text and the gate's run, and only where a case says.
+  const old = byContext(OLD_CONTEXT);
+  for (const s of old) {
+    if (s.state !== 'error' || s.description !== REPLACED_TEXT || s.target_url !== RUN_URL) {
+      problems.push(
+        `the old status ${OLD_CONTEXT} was set otherwise than to error "${REPLACED_TEXT}": ${JSON.stringify(s)}`,
+      );
+    }
+  }
+  if (c.retire && old.length !== 1) problems.push(`the old status ${OLD_CONTEXT} was not set to error once`);
+  if (!c.retire && old.length > 0) problems.push(`the old status ${OLD_CONTEXT} was posted: ${JSON.stringify(old)}`);
   const overall = byContext(CONTEXT)[0];
   if (c.final === 'none') {
     if (got.statuses.length > 0) problems.push(`statuses were set: ${JSON.stringify(got.statuses)}`);
@@ -1811,6 +1849,15 @@ export const MUTATIONS = [
   ['only the newest counted run', '| last // empty |', '| first // empty |'],
   ['the start of the latest attempt', '[(.run_started_at // ""), .id]', '[.id]'],
   ['the success of the newest heavy run', `if [ "$conclusion" != 'success' ]; then`, 'if false; then'],
+  // The old required status `Release gate (main)`.
+  [
+    'the replacement of the old status',
+    `post "$head" "$old_context" error 'replaced by release gate' "$RUN_URL"`,
+    'true',
+  ],
+  ['only an old status that exists', `[ "$old_state" != 'none' ] && `, ''],
+  ['only an old status that is not error', ` && [ "$old_state" != 'error' ]`, ''],
+  ['the context of the old status', ' | map(select(.context == $context))', ''],
   // The item statuses.
   ['not started is pending', `item "$head" "$name" pending "not started`, `item "$head" "$name" failure "not started`],
   [
@@ -2001,6 +2048,13 @@ export const CAUGHT_BY = {
   'the start of the latest attempt':
     'a successful re-run of an older run, started after a newer failed run, counts as the newest',
   'the success of the newest heavy run': 'a failed heavy run fails',
+  // The old required status.
+  'the replacement of the old status': 'an old Release gate (main) = success on the head is set to error once',
+  'only an old status that exists': 'everything recorded on the head passes',
+  'only an old status that is not error':
+    'an old Release gate (main) that is already error is not posted again, whatever its text',
+  'the context of the old status':
+    'an old Release gate (main) = pending behind a newer status of another context is set to error',
   // The item statuses.
   'not started is pending': 'no run of full-stack-e2e.yml is pending, never failure',
   'running is pending': 'a queued run is pending with its attempt and link',

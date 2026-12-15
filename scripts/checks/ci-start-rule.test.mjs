@@ -59,7 +59,9 @@ export const CONTROL = {
 // The release gate into main (stage 3 of the A38 test and review protocol, CONTRIBUTING.md "Test and review
 // protocol"): a control workflow `release gate` that sets the commit status `release gate` on the head of the release
 // pull request staging -> main, and one status `release gate / <item>` per heavy suite (its workflow name) and review
-// (no name on a release pull request carries the protocol's code name). The required check
+// (no name of the gate - its workflow, jobs and statuses - carries the protocol's code name; the workflow `a38 pr event`
+// still shows on a release pull request, outside the gate, and renaming it needs a decision of its own, as it changes
+// the pinned a38-guard.yml). The required check
 // of main is the status `release gate`, never a job: a skipped job counts as passed, a status that was never set does
 // not, so no job of any workflow is named like one of its statuses. Its pull_request trigger is filtered to main; its job resolve runs only for the
 // release pull request staging -> main, a release record comment on a pull request titled `Release: staging -> main`
@@ -433,7 +435,7 @@ export const PINNED_WORKFLOW_SHA256 = {
   'heavy-cancel-visual.yml': 'b014de146586f147f899d6fc1d1e881e99b130a82224d9ebcc0ee8442ccb3d8f',
   'light-cancel-pr-ci.yml': 'be12f490bddc0e4188ba119f54fb0dbc97f49f3f6578cd2830090e4c32250e93',
   'release-source-branch.yml': 'a3d1a7a55b42e23f8e534801a10471bdd49459e1a52c45ffb701d5a482d7abb2',
-  'release-gate-main.yml': 'cb5279abd33b96f9abc7748ed9911442190fc595a0717828a75cec15901099d8',
+  'release-gate-main.yml': '8124642acb408a3344dab45adb42d94c1dd7ad3381ba1ea36cd0d430afe0c3f8',
 };
 export const normaliseFile = (text) =>
   `${String(text)
@@ -2364,7 +2366,8 @@ export const scriptHeavy = (run) => (/^heavy='([^']*)'$/m.exec(String(run))?.[1]
 function releaseGateProblems(workflow, fail) {
   if (sortedJson(workflow?.permissions) !== '{}')
     fail('l', 'the release gate workflow must have exactly permissions: {}');
-  // No name on the release pull request carries the protocol's code name.
+  // No name of the gate (its workflow, jobs and statuses) carries the protocol's code name. Outside the gate, the
+  // workflow `a38 pr event` still shows on a release pull request; renaming it needs a decision of its own.
   if (workflow?.name !== RELEASE_GATE.name)
     fail('l', `the release gate workflow is named exactly ${RELEASE_GATE.name}`);
   for (const [id, job] of Object.entries(workflow?.jobs ?? {})) {

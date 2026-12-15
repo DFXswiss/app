@@ -2081,8 +2081,10 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   resolution of one second); the gate cannot see either.
 
 - **Enforced by** the workflow `release-gate-main.yml`, named `release gate`: each item shows its own state,
-  and no name on a release pull request carries the protocol's code name. It sets commit statuses on the head of the
-  release pull request:
+  and no name of the gate (its workflow, its jobs and its statuses) carries the protocol's code name. Still on a release
+  pull request, outside the gate: the workflow `a38 pr event` (check `a38 pr event / event`); renaming it changes the
+  pinned `a38-guard.yml`, which names it under `workflow_run`, and needs a decision of its own. It sets commit statuses on
+  the head of the release pull request:
   - `release gate / <suite>` for each heavy suite of stage 3, by its workflow name (`Full-stack E2E`,
     `Visual regression`, `CodeQL Advanced`, `PR Review Bot`, `Handbook Build Check`), linked to the run that decides it:
     `pending` "not started - start by hand: gh workflow run <file> --ref staging ..." (with the inputs the suite
@@ -2100,6 +2102,11 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
   - `release gate`, the required status: `success` only when every item is `success` (the same conditions as
     before), `failure` naming the failed items when one is `failure`, `pending` naming the items it waits for
     otherwise, and `error` when a run stops on an error while it judges.
+  - `Release gate (main)`, the status the gate set before `release gate`: until an admin requires `release gate`
+    instead, `main` still requires the old status, and a `success` of it on the judged head would let the merge
+    through whatever the gate judges now. So when the judged head carries it with any state but `error`, the gate sets
+    it once to `error` "replaced by release gate"; the head then stays unmergeable until the admin switches to
+    `release gate`.
 
   Every description is fixed text or built from checked numbers, file names and GitHub's own conclusion words, cut to
   the 140 characters GitHub keeps, and a status is posted only when its state, that text or its own link (the run that
