@@ -22,9 +22,11 @@
  * of the review is asserted nowhere here (its future is open in another pull request).
  *
  * A payment too small to cancel (422 CancelNotAffordable): wallet-api's replacement always pays more than the payment,
- * so a payment of exactly the dust limit, all of one coin to one output, leaves a refund under it at any rates; the
- * case plants that coin from the fee a first wallet's same payment pays, and asserts the page's refusal and that
- * nothing is replaced.
+ * so a payment of exactly the dust limit, all of one coin to one output, leaves a refund under it. The case fixes the
+ * payment's rate with a custom rate (switch walletCustomFee, wallet-api's customFeeRate), measures the fee of that
+ * payment on a first wallet, plants one coin of the dust limit plus that fee on a second, and asserts the page's refusal
+ * and that nothing is replaced. Without either of those the rate cannot be fixed (the preset rates are wallet-api's fee
+ * estimates of the moment), and the scenario is not automated in that position (DFXswiss/app#2107).
  *
  * Not covered here (docs/test-architecture.md): a payment that
  * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
@@ -44,6 +46,7 @@ import {
   cancelOn,
   confirmAndSend,
   createWallet,
+  customBounds,
   doneToDesk,
   customFeeOn,
   ENV,
@@ -139,36 +142,41 @@ const DUST = 294;
 
 const CANCEL_TOO_SMALL = 'This payment is too small to cancel: the network fee would take all of it.';
 
+/** The custom rate of the case of a payment too small to cancel: fixed by the case, not read from wallet-api. */
+const TOO_SMALL_RATE = 1;
+
 /**
- * Send everything from the desk to `destination` up to the prepared review, at the lowest preset rate the review
- * offers (Slow while walletUltraFee is off, Normal while it is on, which then offers no Slow). Returns the review, the
- * rate and wallet-api's fee of that payment of one coin to one output.
+ * Send everything from the desk to `destination` up to the prepared review, at the custom rate TOO_SMALL_RATE (the
+ * switch walletCustomFee and wallet-api's feature customFeeRate on): wallet-api prepares an explicit rate as it is, so
+ * the fee of a payment of one coin to one output is its size at that rate, whatever wallet-api's own rates are at the
+ * moment. Returns the review and wallet-api's fee.
  */
-async function sendEverythingAtLowestRate(
+async function sendEverythingAtCustomRate(
   page: Page,
   accountId: string,
   destination: string,
-): Promise<{ review: Locator; rate: number; fee: number }> {
+): Promise<{ review: Locator; fee: number }> {
   const step = await openSendAmount(page, destination);
   await step.getByRole('button', { name: 'Send everything' }).click();
   await step.getByRole('button', { name: 'Continue', exact: true }).click();
   const review = await preparedReview(page, accountId);
-  const label = followAppSwitch('walletUltraFee') ? 'Normal' : 'Slow';
-  const option = review.getByRole('group', { name: 'Network fee' }).getByRole('button', { name: new RegExp(`^${label}`) });
-  const text = (await option.textContent()) ?? '';
-  const rate = Number(/(\d+(?:\.\d)?) sat\/vB/.exec(text)?.[1]);
-  expect(rate > 0, `${label}: ${text}`).toBe(true);
-  await option.click();
-  await expect(option).toHaveAttribute('aria-pressed', 'true');
+  await review.getByRole('button', { name: 'Custom', exact: true }).click();
+  const bounds = await customBounds(review);
+  expect(TOO_SMALL_RATE, `the custom rate lies within ${bounds.text}`).toBeGreaterThanOrEqual(bounds.min);
+  expect(TOO_SMALL_RATE, `the custom rate lies within ${bounds.text}`).toBeLessThanOrEqual(bounds.max);
+  await review.getByLabel('Fee rate (sat/vB)').fill(String(TOO_SMALL_RATE));
+  await review.getByRole('button', { name: 'Apply' }).click();
+  await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${TOO_SMALL_RATE} sat/vB`, {
+    timeout: 30_000,
+  });
   const rows = await waitFor(
-    `the payment to be prepared at ${rate} sat/vB`,
+    `the payment to be prepared at ${TOO_SMALL_RATE} sat/vB`,
     () => preparedPayments(accountId),
-    (found) => Number(found.at(-1)?.fee_rate) === rate && found.at(-1)?.live === true,
+    (found) => Number(found.at(-1)?.fee_rate) === TOO_SMALL_RATE && found.at(-1)?.live === true,
   );
-  await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled({ timeout: 30_000 });
   const fee = Number(rows.at(-1)!.fee);
   expect(await reviewFeeSats(review)).toBe(fee);
-  return { review, rate, fee };
+  return { review, fee };
 }
 
 /** The page's requests to wallet-api's outgoing payments since the case started (cancelOn reads the cancel route). */
@@ -466,17 +474,21 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     browser,
   }) => {
     test.setTimeout(600_000);
-    // wallet-api's replacement always pays more than the payment (the most of Fast × its size, the payment's fee plus
-    // 0.1 sat/vB × its size, and one sat/vB step above the payment's rate) and refuses a refund under the dust limit. A
-    // payment of exactly the dust limit, all of one coin to one output, therefore has no affordable cancellation at any
-    // rates. Its fee: that of the same payment of one coin to one output on a first wallet, at the same rate.
-    const probe = await fundedWallet(page, 'E2E cancel dust probe');
+    // wallet-api's replacement fee is the most of its size at the market rate, the payment's fee plus its size at
+    // 0.1 sat/vB, and one sat above the payment's fee scaled to the replacement's size (the payment's fee × the
+    // replacement's size ÷ the payment's size, rounded down, plus 1), so it always pays more than the payment; it refuses
+    // a refund under the dust limit. A payment of exactly the dust limit, all of one coin to one output, therefore has no
+    // affordable cancellation. The case fixes the payment's rate with a custom rate, so its fee is the same on both
+    // wallets whatever wallet-api's own rates do meanwhile (blocks are mined between the two prepares).
+    //
+    // Without the switch walletCustomFee or wallet-api's customFeeRate the rate cannot be fixed: the preset rates are
+    // wallet-api's fee estimates of the moment, which the sync service refreshes as blocks are mined, so the two
+    // wallets' fees could differ. The scenario is not automated in those positions (DFXswiss/app#2107).
     const destination = await receiverAddress();
-    const { fee } = await sendEverythingAtLowestRate(page, probe.accountId, destination);
-    expect(
-      fee,
-      'wallet-api refuses a fee above the amount (FeeExceedsAmount): the lowest preset rate must cost at most the dust limit',
-    ).toBeLessThanOrEqual(DUST);
+    if (!followAppSwitch('walletCustomFee') || !(await walletApiFeatureOn('customFeeRate'))) return;
+    const probe = await fundedWallet(page, 'E2E cancel dust probe');
+    const { fee } = await sendEverythingAtCustomRate(page, probe.accountId, destination);
+    expect(fee, 'wallet-api refuses a fee above the amount (FeeExceedsAmount)').toBeLessThanOrEqual(DUST);
 
     // The second wallet, in a browser of its own, holds one coin of exactly the dust limit plus that fee.
     const second = await browser.newContext({ viewport: { width: 1280, height: 720 } });
@@ -488,8 +500,15 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       await fund(other, accountId, [DUST + fee], new RegExp(`^Total balance ${whole} \\.${cents} CHF`));
 
       // Send everything at the same rate: the same size, the same fee, a payment of the dust limit.
-      const sending = await sendEverythingAtLowestRate(other, accountId, destination);
+      const sending = await sendEverythingAtCustomRate(other, accountId, destination);
       expect(sending.fee, 'the payment of the second wallet pays the fee measured on the first').toBe(fee);
+      // A fee above a tenth of the amount asks for its confirmation first (switch walletUltraFee).
+      const warning = sending.review.getByTestId('passkey-send-high-fee');
+      if (followAppSwitch('walletUltraFee') && fee > DUST / 10) {
+        await warning.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
+      } else {
+        await expect(warning).toHaveCount(0);
+      }
       const done = await confirmAndSend(other, sending.review);
       const [sent] = await broadcastPayments(accountId);
       expect(sent).toMatchObject({ amount: String(DUST), fee: String(fee), destination });

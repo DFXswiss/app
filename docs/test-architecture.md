@@ -1451,9 +1451,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   cancellation wins, the earlier one answers 410 `PrepareExpired`, and once its page has read wallet-api again it shows
   «Cancelling…» with no Cancel payment), a payment too small to cancel (422 `CancelNotAffordable`: wallet-api's
   replacement always pays more than the payment, so a payment of exactly the dust limit, all of one coin to one output,
-  leaves a refund under it at any rates; the case plants that coin from the fee of a first wallet's same payment at the
-  lowest preset rate, and proves the page's refusal and that nothing is replaced) and a cancellation shown longer than
-  wallet-api's 10 minutes. It asserts nothing
+  leaves a refund under it; the case fixes the payment's rate with a custom rate of 1 sat/vB, plants that coin from the
+  fee of a first wallet's same payment at that rate, and proves the page's refusal and that nothing is replaced; while
+  `walletCustomFee` or wallet-api's `customFeeRate` is off the rate cannot be fixed, the preset rates being wallet-api's
+  fee estimates of the moment, so the scenario is not automated in that position, DFXswiss/app#2107) and a cancellation
+  shown longer than wallet-api's 10 minutes. It asserts nothing
   of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
   page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
   itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
