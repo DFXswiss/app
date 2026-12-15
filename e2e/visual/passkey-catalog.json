@@ -1329,6 +1329,24 @@
       "description": "Amount without a value (desktop)"
     },
     {
+      "id": "desk-send-amount-dust",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-dust",
+      "description": "Amount below the dust limit of the recipient: the minimum at the amount field, Continue off (desktop)"
+    },
+    {
+      "id": "desk-send-manual-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual-invalid",
+      "description": "Enter address sheet with a refused address and its reason at the field (desktop)"
+    },
+    {
+      "id": "desk-send-recipient-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-recipient-invalid",
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (desktop)"
+    },
+    {
       "id": "desk-send-amount-sats",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-amount-sats",
@@ -1431,10 +1449,10 @@
       "description": "Review: the prepared payment does not match the request (desktop)"
     },
     {
-      "id": "desk-send-review-fast",
+      "id": "desk-send-review-normal",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-fast",
-      "description": "Review with the Fast fee (desktop)"
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-normal",
+      "description": "Review with the Normal fee (desktop)"
     },
     {
       "id": "desk-send-review-sats",
@@ -1449,10 +1467,10 @@
       "description": "Review while sending (desktop)"
     },
     {
-      "id": "desk-send-review-slow",
+      "id": "desk-send-review-ultra",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-slow",
-      "description": "Review with the Slow fee (desktop)"
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-review-ultra",
+      "description": "Review with the Ultra fee (switch walletUltraFee) (desktop)"
     },
     {
       "id": "desk-send-scan-unsupported",
@@ -1549,6 +1567,24 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-empty",
       "description": "Amount without a value (phone)"
+    },
+    {
+      "id": "phone-send-amount-dust",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-amount-dust",
+      "description": "Amount below the dust limit of the recipient: the minimum at the amount field, Continue off (phone)"
+    },
+    {
+      "id": "phone-send-manual-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-manual-invalid",
+      "description": "Enter address sheet with a refused address and its reason at the field (phone)"
+    },
+    {
+      "id": "phone-send-recipient-invalid",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-recipient-invalid",
+      "description": "A pasted or scanned recipient the wallet cannot pay: its reason on the camera stage (phone)"
     },
     {
       "id": "phone-send-amount-sats",
@@ -1689,10 +1725,10 @@
       "description": "Review: the prepared payment does not match the request (phone)"
     },
     {
-      "id": "phone-send-review-fast",
+      "id": "phone-send-review-normal",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-fast",
-      "description": "Review with the Fast fee (phone)"
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-normal",
+      "description": "Review with the Normal fee (phone)"
     },
     {
       "id": "phone-send-review-h560",
@@ -1719,10 +1755,10 @@
       "description": "Review while sending (phone)"
     },
     {
-      "id": "phone-send-review-slow",
+      "id": "phone-send-review-ultra",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-slow",
-      "description": "Review with the Slow fee (phone)"
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-review-ultra",
+      "description": "Review with the Ultra fee (switch walletUltraFee) (phone)"
     },
     {
       "id": "phone-send-scan-unsupported",
@@ -1854,7 +1890,7 @@
       "id": "home-outgoing-cancelling",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-cancelling",
-      "description": "A payment being cancelled (Cancelling…) and a cancelled payment (Cancelled), on the home page"
+      "description": "A payment being cancelled (Cancelling…) on the home page; a cancelled payment is no longer listed"
     },
     {
       "id": "tx-cancel-preparing",

@@ -1441,18 +1441,18 @@ test.describe('Passkey cancel payment', () => {
     });
   }
 
-  test('shows a payment being cancelled and a cancelled payment on the home page', async ({ page }) => {
+  test('shows a payment being cancelled on the home page, and no longer a cancelled one', async ({ page }) => {
     const cancelling = sent({ txid: '5'.repeat(64), cancellable: false, cancellation: cancellation('pending') });
     const cancelled = sent({ status: 'replaced', cancellable: false, cancellation: cancellation('cancelled') });
     await openLoadedWallet(page, { account: { outgoing: [cancelling, cancelled] } });
     const list = page.getByTestId('passkey-outgoing');
-    await expect(list.getByText('Cancelling…', { exact: true })).toBeVisible();
-    const cancelledRow = list.getByText('Cancelled', { exact: true });
-    await expect(cancelledRow).toBeVisible();
-    // Both rows in the picture.
-    await cancelledRow.scrollIntoViewIfNeeded();
-    await expect(cancelledRow).toBeInViewport();
-    await expect(list.getByText('Cancelling…', { exact: true })).toBeInViewport();
+    const cancellingRow = list.getByText('Cancelling…', { exact: true });
+    await expect(cancellingRow).toBeVisible();
+    // A cancelled payment never reaches the chain: Outgoing payments no longer lists it.
+    await expect(list.getByRole('listitem')).toHaveCount(1);
+    await expect(list.getByText('Cancelled', { exact: true })).toHaveCount(0);
+    await cancellingRow.scrollIntoViewIfNeeded();
+    await expect(cancellingRow).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-cancelling.png');
   });
 

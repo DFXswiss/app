@@ -568,6 +568,75 @@ test.describe('Passkey wallet', () => {
       await expect(amount.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-amount-empty'), amount);
     });
+
+    // app#2013: the recipient is checked where it is entered. A mainnet address on the regtest wallet of the gate says
+    // so at the Enter field and keeps Continue off.
+    test(`shows a refused address in the Enter sheet at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const send = walletPage(page, SEND_PAGE);
+      await send.getByRole('button', { name: 'Enter', exact: true }).click();
+      const dialog = page.getByRole('dialog', { name: 'Enter address' });
+      const input = dialog.getByRole('textbox', { name: 'Bitcoin address' });
+      await input.fill('bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4');
+      await expect(dialog.getByTestId('passkey-send-address-error')).toHaveText(
+        'This address belongs to another Bitcoin network.',
+      );
+      await expect(input).toHaveAttribute('aria-invalid', 'true');
+      await expect(dialog.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await dialog.getByRole('heading', { name: 'Enter address' }).click();
+      await shootFitted(
+        page,
+        sendShot(viewport.tag, 'send-manual-invalid'),
+        send.getByTestId('passkey-send-camera'),
+        send.getByRole('button', { name: 'To bank', exact: true }),
+      );
+    });
+
+    // A pasted (or scanned) Lightning request is no recipient of this wallet: the camera stage keeps it out with a notice.
+    test(`shows a refused recipient after a paste at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: { readText: () => Promise.resolve('lightning:lnbcrt10u1p3xyz') },
+        });
+      });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const send = walletPage(page, SEND_PAGE);
+      await send.getByRole('button', { name: 'Paste', exact: true }).click();
+      await expect(send.getByTestId('passkey-send-recipient-invalid')).toHaveText(
+        'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+      );
+      await expect(page.getByTestId('passkey-send-amount')).toHaveCount(0);
+      await shootFitted(
+        page,
+        sendShot(viewport.tag, 'send-recipient-invalid'),
+        send.getByTestId('passkey-send-camera'),
+        send.getByRole('button', { name: 'To bank', exact: true }),
+      );
+    });
+
+    // The owner's example amount, 0.000001 BTC (100 sats), is below the 294-sat dust limit of the P2WPKH recipient.
+    test(`shows a send amount below the dust limit at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '0.000001');
+      await expect(amount.getByTestId('passkey-send-dust')).toHaveText(
+        'This amount is too small to send. The minimum is 0.00000294 BTC.',
+      );
+      await expect(amount.getByLabel('Amount (BTC)')).toHaveAttribute('aria-invalid', 'true');
+      await expect(amount.getByRole('button', { name: 'Continue', exact: true })).toBeDisabled();
+      await amount.getByLabel('Amount (BTC)').blur();
+      await shootFitted(page, sendShot(viewport.tag, 'send-amount-dust'), amount);
+    });
   }
 
   for (const viewport of sendHeights) {
@@ -666,22 +735,26 @@ test.describe('Passkey wallet', () => {
       const review = page.getByTestId('passkey-send-review');
       await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible();
       await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      // Switch walletUltraFee (on in test.json): Ultra, Fast, Normal and Custom, Fast preselected, no Slow.
+      await expect(review.getByRole('button', { name: /^Fast/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Slow/ })).toHaveCount(0);
       await expect(review.getByLabel(SEND_DESTINATION)).toBeVisible();
       await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
       await expect(review.getByText('Speed')).toHaveCount(0);
       await expect(review.getByText(/CHF|≈/)).toHaveCount(0);
       await shootFitted(page, sendShot(viewport.tag, 'send-review'), review);
       if (viewport.tag !== 'desk' && viewport.tag !== 'phone') return;
-      await review.getByRole('button', { name: /Fast/ }).click();
-      await expect(review.getByRole('button', { name: /Fast/ })).toHaveAttribute('aria-pressed', 'true');
-      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
-      await shootFitted(page, sendShot(viewport.tag, 'send-review-fast'), review);
-      await review.getByRole('button', { name: /Slow/ }).click();
-      await expect(review.getByRole('button', { name: /Slow/ })).toHaveAttribute('aria-pressed', 'true');
-      await expect(review.getByText('71 sats', { exact: true })).toBeVisible();
+      await review.getByRole('button', { name: /^Ultra/ }).click();
+      await expect(review.getByRole('button', { name: /^Ultra/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByRole('button', { name: /^Ultra/ })).toContainText('4 sat/vB');
+      await expect(review.getByText('284 sats', { exact: true })).toBeVisible();
       await repaintVisibleStage(review);
-      await shootFitted(page, sendShot(viewport.tag, 'send-review-slow'), review);
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-ultra'), review);
+      await review.getByRole('button', { name: /^Normal/ }).click();
+      await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-review-normal'), review);
     });
 
     test(`shows the sent payment at ${viewport.width}×${viewport.height}`, async ({ page }) => {
@@ -721,7 +794,7 @@ test.describe('Passkey wallet', () => {
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
       await expect(review.getByText('15000 sats', { exact: true })).toBeVisible();
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-sats'), review);
       await review.getByRole('button', { name: 'Confirm and send' }).click();
@@ -749,9 +822,11 @@ test.describe('Passkey wallet', () => {
       await shootFitted(page, sendShot(viewport.tag, 'send-review-sending'), review);
     });
 
-    // Switch walletCustomFee (on in test.json): the fourth fee option, its field with wallet-api's bounds, the applied
+    // Switch walletCustomFee (on in test.json): the fee option Custom, its field with wallet-api's bounds, the applied
     // rate, a rate above the shown bounds refused at the field, and wallet-api's refusal of a rate inside them, both
-    // with the payment summary of the last valid rate kept and Confirm and send disabled.
+    // with the payment summary of the last valid rate kept and Confirm and send disabled. With walletUltraFee (on in
+    // test.json) the applied rate of 12 sat/vB is far above Ultra (4) and its fee more than a tenth of the amount: the
+    // review warns and asks for an explicit confirmation.
     test(`shows a custom fee rate on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -762,14 +837,14 @@ test.describe('Passkey wallet', () => {
       await fillAmount(amount, '0.00015');
       await amount.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = page.getByTestId('passkey-send-review');
-      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByText('213 sats', { exact: true })).toBeVisible();
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
       await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveAttribute('aria-pressed', 'true');
       const field = review.getByLabel('Fee rate (sat/vB)');
       await expect(field).toBeVisible();
-      await expect(review.getByText('1 to 15 sat/vB', { exact: true })).toBeVisible();
+      await expect(review.getByText('1 to 500 sat/vB', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: 'Apply' })).toBeDisabled();
-      // The shown payment is still the one at Normal: no confirm before Apply, and the line under the field says why.
+      // The shown payment is still the one at Fast: no confirm before Apply, and the line under the field says why.
       const confirm = review.getByRole('button', { name: 'Confirm and send' });
       await expect(confirm).toBeDisabled();
       await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
@@ -781,34 +856,47 @@ test.describe('Passkey wallet', () => {
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
-      await expect(confirm).toBeEnabled();
       await expect(review.getByText('Apply the fee rate to update the payment.', { exact: true })).toHaveCount(0);
+      const highFee = review.getByTestId('passkey-send-high-fee');
+      await expect(highFee).toContainText('Please check the network fee');
+      await expect(highFee).toContainText('The network fee is more than a tenth of the amount.');
+      await expect(highFee).toContainText('This fee rate is far above what the network asks for right now.');
+      await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-applied'), review);
+      await review.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
+      await expect(confirm).toBeEnabled();
+      const sendCount = () =>
+        page.evaluate(() => (window as unknown as HistoryWindow).__dfxHandbookPasskeySendCount ?? 0);
 
-      // Above the shown bounds: refused at the field before wallet-api is asked; the payment at 12 sat/vB stays on the
-      // screen and cannot be confirmed until a rate is applied again.
-      await field.fill('40');
+      // Above the shown bounds (500 in the mock): refused at the field by the device before wallet-api is asked; the
+      // payment at 12 sat/vB stays on the screen and cannot be confirmed until a rate is applied again.
+      const before = await sendCount();
+      await field.fill('600');
       await review.getByRole('button', { name: 'Apply' }).click();
       const inline = review.getByTestId('passkey-custom-fee-error');
-      await expect(inline).toHaveText('Enter a fee rate from 1 to 15 sat/vB.');
+      await expect(inline).toHaveText('Enter a fee rate from 1 to 500 sat/vB.');
+      expect(await sendCount()).toBe(before);
       await expect(field).toHaveAttribute('aria-invalid', 'true');
       await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-      await expect(field).toHaveValue('40');
+      await expect(field).toHaveValue('600');
       await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
       await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
 
-      // A fractional rate inside the shown bounds, but wallet-api refuses it (installHandbookSend refuses 14 and more):
-      // its sentence at the field, the payment at 12 sat/vB stays and cannot be confirmed, its review being declined.
-      await field.fill('14.5');
+      // A fractional rate inside the shown bounds, but wallet-api refuses it (FeeRateOutOfRange; installHandbookSend
+      // refuses 400 and more): its sentence at the field, never its code, the payment at 12 sat/vB stays and cannot be
+      // confirmed, its review being declined.
+      await field.fill('450.5');
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(inline).toHaveText(
         'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
       );
+      expect(await sendCount()).toBe(before + 1);
+      await expect(review.getByText('FeeRateOutOfRange')).toHaveCount(0);
       await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
       await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');

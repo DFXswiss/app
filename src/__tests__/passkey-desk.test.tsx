@@ -60,6 +60,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   bitcoinSegwitAccountKey: (keys: { bitcoinAccount: () => { xpub: string } }) =>
     keys.bitcoinAccount().xpub.replace('tpub', 'vpub'),
   PASSWORD_MIN_LENGTH: 10,
+  bitcoinOutputScript: jest.requireActual('@dfx.swiss/wallet').bitcoinOutputScript,
   checkNewPassword: (password: string) => {
     if (password.length < 10) throw Object.assign(new Error('weak'), { code: 'weak-password' });
   },
@@ -961,6 +962,59 @@ describe('PasskeyDesk', () => {
         (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = cancelDefault;
       }
     });
+  });
+
+  it("counts a cancelled payment once: no Outgoing payments row, only its replacement in the history, wallet-api's balance", async () => {
+    const original = {
+      txid: 'o1',
+      prepareId: 'prep-o1',
+      status: 'replaced',
+      amount: 2000,
+      fee: 141,
+      destination: PAY,
+      createdAt: '2026-12-08T00:00:00.000Z',
+      broadcastAt: '2026-12-08T00:00:01.000Z',
+      confirmedAt: null,
+      blockHeight: null,
+      attempts: 1,
+      reason: null,
+      replacesTxid: null,
+      cancellable: false,
+      cancellation: { txid: 'r1', state: 'cancelled', fee: 251, refund: 38_181, reason: null },
+    };
+    const replacement = {
+      ...original,
+      txid: 'r1',
+      prepareId: 'prep-r1',
+      status: 'confirmed',
+      amount: 38_181,
+      fee: 251,
+      confirmedAt: '2026-12-08T00:10:00.000Z',
+      blockHeight: 980_199,
+      replacesTxid: 'o1',
+      cancellation: null,
+    };
+    // wallet-api's chain view lists only the replacement (paid to this wallet, its fee the only cost); the evicted
+    // payment is in no block and no mempool. Its balance is the chain's, already without the payment.
+    mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+      ...(await account(2)(body)),
+      history: [
+        { txid: 'r1', confirmed: true, time: 1764300000, netAmount: -251, fee: 251, direction: 'self' },
+        { txid: 't1', confirmed: true, time: 1764288000, netAmount: 15000, direction: 'incoming' },
+      ],
+      outgoing: [original, replacement],
+    }));
+    open();
+    await renderDesk();
+    expect(screen.getByText('Sent to yourself')).toBeInTheDocument();
+    expect(screen.getByText('-0.00000251 BTC')).toBeInTheDocument();
+    expect(screen.queryByText('Sent Bitcoin')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-outgoing')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
+
+    // The balance is wallet-api's: the app subtracts no payment of its own.
+    await click('Show wallet');
+    expect(screen.getByText('0.00015 BTC')).toBeInTheDocument();
   });
 
   it('opens a pending payment of the merged history on its Bitcoin page, and every other entry on its own', async () => {
@@ -3395,6 +3449,8 @@ describe('PasskeyDesk', () => {
       expect.objectContaining({ token: session.token, password: session.password }),
     );
     expect(await within(dialog).findByTestId('passkey-password-device')).toBeInTheDocument();
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(within(dialog).getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
     await click('Ask for the password on this device', dialog);
     expect(mockClient.forgetOnDevice).toHaveBeenCalledWith(
       expect.objectContaining({ token: session.token, password: session.password }),
@@ -3444,6 +3500,8 @@ describe('PasskeyDesk', () => {
     within(dialog)
       .getAllByRole('checkbox')
       .forEach((box) => fireEvent.click(box));
+    // The password manager saves the password under the account of this wallet, never under another login.
+    expect(within(dialog).getByTestId('passkey-password-username')).toHaveValue('DFX Wallet account-1');
     const reveal = async () => {
       fireEvent.change(within(dialog).getByLabelText('Password'), { target: { value: 'correct horse battery' } });
       await click('Show recovery phrase', dialog);

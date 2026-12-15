@@ -187,6 +187,7 @@ describe('exactFeatureFlags', () => {
       walletTradePages: false,
       walletFiatValues: true,
       walletCustomFee: false,
+      walletUltraFee: true,
       walletBtcAmount: true,
       walletFiatAmount: false,
       languageFromAccount: false,
@@ -200,6 +201,7 @@ describe('exactFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: false,
       complianceCustomerBankData: true,
+      walletEntryPoints: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -226,6 +228,7 @@ describe('checkedFeatureFlags', () => {
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
+      walletUltraFee: false,
       walletBtcAmount: false,
       walletFiatAmount: true,
       languageFromAccount: true,
@@ -239,6 +242,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -260,6 +264,7 @@ describe('checkedFeatureFlags', () => {
       walletTradePages: true,
       walletFiatValues: false,
       walletCustomFee: true,
+      walletUltraFee: false,
       walletBtcAmount: false,
       walletFiatAmount: true,
       languageFromAccount: true,
@@ -273,6 +278,7 @@ describe('checkedFeatureFlags', () => {
       optionalMails: true,
       complianceOrganizationEdit: true,
       complianceCustomerBankData: false,
+      walletEntryPoints: true,
     });
     expect(flags).not.toBe(config);
   });
