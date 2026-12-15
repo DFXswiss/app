@@ -90,10 +90,11 @@ function submitFailure(error: unknown): SubmitFailure | undefined {
     : undefined;
 }
 
+// The text of a refused submit: a submit failure always carries a code (its own, or wallet-api's below it).
 function refusedText(error: unknown): string {
-  const code = passkeyErrorCode(error);
+  const code = passkeyErrorCode(error) as string;
   if (code === 'PrepareExpired' || code === 'PrepareNotFound') return SPEED_UP_EXPIRED;
-  if (code !== undefined && SPEED_UP_STALE_CODES.includes(code)) return passkeyErrorMessage(error);
+  if (SPEED_UP_STALE_CODES.includes(code)) return passkeyErrorMessage(error);
   return SPEED_UP_NOT_SENT;
 }
 
@@ -191,10 +192,9 @@ export default function PasskeySpeedUp({
   onRefusedRef.current = onRefused;
   const alive = useRef(true);
   const context = useRef<Context>();
-  // The shown preview, released when it is left, replaced or confirmed.
+  // The shown preview, released when it is left, replaced or confirmed. A new prepare starts only from a shown review
+  // or an answer, never while another one runs, so an answer is always that of the latest prepare.
   const preview = useRef<PreparedBitcoinSpeedUp>();
-  // Counts the prepares, so an answer to an older one is released and not shown.
-  const generation = useRef(0);
 
   function release(prepareId: string): Promise<void> {
     return sendRef.current.cancel(prepareId).catch(() => undefined);
@@ -226,13 +226,13 @@ export default function PasskeySpeedUp({
   // wallet-api prepares once more at the lowest rate it names.
   async function prepare(rate: number, suggested: boolean): Promise<void> {
     const ctx = context.current as Context;
-    const run = ++generation.current;
     setStep({ status: 'preparing' });
     setEntryError(false);
     await releasePreview();
     try {
       const prepared = await sendRef.current.prepareSpeedUp(target, { feeRateSatPerVb: rate, addresses: ctx.addresses });
-      if (!alive.current || run !== generation.current) {
+      if (!alive.current) {
+        // The page was left meanwhile: the answer is released, not shown.
         await release(prepared.prepare.prepareId);
         return;
       }
@@ -241,7 +241,7 @@ export default function PasskeySpeedUp({
       setHighFeeChecked(false);
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
-      if (!alive.current || run !== generation.current) return;
+      if (!alive.current) return;
       const refusal = walletApiRefusal(error);
       if (suggested && refusal?.code === 'FeeRateTooLow' && typeof refusal.min === 'number' && refusal.min > rate) {
         await prepare(sendableFeeRate(refusal.min), false);
@@ -271,7 +271,6 @@ export default function PasskeySpeedUp({
     });
     return () => {
       alive.current = false;
-      generation.current += 1;
       // Leaving the page or closing the review releases the shown preview.
       void releasePreview();
     };
@@ -282,13 +281,12 @@ export default function PasskeySpeedUp({
   }, [step.status]);
 
   function keep(): void {
-    generation.current += 1;
     void releasePreview();
     onClose();
   }
 
   function apply(prepared: PreparedBitcoinSpeedUp): void {
-    const rate = applicableCustomFeeRate(entry, speedUpRateBounds(prepared, context.current?.fees), separator);
+    const rate = applicableCustomFeeRate(entry, speedUpRateBounds(prepared, (context.current as Context).fees), separator);
     if (rate === undefined) {
       setEntryError(true);
       return;
@@ -403,7 +401,7 @@ export default function PasskeySpeedUp({
           entryError={entryError}
           highFeeChecked={highFeeChecked}
           highFeeId={highFeeId}
-          context={context.current}
+          context={context.current as Context}
           separator={separator}
           locale={locale}
           button={button}
@@ -450,7 +448,7 @@ function SpeedUpFigures({
   entryError: boolean;
   highFeeChecked: boolean;
   highFeeId: string;
-  context?: Context;
+  context: Context;
   separator: string;
   locale: string;
   button: string;
@@ -464,14 +462,15 @@ function SpeedUpFigures({
   const p = prepared.prepare;
   const outgoing = prepared.direction === 'outgoing';
   const rateText = (value: number) => t('{{rate}} sat/vB', { rate: feeRateText(value, separator) });
-  // wallet-api's values in the display currency, only while it sent some (switch walletFiatValues): display only.
-  const fiat = FeatureFlags.walletFiatValues && context?.currency ? reviewFiat(p.fiat, context.currency) : undefined;
-  const money = (value: string) => formatFiatValue(value, context?.currency as WalletCurrency, locale);
+  // wallet-api's values in the display currency, only while it sent some (switch walletFiatValues, which alone reads a
+  // display currency): display only.
+  const fiat = context.currency ? reviewFiat(p.fiat, context.currency) : undefined;
+  const money = (value: string) => formatFiatValue(value, context.currency as WalletCurrency, locale);
   // The recipient and the amount as this device decoded them from the checked transaction.
   const recipient = outgoing ? prepared.summary.outputs.find((output) => output.address === p.destination) : undefined;
-  const bounds = speedUpRateBounds(prepared, context?.fees);
+  const bounds = speedUpRateBounds(prepared, context.fees);
   const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
-  const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context?.fees);
+  const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context.fees);
   const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
   const rows: { label: string; value: string; extra?: string }[] = [
     { label: SPEED_UP_CURRENT_RATE, value: rateText(p.currentFeeRate) },

@@ -1,0 +1,939 @@
+const mockGetConfig = jest.fn();
+const mockReceiveAccount = jest.fn();
+const mockFees = jest.fn();
+const mockPrepareSpeedUp = jest.fn();
+const mockSpeedUp = jest.fn();
+const mockSign = jest.fn();
+const mockSubmit = jest.fn();
+const mockRelease = jest.fn();
+const mockWalletSettings = jest.fn();
+const mockHold = jest.fn();
+const mockHoldRelease = jest.fn();
+
+jest.mock('@dfx.swiss/react', () => ({
+  useWalletApi: () => ({ getConfig: mockGetConfig }),
+}));
+// The wallet client of the page. speedUp behaves as @dfx.swiss/wallet's BitcoinSend.speedUp of DFXswiss/packages#350:
+// prepare (wallet-api, checked on the device, refused above `maxFee`), confirm, then sign and submit; a declined or
+// throwing confirm releases the prepared speed-up and throws `send-cancelled`, a failed submit throws a
+// BitcoinSubmitError-like error.
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({
+    walletSettings: mockWalletSettings,
+    bitcoinSend: () => ({
+      receiveAccount: mockReceiveAccount,
+      fees: mockFees,
+      prepareSpeedUp: mockPrepareSpeedUp,
+      speedUp: async (
+        target: unknown,
+        confirm: (prepared: unknown) => boolean | Promise<boolean>,
+        options: { maxFee?: number },
+      ) => {
+        mockSpeedUp(target, options);
+        const prepared = (await mockPrepareSpeedUp(target, options)) as { prepare: { prepareId: string; fee: number } };
+        if (options.maxFee !== undefined && prepared.prepare.fee > options.maxFee) {
+          await mockRelease(prepared.prepare.prepareId);
+          throw Object.assign(new Error('over'), { code: 'speed-up-mismatch' });
+        }
+        let confirmed: boolean;
+        try {
+          confirmed = (await confirm(prepared)) === true;
+        } catch (error) {
+          await mockRelease(prepared.prepare.prepareId);
+          throw error;
+        }
+        if (!confirmed) {
+          await mockRelease(prepared.prepare.prepareId);
+          throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
+        }
+        return mockSign(prepared);
+      },
+      submit: mockSubmit,
+      cancel: mockRelease,
+    }),
+  }),
+}));
+jest.mock('../components/home/wallet/passkey-guard', () => ({
+  holdWalletLock: () => {
+    mockHold();
+    return mockHoldRelease;
+  },
+}));
+jest.mock('../contexts/settings.context', () => ({
+  useSettingsContext: () => ({
+    locale: 'en-US',
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
+  }),
+}));
+
+import type { WalletBitcoinOutgoing } from '@dfx.swiss/core';
+import { ApiException } from '@dfx.swiss/core';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  PASSKEY_ERROR_SPEED_UP_CONFIRMED,
+  PASSKEY_ERROR_SPEED_UP_MISMATCH,
+  PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
+  PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW,
+  PASSKEY_ERROR_FALLBACK,
+} from '../components/home/wallet/passkey-error-text';
+import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
+import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import PasskeySpeedUp, {
+  sameSpeedUp,
+  SPEED_UP_ADDITIONAL_FEE,
+  SPEED_UP_AMOUNT,
+  SPEED_UP_CHANGED,
+  SPEED_UP_CONFIRM,
+  SPEED_UP_CURRENT_RATE,
+  SPEED_UP_EXPIRED,
+  SPEED_UP_INCOMING_HINT,
+  SPEED_UP_KEEP,
+  SPEED_UP_MAY_BE_SENT,
+  SPEED_UP_NEW_RATE,
+  SPEED_UP_NOT_SENT,
+  SPEED_UP_OFFLINE,
+  SPEED_UP_PREPARING,
+  SPEED_UP_RECIPIENT,
+  SPEED_UP_REMAINING,
+  SPEED_UP_RETRY,
+  SPEED_UP_SENDING,
+  SPEED_UP_SENT,
+  SPEED_UP_TITLE_INCOMING,
+  SPEED_UP_TITLE_OUTGOING,
+  SPEED_UP_TOTAL_FEE,
+  speedUpCurrency,
+  speedUpRateBounds,
+} from '../components/home/wallet/passkey-speed-up';
+import {
+  CHILD_TEXTS,
+  CONFIRMED_WITHOUT_SPEED_UP,
+  SPED_UP_TX,
+  SPEED_UP,
+  SPEED_UP_TEXTS,
+  SPEEDING_UP_TITLE,
+} from '../components/home/wallet/passkey-speed-up-state';
+import { REPLACED_BY_FASTER } from '../components/home/wallet/passkey-tx-breakdown';
+import PasskeyTxDetail, { entryStatus, outgoingRow } from '../components/home/wallet/passkey-tx-detail';
+import { CUSTOM_APPLY_HINT, HIGH_FEE_CONFIRM } from '../components/home/wallet/passkey-transfer';
+import { FeatureFlags } from '../config/feature-flags';
+
+const P = 'a'.repeat(64);
+const S = 'b'.repeat(64);
+const PARENT = 'c'.repeat(64);
+const CHILD = 'd'.repeat(64);
+const DEST = 'bcrt1qdestination';
+const OWN = 'bcrt1qown';
+
+const flags = FeatureFlags as {
+  walletBitcoinSpeedUp: boolean;
+  walletBitcoinCancel: boolean;
+  walletFiatValues: boolean;
+  walletDataCentral: boolean;
+};
+const initial = { ...flags };
+
+function open(): void {
+  setOpenPasskey({
+    token: 'wallet-token',
+    credentialId: 'cred',
+    keys: { wipe: jest.fn() } as unknown as OpenPasskey['keys'],
+    bitcoinNetwork: 'regtest',
+  });
+}
+
+function payment(change: Partial<WalletBitcoinOutgoing> = {}): WalletBitcoinOutgoing {
+  return {
+    txid: P,
+    prepareId: 'prep',
+    status: 'broadcast',
+    amount: 40_000,
+    fee: 282,
+    destination: DEST,
+    createdAt: '2026-12-15T00:00:00.000Z',
+    broadcastAt: '2026-12-15T00:00:01.000Z',
+    confirmedAt: null,
+    blockHeight: null,
+    attempts: 1,
+    reason: null,
+    replacesTxid: null,
+    cancellable: true,
+    cancellation: null,
+    speedUp: { possible: true },
+    replacementKind: null,
+    currentTxid: P,
+    parentTxid: null,
+    ...change,
+  };
+}
+
+function faster(change: Partial<WalletBitcoinOutgoing> = {}): WalletBitcoinOutgoing {
+  return payment({
+    txid: S,
+    prepareId: 'prep-s',
+    fee: 1_410,
+    createdAt: '2026-12-15T00:01:00.000Z',
+    replacesTxid: P,
+    replacementKind: 'speedUp',
+    cancellable: false,
+    speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+    currentTxid: S,
+    ...change,
+  });
+}
+
+const outRow = (txid = P, confirmed = false, fee = 282) => ({
+  txid,
+  confirmed,
+  height: confirmed ? 120 : null,
+  time: confirmed ? 1_765_756_800 : null,
+  netAmount: -(40_000 + fee),
+  fee,
+  direction: 'outgoing',
+});
+
+function account(history: unknown[], outgoing: WalletBitcoinOutgoing[]) {
+  return { history, historyComplete: true, outgoing, addresses: [{ address: OWN }, { address: 'bcrt1qother' }] };
+}
+
+// A replace-by-fee speed-up checked on the device, as BitcoinSend.prepareSpeedUp answers it.
+function prepared(change: Record<string, unknown> = {}, prepareId = 'su-1') {
+  return {
+    direction: 'outgoing',
+    blockchain: 'BitcoinRegtest',
+    feeRate: 10,
+    originalFee: 282n,
+    originalVsize: 141,
+    summary: {
+      inputs: [],
+      fee: 1_410n,
+      outputs: [
+        { address: DEST, script: '00', amount: 40_000n, change: false },
+        { address: OWN, script: '01', amount: 58_590n, change: false },
+      ],
+    },
+    prepare: {
+      prepareId,
+      kind: 'speedUp',
+      destination: DEST,
+      amount: 40_000,
+      fee: 1_410,
+      feeRate: 10,
+      currentFee: 282,
+      currentFeeRate: 2,
+      additionalFee: 1_128,
+      remaining: 58_590,
+      change: 58_590,
+      vsize: 141,
+      feeRateLimits: { min: 1, max: 100 },
+      ...change,
+    },
+  };
+}
+
+function preparedChild(change: Record<string, unknown> = {}, prepareId = 'cp-1') {
+  return {
+    direction: 'incoming',
+    blockchain: 'BitcoinRegtest',
+    feeRate: 10,
+    summary: { inputs: [], fee: 1_664n, outputs: [{ address: OWN, script: '01', amount: 58_336n, change: false }] },
+    prepare: {
+      prepareId,
+      kind: 'childPaysForParent',
+      destination: OWN,
+      amount: 58_336,
+      fee: 1_664,
+      feeRate: 10,
+      currentFee: 141,
+      currentFeeRate: 1,
+      additionalFee: 1_664,
+      remaining: 58_336,
+      vsize: 110,
+      feeRateLimits: { min: 1, max: 100 },
+      packageFee: { fee: 564, ancestorCount: 1, ancestorVsize: 141 },
+      ...change,
+    },
+  };
+}
+
+const SIGNED = { txid: S, hex: '00' };
+
+function submitError(code: 'submit-unknown' | 'submit-refused', shown = prepared(), refusal?: Record<string, unknown>) {
+  return Object.assign(new Error(code), { code, prepared: shown, signed: SIGNED, refusal, cause: refusal });
+}
+
+function refusal(status: number, code: string, extra: Record<string, unknown> = {}) {
+  return Object.assign(new ApiException(status, code, code, undefined, false, undefined, 'Refused.'), extra);
+}
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+}
+
+async function renderPage(id = P) {
+  const view = render(<PasskeyTxDetail id={id} onBack={jest.fn()} onUnknown={jest.fn()} />);
+  await settle();
+  return view;
+}
+
+async function openReview(name = SPEED_UP): Promise<void> {
+  fireEvent.click(screen.getByRole('button', { name }));
+  await settle();
+}
+
+function offline(value: boolean): void {
+  jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(!value);
+  act(() => {
+    window.dispatchEvent(new Event(value ? 'offline' : 'online'));
+  });
+}
+
+beforeEach(() => {
+  Object.assign(flags, initial, { walletBitcoinSpeedUp: true, walletBitcoinCancel: true, walletFiatValues: false });
+  for (const mock of [
+    mockGetConfig,
+    mockReceiveAccount,
+    mockFees,
+    mockPrepareSpeedUp,
+    mockSpeedUp,
+    mockSign,
+    mockSubmit,
+    mockRelease,
+    mockWalletSettings,
+    mockHold,
+    mockHoldRelease,
+  ]) {
+    mock.mockReset();
+  }
+  mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: {} });
+  mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
+  mockFees.mockResolvedValue({ rates: { fast: 10, normal: 5, slow: 1 }, custom: { min: 1, max: 100 } });
+  mockPrepareSpeedUp.mockResolvedValue(prepared());
+  mockSign.mockResolvedValue({ txid: S, prepareId: 'su-2', alreadySubmitted: false });
+  mockRelease.mockResolvedValue(undefined);
+  open();
+});
+
+afterEach(() => {
+  Object.assign(flags, initial);
+  jest.restoreAllMocks();
+  setOpenPasskey(undefined);
+});
+
+describe('Speed up on the transaction page (switch walletBitcoinSpeedUp)', () => {
+  it('shows nothing of the speed-up with the switch off, also when wallet-api says it is possible', async () => {
+    flags.walletBitcoinSpeedUp = false;
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow()], [payment({ speedUp: { possible: false, reason: 'SpeedUpSendsEverything' } })]),
+    );
+    await renderPage();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
+    await renderPage();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+  });
+
+  it('prepares at the fast rate on the click, shows the checked figures and signs only the shown fee', async () => {
+    await renderPage();
+    expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledWith(
+      { direction: 'outgoing', txid: P },
+      { feeRateSatPerVb: 10, addresses: [OWN, 'bcrt1qother'] },
+    );
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByRole('heading', { name: SPEED_UP_TITLE_OUTGOING })).toBeInTheDocument();
+    const value = (label: string) => within(review).getByText(label).nextSibling?.textContent;
+    expect(value(SPEED_UP_CURRENT_RATE)).toBe('2 sat/vB');
+    expect(value(SPEED_UP_NEW_RATE)).toBe('10 sat/vB');
+    expect(value(SPEED_UP_ADDITIONAL_FEE)).toBe('0.00001128 BTC');
+    expect(value(SPEED_UP_TOTAL_FEE)).toBe('0.0000141 BTC');
+    expect(value(SPEED_UP_RECIPIENT)).toBe(DEST);
+    expect(value(SPEED_UP_AMOUNT)).toBe('0.0004 BTC');
+    expect(value(SPEED_UP_REMAINING)).toBe('0.0005859 BTC');
+    expect(within(review).queryByText(SPEED_UP_INCOMING_HINT)).not.toBeInTheDocument();
+    // Neither button is offered while the review is open.
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    fireEvent.click(within(review).getByRole('button', { name: SPEED_UP_CONFIRM }));
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    await settle();
+    // The shown preview is released, the confirmation prepares again with the shown fee as the device's limit.
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(mockSpeedUp).toHaveBeenCalledWith(
+      { direction: 'outgoing', txid: P },
+      { feeRateSatPerVb: 10, addresses: [OWN, 'bcrt1qother'], maxFee: 1_410 },
+    );
+    expect(mockSign).toHaveBeenCalledWith(expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }));
+    expect(mockHold).toHaveBeenCalledTimes(1);
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+  });
+
+  it('never stores anything of the speed-up and opens no review without the click', async () => {
+    const local = jest.spyOn(Storage.prototype, 'setItem');
+    window.history.replaceState({ speedUp: true, review: P }, '', `/wallet/tx/${P}?speedUp=1&feeRate=99`);
+    await renderPage();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    await openReview();
+    expect(local).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('shows the new figures again instead of signing when the second prepare differs', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp
+      .mockResolvedValueOnce(prepared({ fee: 1_400, additionalFee: 1_118 }, 'su-2'))
+      .mockResolvedValueOnce(prepared({ fee: 1_400, additionalFee: 1_118 }, 'su-3'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('su-2');
+    expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+    expect(screen.getByText(SPEED_UP_ADDITIONAL_FEE).nextSibling?.textContent).toBe('0.00001118 BTC');
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses on the device a fee above the shown one, and signs nothing', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ fee: 1_411 }, 'su-2'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_MISMATCH);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+  });
+
+  it('suggests the lowest rate a replacement may pay when the fast rate is too low', async () => {
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12.3 }))
+      .mockResolvedValueOnce(prepared({ feeRate: 12.3, currentFeeRate: 12.2 }));
+    await renderPage();
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ feeRateSatPerVb: 12.3 }));
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.3');
+    expect(screen.getByText('12.3 to 100 sat/vB')).toBeInTheDocument();
+  });
+
+  it('refuses a rate the customer chose below what a replacement must pay, and one off the steps', async () => {
+    await renderPage();
+    await openReview();
+    const field = screen.getByLabelText('Fee rate (sat/vB)');
+    fireEvent.change(field, { target: { value: '2' } });
+    expect(screen.getByText(CUSTOM_APPLY_HINT)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a fee rate from 2.1 to 100 sat/vB.');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    fireEvent.change(field, { target: { value: '00,5x' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // A rate wallet-api refuses for its own reason shows its text.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 30 }));
+    fireEvent.change(field, { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW);
+  });
+
+  it('prepares anew for an applied rate and asks for the high fee to be confirmed', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      prepared({ feeRate: 80, fee: 11_280, additionalFee: 10_998, remaining: 48_720 }, 'su-2'),
+    );
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '80' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ feeRateSatPerVb: 80 }));
+    const confirm = screen.getByRole('button', { name: SPEED_UP_CONFIRM });
+    expect(confirm).toBeDisabled();
+    const warning = screen.getByTestId('passkey-speed-up-high-fee');
+    expect(warning).toHaveTextContent('The network fee is more than a tenth of the amount.');
+    expect(warning).toHaveTextContent('This fee rate is far above what the network asks for right now.');
+    fireEvent.click(within(warning).getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
+    expect(confirm).toBeEnabled();
+  });
+
+  it('warns of a fee that is more than a tenth of the amount also at a moderate rate', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ feeRate: 15, fee: 5_000, additionalFee: 4_718 }, 'su-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    await settle();
+    const warning = screen.getByTestId('passkey-speed-up-high-fee');
+    expect(warning).toHaveTextContent('The network fee is more than a tenth of the amount.');
+    expect(warning).not.toHaveTextContent('far above');
+  });
+
+  it('ends quietly when the review’s data arrive or fail after the page was left', async () => {
+    let answerFees: (value: unknown) => void = () => undefined;
+    const view = await renderPage();
+    mockFees.mockImplementationOnce(() => new Promise((resolve) => (answerFees = resolve)));
+    await openReview();
+    view.unmount();
+    await act(async () => answerFees({ rates: { fast: 10, normal: 5, slow: 1 } }));
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+
+    let fail: (reason: unknown) => void = () => undefined;
+    const again = await renderPage();
+    mockFees.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+    await openReview();
+    again.unmount();
+    await act(async () => fail(new Error('late')));
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+  });
+
+  it('releases the preview when the customer keeps it or leaves the page', async () => {
+    const first = await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    first.unmount();
+
+    mockRelease.mockClear();
+    mockRelease.mockRejectedValueOnce(new Error('offline'));
+    const view = await renderPage();
+    await openReview();
+    view.unmount();
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('su-1');
+  });
+
+  it('releases a preview that arrives after the page was left, and answers no later confirmation', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const view = await renderPage();
+    await openReview();
+    view.unmount();
+    await act(async () => answer(prepared({}, 'late')));
+    await settle();
+    expect(mockRelease).toHaveBeenCalledWith('late');
+
+    // A refusal that arrives after the page was left shows nothing.
+    mockPrepareSpeedUp.mockReset();
+    let refuse: (reason: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    const second = await renderPage();
+    await openReview();
+    second.unmount();
+    await act(async () => refuse(refusal(409, 'PaymentAlreadyConfirmed')));
+    await settle();
+  });
+
+  it('declines the confirmation when the page is left while the speed-up is prepared again', async () => {
+    let second: (value: unknown) => void = () => undefined;
+    const view = await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((resolve) => (second = resolve)));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    view.unmount();
+    await act(async () => second(prepared({}, 'su-2')));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('su-2');
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends quietly when the speed-up finishes or fails after the page was left', async () => {
+    let signed: (value: unknown) => void = () => undefined;
+    mockSign.mockImplementationOnce(() => new Promise((resolve) => (signed = resolve)));
+    const view = await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    view.unmount();
+    await act(async () => signed({ txid: S }));
+    expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+
+    let failed: (reason: unknown) => void = () => undefined;
+    mockSign.mockImplementationOnce(() => new Promise((_resolve, reject) => (failed = reject)));
+    const again = await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-4'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    again.unmount();
+    await act(async () => failed(submitError('submit-unknown')));
+    expect(mockHoldRelease).toHaveBeenCalledTimes(2);
+  });
+
+  it('submits the same signed speed-up again after an unknown outcome, under the wallet lock', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+    mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(SPEED_UP_MAY_BE_SENT);
+    mockSubmit.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenCalledWith(expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }), SIGNED, {
+      outcomeUnknown: true,
+    });
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    mockSubmit.mockResolvedValueOnce({ txid: S });
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenCalledTimes(2);
+    expect(mockHold).toHaveBeenCalledTimes(3);
+    expect(mockHoldRelease).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+  });
+
+  it('names a refused submit, offers Try again only when it may help, and reads the page again for stale data', async () => {
+    const cases: [Record<string, unknown> | undefined, string, boolean][] = [
+      [{ code: 'PrepareExpired', userMessage: 'x', retryable: false, statusCode: 410 }, SPEED_UP_EXPIRED, false],
+      [{ code: 'PrepareNotFound', userMessage: 'x', retryable: false, statusCode: 404 }, SPEED_UP_EXPIRED, false],
+      [
+        { code: 'PaymentAlreadyConfirmed', userMessage: 'x', retryable: false, statusCode: 409 },
+        PASSKEY_ERROR_SPEED_UP_CONFIRMED,
+        false,
+      ],
+      [{ code: 'PaymentUnresolved', userMessage: 'x', retryable: true, statusCode: 409 }, SPEED_UP_NOT_SENT, true],
+      [undefined, SPEED_UP_NOT_SENT, false],
+    ];
+    for (const [answer, text, retry] of cases) {
+      const view = await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockSign.mockRejectedValueOnce(submitError('submit-refused', prepared({}, 'su-2'), answer));
+      const reads = mockReceiveAccount.mock.calls.length;
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY }) !== null).toBe(retry);
+      if (text === PASSKEY_ERROR_SPEED_UP_CONFIRMED) expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+      view.unmount();
+    }
+  });
+
+  it('names a refusal of the prepare and reads the page again when it says the data is old', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    await renderPage();
+    const reads = mockReceiveAccount.mock.calls.length;
+    await openReview();
+    expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_CONFIRMED);
+    expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('shows the general sentence when the review cannot load its data, also for a failure that is no error', async () => {
+    for (const failure of [new Error('broken'), null]) {
+      mockFees.mockRejectedValueOnce(failure);
+      const view = await renderPage();
+      await openReview();
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_FALLBACK);
+      view.unmount();
+    }
+  });
+
+  it('shows a suggested rate wallet-api refuses without a usable lowest rate as a refusal', async () => {
+    for (const answer of [refusal(422, 'FeeRateTooLow'), refusal(422, 'FeeRateTooLow', { min: 5 })]) {
+      mockPrepareSpeedUp.mockRejectedValueOnce(answer);
+      const view = await renderPage();
+      await openReview();
+      expect(screen.getByRole('alert')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW);
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      mockPrepareSpeedUp.mockClear();
+      view.unmount();
+    }
+  });
+
+  it('treats a failure after signing without the signed speed-up as an error, never as resubmittable', async () => {
+    const cases = [
+      Object.assign(new Error('x'), { code: 'submit-unknown' }),
+      Object.assign(new Error('x'), { code: 'submit-unknown', prepared: prepared() }),
+      Object.assign(new Error('x'), { code: 'send-cancelled' }),
+    ];
+    for (const failure of cases) {
+      const view = await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockSign.mockRejectedValueOnce(failure);
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('ends a resubmit quietly that finishes or fails after the page was left', async () => {
+    for (const outcome of ['done', 'failed'] as const) {
+      const view = await renderPage();
+      await openReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      let settleSubmit: (value: unknown) => void = () => undefined;
+      let failSubmit: (reason: unknown) => void = () => undefined;
+      mockSubmit.mockImplementationOnce(
+        () =>
+          new Promise((resolve, reject) => {
+            settleSubmit = resolve;
+            failSubmit = reject;
+          }),
+      );
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+      await settle();
+      view.unmount();
+      await act(async () =>
+        outcome === 'done' ? settleSubmit({ txid: S }) : failSubmit(submitError('submit-unknown')),
+      );
+    }
+    expect(mockHoldRelease).toHaveBeenCalledTimes(4);
+  });
+
+  it('hides Speed up offline and keeps the confirmation off while offline', async () => {
+    await renderPage();
+    offline(true);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    offline(false);
+    await openReview();
+    offline(true);
+    expect(screen.getByText(SPEED_UP_OFFLINE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
+  });
+
+  it('names the reason instead of the button where it helps, and nothing for a confirmed transaction', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow()], [payment({ speedUp: { possible: false, reason: 'SpeedUpSendsEverything' } })]),
+    );
+    await renderPage();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
+
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(P, true)], [payment({ status: 'confirmed', speedUp: { possible: false, reason: 'SpeedUpSendsEverything' } })]),
+    );
+    await renderPage();
+    expect(screen.getAllByTestId('passkey-speed-up-reason')).toHaveLength(1);
+  });
+
+  it('offers no speed-up while a cancellation is on its way or done', async () => {
+    const cancelling = payment({
+      cancellable: false,
+      cancellation: { txid: 'e'.repeat(64), state: 'pending', fee: 392, refund: 99_608, reason: null },
+      speedUp: { possible: true },
+    });
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [cancelling, faster({ status: 'replaced' })]));
+    await renderPage();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+  });
+});
+
+describe('the states of a speed-up on the transaction page', () => {
+  it('shows a pending speed-up once, with both transactions and the fee of the faster one, from either row', async () => {
+    const answer = account([outRow(S, false, 1_410)], [payment({ currentTxid: S, speedUp: { possible: true } }), faster()]);
+    mockReceiveAccount.mockResolvedValue(answer);
+    for (const id of [P, S]) {
+      const view = await renderPage(id);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(SPEEDING_UP_TITLE);
+      expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.pending);
+      const cards = screen.getByTestId('passkey-speed-up-txs');
+      expect(within(cards).getByText(SPED_UP_TX)).toBeInTheDocument();
+      expect(within(cards).getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Unconfirmed');
+      expect(screen.getAllByText('Network fee')[0].nextSibling?.textContent).toBe('0.0000141 BTC');
+      expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent(DEST);
+      // Sped up once more, and cancelled, while wallet-api allows it.
+      expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('finds the payment of the live version by its currentTxid when the faster row is not in the answer', async () => {
+    mockReceiveAccount.mockResolvedValue(account([outRow(S, false, 1_410)], [payment({ currentTxid: S })]));
+    await renderPage(S);
+    expect(screen.getByTestId('passkey-tx-recipient')).toHaveTextContent(DEST);
+  });
+
+  it('shows a sped-up payment as confirmed, and one the original beat as confirmed without the speed-up', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(S, true, 1_410)], [payment({ status: 'replaced', currentTxid: S }), faster({ status: 'confirmed' })]),
+    );
+    const sped = await renderPage(S);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.spedUp);
+    expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(REPLACED_BY_FASTER);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    sped.unmount();
+
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(P, true)], [payment({ status: 'confirmed' }), faster({ status: 'rejected' })]),
+    );
+    await renderPage(P);
+    expect(screen.getByText(CONFIRMED_WITHOUT_SPEED_UP)).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.confirmedFirst);
+  });
+
+  it('shows a refused faster version while the payment still waits', async () => {
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment(), faster({ status: 'rejected' })]));
+    await renderPage(P);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.failed);
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    fireEvent.click(within(screen.getByTestId('passkey-tx-replacement')).getByRole('button', { name: 'Copy transaction ID' }));
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(S);
+    expect(screen.getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Refused by the Bitcoin network');
+    expect(screen.getAllByText('Network fee')[0].nextSibling?.textContent).toBe('0.00000282 BTC');
+  });
+
+  it('pays for an incoming payment by a child: the hint, no recipient, and its state with both transactions', async () => {
+    const incoming = { txid: PARENT, confirmed: false, height: null, time: null, netAmount: 60_000, fee: null, direction: 'incoming', speedUp: { possible: true } };
+    mockReceiveAccount.mockResolvedValue(account([incoming], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild());
+    const reviewPage = await renderPage(PARENT);
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledWith({ direction: 'incoming', txid: PARENT }, expect.anything());
+    expect(screen.getByRole('heading', { name: SPEED_UP_TITLE_INCOMING })).toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-hint')).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    expect(screen.queryByText(SPEED_UP_RECIPIENT)).not.toBeInTheDocument();
+    // A child has no floor of a replacement: the bounds of wallet-api.
+    expect(screen.getByText('1 to 100 sat/vB')).toBeInTheDocument();
+    reviewPage.unmount();
+
+    const child = payment({ txid: CHILD, parentTxid: PARENT, destination: OWN, amount: 58_336, fee: 1_664, currentTxid: CHILD });
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    for (const [status, state] of [
+      ['broadcast', 'pending'],
+      ['confirmed', 'confirmed'],
+      ['rejected', 'failed'],
+    ] as const) {
+      mockReceiveAccount.mockResolvedValue(account([{ ...incoming, speedUp: { possible: false, reason: 'OutputAlreadySpent' } }], [{ ...child, status }]));
+      const view = await renderPage(PARENT);
+      expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_TEXTS[state]);
+      expect(screen.getByTestId('passkey-tx-original')).toHaveTextContent('Incoming transaction');
+      fireEvent.click(within(screen.getByTestId('passkey-tx-replacement')).getByRole('button', { name: 'Copy transaction ID' }));
+      await settle();
+      expect(writeText).toHaveBeenLastCalledWith(CHILD);
+      view.unmount();
+    }
+    // The child itself is a transfer to the wallet itself that costs only its fee, with no recipient.
+    mockReceiveAccount.mockResolvedValue(account([], [{ ...child, status: 'broadcast' }]));
+    await renderPage(CHILD);
+    expect(screen.getAllByText('-0.00001664 BTC').length).toBeGreaterThan(0);
+    expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
+  });
+});
+
+describe('the helpers of the review', () => {
+  it('compares a second prepare with the shown one', () => {
+    const shown = prepared() as never;
+    expect(sameSpeedUp(prepared({}, 'other') as never, shown)).toBe(true);
+    for (const change of [{ fee: 1 }, { destination: OWN }, { amount: 1 }, { remaining: 1 }]) {
+      expect(sameSpeedUp(prepared(change) as never, shown)).toBe(false);
+    }
+    expect(sameSpeedUp(preparedChild() as never, shown)).toBe(false);
+  });
+
+  it('bounds the rate by wallet-api’s limits, the fees, or the package limits, and a replacement by its floor', () => {
+    expect(speedUpRateBounds(prepared() as never, undefined)).toEqual({ min: 2.1, max: 100 });
+    expect(speedUpRateBounds(prepared({ feeRateLimits: undefined }) as never, { custom: { min: 3, max: 50 } })).toEqual({
+      min: 3,
+      max: 50,
+    });
+    expect(speedUpRateBounds(prepared({ feeRateLimits: undefined }) as never, undefined)).toEqual({ min: 2.1, max: 1000 });
+    expect(speedUpRateBounds(preparedChild() as never, undefined)).toEqual({ min: 1, max: 100 });
+  });
+
+  it('reads the display currency as the receipt does', async () => {
+    flags.walletDataCentral = false;
+    expect(['CHF', 'EUR', 'USD']).toContain(await speedUpCurrency());
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValueOnce({ currency: 'EUR' });
+    expect(await speedUpCurrency()).toBe('EUR');
+    mockWalletSettings.mockResolvedValueOnce({ currency: 'XYZ' });
+    expect(await speedUpCurrency()).toBe('CHF');
+    mockWalletSettings.mockRejectedValueOnce(new Error('403'));
+    expect(await speedUpCurrency()).toBe('CHF');
+    setOpenPasskey(undefined);
+    expect(await speedUpCurrency()).toBe('CHF');
+  });
+
+  it('shows wallet-api’s values in the display currency only while it sends some, with the test-value hint', async () => {
+    flags.walletFiatValues = true;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(
+      prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, sourceTime: 't', stale: false, testValue: true } }),
+    );
+    await renderPage();
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(SPEED_UP_TOTAL_FEE).nextSibling).toHaveTextContent('1.02');
+    expect(within(review).getByText(SPEED_UP_AMOUNT).nextSibling).toHaveTextContent('29.01');
+    expect(review.textContent).toMatch(/test/i);
+  });
+
+  it('renders the review on its own with the props of the page', async () => {
+    const send = {
+      receiveAccount: mockReceiveAccount,
+      fees: mockFees,
+      prepareSpeedUp: mockPrepareSpeedUp,
+      cancel: mockRelease,
+    };
+    render(
+      <PasskeySpeedUp
+        target={{ direction: 'outgoing', txid: P }}
+        send={send as never}
+        t={(text) => text}
+        locale="de-CH"
+        online
+        onClose={jest.fn()}
+        onSent={jest.fn()}
+        onRefused={jest.fn()}
+      />,
+    );
+    await settle();
+    await waitFor(() => expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('10'));
+  });
+});
+
+describe('the entry of a payment with a speed-up', () => {
+  it('reads title and status from the state of the speed-up', () => {
+    const row = outRow() as never;
+    expect(entryStatus(row, payment(), undefined, 'pending')).toEqual({
+      title: SPEEDING_UP_TITLE,
+      status: SPEEDING_UP_TITLE,
+      waiting: true,
+      over: false,
+    });
+    expect(entryStatus(row, payment(), undefined, 'spedUp')).toMatchObject({ status: 'Confirmed', over: true });
+    expect(entryStatus(row, payment(), undefined, 'confirmedFirst')).toMatchObject({
+      status: CONFIRMED_WITHOUT_SPEED_UP,
+      waiting: false,
+    });
+    expect(entryStatus(row, payment(), undefined, 'failed')).toMatchObject({ waiting: true });
+  });
+
+  it('keeps a faster version a payment to its recipient and a child a transfer to the wallet itself', () => {
+    expect(outgoingRow(faster())).toMatchObject({ direction: 'outgoing', netAmount: -41_410 });
+    expect(outgoingRow(payment({ parentTxid: PARENT }))).toMatchObject({ direction: 'self', netAmount: -282 });
+    flags.walletBitcoinSpeedUp = false;
+    expect(outgoingRow(faster())).toMatchObject({ direction: 'self', netAmount: -1_410 });
+  });
+});
