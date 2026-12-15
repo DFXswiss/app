@@ -2345,7 +2345,7 @@ describe('SellScreen', () => {
       expect(screen.queryByTestId('sell-completion')).not.toBeInTheDocument();
     });
 
-    it('blocks an amount above the wallet balance inline, with MAX and the balance in the asset list', async () => {
+    it('blocks an amount above the wallet balance inline, with the balance in the asset list and no MAX', async () => {
       // The reported case: 0.001 BTC from a wallet that can spend 38,181 sats.
       mockCanSendTransaction.mockReturnValue(true);
       mockSendTransaction.mockResolvedValue('wallet-txid');
@@ -2358,7 +2358,8 @@ describe('SellScreen', () => {
       expect(screen.getByTestId('input-amount-error')).toHaveTextContent(
         'Entered amount is higher than available balance of {{amount}} {{asset}}',
       );
-      expect(screen.getByTestId('input-amount-max')).toBeInTheDocument();
+      // No MAX: the sell pays the quoted amount with the network fee on top, so the whole balance never fits.
+      expect(screen.queryByTestId('input-amount-max')).not.toBeInTheDocument();
       expect(screen.getByTestId('dropdown-asset')).toHaveTextContent('0.00038181');
       // The quote and its rate stay visible next to the balance message.
       expect(screen.getByTestId('exchange-rate')).toBeInTheDocument();
@@ -2369,18 +2370,18 @@ describe('SellScreen', () => {
       expect(mockSendTransaction).not.toHaveBeenCalled();
       expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
 
-      // MAX takes what the wallet can spend, which it pays.
+      // An amount within the balance goes to the wallet; whether it also covers the network fee, wallet-api decides
+      // when it prepares the payment (its refusal shows as the wallet's error, see below).
       await act(async () => {
-        screen.getByTestId('input-amount-max').click();
+        fireEvent.change(screen.getByTestId('input-amount'), { target: { value: '0.0003' } });
       });
       await flushQuote();
-      expect(screen.getByTestId('input-amount')).toHaveValue('0.00038181');
       expect(screen.queryByTestId('input-amount-error')).not.toBeInTheDocument();
       await act(async () => {
         screen.getByRole('button', { name: 'Complete transaction in your wallet' }).click();
         await Promise.resolve();
       });
-      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.00038181 }));
+      expect(mockSendTransaction).toHaveBeenCalledWith(expect.objectContaining({ amount: 0.0003 }));
     });
 
     it('checks the shown quote again when the wallet balance arrives after it', async () => {

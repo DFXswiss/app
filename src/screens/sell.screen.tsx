@@ -234,7 +234,10 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   if (!selectedTargetAmount && previousTargetAmountRef.current) targetClearedByUserRef.current = true;
 
   const availableBalance = selectedAsset && findBalance(selectedAsset);
-  // On the wallet's page the wallet pays the amount itself, so an amount it cannot pay (above its balance) is not sent.
+  // On the wallet's page the wallet pays the amount itself, so an amount above its balance is not sent. The check leaves
+  // out the network fee, which only wallet-api knows when it prepares the payment: an amount that fits the balance but
+  // not with the fee is refused by wallet-api (InsufficientFunds, shown as walletError). Declared deviation from
+  // "Where the logic lives" (owner's order for app#2017), until wallet-api answers the amount a payment can send.
   const walletAmountBlocked = wallet !== undefined && customAmountError !== undefined;
 
   useEffect(() => {
@@ -887,7 +890,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                         placeholder="0.00"
                         prefix={selectedAsset && selectedAsset.name}
                         name="amount"
-                        buttonLabel={availableBalance ? 'MAX' : undefined}
+                        // The wallet's page offers no MAX: a sell pays exactly the quoted amount with the network fee
+                        // on top, so the whole balance can never be paid, and no fee-aware maximum exists yet.
+                        buttonLabel={availableBalance && !wallet ? 'MAX' : undefined}
                         buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
                         forceError={
                           (kycError &&

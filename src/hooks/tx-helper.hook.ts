@@ -122,9 +122,12 @@ export function useTxHelper(): TxHelperInterface {
     const spendable = await loadPasskeySpendable();
     if (!spendable) return undefined;
     const amount = new BigNumber(spendable.sats).shiftedBy(-8).toNumber();
-    return assets
+    const balances = assets
       .filter((asset) => (asset.blockchain as string) === spendable.blockchain && asset.type === AssetType.COIN)
       .map((asset) => ({ asset, amount }));
+    // Assets of another chain (the app's /sell on another chain): the wallet knows no balance of them, which is no
+    // balance of 0.
+    return balances.length ? balances : undefined;
   }
 
   async function sendTransaction(tx: Sell | Swap): Promise<string> {

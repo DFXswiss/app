@@ -224,6 +224,16 @@ describe('useTxHelper with the passkey wallet', () => {
       expect(mockGetParamBalances).not.toHaveBeenCalled();
     });
 
+    it("is unknown, not 0, for the assets of another chain (the app's /sell on another chain)", async () => {
+      setOpenPasskey(wallet);
+      mockLoadPasskeySpendable.mockResolvedValue({ blockchain: 'BitcoinRegtest', sats: 38181 });
+      const { result } = renderHook(() => useTxHelper());
+      await expect(
+        result.current.getBalances([btcMainnet, token] as never[], undefined as never),
+      ).resolves.toBeUndefined();
+      expect(mockGetParamBalances).not.toHaveBeenCalled();
+    });
+
     it('is unknown while the wallet gives none (locked, or no account answer)', async () => {
       mockLoadPasskeySpendable.mockResolvedValue(undefined);
       const { result } = renderHook(() => useTxHelper());
