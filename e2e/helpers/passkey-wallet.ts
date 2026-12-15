@@ -104,10 +104,16 @@ export function deskConfirmationChallenge(prepareId: string, txid: string, sessi
 
 export interface WalletConfigFixture {
   families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // wallet-api's feature switches; an absent one is off for the app.
+  features?: Record<string, boolean>;
 }
 
-// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, evm: false, spark: false } };
+// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
+// transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
+export const BITCOIN_ONLY: WalletConfigFixture = {
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { transactionPasskeyConfirmation: true },
+};
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -414,8 +420,8 @@ export interface DeskRouteOptions {
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
   // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
   submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired' | 'confirmation-invalid';
-  // How `POST prepare/:prepareId/confirm/begin` answers (the passkey confirmation of every transaction, switch
-  // walletPasskeyPerTransaction, on in test.json): by default the challenge of the prepared payment, which the desk
+  // How `POST prepare/:prepareId/confirm/begin` answers (the passkey confirmation of every transaction, wallet-api's
+  // transactionPasskeyConfirmation, on in BITCOIN_ONLY): by default the challenge of the prepared payment, which the desk
   // authenticator confirms; otherwise this refusal of wallet-api (status in `statusCode`).
   confirmBegin?: Record<string, unknown>;
   config?: WalletConfigFixture;

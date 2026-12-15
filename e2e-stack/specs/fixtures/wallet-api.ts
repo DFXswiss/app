@@ -223,7 +223,7 @@ export const isSubmit = (url: URL): boolean => /\/v1\/wallet\/bitcoin\/[^/]+\/su
 
 /**
  * Runs `run` and cuts wallet-api off the moment the page submits a signed payment: everything before it (the prepare,
- * the passkey confirmation of the payment, switch walletPasskeyPerTransaction) reaches wallet-api, the submit and its
+ * the passkey confirmation of the payment while wallet-api has transactionPasskeyConfirmation on) reaches wallet-api, the submit and its
  * retries meet front-api's 503, so nobody can tell whether it was sent. Switches wallet-api back on at the end.
  */
 export async function whileSubmitUnreachable<T>(
@@ -248,6 +248,17 @@ export async function whileSubmitUnreachable<T>(
     await setWalletApiReachable(true, env);
     await page.unroute(isSubmit, handler);
   }
+}
+
+/**
+ * Whether the harness's wallet-api of `env` has the feature `name` on, as the app reads it: `features` of
+ * GET /v1/wallet/config, an absent switch is off. A feature that spans wallet-api and the app has its switch only in
+ * wallet-api (CONTRIBUTING.md, "A feature switch exists only once"), so a case reads it here, never from test.json.
+ */
+export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'): Promise<boolean> {
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  return (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
 }
 
 /** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */

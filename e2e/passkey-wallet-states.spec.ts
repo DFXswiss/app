@@ -574,7 +574,7 @@ test.describe('Passkey receive and send states', () => {
     await shot(page, 'passkey-send-already.png');
   });
 
-  // The passkey confirmation of every transaction (switch walletPasskeyPerTransaction, on in test.json): after
+  // The passkey confirmation of every transaction (wallet-api transactionPasskeyConfirmation, on in BITCOIN_ONLY): after
   // "Confirm and send" the passkey confirms exactly this payment before it is signed. A ceremony the person cancels, one
   // that could not start, and a confirmation wallet-api refused at submit: nothing was sent, and the page says so. A PRF
   // wallet and a password wallet show the same screens (both confirm with the passkey alone), so each has one baseline.
@@ -1436,8 +1436,8 @@ test.describe('Passkey cancel payment', () => {
     await shot(page, 'passkey-tx-cancel-sending.png');
   });
 
-  // The cancellation is a transaction of its own and is confirmed with the passkey as well (switch
-  // walletPasskeyPerTransaction): a cancelled ceremony sends no replacement, and the review says so.
+  // The cancellation is a transaction of its own and is confirmed with the passkey as well (wallet-api
+  // transactionPasskeyConfirmation): a cancelled ceremony sends no replacement, and the review says so.
   test('shows a cancellation the passkey did not confirm', async ({ page }) => {
     await openLoadedWallet(page, { account: { outgoing: [sent()] }, cancel: 'ok', submit: 'ok' });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);

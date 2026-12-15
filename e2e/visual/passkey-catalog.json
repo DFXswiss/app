@@ -738,19 +738,19 @@
       "id": "send-not-confirmed",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-confirmed",
-      "description": "The passkey confirmation of the payment was cancelled: nothing was sent (switch walletPasskeyPerTransaction; PRF and password wallet alike)"
+      "description": "The passkey confirmation of the payment was cancelled: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
     },
     {
       "id": "send-confirmation-failed",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-failed",
-      "description": "The passkey could not confirm the payment: nothing was sent (switch walletPasskeyPerTransaction; PRF and password wallet alike)"
+      "description": "The passkey could not confirm the payment: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
     },
     {
       "id": "send-confirmation-refused",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-refused",
-      "description": "wallet-api refused the passkey confirmation at submit: nothing was sent (switch walletPasskeyPerTransaction)"
+      "description": "wallet-api refused the passkey confirmation at submit: nothing was sent (wallet-api transactionPasskeyConfirmation)"
     },
     {
       "id": "settings",
@@ -1950,7 +1950,7 @@
       "id": "tx-cancel-not-confirmed",
       "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-not-confirmed",
-      "description": "The passkey confirmation of the cancellation was cancelled: no replacement was sent (switch walletPasskeyPerTransaction; PRF and password wallet alike)"
+      "description": "The passkey confirmation of the cancellation was cancelled: no replacement was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
     },
     {
       "id": "tx-cancel-sent",

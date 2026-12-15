@@ -98,7 +98,6 @@ import {
   receiverAddress,
   spendAccountElsewhere,
 } from './fixtures/regtest';
-import { testSwitch } from './fixtures/feature-switches';
 import {
   countPaymentConfirmations,
   whileSubmitUnreachable,
@@ -108,6 +107,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
   walletApiGet,
   resetPriceSeries,
   setPriceMockMode,
@@ -656,8 +656,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
 
-    // The payment is prepared and confirmed with the passkey (switch walletPasskeyPerTransaction, on in test.json and in
-    // wallet-api's loc environment); wallet-api goes away the moment the signed payment is submitted. front-api answers
+    // The payment is prepared and, while the harness's wallet-api has transactionPasskeyConfirmation on, confirmed with
+    // the passkey; wallet-api goes away the moment the signed payment is submitted. front-api answers
     // 503, so nobody can tell whether it was sent: the page says so and offers to submit this same payment again.
     const confirmations = countPaymentConfirmations(page);
     await whileSubmitUnreachable(page, async () => {
@@ -682,7 +682,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ amount: '15000', destination });
     expect(await mempoolTxids()).toContain(sent[0].txid);
-    expect(confirmations()).toBe(testSwitch('walletPasskeyPerTransaction') ? 1 : 0);
+    expect(confirmations()).toBe((await walletApiFeature('transactionPasskeyConfirmation')) ? 1 : 0);
   });
 
   test('a payment whose coins were spent elsewhere is refused by the Bitcoin network, after signing and later', async ({

@@ -57,6 +57,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiFeature,
   walletApiGet,
   walletDb,
   whileSubmitUnreachable,
@@ -332,8 +333,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel retry wallet');
     const review = await openCancelReview(page);
 
-    // The cancellation is prepared and confirmed with the passkey (switch walletPasskeyPerTransaction, on in test.json
-    // and in wallet-api's dev environment); wallet-api goes away the moment the signed one is submitted. front-api
+    // The cancellation is prepared and, while wallet-api has transactionPasskeyConfirmation on, confirmed with the
+    // passkey; wallet-api goes away the moment the signed one is submitted. front-api
     // answers 503, so nobody can tell whether it was sent: the review says so and offers to submit this same
     // cancellation again.
     const confirmations = countPaymentConfirmations(page);
@@ -364,7 +365,7 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const replacements = rows.filter((row) => row.replaces_txid === txid);
     expect(replacements).toHaveLength(1);
     expect(await mempoolTxids()).toContain(replacements[0].txid);
-    expect(confirmations()).toBe(testSwitch('walletPasskeyPerTransaction') ? 1 : 0);
+    expect(confirmations()).toBe((await walletApiFeature('transactionPasskeyConfirmation', ENV)) ? 1 : 0);
   });
 
   test('the open page of an unconfirmed payment shows its confirmation without a reload, and no Cancel payment', async ({

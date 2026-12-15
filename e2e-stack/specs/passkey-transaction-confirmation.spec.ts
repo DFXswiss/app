@@ -1,7 +1,7 @@
 /**
- * The passkey confirmation of every transaction of the passkey wallet, against the real wallet-api (switch
- * `walletPasskeyPerTransaction` of the app, on in test.json; wallet-api's feature `transactionPasskeyConfirmation`; the
- * owner's order of 2026-12-15). After the final review the page asks wallet-api for a challenge bound to the prepared
+ * The passkey confirmation of every transaction of the passkey wallet, against the real wallet-api (wallet-api's feature
+ * `transactionPasskeyConfirmation`, the only switch: the app has none of its own and follows `features` of
+ * GET /v1/wallet/config; the owner's order of 2026-12-15). After the final review the page asks wallet-api for a challenge bound to the prepared
  * payment (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`), the passkey confirms it, and only
  * then the device signs; wallet-api queues the payment only with that confirmation. Every case runs for a wallet whose
  * passkey has PRF and for a password wallet (a passkey without PRF), which confirms with its passkey alone and is never
@@ -9,8 +9,8 @@
  *
  * The cases run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against wallet-api
  * in DEV behind front-api-dev (compose.yml, "The hosted relying parties"); they need its `transactionPasskeyConfirmation`
- * (and `bitcoinCancel`, `passwordWallet` where they use them) on. The pair app on / wallet-api off runs the STG build
- * against wallet-api in STG and needs that switch off there: the app then confirms with a ceremony of the device alone.
+ * (and `bitcoinCancel`, `passwordWallet` where they use them) on. The case of the feature off runs the STG build against
+ * wallet-api in STG and needs it off there: the app then changes nothing (no begin, no ceremony, no confirmation).
  * Every case reads the switches of its wallet-api (GET /v1/wallet/config) and follows the state it finds: it is skipped,
  * with the reason, where its wallet-api has a switch in the other position, so a one-line switch change in wallet-api
  * never needs a change here.
@@ -30,20 +30,18 @@
  * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
  * its challenges (`passkey_challenge`) and the chain.
  *
- * The switch matrix: app on / wallet-api on is every DEV case; app on / wallet-api off is the STG case. With the app's
- * switch off the app sends what it sent before this feature: a signed submit without `confirmation` and no begin. Against
- * wallet-api on, that submit is refused and nothing is queued (the case "refuses a submit without a confirmation" sends
- * exactly that body); against wallet-api off, it is the submit every payment spec of the harness made before this
- * feature. No build of the harness has the app's switch off (every build uses test.json, and this app has no runtime
- * switch-off), so the app's side of those two rows is covered by the unit tests (src/__tests__/wallet-client.test.ts:
- * no gate and no request while the switch is off). Not covered here: a speed-up, which does not exist yet.
+ * The two positions: on is every DEV case; off is the STG case, where the app sends what it sent before this feature (a
+ * signed submit without `confirmation`, no begin, no ceremony). A submit without a confirmation against wallet-api on is
+ * refused and nothing is queued (the case "refuses a submit without a confirmation" sends exactly that body). The state
+ * the app could not load yet or cannot load (it confirms nothing then) is covered by the unit tests
+ * (src/__tests__/wallet-client.test.ts, src/__tests__/passkey-transaction-gate.test.ts). Not covered here: a speed-up,
+ * which does not exist in the app yet.
  */
 
 import type { Browser, Page, Request, Route } from '@playwright/test';
 import { expect, test, trackRow, waitForRow } from './fixtures';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -231,11 +229,6 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
   test.afterAll(async () => {
     await cleanupCreatedData();
-  });
-
-  test('the switches: the app builds of the harness confirm every transaction', async () => {
-    // The test switch set has every switch on (src/__tests__/feature-flags.test.ts); this spec needs this one.
-    expect(testSwitch('walletPasskeyPerTransaction')).toBe(true);
   });
 
   for (const kind of KINDS) {
@@ -573,14 +566,14 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
   }
 
   for (const kind of KINDS) {
-    test(`${kind}: with wallet-api’s switch off (STG), the app confirms on the device alone and sends no confirmation`, async ({
+    test(`${kind}: with wallet-api’s feature off (STG), nothing changes: no begin, no ceremony, no confirmation`, async ({
       page,
     }) => {
       test.setTimeout(420_000);
       const stg = await walletApiGetStg();
       test.skip(
-        stg.features?.transactionPasskeyConfirmation !== false,
-        'wallet-api in STG has transactionPasskeyConfirmation on: the pair app on / wallet-api off has no wallet-api here',
+        stg.features?.transactionPasskeyConfirmation === true,
+        'wallet-api in STG has transactionPasskeyConfirmation on: the position off has no wallet-api here',
       );
       test.skip(
         kind === 'password' && stg.features?.passwordWallet !== true,
@@ -588,26 +581,21 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       );
       const wallet = await fundedWallet(page, kind, `E2E confirm STG ${kind}`, 'stg');
       const begins: number[] = [];
-      page.on('response', (response) => {
-        if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(response.url()).pathname)) begins.push(response.status());
+      page.on('request', (request) => {
+        if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(request.url()).pathname)) begins.push(1);
       });
+      const confirmations = countPaymentConfirmations(page);
       const destination = await receiverAddress();
 
-      // A cancelled device ceremony stops the payment as well.
+      // The authenticator would refuse a ceremony now: the payment goes out all the same, because none runs.
       await reviewPayment(wallet, destination);
       await wallet.device.setUserVerified(false);
-      await confirmButton(page).click();
-      await expect(page.getByText(CANCELLED)).toBeVisible({ timeout: 60_000 });
-      await wallet.device.setUserVerified(true);
-      expect(begins).toEqual([403]);
-
-      // Confirmed on the device: the payment goes out, its submit carries no confirmation.
-      await page.getByRole('button', { name: 'Back' }).first().click();
-      await reviewPayment(wallet, destination);
       const submitted = await changeNextSubmit(page, (body) => body);
       await confirmButton(page).click();
       await expectSent(page);
-      expect(begins).toEqual([403, 403]);
+      await wallet.device.setUserVerified(true);
+      expect(begins).toEqual([]);
+      expect(confirmations()).toBe(0);
       expect(submitted.sent()).not.toHaveProperty('confirmation');
       await expectNoPasswordPrompt(page);
     });
