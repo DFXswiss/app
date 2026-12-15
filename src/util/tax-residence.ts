@@ -14,8 +14,9 @@ import {
 
 // The tax self-certification (KYC step TaxResidence, crypto AEOI / CARF): the rules the form checks before it sends,
 // kept in the shape the DFX API checks them (DFXswiss/backend, KycTaxResidenceService and tin-format.ts), so a form
-// that passes here is not refused for the same reason there. Which country takes a TIN, and its format, is data of
-// the country list (Country.tinRequired, tinFormat, tinFormatDescription); no country is special-cased here.
+// that passes here is not refused for the same reason there. Which country takes a TIN, whether it is required, and its
+// format, is data of the country list (Country.tinRequired, tinAccepted, tinFormat, tinFormatDescription); no country
+// is special-cased here.
 
 // --- TIN FORMAT RULES --- //
 
@@ -141,20 +142,49 @@ export function compileTinFormat(format: string | null | undefined): RegExp | un
   }
 }
 
-// Whether a tax residence in this country is declared with a TIN. Only an explicit true asks one: a country list of an
-// API before the tax residence fields has no tinRequired, and that API also has no TaxResidence step; should the two
-// ever diverge, the API refuses a missing TIN with a finding the form shows, while a TIN the API does not take would
-// be refused for every such country.
-export function isTinRequired(country: Country | undefined): boolean {
-  return country?.tinRequired === true;
+// How a tax residence in a country takes a TIN, from the country list of the API: required (tinRequired), voluntary
+// (tinAccepted without tinRequired: the country issues a TIN only to part of its residents, so an empty TIN is fine
+// and an entered one is still format-checked) or not asked (neither). Which country is which is a country setting of
+// the API; no country is special-cased here.
+export enum TinRequirement {
+  REQUIRED = 'Required',
+  VOLUNTARY = 'Voluntary',
+  NOT_ASKED = 'NotAsked',
 }
 
-// The finding for the TIN of a tax residence in this country, or undefined when it is fine or not taken.
+// TODO: remove TinCountry and read Country.tinAccepted once @dfx.swiss/react publishes it (DFXswiss/packages, branch
+// feat/country-tin-accepted) and the pins of package.json are bumped to that version.
+type TinCountry = Country & { tinAccepted?: boolean };
+
+// The one rule of the TIN of a tax residence. Only an explicit true asks one: a country list of an API before the tax
+// residence fields has no tinRequired, and that API also has no TaxResidence step; should the two ever diverge, the API
+// refuses a missing TIN with a finding the form shows, while a TIN the API does not take would be refused for every
+// such country. An API before tinAccepted sends no tinAccepted: a country then takes a TIN exactly where it requires
+// one, as before.
+export function tinRequirement(country: Country | undefined): TinRequirement {
+  if (country?.tinRequired === true) return TinRequirement.REQUIRED;
+  if ((country as TinCountry | undefined)?.tinAccepted === true) return TinRequirement.VOLUNTARY;
+  return TinRequirement.NOT_ASKED;
+}
+
+// Whether a tax residence in this country is declared with a TIN (the form shows the field), required or voluntary.
+export function isTinAccepted(country: Country | undefined): boolean {
+  return tinRequirement(country) !== TinRequirement.NOT_ASKED;
+}
+
+// Whether a tax residence in this country cannot be declared without a TIN.
+export function isTinRequired(country: Country | undefined): boolean {
+  return tinRequirement(country) === TinRequirement.REQUIRED;
+}
+
+// The finding for the TIN of a tax residence in this country, or undefined when it is fine or not taken. An empty TIN
+// is a finding only where the country requires one.
 export function checkTin(country: Country | undefined, tin: string | undefined): TinError | undefined {
-  if (!isTinRequired(country)) return undefined;
+  const requirement = tinRequirement(country);
+  if (requirement === TinRequirement.NOT_ASKED) return undefined;
 
   const value = normalizeTin(tin);
-  if (!value) return TinError.REQUIRED;
+  if (!value) return requirement === TinRequirement.REQUIRED ? TinError.REQUIRED : undefined;
   if (value.length > MaxTinLength) return TinError.TOO_LONG;
 
   const rule = compileTinFormat(country?.tinFormat);
@@ -246,11 +276,14 @@ export function chosenCountryIds(rows: TaxResidenceRow[] | undefined, except?: n
 }
 
 function toEntries(rows: TaxResidenceRow[]): KycTaxResidenceEntry[] {
-  return rows.map(({ country, tin }) => ({
-    country: { id: (country as Country).id },
-    // a TIN only where the country takes one; a TIN typed before the country was changed is not sent
-    ...(isTinRequired(country) ? { tin: normalizeTin(tin) } : {}),
-  }));
+  return rows.map(({ country, tin }) => {
+    const value = normalizeTin(tin);
+    // a TIN only where the country takes one; a TIN typed before the country was changed is not sent, and an empty
+    // voluntary TIN is left out instead of sent as an empty text
+    const sendTin = isTinRequired(country) || (isTinAccepted(country) && !!value);
+
+    return { country: { id: (country as Country).id }, ...(sendTin ? { tin: value } : {}) };
+  });
 }
 
 function toControllingPerson(person: ControllingPersonForm): KycTaxControllingPerson {

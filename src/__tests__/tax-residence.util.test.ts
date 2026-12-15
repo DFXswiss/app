@@ -26,6 +26,7 @@ import {
   ControllingPersonForm,
   TaxResidenceForm,
   TinError,
+  TinRequirement,
   checkTin,
   chosenCountryIds,
   compileTinFormat,
@@ -35,12 +36,14 @@ import {
   emptyTaxResidenceForm,
   getApiFindings,
   isTaxResidenceFormComplete,
+  isTinAccepted,
   isTinRequired,
   isValidBirthday,
   locateFinding,
   needsCriterion,
   normalizeTin,
   tinFormatPaths,
+  tinRequirement,
   toTaxResidenceData,
 } from '../util/tax-residence';
 
@@ -69,6 +72,19 @@ const CH = country(1, 'CH');
 const DE = country(2, 'DE', { tinRequired: true, tinFormat: '\\d{11}', tinFormatDescription: '11 digits' });
 const FR = country(3, 'FR', { tinRequired: true });
 const XX = country(4, 'XX', { tinRequired: true, tinFormat: '(a+)+' });
+
+// the three states of an API with tinAccepted (a country setting of the API, not a rule of the app): a voluntary TIN
+// with a format, a required one, and none asked; tinAccepted is not in the Country type of the package yet
+const withAccepted = (id: number, symbol: string, tin: Partial<Country> & { tinAccepted: boolean }) =>
+  country(id, symbol, tin as Partial<Country>);
+const VOL = withAccepted(5, 'VO', {
+  tinRequired: false,
+  tinAccepted: true,
+  tinFormat: '\\d{9}',
+  tinFormatDescription: '9 digits',
+});
+const REQ = withAccepted(6, 'RQ', { tinRequired: true, tinAccepted: true, tinFormat: '\\d{9}' });
+const NONE = withAccepted(7, 'NO', { tinRequired: false, tinAccepted: false });
 
 const person = (override: Partial<ControllingPersonForm> = {}): ControllingPersonForm => ({
   firstName: ' Ada ',
@@ -188,6 +204,38 @@ describe('TIN rules', () => {
     // a rule that cannot be used does not refuse the TIN, as in the API
     expect(checkTin(XX, 'whatever')).toBeUndefined();
   });
+
+  it('tells the three states of a country apart', () => {
+    expect(tinRequirement(REQ)).toBe(TinRequirement.REQUIRED);
+    expect(tinRequirement(VOL)).toBe(TinRequirement.VOLUNTARY);
+    expect(tinRequirement(NONE)).toBe(TinRequirement.NOT_ASKED);
+    expect(tinRequirement(undefined)).toBe(TinRequirement.NOT_ASKED);
+    expect([isTinAccepted(REQ), isTinAccepted(VOL), isTinAccepted(NONE)]).toEqual([true, true, false]);
+    expect([isTinRequired(REQ), isTinRequired(VOL), isTinRequired(NONE)]).toEqual([true, false, false]);
+  });
+
+  it('falls back to tinRequired when the API sends no tinAccepted', () => {
+    // CH and DE have no tinAccepted: a TIN is taken exactly where it is required, as before
+    expect(tinRequirement(CH)).toBe(TinRequirement.NOT_ASKED);
+    expect(tinRequirement(DE)).toBe(TinRequirement.REQUIRED);
+    expect(isTinAccepted(CH)).toBe(false);
+    expect(isTinAccepted(DE)).toBe(true);
+    // a required TIN stays required even if an API ever sent tinAccepted false with it
+    expect(tinRequirement(withAccepted(8, 'ZZ', { tinRequired: true, tinAccepted: false }))).toBe(
+      TinRequirement.REQUIRED,
+    );
+  });
+
+  it('takes an empty voluntary TIN and checks an entered one by the format', () => {
+    expect(checkTin(VOL, undefined)).toBeUndefined();
+    expect(checkTin(VOL, '  ')).toBeUndefined();
+    expect(checkTin(VOL, '123 456 789')).toBeUndefined();
+    expect(checkTin(VOL, '12345678')).toBe(TinError.FORMAT);
+    expect(checkTin(VOL, '1'.repeat(65))).toBe(TinError.TOO_LONG);
+    expect(checkTin(REQ, '')).toBe(TinError.REQUIRED);
+    expect(checkTin(REQ, '12345678')).toBe(TinError.FORMAT);
+    expect(checkTin(NONE, 'anything')).toBeUndefined();
+  });
 });
 
 describe('date of birth', () => {
@@ -267,6 +315,31 @@ describe('completeness', () => {
     expect(isTaxResidenceFormComplete(individual({ taxResidences: eleven }), INDIVIDUAL)).toBe(false);
   });
 
+  it('completes a voluntary country without a TIN, but not with a TIN out of format', () => {
+    const rows = (tin?: string) => individual({ taxResidences: [{ country: VOL, tin }] });
+    expect(isTaxResidenceFormComplete(rows(undefined), INDIVIDUAL)).toBe(true);
+    expect(isTaxResidenceFormComplete(rows(''), INDIVIDUAL)).toBe(true);
+    expect(isTaxResidenceFormComplete(rows('123456789'), INDIVIDUAL)).toBe(true);
+    expect(isTaxResidenceFormComplete(rows('12345'), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ taxResidences: [{ country: REQ }] }), INDIVIDUAL)).toBe(false);
+    expect(isTaxResidenceFormComplete(individual({ taxResidences: [{ country: NONE, tin: 'x' }] }), INDIVIDUAL)).toBe(
+      true,
+    );
+  });
+
+  it('applies the three states to the tax residences of a controlling person', () => {
+    const passive = (taxResidences: ControllingPersonForm['taxResidences']) =>
+      individual({
+        taxResidences: [{ country: VOL }],
+        entityType: TaxEntityType.PASSIVE_ENTITY,
+        controllingPersons: [person({ taxResidences })],
+      });
+    expect(isTaxResidenceFormComplete(passive([{ country: VOL }]), ORGANIZATION)).toBe(true);
+    expect(isTaxResidenceFormComplete(passive([{ country: VOL, tin: 'abc' }]), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete(passive([{ country: REQ, tin: '' }]), ORGANIZATION)).toBe(false);
+    expect(isTaxResidenceFormComplete(passive([{ country: NONE }]), ORGANIZATION)).toBe(true);
+  });
+
   it('needs a valid date of birth only where it is asked', () => {
     expect(isTaxResidenceFormComplete(individual(), NEEDS_BIRTHDAY)).toBe(false);
     expect(isTaxResidenceFormComplete(individual({ birthday: '1980-01-01' }), NEEDS_BIRTHDAY)).toBe(true);
@@ -335,6 +408,38 @@ describe('request', () => {
     expect(toTaxResidenceData(form, INDIVIDUAL).taxResidences).toEqual([
       { country: { id: 1 } },
       { country: { id: 2 }, tin: '12345678901' },
+    ]);
+  });
+
+  it('sends a voluntary TIN only when one is entered, never as an empty text', () => {
+    const form = individual({
+      taxResidences: [
+        { country: VOL, tin: '  ' },
+        { country: REQ, tin: '123 456 789' },
+        { country: NONE, tin: 'typed before' },
+      ],
+    });
+    expect(toTaxResidenceData(form, INDIVIDUAL).taxResidences).toEqual([
+      { country: { id: 5 } },
+      { country: { id: 6 }, tin: '123456789' },
+      { country: { id: 7 } },
+    ]);
+    expect(
+      toTaxResidenceData(individual({ taxResidences: [{ country: VOL, tin: ' 123 456 789 ' }] }), INDIVIDUAL),
+    ).toEqual({ taxResidences: [{ country: { id: 5 }, tin: '123456789' }], confirmed: true });
+  });
+
+  it('sends the voluntary TINs of an entity and of its controlling persons the same way', () => {
+    const passive = individual({
+      taxResidences: [{ country: VOL, tin: '987654321' }],
+      entityType: TaxEntityType.PASSIVE_ENTITY,
+      controllingPersons: [person({ taxResidences: [{ country: VOL }, { country: REQ, tin: '123456789' }] })],
+    });
+    const data = toTaxResidenceData(passive, ORGANIZATION);
+    expect(data.taxResidences).toEqual([{ country: { id: 5 }, tin: '987654321' }]);
+    expect(data.controllingPersons?.[0].taxResidences).toEqual([
+      { country: { id: 5 } },
+      { country: { id: 6 }, tin: '123456789' },
     ]);
   });
 

@@ -411,6 +411,8 @@
     "Country of tax residence": "Land des Steuerdomizils",
     "Tax identification number (TIN)": "Steueridentifikationsnummer (TIN)",
     "Format: {{format}}": "Format: {{format}}",
+    "Tax identification number (TIN, optional)": "Steueridentifikationsnummer (TIN, freiwillig)",
+    "Not every resident of {{country}} has a TIN. Enter yours if you have one; otherwise leave the field empty.": "Nicht alle Einwohner von {{country}} haben eine TIN. Gib Deine an, wenn Du eine hast; sonst lass das Feld leer.",
     "Add another country of tax residence": "Weiteres Land des Steuerdomizils hinzufügen",
     "Controlling person {{number}}": "Beherrschende Person {{number}}",
     "Add another controlling person": "Weitere beherrschende Person hinzufügen",

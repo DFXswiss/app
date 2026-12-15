@@ -53,6 +53,7 @@ import {
   emptyTaxResidenceForm,
   getApiFindings,
   isTaxResidenceFormComplete,
+  isTinAccepted,
   isTinRequired,
   isValidBirthday,
   locateFinding,
@@ -216,7 +217,7 @@ function countryMatch(item: Country, search?: string): boolean {
 }
 
 // A list of tax residences (of the account or of a controlling person): 1 to MaxTaxResidences rows, each country once,
-// a TIN exactly where the chosen country takes one.
+// a TIN field exactly where the chosen country takes one, required or voluntary (tinRequirement).
 function ResidenceList({
   path,
   control,
@@ -250,10 +251,11 @@ function ResidenceList({
       seenCountries.current.set(field.id, countryId);
       if (!isKnown || previous === countryId) return;
 
+      // a voluntary TIN is checked again even when empty, so a "required" message of the previous country goes
       const tinPath = `${path}.${i}.tin` as `taxResidences.${number}.tin`;
-      if (!isTinRequired(row?.country)) {
+      if (!isTinAccepted(row?.country)) {
         if (row?.tin) setValue(tinPath, '', { shouldValidate: true });
-      } else if (normalizeTin(row?.tin)) {
+      } else if (normalizeTin(row?.tin) || !isTinRequired(row?.country)) {
         trigger(tinPath);
       }
     });
@@ -294,16 +296,30 @@ function ResidenceList({
               full
               smallLabel
             />
-            {country && isTinRequired(country) && (
+            {country && isTinAccepted(country) && (
               <StyledVerticalStack gap={1} full>
                 <StyledInput
                   {...bind(`${path}.${i}.tin`)}
                   autocomplete="off"
-                  label={translate('screens/kyc', 'Tax identification number (TIN)')}
+                  label={translate(
+                    'screens/kyc',
+                    isTinRequired(country)
+                      ? 'Tax identification number (TIN)'
+                      : 'Tax identification number (TIN, optional)',
+                  )}
                   placeholder={country.tinFormatDescription ?? ''}
                   full
                   smallLabel
                 />
+                {!isTinRequired(country) && (
+                  <p className="text-dfxGray-700 text-xs text-start ml-3">
+                    {translate(
+                      'screens/kyc',
+                      'Not every resident of {{country}} has a TIN. Enter yours if you have one; otherwise leave the field empty.',
+                      { country: country.name },
+                    )}
+                  </p>
+                )}
                 {country.tinFormatDescription && (
                   <p className="text-dfxGray-700 text-xs text-start ml-3">
                     {translate('screens/kyc', 'Format: {{format}}', { format: country.tinFormatDescription })}
