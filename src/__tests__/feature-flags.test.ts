@@ -204,6 +204,8 @@ describe('exactFeatureFlags', () => {
       complianceCustomerBankData: true,
       walletEntryPoints: false,
       walletLiveUpdates: false,
+      walletAssetIcons: false,
+      walletOnchainIcon: false,
     };
 
     expect(exactFeatureFlags(config)).toBe(config);
@@ -247,6 +249,8 @@ describe('checkedFeatureFlags', () => {
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      walletAssetIcons: true,
+      walletOnchainIcon: true,
     };
     const flags = checkedFeatureFlags('test', config);
 
@@ -285,6 +289,8 @@ describe('checkedFeatureFlags', () => {
       complianceCustomerBankData: false,
       walletEntryPoints: true,
       walletLiveUpdates: true,
+      walletAssetIcons: true,
+      walletOnchainIcon: true,
     });
     expect(flags).not.toBe(config);
   });
