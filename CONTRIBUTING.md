@@ -798,7 +798,7 @@ database, browser or Docker):
 | `Unit tests`               | Jest, related tests or the whole suite (whole suite: 4m31s in run 48532946977 with npm ci 1m34s and Jest 2m33s, 4m29s in run 48525661446; close to the 5-minute line)                                                                         |
 | `Build app`                | `build:dev` (3m4s and 3m9s in the same runs)                                                                                                                                                                                                  |
 | `Build widget`             | `widget:dev` (2m18s and 2m12s in the same runs)                                                                                                                                                                                               |
-| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (2m9s for the mutation proof alone, run one after another in a 4-CPU work VM)                   |
+| `Release gate tests`       | `scripts/checks/release-gate.test.mjs`: the scripts of the release gate into `main` against a stub of the GitHub API, with the mutation proof (23s for the file, 3s of it the mutation proof, in a 4-CPU work VM)                             |
 | `Build and test`           | summary of the four parts above (the required check)                                                                                                                                                                                          |
 
 They run on a dispatch for the tip of its branch, on the `opened`, `synchronize` and `reopened` of a release pull
