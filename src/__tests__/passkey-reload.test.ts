@@ -83,6 +83,7 @@ import {
   RELOAD_NAMESPACE,
   RELOAD_VERSION,
   RESTORE_CHECK_MS,
+  endReloadOfDocument,
   forgetOpenPasskey,
   forgetRestoredEntry,
   installReloadPersistence,
@@ -1877,6 +1878,126 @@ describe('passkey-reload', () => {
         expect(stored()?.token).toBe('other-tab');
         expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(other));
         expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
+    // The opening reads the store only after the device part loaded, which can take a while: a tab that signs in
+    // meanwhile keeps its entry and its session, and its sign-in ends the session of the closed tab's entry.
+    describe('an opening while a tab signs in', () => {
+      function holdFirstStoreRead(): { release: () => void } {
+        const record = mockStoreData.get(ENTRY);
+        const hold = { release: () => undefined as void };
+        mockStore.get.mockImplementationOnce(
+          () => new Promise((resolve) => (hold.release = () => resolve(record))),
+        );
+        return hold;
+      }
+
+      it('leaves the entry and the session of a sign-in another tab finished while it read the store', async () => {
+        plant('closed-tab');
+        const hold = holdFirstStoreRead();
+        start();
+        await settle(() => mockStore.get.mock.calls.length > 0);
+        // The marker the opening saw goes at once.
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        // Another tab signs in now: its marker, then its entry.
+        const newer = Date.now() + 7_200_000;
+        window.localStorage.setItem(RELOAD_MARKER, String(newer));
+        mockStoreData.set(ENTRY, { v: RELOAD_VERSION, token: 'new-tab', accountId: 'account-1', expiresAt: newer });
+        hold.release();
+        await settle();
+        expect(stored()?.token).toBe('new-tab');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(newer));
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('the sign-in that replaces the closed tab’s entry ends that session (keepOpenPasskey)', async () => {
+        plant('closed-tab');
+        const hold = holdFirstStoreRead();
+        start();
+        await settle(() => mockStore.get.mock.calls.length > 0);
+        const session = prfSession();
+        const keeping = keepOpenPasskey(session);
+        hold.release();
+        await keeping;
+        expect(stored()?.token).toBe(session.token);
+        expect(mockLogout).toHaveBeenCalledWith('closed-tab');
+        expect(mockLogout).not.toHaveBeenCalledWith(session.token);
+      });
+
+      it('removes no entry whose end is not the one it saw', async () => {
+        const end = plant('closed-tab');
+        mockStoreData.set(ENTRY, { ...stored(), token: 'other-entry', expiresAt: end + 5 });
+        start();
+        await settle(() => window.localStorage.getItem(RELOAD_MARKER) === null);
+        await settle();
+        expect(stored()?.token).toBe('other-entry');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
+    // The restore of this document's reload ended and the page holds nothing of the entry (connect-passkey.tsx): the
+    // reload proof is spent, and with `ran` the entry of the reload goes with its session, as at an opening.
+    describe('the end of a reload in this document', () => {
+      async function reloaded(token = 'reloaded'): Promise<number> {
+        const end = plant(token);
+        onOpen.reloadedEntry.mockReturnValue(end);
+        start();
+        await settle();
+        return end;
+      }
+
+      it('spends the proof, removes the entry of the reload and ends its session', async () => {
+        await reloaded();
+        await endReloadOfDocument(true);
+        await settle(() => mockLogout.mock.calls.length > 0);
+        expect(onOpen.forgetReloadedEntry).toHaveBeenCalledTimes(1);
+        expect(stored()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        expect(mockLogout).toHaveBeenCalledWith('reloaded');
+      });
+
+      it('ends the session this page restored for that entry once', async () => {
+        await reloaded('restored');
+        expect((await restoreOpenPasskey())?.token).toBe('restored');
+        await endReloadOfDocument(true);
+        await settle(() => mockLogout.mock.calls.length > 0);
+        await settle();
+        expect(stored()).toBeUndefined();
+        expect(mockLogout.mock.calls).toEqual([['restored']]);
+      });
+
+      it('only spends the proof when the restore did not ask for the entry (another tab held the wallet)', async () => {
+        await reloaded();
+        await endReloadOfDocument(false);
+        await settle();
+        expect(onOpen.forgetReloadedEntry).toHaveBeenCalledTimes(1);
+        expect(stored()?.token).toBe('reloaded');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('leaves an entry kept or removed since, and a load that was no reload', async () => {
+        const end = await reloaded();
+        window.localStorage.setItem(RELOAD_MARKER, String(end + 1));
+        await endReloadOfDocument(true);
+        onOpen.reloadedEntry.mockReturnValue(undefined);
+        await endReloadOfDocument(true);
+        await settle();
+        expect(stored()?.token).toBe('reloaded');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('holds the restored session when the device part fails, and ends it once the browser is online', async () => {
+        await reloaded('restored');
+        expect((await restoreOpenPasskey())?.token).toBe('restored');
+        mockDeviceFails = true;
+        await endReloadOfDocument(true).catch(() => undefined);
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        mockDeviceFails = false;
+        window.dispatchEvent(new Event('online'));
+        await settle(() => mockLogout.mock.calls.length > 0);
+        expect(mockLogout).toHaveBeenCalledWith('restored');
       });
     });
 

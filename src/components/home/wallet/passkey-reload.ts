@@ -745,7 +745,60 @@ async function forgetAtOpening(end: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, LOCK_RECHECK_MS));
     if (readMarker() !== end) return;
   }
-  if (keptToken === undefined) await forgetOpenPasskey();
+  if (keptToken === undefined) await forgetEntryAt(end);
+}
+
+// Switch walletPasskeyOnOpen: removes the kept entry that ends at `end` (the one whose marker an opening saw) and ends its
+// session, and nothing else. Its marker goes at once while it is still `end`, so a restore opens that entry no more, also
+// when the queued step never runs. The queued step reads the store after loading the device part (which can take a
+// while) and then the marker: when a marker is set again (another tab signed in meanwhile), that sign-in replaced the
+// entry and ended its session (keepOpenPasskey), so the store is left alone; otherwise only an entry whose end is `end`
+// is removed, with its display copy, and its session ended. The session this page kept for that entry (a
+// restored session) ends as well. A device part that fails is run again later (removeAgain), as for forgetOpenPasskey.
+function forgetEntryAt(end: number): Promise<void> {
+  removals += 1;
+  const ownToken = keptEnd === end ? keptToken : undefined;
+  if (ownToken !== undefined) {
+    keptToken = undefined;
+    keptEnd = undefined;
+    clearTimeout(endTimer);
+  }
+  if (readMarker() === end) writeMarker(undefined);
+  return enqueue(async () => {
+    let device: ReloadDevice;
+    let removed: string | undefined;
+    try {
+      device = await loadDevice();
+      const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY)) as
+        { token: string; expiresAt?: unknown } | undefined;
+      // Read after the store: a sign-in that another tab finished meanwhile has set its marker.
+      if (readMarker() === undefined && stored?.expiresAt === end) {
+        await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+        await deleteDisplay(device.store);
+        removed = stored.token;
+      }
+    } catch (error) {
+      removalFailed = true;
+      if (ownToken !== undefined) unended.add(ownToken);
+      throw error;
+    }
+    for (const each of new Set([removed, ownToken])) if (each !== undefined) endSession(device, each);
+  });
+}
+
+// Switch walletPasskeyOnOpen: the restore of this document's reload ended and the page holds nothing of the entry (no
+// open wallet, no password step, no offline view): the cases where wallet-api did not answer or answered 5xx, 408 or 429
+// and no display copy shows, Close or unmount while the restore ran, or the switch walletOfflineView off. The reload proof
+// is spent, so any later restore of this document (the screen mounted again after an in-app navigation, the sign-in
+// opened again) is an opening and asks for the passkey. With `ran` (the restore asked for the entry; not when another
+// tab held the wallet, whose entry it is) the entry of this reload goes now with its session, as at an opening. Called
+// only while the switch is on (connect-passkey.tsx); while it is off a later restore in the same document opens the
+// entry as before.
+export function endReloadOfDocument(ran: boolean): Promise<void> {
+  const reloaded = reloadedEntry();
+  forgetReloadedEntry();
+  if (!ran || reloaded === undefined || readMarker() !== reloaded) return queue;
+  return forgetEntryAt(reloaded);
 }
 
 // At `pagehide` (switch walletPasskeyOnOpen), for the next load of this tab. A tab that holds the kept entry (the session
