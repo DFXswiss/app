@@ -296,7 +296,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       const answer = prepareAnswer();
       await apply.click();
       const status = (await answer).status();
-      expect([200, 201, 429], `wallet-api's answer to the prepare at ${rate} sat/vB`).toContain(status);
+      // POST prepare answers 201 (wallet-api's @HttpCode(201)), or 429 PrepareRateLimited.
+      expect([201, 429], `wallet-api's answer to the prepare at ${rate} sat/vB`).toContain(status);
       if (status === 429) {
         refusedAt = rate;
         await expect(notice).toBeVisible({ timeout: 30_000 });

@@ -451,7 +451,8 @@ export async function customFeeOn(review: Locator, accountId: string): Promise<b
   );
   await review.getByRole('button', { name: 'Apply' }).click();
   const answer = await prepared;
-  expect(answer.status(), 'wallet-api prepares an explicit rate as before the feature').toBe(200);
+  // POST prepare answers 201 (wallet-api's @HttpCode(201)), passed through by front-api.
+  expect(answer.status(), 'wallet-api prepares an explicit rate as before the feature').toBe(201);
   const body = (await answer.json()) as Record<string, unknown>;
   expect(body, 'the prepare answer carries no bounds of a custom rate').not.toHaveProperty('feeRateLimits');
   await expect(review.getByRole('button', { name: /^Custom/ })).toContainText('7 sat/vB', { timeout: 30_000 });
