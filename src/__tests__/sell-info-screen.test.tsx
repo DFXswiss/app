@@ -2,6 +2,7 @@ const mockReceiveFor = jest.fn();
 const mockCreateAccount = jest.fn();
 const mockValidateIban = jest.fn();
 const mockCloseServices = jest.fn();
+const mockCanClose = true;
 const mockSendTransaction = jest.fn();
 const mockCanSendTransaction = jest.fn();
 const mockGetTransactionByRequestId = jest.fn();
@@ -113,7 +114,8 @@ jest.mock('../components/quote-error-hint', () => ({
 }));
 jest.mock('../contexts/app-handling.context', () => ({
   CloseType: { SELL: 'sell', CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
+  // a partner redirect: Close hands the customer back to the partner (shown only then)
+  useAppHandlingContext: () => ({ closeServices: mockCloseServices, canClose: mockCanClose, isEmbedded: false }),
 }));
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({

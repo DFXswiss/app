@@ -1,5 +1,6 @@
 const mockReceiveFor = jest.fn();
 const mockCloseServices = jest.fn();
+let mockCanClose = true;
 const mockScrollToTop = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockRequestedPersonalIban = jest.fn();
@@ -81,7 +82,8 @@ jest.mock('src/components/quote-error-hint', () => ({
 }));
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ closeServices: mockCloseServices }),
+  // a partner redirect: Close hands the customer back to the partner (shown only then)
+  useAppHandlingContext: () => ({ closeServices: mockCloseServices, canClose: mockCanClose, isEmbedded: false }),
 }));
 jest.mock('src/contexts/layout.context', () => ({
   useLayoutContext: () => ({ scrollToTop: mockScrollToTop }),
@@ -232,6 +234,24 @@ describe('BuyInfoScreen remaining coverage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(mockCloseServices).toHaveBeenCalledWith({ type: 'cancel' }, false);
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
+  });
+
+  // Without a partner there is nothing to close: the way back is the arrow of the header (CONTRIBUTING.md,
+  // "Navigation: the way back").
+  it('shows no Close without a partner to return to', async () => {
+    mockCanClose = false;
+    try {
+      mockReceiveFor.mockResolvedValue(offer({ isValid: false, error: 'AmountTooLow' }));
+      render(<BuyInfoScreen />);
+      await waitFor(() =>
+        expect(
+          screen.getByText('Entered amount is below minimum deposit of {{amount}} {{currency}}:10:EUR'),
+        ).toBeInTheDocument(),
+      );
+      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    } finally {
+      mockCanClose = true;
+    }
   });
 
   it('keeps onboarding errors on the quote-error path', async () => {

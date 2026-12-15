@@ -69,7 +69,10 @@ export default function SellInfoScreen(): JSX.Element {
   const { getAsset } = useAsset();
   const { getCurrency } = useFiat();
   const { currencies, receiveFor } = useSell();
-  const { closeServices } = useAppHandlingContext();
+  const { closeServices, isEmbedded, canClose } = useAppHandlingContext();
+  // Close hands the customer back to the partner (frame, widget or redirect); the app alone has nothing to close, and
+  // its way back is the arrow at the top left (CONTRIBUTING.md, "Navigation: the way back").
+  const partnerClose = isEmbedded || canClose;
   const { sendTransaction, canSendTransaction } = useTxHelper();
   const { activeWallet } = useWalletContext();
   const { getTransactionByRequestId } = useTransaction();
@@ -260,7 +263,7 @@ export default function SellInfoScreen(): JSX.Element {
     );
   }
 
-  useLayoutOptions({ textStart: true, backButton: false });
+  useLayoutOptions({ textStart: true });
 
   return (
     <>
@@ -281,11 +284,13 @@ export default function SellInfoScreen(): JSX.Element {
       ) : customAmountError ? (
         <>
           <StyledInfoText invertedIcon>{customAmountError}</StyledInfoText>
-          <StyledButton
-            width={StyledButtonWidth.FULL}
-            label={translate('general/actions', 'Close')}
-            onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
-          />
+          {partnerClose && (
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('general/actions', 'Close')}
+              onClick={() => closeServices({ type: CloseType.CANCEL }, false)}
+            />
+          )}
         </>
       ) : kycError ? (
         <QuoteErrorHint type={TransactionType.SELL} error={kycError} />

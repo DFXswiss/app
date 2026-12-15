@@ -228,7 +228,6 @@ export default function SupportDashboardOverviewScreen(): JSX.Element {
 
   useLayoutOptions({
     title: translate('screens/support', 'Support Dashboard'),
-    backButton: false,
     noMaxWidth: true,
     noPadding: true,
   });

@@ -140,18 +140,45 @@ export function PasskeyFlowButton({
   );
 }
 
+// `back` is the step's way back, at the top left (CONTRIBUTING.md, "Navigation: the way back"); a step without one is
+// the start of the wallet's sign-in, or a running ceremony that only Cancel (an action of its own) gives up.
 export function PasskeyFlowFrame({
   variant,
   children,
   actions,
+  back,
 }: {
   variant: keyof typeof GROW;
   children: ReactNode;
   actions: ReactNode;
+  back?: { label: string; onClick: () => void };
 }): JSX.Element {
   return (
     <div className={SHELL}>
       <div className={COLUMN} data-testid="passkey-flow" data-variant={variant}>
+        {back ? (
+          <div className="flex px-3 pt-2 [.dfx-wallet-auth-content_&]:px-0" data-testid="passkey-flow-back">
+            <button
+              type="button"
+              className="grid h-11 w-11 place-items-center rounded-[12px] focus-visible:outline focus-visible:outline-2"
+              aria-label={back.label}
+              onClick={back.onClick}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-[18px] w-[18px]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M15 6l-6 6 6 6" />
+              </svg>
+            </button>
+          </div>
+        ) : null}
         <div className={GROW[variant]}>{children}</div>
         <div className={BOTTOM} style={{ paddingBottom: 'max(24px, env(safe-area-inset-bottom))' }}>
           {actions}

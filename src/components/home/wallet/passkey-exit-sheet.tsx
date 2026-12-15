@@ -172,13 +172,6 @@ export default function PasskeyExitSheet({
           {t('QR code: {{label}}', { label: t(WATCH_LABELS[qr]) })}
         </figcaption>
       </figure>
-
-      <button
-        className="mt-5 min-h-[44px] rounded-md border border-dfxGray-500 bg-white px-4 font-semibold focus-visible:outline focus-visible:outline-2"
-        onClick={onClose}
-      >
-        {t('Close')}
-      </button>
     </PasskeySheet>
   );
 }
