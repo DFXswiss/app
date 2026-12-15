@@ -366,12 +366,26 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
-  test both positions.
+  test both positions. When it is on, an invitation belongs to the browser before the sign-in that carries it, never
+  to an account (SEC-275): the stored `invite`, the key of a pending invite and the invite of the visit (a widget's in
+  memory, without touching the host page's storage) end at every change of the DFX session after the start - the
+  sign-in that carried it (it is used once), a switch to another account or address, and a logout or the end of the
+  session. A session that had already expired at the start counts as none: what an earlier visit stored ends at
+  once (with its stored `wallet`, `refcode` and `recommendationCode`), and what this page load's own link brought stays
+  through a failed first sign-in. A sign-in reads what it sends (`wallet`, the invite in its place, `refcode`,
+  `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
+  signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
+  load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
+  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it.
+  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `walletPendingInvite` in both positions,
+  `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
 - `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
-  The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  The key outlives a reload and a launch without any stored session token, but no change of the DFX session and no
+  launch over a stored token, also an expired one (SEC-275, see `walletInvitation`); a
+  sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
   `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
   failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
   the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
@@ -1754,7 +1768,10 @@ A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
-launch as it outlives a logout while `walletInvitation` is on) and the redirect target — and only then stores
+launch while `walletInvitation` is on and no session token is stored at all, so that the launch's own sign-in carries
+it and then ends it; a stored token, also an expired one, or a switch to another account through the gate ends it
+together with the key of a pending invite, SEC-275) and the
+redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
 A load that brings only `redirect-uri` is not a launch: it replaces the stored
 redirect target and keeps the session.
