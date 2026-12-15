@@ -253,7 +253,8 @@ from the checkout every time; there is no prebuilt image of them.
 
 The desk loads the wallet when it opens, when the visitor chooses Settings › Reload data and through its
 live updates (switch `walletLiveUpdates`, on in `test.json`): on every wallet-api event, on each `ready` of
-the stream and every 60 s while the stream is down. `reloadUntilShown(page, locator)` does what a visitor
+the stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes
+visible again. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
 answers an address it has not synced since the account first asked about it as `syncing`, and `prepare`
 refuses it with 409 `AccountSyncPending`; a test that is not about that state waits with

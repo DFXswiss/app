@@ -254,8 +254,8 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(page.getByRole('img', { name: /^Total balance over/ })).toHaveCount(0);
     }, ENV);
 
-    // The desk's live updates reload it on every wallet-api event, on each `ready` of the stream and every 60 s while
-    // the stream is down; the stream survives the outage switch and no event follows it, so none of them is bound to
+    // The desk's live updates reload it on every wallet-api event, on each `ready` of the stream, every 60 s while the
+    // stream is down, when the window gets the focus and when the tab becomes visible again; the stream survives the outage switch and no event follows it, so none of them is bound to
     // come before the visitor: once wallet-api answers again, the visitor taps Try again and the desk draws the same
     // values from wallet-api.
     await notice.getByRole('button', { name: 'Try again' }).click();
