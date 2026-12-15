@@ -258,34 +258,43 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       ENV,
     );
     expect(stored.length, 'wallet-api in DEV holds prices').toBeGreaterThan(0);
-    // While the source fails, the sync service cannot store a price again; whilePriceSource switches it back after.
-    await whilePriceSource('error', async () => {
-      await walletDb(`DELETE FROM price_quote`, [], ENV);
-      // The value route answers 503 PricesNotSynced: the amount step shows no value for a new amount.
-      await expect.poll(async () => (await valueRoute(16_000)).status, { timeout: 30_000 }).toBe(503);
-      const unvalued = valueAnswer(page, '16000');
-      const shown = await fillAmount(step, 16_000);
-      // After the app's own request was answered with 503: still none.
-      expect((await unvalued).status()).toBe(503);
-      await expect(amountFiat).toHaveCount(0);
-      // prepare answers without `fiat`: no value on the review, and the payment goes out.
-      await step.getByRole('button', { name: 'Continue', exact: true }).click();
-      const review = await preparedReview(page, accountId);
-      await expect(review.getByText(shown, { exact: true })).toBeVisible();
-      await expect(review.getByTestId('passkey-review-fiat')).toHaveCount(0);
-      await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveCount(0);
-      const fee = await reviewFeeSats(review);
-      const done = await confirmAndSend(page, review);
-      await expect(done.getByText(shown, { exact: true })).toBeVisible();
-      await expect(done.getByTestId('passkey-send-done-fiat')).toHaveCount(0);
-      const [sent] = await broadcastPayments(accountId);
-      expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });
-      expect(await mempoolTxids()).toContain(sent.txid);
-    });
-    // The sync service stores the prices anew once the source answers.
-    await expect
-      .poll(async () => (await valueRoute(15_000)).status, { timeout: 180_000, intervals: [2_000] })
-      .toBe(200);
+    // While the source fails, the sync service cannot store a price again; whilePriceSource switches it back after, and
+    // the finally below waits until the sync service stored the prices anew, also when an assertion failed, so the next
+    // case does not start without prices.
+    try {
+      await whilePriceSource('error', async () => {
+        await walletDb(`DELETE FROM price_quote`, [], ENV);
+        // The value route answers 503 PricesNotSynced: the amount step shows no value for a new amount.
+        await expect.poll(async () => (await valueRoute(16_000)).status, { timeout: 30_000 }).toBe(503);
+        const unvalued = valueAnswer(page, '16000');
+        const shown = await fillAmount(step, 16_000);
+        // After the app's own request was answered with 503: still none.
+        expect((await unvalued).status()).toBe(503);
+        await expect(amountFiat).toHaveCount(0);
+        // prepare answers without `fiat`: no value on the review, and the payment goes out.
+        await step.getByRole('button', { name: 'Continue', exact: true }).click();
+        const review = await preparedReview(page, accountId);
+        await expect(review.getByText(shown, { exact: true })).toBeVisible();
+        await expect(review.getByTestId('passkey-review-fiat')).toHaveCount(0);
+        await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveCount(0);
+        const fee = await reviewFeeSats(review);
+        const done = await confirmAndSend(page, review);
+        await expect(done.getByText(shown, { exact: true })).toBeVisible();
+        await expect(done.getByTestId('passkey-send-done-fiat')).toHaveCount(0);
+        const [sent] = await broadcastPayments(accountId);
+        expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });
+        expect(await mempoolTxids()).toContain(sent.txid);
+      });
+    } finally {
+      // The sync service stores the prices anew once the source answers.
+      await expect
+        .poll(async () => (await valueRoute(15_000)).status, {
+          message: 'wallet-api stores the prices again once the source answers',
+          timeout: 180_000,
+          intervals: [2_000],
+        })
+        .toBe(200);
+    }
   });
 
   test('without a fresh price the value is marked as not current', async ({ page }) => {
