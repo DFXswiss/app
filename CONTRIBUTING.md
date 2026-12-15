@@ -2570,8 +2570,10 @@ every catalog, with a real translation in each, and keeps the `{{placeholders}}`
 of the text in every language (#1720, #1722, #1740).
 
 The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
-it fails when a catalog lacks a text another one has, when a translation is
-empty or not a string, or when the placeholders of one text differ between the
+it fails when a namespace of a catalog holds the same key twice (two pull
+requests that add the same text merge without a conflict, and JSON keeps only
+the last translation), when a catalog lacks a text another one has, when a
+translation is empty or not a string, or when the placeholders of one text differ between the
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.

@@ -1329,7 +1329,6 @@
     "Sign in with your passkey again to open your imported wallets.": "Reconnectez-vous avec votre clé d’accès pour ouvrir vos wallets importés.",
     "Add an existing wallet with its recovery words": "Ajouter un wallet existant avec ses mots de récupération",
     "After this, DFX can no longer open these imported wallets: {{names}}. Do you have their recovery words?": "Ensuite, DFX ne pourra plus ouvrir ces wallets importés : {{names}}. Avez-vous leurs mots de récupération ?",
-    "Enter the recovery words.": "Saisissez les mots de récupération.",
     "Recovery words are 12, 15, 18, 21 or 24 words.": "Les mots de récupération comptent 12, 15, 18, 21 ou 24 mots.",
     "These words do not fit together. Check each word and its order.": "Ces mots ne vont pas ensemble. Vérifiez chaque mot et leur ordre.",
     "These are Electrum recovery words. Only BIP39 recovery words can be added.": "Ce sont des mots de récupération Electrum. Seuls les mots de récupération BIP39 peuvent être ajoutés.",
@@ -1349,7 +1348,6 @@
     "This wallet uses a BIP39 passphrase (advanced)": "Ce wallet utilise une passphrase BIP39 (avancé)",
     "BIP39 passphrase": "Passphrase BIP39",
     "Only if you set one in the other wallet. A different passphrase opens a different, empty wallet.": "Seulement si vous en avez défini une dans l’autre wallet. Une autre passphrase ouvre un autre wallet, vide.",
-    "First address": "Première adresse",
     "Compare it with the other wallet.": "Comparez-la avec l’autre wallet.",
     "Your words are encrypted on this device. DFX only stores encrypted data and cannot read it.": "Vos mots sont chiffrés sur cet appareil. DFX ne stocke que des données chiffrées et ne peut pas les lire.",
     "If you lose all your passkeys, DFX cannot open this wallet any more. Keep your recovery words: with them you can add the wallet again.": "Si vous perdez toutes vos clés d’accès, DFX ne peut plus ouvrir ce wallet. Conservez vos mots de récupération : ils permettent d’ajouter à nouveau le wallet.",
@@ -1400,7 +1398,6 @@
     "This payment was cancelled. The amount is back in your wallet.": "Ce paiement a été annulé. Le montant est revenu dans votre wallet.",
     "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "L’annulation préparée ne rembourse pas ce wallet. Rien n’a été signé.",
     "Another payment already spends an output of this payment. Please wait until it is confirmed.": "Un autre paiement dépense déjà une sortie de ce paiement. Veuillez attendre qu’il soit confirmé.",
-    "Refund to your wallet": "Remboursement sur votre wallet",
     "The cancellation may have been sent. Try again submits this same cancellation again.": "L’annulation a peut-être été envoyée. « Réessayer » renvoie cette même annulation.",
     "The cancellation was not sent. The payment is still waiting for confirmation.": "L’annulation n’a pas été envoyée. Le paiement attend toujours la confirmation.",
     "This cancellation has expired. Nothing was sent. Cancel payment prepares a new one.": "Cette annulation a expiré. Rien n’a été envoyé. Annuler le paiement en prépare une nouvelle."
