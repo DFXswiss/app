@@ -357,18 +357,9 @@ describe('App routes', () => {
     });
   });
 
-  describe('switch staffHardwareKey', () => {
-    const original = FeatureFlags.staffHardwareKey;
-
-    afterEach(() => {
-      FeatureFlags.staffHardwareKey = original;
-    });
-
-    function loadRoute(path: string): unknown {
-      const loader = findRoute(Routes as RouteObject[], path).loader as (args: LoaderFunctionArgs) => unknown;
-      return loader({ request: new Request(`https://app.example/${path}`), params: {} });
-    }
-
+  // The staff sign-in has no switch of this app: the API's switch hardwareKeyLogin only decides whether the proof is
+  // required, and the API serves the hardware-key routes in both positions.
+  describe('staff sign-in routes', () => {
     const paths = ['hardware-key', 'hardware-key/add', 'admin/hardware-keys'];
 
     // the page for a further YubiKey works with the pending session, so no gate may ask it for a proof first
@@ -380,23 +371,8 @@ describe('App routes', () => {
       expect(lazyScreenLoads.map(({ path }) => path)).toContain('screens/hardware-key-add.screen');
     });
 
-    it.each(paths)('opens /%s while the switch is on', (path) => {
-      FeatureFlags.staffHardwareKey = true;
-
-      expect(loadRoute(path)).toBeNull();
-    });
-
-    it.each(paths)('answers /%s like an unknown path while the switch is off', (path) => {
-      FeatureFlags.staffHardwareKey = false;
-
-      let thrown: unknown;
-      try {
-        loadRoute(path);
-      } catch (error) {
-        thrown = error;
-      }
-      expect(thrown).toBeInstanceOf(Response);
-      expect((thrown as Response).status).toBe(404);
+    it.each(paths)('serves /%s without a switch loader of the app', (path) => {
+      expect(findRoute(Routes as RouteObject[], path).loader).toBeUndefined();
     });
   });
 

@@ -2519,15 +2519,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   them. `src/__tests__/hardware-key-helper.test.ts` runs the real helper client against a stubbed `fetch`, including
   answers whose body never arrives; it does not prove how a browser's `fetch` ends such a read.
   `src/__tests__/hardware-key-add-screen.test.tsx` runs the real page for a further YubiKey and its hook the same way.
-  The app's feature switch `staffHardwareKey` (its value per environment is in `src/config/features/`) is
-  tested in both positions only by unit tests: `hardware-key-gate.test.tsx` (off: every staff screen opens at once,
-  without a request and without the gate's wallet wait and session-expired step), `app-routes.test.tsx` (off: `/hardware-key`,
-  `/hardware-key/add` and `/admin/hardware-keys` answer 404), `navigation.test.tsx` (off: no "Hardware keys", no "Staff
-  sign-in" and no "Add a further YubiKey"), `sitemap-personal-iban.test.tsx` (off: none of the pages listed) and
-  `pending-hardware-key-redirect.hook.test.tsx` (off: a pending staff session is not sent to `/hardware-key`). The
-  handbook spec and the full-stack cases build with
-  the test switch set `test.json`, where every switch is on, so a green run of them proves nothing about the other
-  position.
+  The staff sign-in has no switch of this app; it follows the API's switch `hardwareKeyLogin` through the status
+  answer `required` and the pending session the API mints only while that switch is on. `hardware-key-gate.test.tsx`
+  covers both answers of `required` with a stubbed status, and `pending-hardware-key-redirect.hook.test.tsx` a session
+  with and without the pending claim; a green run proves what the app does with those answers, not that the API gives
+  them.
 - **The full-stack hardware-key cases replace the local signing helper and the YubiKey, and plant the keys.**
   `e2e-stack/specs/fixtures/hardware-key.ts` answers the helper's loopback routes in the browser with a real
   Ed25519 key and real SSHSIG signatures. `e2e-stack/specs/fixtures/hardware-key-webauthn.ts` stands in for the
