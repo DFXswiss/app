@@ -682,6 +682,44 @@ describe('HomeScreen', () => {
     );
   });
 
+  it('opens /wallet from the passkey tile of the real login page instead of a sign-in in place', () => {
+    const login = FeatureTree.find((candidate) => candidate.id === 'login');
+    if (login == null) throw new Error('real login page missing');
+    mockState.pages.login = login as unknown as TestPage;
+    mockState.appParams = { mode: 'login' };
+
+    const root = setup('/', true);
+
+    const passkeyChoice = screen.getByRole('button', { name: 'DFX Wallet' });
+    expect(passkeyChoice).toHaveAttribute('data-dfx-tile', 'login-with-passkey');
+    // The link tile keeps the picture it had as a wallet tile, and the wallet icon when the picture fails.
+    const passkeyImage = image(root.container, '/images/login-passkey.jpg');
+    if (passkeyImage == null) throw new Error('passkey image missing');
+    fireEvent.error(passkeyImage);
+    expect(image(root.container, '/images/login-passkey.jpg')).toBeNull();
+    expect(passkeyChoice.querySelector('[data-testid="icon-wallet"]')).not.toBeNull();
+
+    fireEvent.click(passkeyChoice);
+    expect(navigatedTo()).toEqual(['/wallet']);
+    // No sign-in opens on /login: neither the wallet's form nor a DFX login.
+    expect(screen.queryByText('wallet:Passkey')).not.toBeInTheDocument();
+    expect(mockWrapperMounts).toBe(0);
+  });
+
+  it('offers no passkey tile to an integrator sign-in with a redirect-uri, and keeps the other tiles', () => {
+    const login = FeatureTree.find((candidate) => candidate.id === 'login');
+    if (login == null) throw new Error('real login page missing');
+    mockState.pages.login = login as unknown as TestPage;
+    mockState.appParams = { mode: 'login' };
+    mockState.canClose = true;
+
+    setup('/', true);
+
+    expect(screen.queryByRole('button', { name: 'DFX Wallet' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crypto wallet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Email' })).toBeInTheDocument();
+  });
+
   it('maps every wallet choice to its local brand mark and gives the CLI its terminal glyph', () => {
     mockState.pages.wallets = page('wallets', {
       tiles: [

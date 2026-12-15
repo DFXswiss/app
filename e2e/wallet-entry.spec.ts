@@ -223,8 +223,10 @@ test.describe('/wallet passkey entry', () => {
 
     const notice = page.getByText('This browser has no passkey support');
     await expect(notice).toBeVisible();
-    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered.
+    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered; the way back
+    // at the top left leads to the start of DFX (owner order of 2026-12-15: no page the customer cannot get out of).
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
     await expect(page.getByText('Passkey login arrives with the wallet beta')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);

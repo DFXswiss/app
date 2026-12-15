@@ -43,6 +43,7 @@ import {
   passkeySeedMismatch,
   passkeyShowIosHint,
   passkeyUnknownCredential,
+  PASSKEY_BACK_TO_DFX,
   PASSKEY_CHOICE_HEADING,
   PASSKEY_COPY_LINK,
   PASSKEY_CREATE,
@@ -878,12 +879,18 @@ export default function ConnectPasskey(
   }
 
   // A running ceremony is given up with Cancel, an action of its own: on a wallet page it starts the wallet over (it
-  // never leaves the wallet). A screen without one has no button for leaving it (CONTRIBUTING.md, "Navigation: the
-  // way back"): on /login the way back of the header leaves the form, and on a wallet page the sign-in is the start of
-  // the wallet, so the platform check or a browser or host the wallet cannot use would only show itself again.
+  // never leaves the wallet). A screen without one has no button for leaving it at the bottom (CONTRIBUTING.md,
+  // "Navigation: the way back"): the sign-in is the start of the wallet, so a Cancel there would only show it again.
   function closeButton(ceremony: boolean): JSX.Element | null {
     if (!ceremony) return null;
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
+  }
+
+  // A browser, operating system or host the wallet cannot use ends the wallet's sign-in: nothing of the wallet follows.
+  // Its way back at the top left leads to the start of the main app (owner order of 2026-12-15: no page the customer
+  // cannot get out of), the one declared exit of this file (wallet-no-main-app-links.test.ts).
+  function backToDfx(): { label: string; onClick: () => void } {
+    return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
   }
 
   function preparing(ceremony = true): JSX.Element {
@@ -1032,7 +1039,7 @@ export default function ConnectPasskey(
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -1046,7 +1053,7 @@ export default function ConnectPasskey(
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>

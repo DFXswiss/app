@@ -1634,10 +1634,16 @@ export const FeatureTree: Page[] = [
       },
 
       {
+        // A link to the passkey wallet like its other entries: it opens /wallet, signs in to no DFX account itself (the
+        // wallet does when it needs one) and is not offered with an integrator's redirect-uri (home.screen.tsx).
         id: 'login-with-passkey',
         img: '/images/login-passkey.jpg',
         feature: 'passkey',
-        wallet: { type: WalletType.PASSKEY },
+        link: '/wallet',
+        // Lets the integrator's `wallets` allowlist hide this tile like a wallet tile.
+        walletType: WalletType.PASSKEY,
+        // The passkey wallet serves Bitcoin only; a sign-in for another blockchain hides the tile.
+        blockchains: [Blockchain.BITCOIN],
       },
     ],
   },

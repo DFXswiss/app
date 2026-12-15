@@ -60,6 +60,8 @@ const addedHomeKeys = [
   'Open your passkey wallet first.',
   'This passkey does not match the addresses of this wallet. The wallet was not opened.',
   'The wallet is not available on this host.',
+  // The way back of the views the wallet cannot go on from.
+  'Back to DFX',
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',

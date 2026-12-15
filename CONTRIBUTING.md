@@ -571,8 +571,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   visitor of the standalone app without the URL flag `?feature=Passkey`; when it is off, they show as before, only with
   that flag (the DFX Wallet tile also on the Develop, Staging and local hosts). In a frame of another site, the widget
   and the React library they never show, in either position. It has no route and no backend request of its own: the
-  entries open `/wallet` (the login tile the passkey sign-in), which every position opens, and what the wallet offers
-  there follows its own switches. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
+  entries are links to `/wallet`, which every position opens, and what the wallet offers there follows its own
+  switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one) and is not
+  offered to an integrator's sign-in with a `redirect-uri`, since the wallet never returns there. `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
   in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
   entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
@@ -1803,7 +1804,10 @@ leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: 
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
 `/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
 exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
-Support row. A new exit into the main app needs the owner's decision.
+Support row; and "Back to DFX", the way back at the top left of the views the wallet cannot go on from (a browser
+without passkey support, an operating system too old, a host that is not the passkey host), which opens the start of
+the main app (owner order of 2026-12-15: no page the customer cannot get out of). A new exit into the main app needs
+the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this

@@ -37,6 +37,10 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // another site, not the main app (passkeySupportUrl in passkey-help-links.ts builds only
   // https://docs.dfx.swiss/<language>/faq.html).
   'passkey-settings-sheet.tsx href={supportUrl}': 'external FAQ on docs.dfx.swiss',
+  // A browser without passkeys, an operating system too old or a host that is not the passkey host ends the wallet's
+  // sign-in: nothing of the wallet follows, and the page has no header. Its way back at the top left ("Back to DFX")
+  // opens the start of the main app (owner order of 2026-12-15: no page the customer cannot get out of).
+  "connect-passkey.tsx navigate('/')": 'way back of the views the wallet cannot go on from',
 };
 
 function walletUiFiles(): string[] {

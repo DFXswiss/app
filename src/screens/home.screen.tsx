@@ -87,6 +87,9 @@ function startPages(specialMode: SpecialMode | undefined, mode: string | undefin
   return page ? new Stack([{ page, allowedTiles: undefined }]) : new Stack<Page>();
 }
 
+// The passkey login tile of /login: a link to /wallet that keeps the picture it had as a wallet tile.
+const PASSKEY_LOGIN_TILE = 'login-with-passkey';
+
 const AuthTileLabelOverrides: Record<string, string> = {
   'login-with-crypto-wallet': 'Crypto wallet',
   'login-with-mail': 'Email',
@@ -315,6 +318,9 @@ function HomeScreenContent(): JSX.Element {
     .filter((tile) => tile.link !== pathname)
     // In a frame of another site the passkey entries (Wallet, DFX Wallet, passkey login) are hidden.
     .filter((tile) => !framed || tile.feature !== PASSKEY_FLAG)
+    // The passkey login tile links to the wallet, which never returns to an integrator's redirect-uri: an integrator's
+    // sign-in does not offer it.
+    .filter((tile) => !canClose || tile.id !== PASSKEY_LOGIN_TILE)
     .filter(
       (tile) =>
         !isWallet(tile) ||
@@ -497,7 +503,9 @@ function AuthChoiceIcon({ tile }: { tile: Tile }): JSX.Element {
     }
     return <img className="dfx-wallet-auth-choice-logo" src={logos[0]} alt="" onError={() => setImageFailed(true)} />;
   }
-  if (isWallet(tile) && !imageFailed) return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
+  if ((isWallet(tile) || tile.id === PASSKEY_LOGIN_TILE) && !imageFailed) {
+    return <img src={tile.img} alt="" onError={() => setImageFailed(true)} />;
+  }
   return (
     <span className="dfx-wallet-auth-choice-fallback-icon">
       <DfxIcon icon={IconVariant.WALLET} />

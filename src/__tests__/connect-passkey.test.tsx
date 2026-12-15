@@ -681,10 +681,23 @@ describe('ConnectPasskey', () => {
       ['an old OS', { available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' }],
       ['a blocked platform', { available: false, prf: 'unknown' }],
       ['a wrong host', { available: false, reason: 'wrong-origin', prf: 'unknown' }],
-    ])('shows no Close on the screen for %s', async (_name, report) => {
+    ])('shows no Close on the screen for %s, and its way back at the top left leads to DFX', async (_name, report) => {
       await renderReady(report);
       expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'start');
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+      // Nothing of the wallet follows these views: the way back (owner order of 2026-12-15) opens the start of DFX.
+      const back = screen.getByRole('button', { name: 'Back to DFX' });
+      expect(screen.getByTestId('passkey-flow-back')).toContainElement(back);
+      fireEvent.click(back);
+      expect(mockNavigate).toHaveBeenCalledWith('/');
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    });
+
+    it('shows no way back on the sign-in itself, the start of the wallet', async () => {
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
     });
 
     it('keeps Cancel while a login runs, and it gives the login up', async () => {

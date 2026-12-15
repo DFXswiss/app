@@ -55,7 +55,7 @@
       "id": "entry-blocked-wallet",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-blocked",
-      "description": "/wallet in a browser without passkeys"
+      "description": "/wallet in a browser without passkeys, with Back to DFX at the top left"
     },
     {
       "id": "login-available",
@@ -67,7 +67,7 @@
       "id": "login-blocked",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-blocked",
-      "description": "No passkey support in this browser"
+      "description": "No passkey support in this browser, opened from the /login tile on /wallet, with Back to DFX"
     },
     {
       "id": "login-preparing",
@@ -97,7 +97,7 @@
       "id": "login-os",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-os",
-      "description": "Operating system too old, with its version"
+      "description": "Operating system too old, with its version and Back to DFX"
     },
     {
       "id": "login-os-no-version",
@@ -109,7 +109,7 @@
       "id": "login-wrong-host",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-entry-wrong-host",
-      "description": "The page host is not the passkey host"
+      "description": "The page host is not the passkey host, with Back to DFX"
     },
     {
       "id": "login-choice",
