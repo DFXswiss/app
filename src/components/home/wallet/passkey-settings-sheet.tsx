@@ -34,7 +34,8 @@ interface PasskeySettingsSheetProps {
   // without it the Export group is not shown.
   exportClient?: BusinessHistoryClient;
   onRevoke: () => void;
-  onCancel: () => void;
+  // The way back: the X at the top left, Escape and a click beside the sheet (CONTRIBUTING.md, "Navigation: the way
+  // back"); the sheet has no Close at its bottom.
   onClose: () => void;
 }
 
@@ -185,8 +186,6 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
         return next;
       }),
   });
-  const button =
-    'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
   const refreshResult = props.noteKind === 'refresh';
   const diagnosticsResult = props.noteKind === 'diagnostics';
   const statusResult = props.noteKind === 'status';
@@ -435,9 +434,6 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           <Chevron />
         </button>
       </SettingsGroup>
-      <button className={`${button} mt-5`} disabled={props.busy} onClick={props.onCancel}>
-        {t('Close')}
-      </button>
     </PasskeySheet>
   );
 }

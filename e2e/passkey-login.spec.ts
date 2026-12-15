@@ -54,7 +54,9 @@ test.describe('Passkey login', () => {
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('This browser has no passkey support')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    // the way back is the arrow of the header at the top left, no Close at the bottom
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-blocked.png', { fullPage: true });
   });
 
@@ -64,7 +66,8 @@ test.describe('Passkey login', () => {
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Close' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     const originalViewport = page.viewportSize();
@@ -229,7 +232,8 @@ test.describe('Passkey login', () => {
     await openDesk(second, 'unlocked');
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Log in' })).toHaveCount(0);
-    await expect(second.getByRole('button', { name: 'Close' })).toBeVisible();
+    // no Close of its own: leaving the wallet to the other tab is the way back of the page
+    await expect(second.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await expect(second).toHaveScreenshot('passkey-login-elsewhere.png', { fullPage: true });
     await second.getByRole('button', { name: 'Use here' }).click();
     await expect(second.getByRole('button', { name: 'Settings' })).toBeVisible();

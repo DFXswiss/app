@@ -34,6 +34,7 @@
   "complianceCustomerBankData": true,
   "walletEntryPoints": true,
   "walletLiveUpdates": true,
+  "walletPullToRefresh": true,
   "walletAssetIcons": true,
   "walletOnchainIcon": true
 }
