@@ -221,7 +221,7 @@ test.describe('Cross-cutting', () => {
         ).toBeVisible({ timeout: 5000 });
       }
 
-      // PT / ES / SQ are seeded but filtered out of availableLanguages (appLanguages = DE,EN,FR,IT).
+      // PT / ES / SQ are seeded but filtered out of availableLanguages (appLanguages = EN,DE,FR,IT).
       // stickerLanguages adds SQ only for stickers, not the main switcher.
       for (const symbol of ['PT', 'ES', 'SQ'] as const) {
         const row = await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = $1 LIMIT 1`, [symbol]);

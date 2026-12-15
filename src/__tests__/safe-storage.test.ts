@@ -140,6 +140,33 @@ describe('safe-storage', () => {
     expect(() => storageClear('sessionStorage')).not.toThrow();
   });
 
+  // In this Jest environment a getter defined on the window object itself is not consulted when the storage is read;
+  // a getter on the prototype of the window is, so a browser that refuses access to the storage is modelled there.
+  it('reports a storage whose access throws once and reads nothing', () => {
+    const proto = Object.getPrototypeOf(window);
+    const ownDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage');
+    const protoDescriptor = Object.getOwnPropertyDescriptor(proto, 'localStorage');
+    delete (window as { localStorage?: Storage }).localStorage;
+    Object.defineProperty(proto, 'localStorage', {
+      get() {
+        throw new DOMException('Denied', 'SecurityError');
+      },
+      configurable: true,
+    });
+
+    try {
+      const { storageGet, storageSet } = loadSafeStorage();
+      expect(storageGet('localStorage', 'k')).toBeUndefined();
+      expect(() => storageSet('localStorage', 'k', 'v')).not.toThrow();
+      expect(mockReportClientError).toHaveBeenCalledTimes(1);
+      expect((mockReportClientError.mock.calls[0][0] as Error).message).toBe('Storage blocked');
+    } finally {
+      if (protoDescriptor) Object.defineProperty(proto, 'localStorage', protoDescriptor);
+      else delete proto.localStorage;
+      if (ownDescriptor) Object.defineProperty(window, 'localStorage', ownDescriptor);
+    }
+  });
+
   it('storageGet/remove/clear do not throw when Storage methods throw', () => {
     Object.defineProperty(window, 'localStorage', {
       value: {
@@ -399,7 +426,7 @@ describe('safe-storage', () => {
     expect(() => clearLoginSessionStorage()).not.toThrow();
   });
 
-  it('clearLoginSessionStorage keeps only a stored invitation of the stored parameters', () => {
+  it('clearLoginSessionStorage keeps only a stored invitation of the stored parameters while no token is stored', () => {
     const { local } = installWorkingStorage();
     local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other', refcode: 'R1' }));
 
@@ -453,7 +480,8 @@ describe('safe-storage', () => {
     expect(JSON.parse(local.getItem('dfx.srv.queryParams') ?? 'null')).toEqual({ invite: 'Partner' });
   });
 
-  // pendingInvite: the DFX API keeps the invite, the device only its key, which a launch leaves alone
+  // pendingInvite: the DFX API keeps the invite, the device only its key, which a launch without a stored token leaves
+  // alone
   it.each([JSON.stringify({ invite: 'Partner', wallet: 'Other' }), '{bad'])(
     'clearLoginSessionStorage keeps no invite of %s and keeps the key of the pending invite while the DFX API keeps it',
     (stored) => {
@@ -472,6 +500,30 @@ describe('safe-storage', () => {
       expect(local.getItem('dfx.srv.queryParams')).toBeNull();
       expect(local.getItem('dfx.srv.inviteKey')).toBe(key);
       expect(mockReportClientError).not.toHaveBeenCalled();
+    },
+  );
+
+  // SEC-275: a stored token, also an expired one, belonged to an earlier identity, whose invitation ends with it,
+  // whatever the switches of the DFX API say, also while they are unknown (a launch before the API answered)
+  it.each([
+    ['pendingInvite off', { invitation: true, pendingInvite: false }],
+    ['pendingInvite on', { invitation: true, pendingInvite: true }],
+    ['switches unknown', undefined],
+  ])('clearLoginSessionStorage ends the invite and the key when a session token is stored (%s)', (_case, switches) => {
+      const { local } = installWorkingStorage();
+      local.setItem('dfx.authenticationToken', 'tok');
+      local.setItem('dfx.srv.queryParams', JSON.stringify({ invite: 'Partner', wallet: 'Other' }));
+      local.setItem('dfx.srv.inviteKey', 'Z'.repeat(43));
+      mockInviteSwitches = switches;
+
+      try {
+        loadSafeStorage().clearLoginSessionStorage();
+      } finally {
+        mockInviteSwitches = { invitation: true, pendingInvite: false };
+      }
+
+      expect(local.getItem('dfx.srv.queryParams')).toBeNull();
+      expect(local.getItem('dfx.srv.inviteKey')).toBeNull();
     },
   );
 

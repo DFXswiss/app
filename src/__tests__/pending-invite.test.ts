@@ -17,6 +17,7 @@ import {
   readInviteKey,
   removeInviteKey,
   removeStoredInvite,
+  removeStoredInviteParam,
   storeInviteKey,
 } from '../util/pending-invite';
 
@@ -99,6 +100,27 @@ describe('removeStoredInvite', () => {
 
     expect(localStorage.getItem(QUERY_PARAMS)).toBeNull();
     expect(localStorage.getItem(INVITE_KEY_STORAGE)).toBe(KEY);
+  });
+});
+
+// SEC-275: the end of an invitation removes only the stored invite and keeps the delivery record
+describe('removeStoredInviteParam', () => {
+  it('removes the invite of the stored parameters, keeps the others and the delivery record', () => {
+    localStorage.setItem(DELIVERED_INVITE_STORAGE, '["Partner"]');
+    localStorage.setItem(QUERY_PARAMS, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+
+    removeStoredInviteParam();
+
+    expect(JSON.parse(localStorage.getItem(QUERY_PARAMS) ?? 'null')).toEqual({ wallet: 'Stored' });
+    expect(localStorage.getItem(DELIVERED_INVITE_STORAGE)).toBe('["Partner"]');
+  });
+
+  it('removes stored parameters that held only an invite', () => {
+    localStorage.setItem(QUERY_PARAMS, JSON.stringify({ invite: 'Partner' }));
+
+    removeStoredInviteParam();
+
+    expect(localStorage.getItem(QUERY_PARAMS)).toBeNull();
   });
 });
 

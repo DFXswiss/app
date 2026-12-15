@@ -214,7 +214,8 @@ describe('offline start of the app', () => {
     await waitFor(() => expect(settings.language).toEqual(en));
     await waitFor(() => expect(settings.infoBanner).toEqual(banner));
     expect(settings.languagesUnavailable).toBe(false);
-    expect(settings.availableLanguages).toEqual([de, en]);
+    // The app languages in the owner's order English, Deutsch, Français, Italiano, whatever order the API answers.
+    expect(settings.availableLanguages).toEqual([en, de]);
     expect(settings.countries.map((country) => country.name)).toEqual(['Germany', 'Switzerland']);
     expect(mockStoredBannerRemove).toHaveBeenCalled();
     expect(mockGetLanguages).toHaveBeenCalledTimes(2);

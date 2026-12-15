@@ -11,7 +11,8 @@ const mockCall = jest.fn();
 jest.mock('@dfx.swiss/react', () => ({
   Blockchain: { Bitcoin: 'Bitcoin', Ethereum: 'Ethereum' },
   useSessionContext: () => mockSession,
-  useAuthContext: () => mockAuth,
+  // a session these cases set is a live one (SEC-275 treats an expired session at the start apart)
+  useAuthContext: () => ({ isLoggedIn: Boolean(mockAuth.session), ...mockAuth }),
   useApi: () => ({ call: mockCall }),
 }));
 
@@ -296,7 +297,8 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       expect(ctx.params).toMatchObject({ wallet: 'Partner', assetOut: 'BTC' });
     });
 
-    it('keeps a stored invitation through the change of the account and drops the rest', async () => {
+    // SEC-275: the invitation ends with the change of the account as well
+    it('drops a stored invitation with the rest at the change of the account', async () => {
       switchInvite({ invitation: true, pendingInvite: false });
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
       mockAuth = { isInitialized: true, session: { account: 1 } };
@@ -305,8 +307,8 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
       await setAuth(result, { isInitialized: true, session: { account: 2 } });
 
-      expect(storedQueryParams()).toEqual({ invite: 'Partner' });
-      expect(ctx.params.invite).toBe('Partner');
+      expect(storedQueryParams()).toBeUndefined();
+      expect(ctx.params.invite).toBeUndefined();
       expect(ctx.params.wallet).toBeUndefined();
     });
 

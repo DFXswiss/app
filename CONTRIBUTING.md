@@ -363,21 +363,41 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
-- The invitation flow has no switch in this repository: it follows the DFX API's service switches `walletInvitation`
-  and `pendingInvite` (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports before
-  any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
+- The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
+  links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
+  before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
   `src/contexts/app-handling.context.tsx` before init, which waits at most `INVITE_SWITCHES_TIMEOUT_MS` for it). While
-  that answer is missing, comes too late or the request fails, both count as off and the app deletes nothing it keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`,
-  `dfx.srv.deliveredInvite`). `src/__tests__/invite-switches.test.ts` tests the unknown state.
+  that answer is missing, comes too late or the request fails, both count as off and the switches delete nothing the
+  app keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`, `dfx.srv.deliveredInvite`); a
+  change of the DFX session still ends it (SEC-275, below). `src/__tests__/invite-switches.test.ts` tests the unknown
+  state.
 - `invitation` off: the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
-  test both positions.
+  test both positions. When it is on, an invitation belongs to the browser before the sign-in that carries it, never
+  to an account (SEC-275): the stored `invite`, the key of a pending invite and the invite of the visit (a widget's in
+  memory, without touching the host page's storage) end at every change of the DFX session after the start - the
+  sign-in that carried it (it is used once), a switch to another account or address, and a logout or the end of the
+  session. The session a launch link or widget brings itself (`session`) carried no invitation: when it opens, the
+  invite that link or widget brought stays with its key for the sign-in that carries it (the passkey wallet signs in
+  for it over that session), and only what an earlier visit left ends; without an invite of its own, it ends all of
+  it. A session that had already expired at the start counts as none: what an earlier visit stored ends at
+  once (with its stored `wallet`, `refcode` and `recommendationCode`), and what this page load's own link brought stays
+  through a failed first sign-in. A sign-in reads what it sends (`wallet`, the invite in its place, `refcode`,
+  `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
+  signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
+  load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
+  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it. These ends follow the change
+  of the session, not the switches: they also happen while the switches are unknown.
+  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
+  `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
 - `pendingInvite` (only together with `invitation`; DFXswiss/backend#6886):
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
-  The key outlives a reload, a logout and a launch; a sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
+  The key outlives a reload and a launch without any stored session token, but no change of the DFX session and no
+  launch over a stored token, also an expired one (SEC-275, see `invitation`); a
+  sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
   `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
   failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
   the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
@@ -596,6 +616,31 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
+  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
+  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
+  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
+  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
+  its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
+  positions, and the end-to-end and full-stack specs open a group before they use one of its entries
+  (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
+- `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
+  of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
+  `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
+  button "Reload wallet" beside Settings, and a pull down at the top of the home reloads as well, with an indicator
+  while it pulls and while it reloads (`passkey-pull-refresh.ts`, `passkey-pull-indicator.tsx`). A browser tab shows
+  neither in either position. Both run the reload of "Reload data" in the settings (`run` and `reloadWallet` of
+  `passkey-desk.tsx`): config, account with its outgoing payments and history, portfolio and registry, and the merged
+  history. A pull only starts while the layout's scroll box (`.dfx-wallet-scroll`) and every box under the finger are
+  at their top, ends when its first move goes more sideways or up than down, stops the scroll only while it pulls, and
+  is ignored while a run or a payment of the desk holds it, a sheet is open, the browser is offline or the desk shows
+  its offline view (`walletOfflineView` with a kept copy; without a copy an unreachable wallet-api leaves the normal
+  home, where a pull reloads like the button); while pulling is possible, that scroll box keeps its overscroll to itself
+  (`overscroll-behavior-y: contain`), and its earlier value comes back after. When it is off, the header has no such
+  button, no touch is followed and the overscroll stays as it was. It has no route and no request of its own;
+  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions,
+  `src/__tests__/passkey-offline.test.tsx` the offline view, and `e2e/passkey-pull-refresh.spec.ts` tests the button
+  and a pull in the installed app and their absence in a tab.
 - `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
   the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
   icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
@@ -1734,8 +1779,11 @@ A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
-launch as it outlives a logout while the DFX API has invitation links on and keeps no pending invites, or has not
-answered yet) and the redirect target — and only then stores
+launch while the DFX API has invitation links on and keeps no pending invites, or has not answered yet, and no
+session token is stored at all, so that the launch's own sign-in carries it and then ends it; a stored token, also an
+expired one, or a switch to another account through the gate ends it together with the key of a pending invite,
+whatever the switches say, SEC-275) and the
+redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
 A load that brings only `redirect-uri` is not a launch: it replaces the stored
 redirect target and keeps the session.
@@ -1783,9 +1831,9 @@ on a screen that would only show itself again), and the logo of the wallet card 
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
-`/wallet/buy` and `/wallet/sell`), and two other sites the check cannot read from a variable: the block explorer and
-the exit guide on docs.dfx.swiss of "Open your wallet outside DFX". A new exit into the main app needs the owner's
-decision.
+`/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
+exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
+Support row. A new exit into the main app needs the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -2547,14 +2595,49 @@ and so does a copy of the profile taken while the session is live. Without the f
 the wallet of a tab that has it open. Signing out ("Use another passkey", Sign out), Block passkey, the idle lock and a
 DFX logout end this at once.
 
-The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open. A tab that was closed, discarded
-by the browser or crashed leaves its entry until the wallet-api session ends, so a reload or a new tab more than 15
-minutes later opens the wallet without the passkey while `walletReload` is on (its value per environment is in `src/config/features/`). This deviates
-from E-07 until wallet-api refuses a token whose session had no user activity for 15 minutes (idle expiry on the
-server, named in DFXswiss/app#1779 as API work for wallet-api): the restore's token check then gets a 401 and removes
-the entry. A change that keeps the
+The idle lock after 15 minutes (decision E-07 of M-07) runs only while a page is open and visible. The kept entry has
+the same limit, counted from the user's last activity, also when the page is hidden or no page holds its wallet open
+(SEC-260). Activity is what the idle lock counts: `pointerdown`, `keydown`, `wheel` and `touchstart` on a visible page
+(`document.hidden` false); an open page, a hidden tab, a timer, polling or the live stream are no activity. The page
+that holds the open wallet of the entry writes the time of that activity to the localStorage key
+`dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
+every tab); a sign-in writes it too, a restore does not. Every page with an open wallet session, with or without a
+kept entry and with `walletReload` on or off, sends wallet-api the activity signal (`POST wallet/session/activity`) once
+when a sign-in opens the wallet and then on activity, at most every 30 seconds; a restore sends none. It is the only
+request besides the sign-in that wallet-api counts as use of the session. A
+hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
+idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
+whose last activity is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no such time (an entry of an earlier
+build), as idle. They remove it before asking wallet-api anything, and the next load shows the sign-in; a restore that
+finds the entry first also ends its session on wallet-api (the start of the app removes an idle entry without ending
+its session, below). A page that started while another tab holds the entry removes it when it becomes idle,
+unless the user was active in that tab meanwhile; activity after the limit does not make the entry live again. The start
+of the app does not end the session of an idle entry: the stored time lags the user's last activity by up to 30 seconds,
+so the tab that holds the open wallet may have its user back after a pause of 14:30 to 15:00, and that tab keeps a live
+session (its own idle lock ends it; an entry whose 12 hours ended is removed with its session). wallet-api holds the
+same limit on the reload secret (wallet-api README, "Reload secret": 15 minutes without the sign-in or an activity
+signal erase it for good; until wallet-api has that limit, the signal answers 404 and is ignored). When wallet-api
+refuses the secret (a 4xx other than 408 and 429), or the
+secret it hands out does not open the entry, the restore removes the entry and also ends the session, whose token may
+still be valid for other routes. The token itself stays valid on wallet-api for its other routes until it is ended or
+its 12 hours pass; wallet-api has no idle expiry of the whole session.
+
+A password wallet kept with "Keep the wallet unlocked" has no reload secret: the device keeps a data key, and the
+ciphertext it opens comes from wallet-api (`GET wallet/seed`). The app's own idle check of the entry rests on the
+browser's clock and storage only, so wallet-api holds the limit there too, for every session that has sent the activity
+signal (this app sends it when the sign-in opens the wallet, before the session can go idle): once a request finds such
+a session idle for 15 minutes, that route refuses it for good (401), also after later activity, and the restore removes
+the entry, ends the session and shows Log in. Such a wallet therefore never reopens over a reload after the idle limit
+without a new passkey sign-in, whatever the browser's clock or storage say, and it never opens while wallet-api cannot
+be reached (the restore keeps the entry, shows at most the read-only offline view, and asks for the passkey). The cost
+for honest users: after a real idle time of 15 minutes, also with the page open in the background, a password change,
+an export of the words or an import with the password needs a new sign-in. wallet-api keeps the seed of a session that
+never signalled (an app without the signal), so both rollout orders are safe; until this app and DFXswiss/wallet-api#182
+(merged into wallet-api's `develop`) are both deployed, only the browser's clock and storage hold the 15 minutes for such
+a wallet. `e2e-stack/specs/passkey-reload.spec.ts` tests the idle limit against wallet-api: the app alone, wallet-api
+alone for a PRF wallet and for a password wallet kept unlocked, and activity within the limit. A change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
-outlive the wallet-api session, or keeps it after a lock breaks this rule.
+outlive the wallet-api session or its idle limit, or keeps it after a lock breaks this rule.
 
 ## Handbook
 
@@ -2622,8 +2705,10 @@ every catalog, with a real translation in each, and keeps the `{{placeholders}}`
 of the text in every language (#1720, #1722, #1740).
 
 The lint job enforces this with `node scripts/checks/translation-catalogs.mjs`:
-it fails when a catalog lacks a text another one has, when a translation is
-empty or not a string, or when the placeholders of one text differ between the
+it fails when a namespace of a catalog holds the same key twice (two pull
+requests that add the same text merge without a conflict, and JSON keeps only
+the last translation), when a catalog lacks a text another one has, when a
+translation is empty or not a string, or when the placeholders of one text differ between the
 languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
@@ -2637,7 +2722,8 @@ reviewer checks each of them for every overlay a pull request adds or changes:
 1. **Opaque surface.** Nothing of the page behind shows through the overlay's
    content or runs into it; a dimmed backdrop around a dialog is fine, a
    transparent surface is not.
-2. **A visible close or back control** on the overlay itself. The app's header
+2. **A visible close or back control** on the overlay itself, at its top left
+   (see [Navigation: the way back](#navigation-the-way-back)). The app's header
    is not enough: the passkey wallet and an embedded widget show none.
 3. **Escape closes it**, and so does a click on its backdrop where it has one.
    Closing returns to the page with its state intact.
@@ -2665,6 +2751,95 @@ The rule comes from the add-bank-account dialog of the wallet's sell page
 to each caller, and that caller had neither, so the sell form showed through the
 form and there was no way back. `e2e/wallet-sell-bank-account-dialog.spec.ts`
 pins it open on both widths.
+
+## Navigation: the way back
+
+Owner order of 2026-12-15: "über oben links soll man zurück kommen zu dem was man
+vorher gemacht hat, unten einen 'schliessen' Button braucht es nicht" (the top
+left takes you back to what you did before; a "Close" button at the bottom is not
+needed), "nicht dass wir die nutzer in irgend einer seite bringen wo sie nicht mehr
+raus kommen" (never leave a user on a page they cannot get out of). Binding for
+every page, sheet, dialog and overlay of the app, the passkey wallet, KYC, the
+compliance and staff pages and the widget build:
+
+1. **One way back, at the top left.** Every page, sheet, dialog and overlay has
+   exactly one way back in its header at the top left: a back arrow for a page
+   or a step of a flow, an X for a sheet, dialog or overlay. It returns the user
+   to what they did before.
+2. **No Close at the bottom.** No separate "Close" / "Schliessen" button at the
+   bottom whose only effect is the same as that control. Buttons that do
+   something else stay: confirm, save, continue, a "Done" that completes an
+   action, the Cancel of a running operation with an effect of its own, and the
+   second choice of a decision (Cancel next to Confirm refund, Back next to
+   Confirm and send).
+3. **No screen without a way out.** The control at the top left is always
+   present, visible without scrolling, reachable by keyboard (Escape closes a
+   dialog) and by screen reader (it has an accessible name), and it works also
+   when the page was opened directly by its URL or after a reload with no
+   history before it: it then leads to the nearest parent page, never nowhere.
+
+The shared controls keep the rule by construction, so a screen brings only its
+content:
+
+- **App header** (`src/components/navigation.tsx`): the back arrow at the left.
+  Without a screen's own `onBack` it calls `useBackNavigation`
+  (`src/hooks/back-navigation.hook.ts`): with a page of the app before it, it
+  goes back one step; without one (opened by a link, typed in, reloaded as the
+  first page of the tab, or reached by a redirect that replaced the first page,
+  such as the removal of URL parameters) it replaces the page with the nearest parent path
+  that the route table of `src/App.tsx` answers with a page of its own (never a
+  path that only a "not found" catch-all such as `compliance/*` answers), and
+  `/` at the latest. Which pages lie before is followed from the router's own
+  navigations (`useTrackAppHistory` in the layout: a push is one page deeper, a
+  replace keeps the depth, a pop returns to it, a page from before a reload
+  takes the position the browser kept), never from the browser history alone,
+  so a widget or the library (memory router) and a page whose URL parameters
+  the app removed are judged right. A screen never uses `navigate(-1)` as its
+  way back: in a tab opened on that page it leaves the app or does nothing.
+- **`Modal`** (`src/components/modal.tsx`, see [Overlays](#overlays)): the X at
+  the start of its header row, before the title.
+- **`PasskeySheet`** (`src/components/home/wallet/passkey-sheet.tsx`): the X at
+  the top left of every sheet of the passkey wallet, next to the title, sticky
+  while the sheet scrolls; Escape and a click beside the sheet close it too.
+- **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
+  subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
+- **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
+  sign-in take their way back as `back` and show it at the top left.
+
+Allowed exceptions, each with its reason; the tests below refuse any other:
+
+| Where                                                                                     | What                       | Why                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
+| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
+| `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
+| `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
+| `/buy/info`, `/sell/info`                                                                 | Close at the bottom        | Shown only in a frame, a widget or with a partner redirect: it hands the customer back to the partner app (`closeServices` CANCEL), which the way back of the app cannot.         |
+| buy, sell, swap and Safe completion                                                       | Close at the bottom        | Completes the flow: sends the result to the partner app, or opens the account page.                                                                                               |
+| side panel of the recommendation graph (`/compliance/recommendations/:id`)                | X at the panel's top right | A panel inside the page, not an overlay: the X folds it, the arrow of the header is the page's way back.                                                                          |
+| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure      | Folds the panel inside the transaction page; the arrow at the top left leaves the page.                                                                                           |
+| sign-in while the passkey prompt runs (`connect-passkey.tsx`), wallet creation            | Cancel at the bottom       | Gives the running passkey ceremony up (an operation with an effect of its own).                                                                                                   |
+| views inside a sheet (wallets, imported wallets: password, details, add)                  | Back at the bottom         | Returns to the sheet's view before; the X at the top left closes the whole sheet.                                                                                                 |
+| Back with its own target (personal IBAN, link, staff KYC required, error hints, warnings) | Back at the bottom         | Leads to the stored start of the flow (`goBack`), the account page or the step before, not to the page before in the history.                                                     |
+
+Enforced by tests:
+
+- `src/__tests__/app-routes.test.tsx`, "the way back of every route": every
+  route of `src/App.tsx` (also a new one, the table is read, not copied) is
+  opened directly by its URL with no history and must lead back to a parent page
+  of its own, never to itself, an unknown path or a catch-all; with a page
+  before it, it must lead back to that page. Explicit cases pin the parent of
+  deep routes.
+- `src/__tests__/navigation-rule.test.ts`: fails on a visible "Close" button (a
+  button whose label or text is the translation key `Close`) outside the listed
+  files with their reasons, on a screen that switches the way back of the header
+  off (`backButton` other than `true`, or `noHeader`) outside the listed
+  screens, and when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
+  longer puts its way back first.
+- `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
+  back arrow goes back with history and to the parent page without, and the X
+  of `Modal` comes before its title.
 
 ## Colours come from the Tailwind theme
 
@@ -2923,7 +3098,8 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
-`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
+`passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
+`passkey-password-functions.spec.ts` and `passkey-reload-pages.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

@@ -82,6 +82,7 @@ import {
   loginWallet,
   openReceiveAddress,
   openSendAmount,
+  openSettingsGroup,
   openWallet,
   recoveryWords,
   registerWallet,
@@ -771,6 +772,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       { timeout: 30_000 },
     );
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     const sample = await accountRequest;
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
@@ -802,6 +804,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('AccountRateLimited')).toHaveCount(0);
     // Reload data while wallet-api still refuses: the settings show the same sentence, never the code.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     const settings = page.getByRole('dialog', { name: 'Settings' });
     const alert = settings.getByRole('alert');
@@ -824,6 +827,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
     await page.waitForTimeout(61_000);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
@@ -990,6 +994,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Check passkey status' }).click();
     await expect(page.getByText('Passkeys on this account: 1.')).toBeVisible({ timeout: 30_000 });
 
@@ -1013,6 +1018,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await registerWallet(page, 'E2E failure record wallet');
     const account = await walletAccountOfCredential(await device.onlyCredentialId());
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
 
     // For a moment wallet-api cannot store a diagnostic: a constraint that every new row breaks makes its insert fail,
     // and wallet-api answers 500 InternalServerError, a code without a sentence of its own.
@@ -1072,6 +1078,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await backToDesk(page, 'Receive');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
     await expect(warnings).toHaveCount(6);
@@ -1139,6 +1146,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     page.on('requestfailed', ended);
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();
@@ -1324,6 +1332,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     await registerWallet(page, 'E2E ultra wallet');
 
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('dialog', { name: 'Settings' }).getByRole('button', { name: 'DFX Ultra' }).click();
     await expect(page).toHaveURL(/\/wallet\/ultra(\?|$)/);
     const ultra = walletPage(page, 'DFX Ultra');
@@ -1532,6 +1541,7 @@ test.describe('Passkey wallet through an invitation link', () => {
     // The desk signs in for a pending invitation at its first idle moment, before a visitor can use Settings: once a
     // reload of the data has finished, the desk has been idle, and a sign-in it would start has been sent.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');

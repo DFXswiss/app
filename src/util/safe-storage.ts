@@ -170,21 +170,26 @@ export function isStorageHardBlocked(): boolean {
 }
 
 /**
- * Remove login keys; never throw. While the DFX API reports invitation links on (invite-switches.ts), an invitation
- * (`invite`) outlives a launch, like a logout. While it also keeps the invitation itself (pendingInvite), the device
- * keeps only its key (`dfx.srv.inviteKey`, which a launch leaves alone), so no `invite` is kept here. While the
- * switches are not known yet, as at a launch before the API answered, the invitation is kept: an unknown answer
- * deletes nothing.
+ * Remove login keys; never throw. An invitation belongs to the browser before the sign-in that carries it, never to an
+ * account (SEC-275). While no session token is stored at all, it outlives a launch, so that the launch's sign-in
+ * carries it: the stored `invite` while the device keeps it (deviceKeepsInvite of invite-switches.ts: the DFX API
+ * reports invitation links on and keeps no pending invites, or has not answered yet, as at a launch before React
+ * starts, so that an unknown answer deletes nothing), or the key of the pending invite (`dfx.srv.inviteKey`). A stored
+ * token, also an expired one, belonged to an earlier identity: the invitation ends with it, whatever the switches say.
+ * An invitation in the launch's own URL is not stored here and stays either way.
  */
 export function clearLoginSessionStorage(): void {
+  const endsInvitation = storageGet('localStorage', 'dfx.authenticationToken') !== undefined;
   // read only while the device keeps the invite: otherwise a launch does not parse the stored parameters
-  const invite = deviceKeepsInvite()
-    ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
-    : undefined;
+  const invite =
+    !endsInvitation && deviceKeepsInvite()
+      ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
+      : undefined;
   storageRemove('localStorage', 'dfx.authenticationToken');
   storageRemove('localStorage', 'dfx.srv.activeWallet');
   storageRemove('localStorage', 'dfx.srv.queryParams');
   if (typeof invite === 'string' && invite.trim()) storageSetJson('localStorage', 'dfx.srv.queryParams', { invite });
+  if (endsInvitation) storageRemove('localStorage', 'dfx.srv.inviteKey');
   // A redirect target stored by an earlier visit must not be inherited by a new session launch.
   storageRemove('localStorage', 'dfx.srv.redirectUri');
   storageClear('sessionStorage');

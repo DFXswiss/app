@@ -123,6 +123,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     params: mockParams.current,
     // no pending invite (the DFX API's pendingInvite): the sign-ins go as before
     inviteKeyForSignIn: () => Promise.resolve(undefined),
+    signInParams: () => mockParams.current,
   }),
 }));
 

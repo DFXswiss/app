@@ -1,5 +1,5 @@
-// The switches of the invitation flow live in the DFX API (DFXswiss/backend, service switches walletInvitation and
-// pendingInvite), which reports them before any sign-in at GET auth/invite/config. The app keeps no switch of its own
+// The switches of the invitation flow live in the DFX API (DFXswiss/backend, its service switches for invitation links
+// and pending invites), which reports them before any sign-in at GET auth/invite/config. The app keeps no switch of its own
 // for them: it follows the answer of this page load. While no answer has arrived, or the request failed, both count as
 // off, and nothing the device keeps of an invitation is deleted (deviceKeepsInvite).
 

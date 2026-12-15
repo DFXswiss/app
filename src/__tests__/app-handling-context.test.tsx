@@ -529,16 +529,19 @@ describe('AppHandlingContextProvider', () => {
         expect(mockRouterNavigate).not.toHaveBeenCalled();
       });
 
-      it('keeps the invite through a logout and drops the rest of the session state', async () => {
+      // SEC-275: the invitation ends at a logout with the rest of the session state
+      it('ends the invite at a logout and drops the rest of the session state', async () => {
         switchInvite({ invitation: true });
         mockSession = { ...mockSession, isLoggedIn: true };
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link&mode=partner');
         const result = await renderProvider();
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner' });
 
         await setLoggedIn(result, false);
 
-        expect(ctx.params).toEqual({ invite: 'Partner' });
-        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+        expect(walletParam(ctx.params)).toBeUndefined();
       });
 
       it.each([42, null, { name: 'Partner' }])('reads no invite a damaged store holds (%p)', async (damaged) => {
@@ -575,14 +578,16 @@ describe('AppHandlingContextProvider', () => {
         expect(storedQueryParams()).toBeUndefined();
       });
 
-      it('gives a widget its own invite back after a logout only while switched on', async () => {
+      // SEC-275: the widget keeps its other attributes, but its invitation ended with the logout
+      it('gives a widget its attributes back after a logout without its invite in both positions', async () => {
         const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
         mockSession = { ...mockSession, isLoggedIn: true };
 
         switchInvite({ invitation: true });
         const switchedOnWidget = await renderProvider(options);
-        await setLoggedIn(switchedOnWidget, false, options);
         expect(ctx.params).toEqual({ invite: 'Partner', wallet: 'Widget' });
+        await setLoggedIn(switchedOnWidget, false, options);
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
         switchedOnWidget.unmount();
         localStorage.clear();
 
@@ -806,19 +811,23 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.invite).toBeUndefined();
       });
 
-      it('keeps the key through a logout and drops the invite of the visit', async () => {
+      // SEC-275: a logout ends the pending invitation; the next account that signs in on this device carries no key
+      it('deletes the key at a logout and drops the invite of the visit', async () => {
         answer();
         mockSession = { ...mockSession, isLoggedIn: true };
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
         const result = await renderProvider();
         await settle();
+        expect(ctx.inviteKey).toBe(KEY);
 
         await setLoggedIn(result, false);
 
         expect(ctx.params).toEqual({});
         expect(storedQueryParams()).toBeUndefined();
-        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
-        expect(ctx.inviteKey).toBe(KEY);
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
       });
 
       it('deletes the key once a sign-in carried it, and only that key', async () => {
@@ -950,7 +959,8 @@ describe('AppHandlingContextProvider', () => {
     });
 
     // The switches come from the DFX API (GET auth/invite/config), once per page load; init waits for them, and while
-    // they are unknown both count as off and nothing the device keeps of an invitation is deleted.
+    // they are unknown both count as off and nothing the device keeps of an invitation is deleted, until a change of the
+    // DFX session ends it (SEC-275).
     describe('switches of the DFX API', () => {
       const CONFIG = { url: 'auth/invite/config', method: 'GET', token: false };
 
@@ -1019,12 +1029,14 @@ describe('AppHandlingContextProvider', () => {
 
         act(() => ctx.setParams({ assetIn: 'EUR' }));
         expect(storedQueryParams()).toMatchObject({ invite: 'Partner', assetIn: 'EUR' });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
 
+        // SEC-275: a logout is no unknown answer; it ends the invitation and its key whatever the switches say
         await setLoggedIn(result, false);
         expect(ctx.params).toEqual({});
-        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
-
-        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+        expect(storedQueryParams()).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
         expect(localStorage.getItem(DELIVERED_INVITE_KEY)).toBe('["Partner"]');
       });
 
@@ -1054,18 +1066,24 @@ describe('AppHandlingContextProvider', () => {
         }
       });
 
-      it('keeps a stored invite through a change of the account while the switches are unknown', async () => {
+      // SEC-275: a change of the account is no unknown answer; the invitation ends with it whatever the switches say
+      it('ends a stored invite at a change of the account also while the switches are unknown', async () => {
         answerConfig(() => Promise.reject({ statusCode: 503 }));
         localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner', wallet: 'Stored' }));
+        localStorage.setItem(INVITE_KEY_KEY, KEY);
         mockAuth = { isInitialized: true, session: { account: 1 } };
         const result = await renderProvider();
+        expect(storedQueryParams()).toEqual({ invite: 'Partner', wallet: 'Stored' });
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
 
         mockAuth = { isInitialized: true, session: { account: 2 } };
         await act(async () => {
           result.rerender(provider());
         });
 
-        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+        expect(storedQueryParams()).toBeUndefined();
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.params.invite).toBeUndefined();
         expect(ctx.params.wallet).toBeUndefined();
       });
 
