@@ -753,7 +753,7 @@ export default function BuyScreen({ wallet }: { wallet?: WalletTradeMode }): JSX
     }
 
     // The account's quote was refused until verification: show the price of the same request with the
-    // standard fee. Display only - a failed estimate leaves the page as without it.
+    // standard fee. Display only - a failed estimate shows no price, only the notice (never the account's own fee).
     function loadEstimate() {
       receiveEstimate({
         currency: data.currency,

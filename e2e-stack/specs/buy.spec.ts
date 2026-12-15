@@ -919,7 +919,8 @@ test.describe('Buy flow', () => {
 
     // the price comes from the public quote, asked without the account's token: the standard fee
     expect(estimateResponse.ok(), `PUT /v1/buy/quote returned ${estimateResponse.status()}`).toBe(true);
-    expect(estimateResponse.request().headers()['authorization']).toBeUndefined();
+    // `token: false` of the API client sends an empty Authorization header, never a bearer token
+    expect(estimateResponse.request().headers()['authorization'] ?? '').toBe('');
     const estimate = (await estimateResponse.json()) as PaymentInfoPayload & { estimatedAmount: number };
 
     await expect(getAmountInput(page)).toHaveValue(String(estimate.estimatedAmount));
