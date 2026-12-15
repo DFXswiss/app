@@ -92,22 +92,29 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
         sessionStorage.setItem('speedUp', txidOfPayment);
         history.replaceState({ speedUp: txidOfPayment, review: true }, '', `${location.pathname}?speedUp=1&feeRate=99`);
       }, txid);
+      // A reload keeps only the route: the hand-off to the payment's Bitcoin page is in memory, so the reloaded route is
+      // the entry of the merged history. The visitor goes back and opens the payment's Bitcoin page again through its
+      // history row, the page that offers Speed up: there, too, nothing opened the review or prepared anything.
+      const reenter = async () => {
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await openOutgoing(page);
+        await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toBeVisible({ timeout: 60_000 });
+        await page.waitForTimeout(3_000);
+        await expect(page.getByTestId('passkey-speed-up')).toHaveCount(0);
+        expect(speedUpRequests()).toBe(0);
+        expect(await livePrepares(accountId, txid)).toBe(0);
+      };
       await page.reload();
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
+      await reenter();
       await page.goto(`${url.origin}${url.pathname}?speedUp=1&review=1&feeRate=99#speed-up`);
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
-      await page.waitForTimeout(3_000);
-      await expect(page.getByTestId('passkey-speed-up')).toHaveCount(0);
-      expect(speedUpRequests()).toBe(0);
-      expect(await livePrepares(accountId, txid)).toBe(0);
+      await reenter();
 
       // Only the click prepares; the device stores nothing of it (the values planted above are the only ones).
       await page.evaluate(() => {
         localStorage.removeItem('speedUp');
         sessionStorage.removeItem('speedUp');
       });
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await openOutgoing(page);
       const review = await openSpeedUpReview(page, reopenOutgoing);
       expect(speedUpRequests()).toBeGreaterThan(0);
       const stored = await page.evaluate(() =>

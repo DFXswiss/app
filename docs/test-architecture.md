@@ -1377,7 +1377,19 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-speed-up-history.spec.ts` against wallet-api in DEV, whose `dfxHistory`, `businessReceipts` and
   `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
   run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
-  (pinned since `d90823a`). A reload that keeps the wallet (switch
+  (pinned since `d90823a`). `e2e-stack/specs/passkey-unconfirmed-forward.spec.ts` sends an unconfirmed incoming amount
+  on without a speed-up (the payment's own package fee, `includeUnconfirmed`) on the same build against the same
+  wallet-api. Further limits of these specs: a reload and going offline are covered only while the review is open; no
+  rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
+  full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
+  covers it); the speed-up specs have never run (the harness needs the DFX API image), so only their first run
+  confirms: the fast rate wallet-api uses on regtest (its fallback of 3/2/1 sat/vB or the node's estimates, which the
+  cases are written to hold for); that `prioritisetransaction` makes Bitcoin Core 31.3 refuse a replacement and keep a
+  transaction out of a block and that `getmempoolentry` reports the fee with that delta; that the chain of 25
+  unconfirmed transactions is refused by wallet-api with TooManyUnconfirmedAncestors; that front-api's 503 for a
+  submit is classed `submit-unknown` by the SDK; that a cancellation after a speed-up by `currentTxid` is accepted with
+  the fee proof of the cancelled payment; and that the merged-history entries and the CoinTracking export rows are the
+  ones asserted. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
   harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the

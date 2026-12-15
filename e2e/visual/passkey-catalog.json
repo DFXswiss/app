@@ -2017,7 +2017,7 @@
       "id": "tx-speed-up-error",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-error",
-      "description": "wallet-api refused the speed-up, in the words of the wallet (a payment that sent everything)"
+      "description": "wallet-api refused the speed-up, in the words of the wallet (a fee neither the change nor further coins pay)"
     },
     {
       "id": "tx-speed-up-incoming-review",
@@ -2071,13 +2071,13 @@
       "id": "tx-speed-up-child-failed",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-failed",
-      "description": "The network refused the child: the incoming payment still waits"
+      "description": "The network refused the child: the incoming payment still waits and can be sped up anew"
     },
     {
       "id": "tx-speed-up-child-own",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own",
-      "description": "The child's own page: a transfer to the wallet itself made to speed up an incoming payment, with both transactions"
+      "description": "The child's own page: a transfer to the wallet itself made to speed up an incoming payment, with both transactions, Speed up and Cancel payment"
     },
     {
       "id": "tx-speed-up-child-before",
@@ -2089,7 +2089,7 @@
       "id": "tx-speed-up-child-own-before",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own-before",
-      "description": "The child's own page after its incoming payment was confirmed without it: it only moves the amount within the wallet"
+      "description": "The child's own page after its incoming payment was confirmed without it: it only moves the amount within the wallet; Speed up and Cancel payment as wallet-api offers them"
     },
     {
       "id": "home-outgoing-speeding-up",

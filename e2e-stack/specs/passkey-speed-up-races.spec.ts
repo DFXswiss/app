@@ -135,8 +135,15 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       });
 
       // The page reloads: nothing of the review is kept on the device, so nothing opens it or prepares again by itself.
+      // The reloaded route is the entry of the merged history (the hand-off to the Bitcoin page is in memory): the
+      // visitor opens the payment's Bitcoin page again through its history row, the page with Speed up, and the review is
+      // not there either.
       await page.reload();
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await openOutgoing(page);
+      await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toBeVisible({ timeout: 60_000 });
+      await page.waitForTimeout(3_000);
       await expect(page.getByTestId('passkey-speed-up')).toHaveCount(0);
       expect(speedUpRequests).toEqual([]);
       const stored = await page.evaluate(() =>
@@ -145,10 +152,8 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       expect(stored).toEqual([]);
       expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
 
-      // The visitor opens the payment again and clicks Speed up: a new review (wallet-api ends the older unsubmitted
-      // prepare itself), released again on Keep as it is.
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await openOutgoing(page);
+      // The visitor clicks Speed up: a new review (wallet-api ends the older unsubmitted prepare itself), released again
+      // on Keep as it is.
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await review.getByRole('button', { name: TEXT.keep }).click();
       await waitFor(

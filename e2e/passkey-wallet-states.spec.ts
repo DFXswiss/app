@@ -1504,7 +1504,9 @@ test.describe('Passkey cancel payment', () => {
 
 // Speed up (wallet-api's switch bitcoinSpeedUp, on in the routes' DESK_CONFIG): wallet-api's `speedUp` of a payment or
 // an incoming transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK
-// verifies and signs them. These shots prove no wallet-api answer and no broadcast
+// verifies and signs them. Every row carries the values wallet-api `develop` answers in that state (`outgoingView`:
+// `cancellable` from `cancelRefusal`, `speedUp` from `speedUpRefusal`, `currentTxid` the live version; `historyWithSpeedUp`
+// for the history rows), so no baseline pins a screen production never shows. These shots prove no wallet-api answer and no broadcast
 // (e2e-stack/specs/passkey-speed-up*.spec.ts do). The payment is the one the desk wallet signed in the fixture: the device
 // accepts a speed-up only of a version the wallet signed, starting at the txid the page names.
 test.describe('Passkey speed up', () => {
@@ -1523,6 +1525,18 @@ test.describe('Passkey speed up', () => {
     currentTxid: TXID,
     parentTxid: null,
     ...change,
+  });
+  // A child of the incoming payment PARENT in an outbox status, with wallet-api's answer for it: a broadcast child is
+  // cancellable and can be sped up like any payment; a confirmed one answers PaymentAlreadyConfirmed, a refused one
+  // SpeedUpNotPossible, and neither is cancellable.
+  const childOf = (status: 'broadcast' | 'confirmed' | 'rejected') => ({
+    ...sent({ txid: CHILD, status, fee: 554, amount: 59_446, currentTxid: CHILD, parentTxid: PARENT }),
+    ...(status === 'confirmed' ? { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 } : {}),
+    cancellable: status === 'broadcast',
+    speedUp:
+      status === 'broadcast'
+        ? { possible: true }
+        : { possible: false, reason: status === 'confirmed' ? 'PaymentAlreadyConfirmed' : 'SpeedUpNotPossible' },
   });
   const faster = (status: string, change: Record<string, unknown> = {}) => ({
     ...sent({ txid: FASTER, status, fee: 423, replacesTxid: TXID, replacementKind: 'speedUp', currentTxid: FASTER }),
@@ -1638,20 +1652,24 @@ test.describe('Passkey speed up', () => {
     });
   }
 
+  // The fixture payment has change: wallet-api's refusal for a fee neither the change nor further coins pay is
+  // InsufficientFunds (SpeedUpSendsEverything only comes for a payment without change).
   test('shows the refusal of wallet-api in the review', async ({ page }) => {
     await openPayment(page, {
-      speedUp: { statusCode: 422, code: 'SpeedUpSendsEverything', message: 'SpeedUpSendsEverything', retryable: false },
+      speedUp: { statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds', retryable: false },
     });
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
     await expect(review(page).getByRole('alert')).toHaveText(
-      'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
+      'The higher network fee cannot be paid from the confirmed coins of this wallet.',
     );
     await showSpeedUpCard(page);
     await shot(page, 'passkey-tx-speed-up-error.png');
   });
 
   test('names the reason instead of Speed up where it helps', async ({ page }) => {
-    const row = sent({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } });
+    // Another payment spends an output of it: wallet-api answers PaymentSpentOnward and, for cancel,
+    // PaymentHasDescendants, so it is not cancellable either.
+    const row = sent({ cancellable: false, speedUp: { possible: false, reason: 'PaymentSpentOnward' } });
     await openLoadedWallet(page, { account: { outgoing: [row] } });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await expect(page.getByTestId('passkey-speed-up-reason')).toBeVisible();
@@ -1678,15 +1696,26 @@ test.describe('Passkey speed up', () => {
     [
       'spedUp',
       [
-        sent({ status: 'replaced', currentTxid: FASTER, cancellable: false }),
-        faster('confirmed', { blockHeight: 412 }),
+        sent({
+          status: 'replaced',
+          currentTxid: FASTER,
+          cancellable: false,
+          speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' },
+        }),
+        faster('confirmed', { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 }),
       ],
       'passkey-tx-sped-up.png',
     ],
     [
       'confirmedFirst',
       [
-        sent({ status: 'confirmed', confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412, cancellable: false }),
+        sent({
+          status: 'confirmed',
+          confirmedAt: '2026-11-28T10:10:00.000Z',
+          blockHeight: 412,
+          cancellable: false,
+          speedUp: { possible: false, reason: 'PaymentAlreadyConfirmed' },
+        }),
         faster('rejected'),
       ],
       'passkey-tx-speed-up-confirmed-first.png',
@@ -1697,6 +1726,10 @@ test.describe('Passkey speed up', () => {
       await openLoadedWallet(page, { account: { outgoing: [...rows] } });
       await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
       await expect(page.getByTestId('passkey-speed-up-state')).toBeVisible();
+      // In a block: neither Speed up nor Cancel payment; a refused faster version leaves both to the waiting payment.
+      const offered = state === 'failed' ? 1 : 0;
+      await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(offered);
+      await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(offered);
       await shot(page, name);
     });
   }
@@ -1706,24 +1739,25 @@ test.describe('Passkey speed up', () => {
     ['failed', 'rejected', 'passkey-tx-speed-up-child-failed.png'],
   ] as const) {
     test(`shows the child state ${state} on the incoming payment's page`, async ({ page }) => {
+      // wallet-api's `historyWithSpeedUp`: a confirmed incoming row answers ParentConfirmed; once its child was refused
+      // the output is free again and the incoming payment can be sped up anew.
       const incoming: DeskHistoryRow = {
         txid: PARENT,
         confirmed: status === 'confirmed',
         ...(status === 'confirmed' ? { height: 412, time: 1764288600 } : {}),
         netAmount: 60_000,
         direction: 'incoming',
-        speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+        speedUp: status === 'confirmed' ? { possible: false, reason: 'ParentConfirmed' } : { possible: true },
       };
       // A confirmed child is in the incoming payment's block: confirmed together.
-      const child = {
-        ...sent({ txid: CHILD, status, fee: 554, amount: 59_446, currentTxid: CHILD, parentTxid: PARENT }),
-        ...(status === 'confirmed' ? { confirmedAt: '2026-11-28T10:10:00.000Z', blockHeight: 412 } : {}),
-        cancellable: false,
-        speedUp: { possible: false, reason: 'PaymentNotFound' },
-      };
-      await openWalletWithIncoming(page, { account: { history: [incoming, DESK_RECEIVED], outgoing: [child] } });
+      await openWalletWithIncoming(page, {
+        account: { history: [incoming, DESK_RECEIVED], outgoing: [childOf(status)] },
+      });
       await navigateInApp(page, `/wallet/tx/${PARENT}?feature=Passkey`);
       await expect(page.getByTestId('passkey-speed-up-state')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(
+        status === 'rejected' ? 1 : 0,
+      );
       await shot(page, name);
     });
   }
@@ -1738,7 +1772,7 @@ test.describe('Passkey speed up', () => {
     [
       'child',
       'passkey-tx-speed-up-child-own-before.png',
-      'The incoming payment was confirmed without this transfer. It now only moves the amount within your wallet and waits for confirmation.',
+      'The incoming payment was confirmed without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.',
     ],
   ] as const) {
     test(`shows an incoming payment confirmed before its child on the ${where} page`, async ({ page }) => {
@@ -1749,13 +1783,11 @@ test.describe('Passkey speed up', () => {
         time: 1764288600,
         netAmount: 60_000,
         direction: 'incoming',
+        speedUp: { possible: false, reason: 'ParentConfirmed' },
       };
-      const child = {
-        ...sent({ txid: CHILD, status: 'broadcast', fee: 554, amount: 59_446, currentTxid: CHILD, parentTxid: PARENT }),
-        cancellable: false,
-        speedUp: { possible: false, reason: 'PaymentNotFound' },
-      };
-      await openWalletWithIncoming(page, { account: { history: [incoming, DESK_RECEIVED], outgoing: [child] } });
+      await openWalletWithIncoming(page, {
+        account: { history: [incoming, DESK_RECEIVED], outgoing: [childOf('broadcast')] },
+      });
       await navigateInApp(page, `/wallet/tx/${where === 'incoming' ? PARENT : CHILD}?feature=Passkey`);
       await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(text);
       await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
@@ -1771,27 +1803,27 @@ test.describe('Passkey speed up', () => {
       direction: 'incoming',
       speedUp: { possible: false, reason: 'OutputAlreadySpent' },
     };
-    const child = {
-      ...sent({ txid: CHILD, status: 'broadcast', fee: 554, amount: 59_446, currentTxid: CHILD, parentTxid: PARENT }),
-      cancellable: false,
-      speedUp: { possible: false, reason: 'PaymentNotFound' },
-    };
-    await openWalletWithIncoming(page, { account: { history: [incoming, DESK_RECEIVED], outgoing: [child] } });
+    await openWalletWithIncoming(page, {
+      account: { history: [incoming, DESK_RECEIVED], outgoing: [childOf('broadcast')] },
+    });
     await navigateInApp(page, `/wallet/tx/${CHILD}?feature=Passkey`);
     await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
       'This transfer to your wallet was made to speed up an incoming payment. It waits for confirmation.',
     );
     await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(0);
+    // wallet-api offers both for a broadcast child, as for any payment of the account.
+    await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel payment' })).toBeVisible();
     await shot(page, 'passkey-tx-speed-up-child-own.png');
   });
 
   test('shows a payment being sped up once in the history on the home page', async ({ page }) => {
     await openLoadedWallet(page, { account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] } });
-    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
     const row = history.getByRole('button', { name: /Speeding up…/ });
     await expect(row).toHaveCount(1);
+    // The faster version is no second row: the history holds the fixture's received payment and this payment.
+    await expect(history.getByRole('button')).toHaveCount(2);
     await row.scrollIntoViewIfNeeded();
     await expect(row).toBeInViewport();
     await shot(page, 'passkey-home-outgoing-speeding-up.png');

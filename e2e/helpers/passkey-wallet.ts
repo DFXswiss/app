@@ -663,18 +663,23 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         cancellable: false,
         cancellation: null,
         currentTxid: done.txid,
+        // As wallet-api's `outgoingView` answers them: a faster version is a replacement (neither cancellable nor sped
+        // up itself); a broadcast child is a payment of the account like any other, cancellable and sped up.
         ...(done.direction === 'outgoing'
           ? {
               replacesTxid: done.target,
               replacementKind: 'speedUp',
+              parentTxid: null,
               speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
             }
           : {
               replacesTxid: null,
+              replacementKind: null,
               parentTxid: done.target,
               destination: firstReceive,
               amount: done.amount,
-              speedUp: { possible: false, reason: 'PaymentNotFound' },
+              cancellable: true,
+              speedUp: { possible: true },
             }),
       });
     }

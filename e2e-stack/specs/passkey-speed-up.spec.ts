@@ -17,8 +17,9 @@
  * of the wallet out of a block that confirms another coin. Outcomes are checked on the screen first, then where they
  * land: wallet-api's outbox (`btc_outgoing_transaction` with `replacement_kind`), the node's mempool and the chain.
  *
- * Not covered here (docs/test-architecture.md, "Speed up"): a replacement mined while wallet-api's outbox still says
- * queued (the sync service cannot be stopped per test), and hardware wallets (no speed-up there).
+ * Not covered here: a replacement mined while wallet-api's outbox still says queued (the sync service cannot be
+ * stopped per test; docs/test-architecture.md, "Speed up"). Hardware wallets have no speed-up: the transaction page
+ * offers it only for the passkey wallet's own account (passkey-tx-detail.tsx).
  */
 
 import type { Locator, Page } from '@playwright/test';
@@ -49,6 +50,7 @@ import {
   satsOfShown,
   sendAtRate,
   speedUpFeatureOn,
+  waitForStored,
   TEXT,
   totalBalance,
   WALLET_KINDS,
@@ -248,14 +250,17 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
 
       // A new coin arrives and is confirmed while the payment still waits (kept out of the block): the speed-up adds
       // it and pays the higher fee from it; the recipient still gets everything the payment sent.
+      let coin = '';
       const release = await keepOutOfBlocks(txid);
       try {
-        await payTo(address, 100_000);
+        coin = await payTo(address, 100_000);
         await mineBlocks(1);
         expect(await inMempool(txid)).toBe(true);
       } finally {
         await release();
       }
+      // wallet-api adds only a confirmed coin it stored: wait for that state, not only for the address request.
+      await waitForStored(coin, ['confirmed']);
       await waitForAccountSynced(accountId, 90_000, ENV);
       const [payment] = await outbox(accountId);
       const replacement = await speedUpAt(page, accountId, txid, FASTER);
@@ -291,13 +296,15 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       expect(await livePrepares(accountId, txid)).toBe(0);
 
       // A confirmed coin arrives while the payment waits: the replacement spends it as a further input.
+      let coin = '';
       const release = await keepOutOfBlocks(txid);
       try {
-        await payTo(address, 100_000);
+        coin = await payTo(address, 100_000);
         await mineBlocks(1);
       } finally {
         await release();
       }
+      await waitForStored(coin, ['confirmed']);
       await waitForAccountSynced(accountId, 90_000, ENV);
       review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 20);
@@ -349,7 +356,8 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       const cancellation = await outboxRow(
         accountId,
         'the cancellation to be broadcast',
-        (row) => row.replacement_kind === 'cancel' && row.status === 'broadcast',
+        // wallet-api stores a cancellation without a kind (`replacement_kind` null; it reads it as 'cancel').
+        (row) => row.replaces_txid === txid && row.replacement_kind !== 'speedUp' && row.status === 'broadcast',
       );
       expect(cancellation.replaces_txid).toBe(txid);
       expect(await inMempool(second.txid)).toBe(false);

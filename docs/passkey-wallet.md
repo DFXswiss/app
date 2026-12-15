@@ -240,23 +240,27 @@ beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
 werden, steht der Grund statt des Knopfs (ausser die Seite sagt ihn schon selbst: bestätigt, storniert, eine Stornierung
-oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **Another payment from
-this wallet uses part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere
-Zahlung schon weitersendet, oder **The amount of this transaction is already used by another payment, so it cannot be
+oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **Another payment already
+spends part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere Zahlung schon
+weitersendet (auch eine Zahlung des Empfängers), oder **The amount of this transaction is already used by another payment, so it cannot be
 sped up now.** Andere Gründe nennt wallet-api erst, wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel **This
 payment sent everything, and the wallet has no further confirmed coins for the higher network fee.** für eine Zahlung,
 die alles gesendet hat. Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
-**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt eine Rate unter dem, was ein Ersatz
-mindestens zahlen muss, nennt wallet-api die tiefste mögliche Rate, und die Prüfung rechnet mit ihr: **This speed-up needs at least 2.1 sat/vB.
-The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly
-higher.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die wallet-api auf ganze Satoshis aufrundet; sie
-kann deshalb einen Schritt über der gewählten Rate liegen), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
-**Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Die neue Gesamtgebühr
-und der Betrag stehen auch in der Anzeigewährung, aber nur, wenn die Werte von wallet-api genau zu den geprüften Sats
-passen; sonst steht keiner der beiden Werte. Die Rate lässt sich in
+**Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie unter dem, was ein Ersatz
+mindestens zahlen muss, bereitet die Prüfung ohne Hinweis zur tiefsten möglichen Rate von wallet-api vor; liegt eine Rate,
+die du eingibst, darunter, sagt sie es: **This speed-up needs at least 2.1 sat/vB. The figures below are prepared at
+that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.** **New fee rate** zeigt die Rate
+der vorbereiteten Gebühr, die wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über der gewählten
+Rate liegen. Zahlt eine eingehende Zahlung die Rate schon, bleibt die Prüfung mit dem Feld der Rate offen: **This
+transaction already pays 3 sat/vB or more. Enter a higher fee rate to speed it up.**, und erst eine höhere Rate bereitet
+etwas vor), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+**Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter
+`walletFiatValues` stehen die neue Gesamtgebühr und der Betrag auch in der Anzeigewährung, aber nur, wenn die Werte von
+wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Bereitet wallet-api beim Bestätigen
+etwas anderes vor als gezeigt (irgendeine der gezeigten Zahlen), zeigt die Prüfung zuerst die neuen Zahlen. Die Rate lässt sich in
 den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
 signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet
 wallet-api inzwischen andere Zahlen vor (auch eine höhere Gebühr), zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
@@ -286,8 +290,12 @@ im selben Block (**This payment was confirmed together with the transaction that
 Zahlung war schon vorher in einem Block, weil ihre eigene Gebühr reichte (**This payment was confirmed before the
 transaction that was meant to speed it up. It was confirmed without the speed-up.**); fehlt eine Blockhöhe, sagt sie nur,
 dass beide bestätigt sind. Die Seite der Überweisung an dich selbst sagt dann **The incoming payment was confirmed
-without this transfer. It now only moves the amount within your wallet and waits for confirmation.** Nach einer
-Beschleunigung bietet die Seite **Cancel payment** weiter an, solange wallet-api es erlaubt;
+without this transfer. This transfer now only moves the amount within your wallet and waits for confirmation.** Diese
+Überweisung ist für wallet-api eine Zahlung wie jede andere: ihre Seite bietet **Speed up** und **Cancel payment** an,
+solange wallet-api es erlaubt. Sobald eine Version einer Zahlung in einem Block ist, bietet die Seite nichts mehr an,
+auch wenn wallet-api sie noch sendet. Nach einer Beschleunigung bietet die Seite **Cancel payment** weiter an, solange
+wallet-api es erlaubt; nennt wallet-api beim Stornieren eine neuere Version (`replacedBy`), storniert der nächste Klick
+diese;
 nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einmal: solange die schnellere Transaktion
 wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
 dich selbst, die nur ihre Gebühr kostet.

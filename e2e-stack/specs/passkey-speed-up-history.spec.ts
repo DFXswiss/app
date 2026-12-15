@@ -133,12 +133,15 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
         (row) => row.replaces_txid === txid && row.status === 'broadcast',
       );
 
-      // While it waits, the history shows the payment once, as Speeding up…, and no second row of its faster version.
+      // While it waits, the history shows the payment once, as Speeding up…, and no second row of its faster version:
+      // every row of the history but the funding payment is counted, whatever its status text («Pending» included).
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
+      const rows = page.getByRole('region', { name: 'History' }).getByRole('button');
       await expect(async () => {
         await reloadUntilShown(page, paymentRow(page, 'Speeding up…').first());
-        await expect(paymentRow(page)).toHaveCount(1, { timeout: 5_000 });
+        await expect(rows.filter({ hasNotText: RECEIVED })).toHaveCount(1, { timeout: 5_000 });
+        await expect(rows.filter({ hasText: RECEIVED })).toHaveCount(1, { timeout: 5_000 });
       }).toPass({ timeout: 90_000 });
 
       await mineBlocks(1);
@@ -153,9 +156,20 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await expect(settledRows(page, SELF)).toHaveCount(0);
       // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
       await expect(paymentRow(page)).toHaveCount(0);
-      // The row's page: one payment to the recipient with the fee of the faster transaction.
+      // The settled row opens the entry of the merged history (DEV has dfxHistory on; only a pending entry is handed to
+      // its Bitcoin page): one chain transaction, the faster one, never the replaced one, and its fee as the network
+      // fee, as wallet-api's history names it (a decimal BTC amount without trailing zeros).
       await settledRows(page, SENT).first().click();
-      await expect(page.getByTestId('passkey-tx-recipient')).toBeVisible({ timeout: 30_000 });
+      const chain = page.getByRole('region', { name: 'Chain transactions' });
+      await expect(chain.getByText(replacement.txid, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(chain.getByText(txid, { exact: true })).toHaveCount(0);
+      const feeText = `${(Number(replacement.fee) / 100_000_000).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')} BTC`;
+      await expect(
+        page
+          .locator('dl > div')
+          .filter({ has: page.locator('dt', { hasText: 'Network fee' }) })
+          .locator('dd'),
+      ).toHaveText(feeText);
       await page.getByRole('button', { name: 'Back', exact: true }).click();
       await expectDesk(page);
       await reloadUntilShown(page, totalBalance(page, 200_000 - 50_000 - Number(replacement.fee)), 120_000);
@@ -221,7 +235,8 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       const cancellation = await outboxRow(
         accountId,
         'the cancellation to be broadcast',
-        (row) => row.replacement_kind === 'cancel' && row.status === 'broadcast',
+        // wallet-api stores a cancellation without a kind (`replacement_kind` null; it reads it as 'cancel').
+        (row) => row.replaces_txid === txid && row.replacement_kind !== 'speedUp' && row.status === 'broadcast',
       );
       await mineBlocks(1);
       await outboxRow(

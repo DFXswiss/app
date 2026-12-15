@@ -74,6 +74,9 @@ export const TEXT = {
   alreadySpent: 'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
   tooSmall: 'This incoming amount is too small to pay for a faster confirmation.',
   ratePaid: 'This transaction already pays this fee rate.',
+  ratePaidNote: (rate: string) =>
+    `This transaction already pays ${rate} sat/vB or more. Enter a higher fee rate to speed it up.`,
+  insufficientNote: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
   chain: 'This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.',
   rateRange: (min: string, max: string) => `Enter a fee rate from ${min} to ${max} sat/vB.`,
   highFeeConfirm: 'I have checked the network fee and want to pay it.',
@@ -152,6 +155,32 @@ export type OutboxRow = {
   fee: string;
   destination: string;
 };
+
+/**
+ * Waits until wallet-api's chain view stores `txid` in one of `statuses` (`btc_transaction.status`: mempool,
+ * confirmed, dropped; `missing` for no row), after the chain tip it read is the node's: the state the next request of
+ * the account is answered from. The guard before a click whose answer depends on the chain (ParentConfirmed,
+ * ParentReplaced, a confirmed coin a speed-up may add).
+ */
+export async function waitForStored(
+  txid: string,
+  statuses: readonly ('mempool' | 'confirmed' | 'dropped' | 'missing')[],
+): Promise<void> {
+  await waitForChainTip(await blockCount(), 60_000, ENV);
+  await waitFor(
+    `wallet-api in DEV to store ${txid} as ${statuses.join(' or ')}`,
+    async () => {
+      const rows = await walletDb<{ status: string }>(
+        `SELECT status FROM btc_transaction WHERE blockchain = 'BitcoinRegtest' AND txid = $1`,
+        [txid],
+        ENV,
+      );
+      return rows[0]?.status ?? 'missing';
+    },
+    (status) => (statuses as readonly string[]).includes(status),
+    90_000,
+  );
+}
 
 /** wallet-api's outbox of an account, oldest first, with the columns of a speed-up. */
 export function outbox(accountId: string): Promise<OutboxRow[]> {
@@ -313,7 +342,9 @@ export async function openSpeedUpReview(page: Page, reopen: (page: Page) => Prom
   }).toPass({ timeout: 120_000 });
   await button.click();
   const review = page.getByTestId('passkey-speed-up');
-  await expect(review.getByText('New fee rate', { exact: true }).or(review.getByRole('alert'))).toBeVisible({
+  // The rate field shows once a prepare answered (with its figures, or without them when the incoming payment already
+  // pays the rate); a refusal shows an alert instead.
+  await expect(review.getByLabel('Fee rate (sat/vB)').or(review.getByRole('alert'))).toBeVisible({
     timeout: 30_000,
   });
   return review;

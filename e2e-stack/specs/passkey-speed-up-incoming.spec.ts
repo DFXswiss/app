@@ -48,6 +48,7 @@ import {
   sendAtRate,
   TEXT,
   totalBalance,
+  waitForStored,
   WALLET_KINDS,
   type WalletKind,
 } from './fixtures/speed-up';
@@ -153,7 +154,8 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       const review = await openSpeedUpReview(page, reopenIncoming);
       await applyReviewRate(review, 6);
       await mineBlocks(1);
-      await waitForAccountSynced(accountId, 90_000, ENV);
+      // wallet-api answers ParentConfirmed once its chain view stores the parent in a block.
+      await waitForStored(parent, ['confirmed']);
       expect(await inMempool(parent)).toBe(false);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
       await expect(review.getByRole('alert')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
@@ -180,12 +182,36 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       expect(await livePrepares(accountId, parent)).toBe(0);
     });
 
-    test(`${kindName(kind)} wallet: a parent that already pays the chosen rate is refused`, async ({ page }) => {
+    test(`${kindName(kind)} wallet: a parent that already pays the rate keeps the rate field open for a higher one`, async ({
+      page,
+    }) => {
       test.setTimeout(480_000);
       const { accountId, parent } = await walletWithSlowIncoming(page, kind, `E2E child rate ${kind}`, { rate: 10 });
       await openIncoming(page);
-      await expectNotPossible(page, TEXT.ratePaid, 5);
+      // The review prepares at the fast rate (regtest: wallet-api's fallback of 3 sat/vB or the node's estimate); the
+      // parent pays 10 sat/vB, so wallet-api answers ParentFeeSufficient: no alert, the rate field stays open and
+      // nothing is prepared.
+      const review = await openSpeedUpReview(page, reopenIncoming);
+      const field = review.getByLabel('Fee rate (sat/vB)');
+      const note = review.getByText(/^This transaction already pays \d+(?:\.\d)? sat\/vB or more\. /);
+      await expect(note.or(review.getByText('New fee rate', { exact: true }))).toBeVisible({ timeout: 30_000 });
+      if (await note.isVisible()) {
+        await expect(note).toHaveText(TEXT.ratePaidNote(await field.inputValue()));
+        await expect(review.getByRole('alert')).toHaveCount(0);
+        await expect(review.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+        expect(await livePrepares(accountId, parent)).toBe(0);
+      }
+      // A rate the parent already pays: the same answer for that rate.
+      await field.fill('5');
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(note).toHaveText(TEXT.ratePaidNote('5'), { timeout: 30_000 });
       expect(await livePrepares(accountId, parent)).toBe(0);
+      // A higher rate prepares the child with its figures.
+      await applyReviewRate(review, 20);
+      await expect(review.getByText('New fee rate', { exact: true })).toBeVisible();
+      await expect(note).toHaveCount(0);
+      expect(await livePrepares(accountId, parent)).toBe(1);
+      await review.getByRole('button', { name: TEXT.keep }).click();
     });
 
     test(`${kindName(kind)} wallet: an output deep in an unconfirmed chain is refused with the chain sentence`, async ({
@@ -213,10 +239,10 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // The sender raises its own fee (the same recipient, the same amount): the parent leaves the mempool.
       const replaced = await replaceFundingPayment(parent, 3);
       expect(await inMempool(parent)).toBe(false);
-      await waitForAccountSynced(accountId, 90_000, ENV);
+      // wallet-api answers ParentReplaced once its chain view stores the parent as dropped (`parentStateRefusal`);
+      // without a stored row it would answer ParentNotFound («This transaction cannot be sped up.»).
+      await waitForStored(parent, ['dropped', 'missing']);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      // wallet-api names the replacement (ParentReplaced), or, once its sync service dropped the parent from the
-      // account, a transaction it no longer knows (ParentNotFound).
       await expect(review.getByRole('alert')).toHaveText(anyOf(TEXT.senderReplaced, TEXT.notPossible), {
         timeout: 60_000,
       });
