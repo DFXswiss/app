@@ -1009,7 +1009,7 @@ describe('PasskeyDesk offline', () => {
     expect(screen.getByText('Received Bitcoin')).toBeInTheDocument();
   });
 
-  it('loads nothing again when the hold of a trade page ends while wallet-api answers or the browser is offline', async () => {
+  it('loads nothing again when the hold of a trade page ends while wallet-api answers', async () => {
     mockOwnSession = true;
     open();
     await renderDesk('/wallet/buy');
@@ -1017,15 +1017,45 @@ describe('PasskeyDesk offline', () => {
     const loads = mockGetConfig.mock.calls.length;
     await click('Start payment');
     await click('End payment');
+    expect(mockGetConfig.mock.calls.length).toBe(loads);
+  });
+
+  it('keeps a trade page with the result of its payment while the browser is offline, until it is left', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/buy');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
     await click('Start payment');
     setOnline(false);
     await click('End payment');
-    // The page shows the result of its payment; leaving it shows the offline view.
     expect(screen.getByTestId('trade-buy')).toBeInTheDocument();
-    expect(mockGetConfig.mock.calls.length).toBe(loads);
     await navigateTo('/wallet');
     await navigateTo('/wallet/buy');
     expect(screen.getByTestId('passkey-offline')).toBeInTheDocument();
+  });
+
+  it('loads nothing again when the hold of a trade page ends while wallet-api is unreachable and the browser offline', async () => {
+    mockOwnSession = true;
+    open();
+    await renderDesk('/wallet/sell');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    await click('Start payment');
+    await loseWalletApi();
+    setOnline(false);
+    const loads = mockGetConfig.mock.calls.length;
+    await click('End payment');
+    await act(async () => undefined);
+    expect(mockGetConfig.mock.calls.length).toBe(loads);
+  });
+
+  it('shows the offline view on the send page while the browser is offline, also with a kept sell payment', async () => {
+    const session = open();
+    await renderDesk('/wallet/send');
+    await waitFor(() => expect(getWalletDisplay()).toBeDefined());
+    keepSellPayment(session, { failure: 'submit-unknown' });
+    setOnline(false);
+    expect(screen.getByTestId('passkey-offline')).toHaveTextContent(offlineLine());
+    expect(screen.queryByTestId('send-panel')).not.toBeInTheDocument();
   });
 
   it('with the switch off, loads nothing again when the hold of a trade page ends and shows no offline view', async () => {

@@ -468,7 +468,6 @@ export default function PasskeyDesk({
   const [tradeBusy, setTradeBusy] = useState(false);
   // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
   const [tradeRun, setTradeRun] = useState<WalletPage>();
-  const tradeHeld = useRef(false);
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
@@ -1102,11 +1101,10 @@ export default function PasskeyDesk({
   // (tradeRun). When the hold ends - the payment went through, failed, or the page was left - while wallet-api counted
   // as unreachable, the desk loads the wallet again, as after its own send: only a successful load ends the offline
   // view, and nothing else asks wallet-api again once it answers (the switch walletLiveUpdates is off in production).
+  // The effect runs on a change of the hold, and on mount, where `unreachable` is still false.
   useEffect(() => {
-    const ended = tradeHeld.current && !tradeBusy;
-    tradeHeld.current = tradeBusy;
     if (tradeBusy) setTradeRun(currentPage.current);
-    if (ended && online && unreachable && FeatureFlags.walletOfflineView) reloadOpenWallet();
+    else if (online && unreachable && FeatureFlags.walletOfflineView) reloadOpenWallet();
   }, [tradeBusy]);
 
   const submissionPending = deskSend?.operation !== undefined;
@@ -1601,12 +1599,13 @@ export default function PasskeyDesk({
   // this session: after a submission without an answer it is the only place that says the payment may have been sent
   // and submits the same signed payment again (Try again); the reload after that submission fails while wallet-api is
   // away. The same holds for a sell payment of this session whose submission got no answer (kept by the sell page in
-  // the session, also after that page was left): the send pages lead to it (To bank) and the sell page submits it
-  // again, until it is sent or refused for good. A trade page whose form held the wallet during this visit keeps
-  // showing that payment's result. Without a synced state the desk shows as before.
+  // the session, also after that page was left): while the browser is online the send pages lead to it (To bank, which
+  // needs the network), and the sell page submits it again, until it is sent or refused for good. A trade page whose
+  // form held the wallet during this visit keeps showing that payment's result. Without a synced state the desk shows
+  // as before.
   const sendPage = page === 'send' || page === 'send-address';
   const keptSell = keptSellPayment(open) !== undefined;
-  const sendOutcomeShown = sendPage && (sendProgress !== undefined || keptSell);
+  const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
   const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell);
   const offlineDisplay =
     FeatureFlags.walletOfflineView &&
