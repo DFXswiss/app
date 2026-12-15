@@ -2796,14 +2796,19 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   again at the next `online` event, a late answer of that attempt holds nothing again and leaves a newer session alone,
   and with the switch off the sign-out is not bounded. An offline opening before the worker kept the wallet's files:
   the removal's device part fails, only the marker goes, and the removal runs again at `online` and when a session
-  opens on the page, leaving an entry another tab kept since (also one another tab kept while the retry read the
-  store) and the store to a session this page keeps (its sign-in replaces an entry another tab kept since the failed
-  removal and ends that session only after `REPLACED_SESSION_DELAY_MS`), and the sessions the failed removal knew
-  without the store end at the same triggers. A reload marker that cannot be read or is no number at an opening (the
-  entry goes whatever its end, at the start and in the restore), and a lock of a tab before its own entry was written
-  (the entry it was to replace goes, its session ends after the delay): unit tests only. A page closed before it is back online: the
-  session stays live on wallet-api until it ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case
-  waits for.
+  opens on the page under both invariants of CONTRIBUTING.md "Passkey on every opening" (also with a localStorage that
+  cannot be read, while another tab holds the wallet's Web Lock and while it does not). A reload marker that cannot be
+  read or is no number at an opening, a lock of a tab before its own entry was written (also while another tab writes
+  its entry meanwhile), a sign-in that finds an entry it did not read first, a delayed end skipped because its token is
+  the stored entry again, and a held sign-out skipped for the same reason: unit tests only. A page closed before it is
+  back online, or within `REPLACED_SESSION_DELAY_MS` after an opening: the session stays live on wallet-api until it
+  ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
+- **`e2e-stack/specs/passkey-open.spec.ts` runs the delay of Invariant B forward with the page clock.** Every page gets
+  Playwright's clock with its device (time flows as usual); where an opening ends the session of the closed tab's
+  entry, the case first checks that the session is still live, then runs the clock two minutes forward and checks it
+  revoked. A green run does not prove that a real page waits two minutes in the browser's own timers, nor what a
+  browser does with a page closed or frozen within the delay; the unit tests of `passkey-reload.ts` cover the delay, the
+  skip of a token that is stored again and the held sign-out.
 - **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab
   shows "Your wallet is open in another tab.", the tab that held the wallet is closed (a close, no lock), and Use here
   signs in with the passkey: the case checks that both sessions are live right after the sign-in, runs the page clock
@@ -2814,7 +2819,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 - **`e2e-stack/specs/passkey-open.spec.ts` spends the reload proof with a token check its page's route answers with
   500, and leaves the wallet by the browser history.** The case reloads the open tab while the route answers
   `GET /v1/wallet/credentials` with 500 (wallet-api itself is not touched, and the sign-out reaches it), checks the
-  sign-in, the entry gone from IndexedDB and the session revoked in `wallet_session`, then opens another page of the app
+  sign-in, the entry gone from IndexedDB and the session revoked in `wallet_session` once the page clock ran past the
+  delay of Invariant B, then opens another page of the app
   and `/wallet` again by `history.pushState` and a `popstate` event, as a link inside the app does, with the route
   removed: the sign-in again, no passkey ceremony. A green run does not prove the other ways a restore ends without
   holding the entry (no answer, 408, 429, 502 to 504 without a display copy, Close or unmount while the restore runs,

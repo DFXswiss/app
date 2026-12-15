@@ -2634,9 +2634,10 @@ duplicated tab could not be reproduced under automation; by the specification th
 tab, so they count as openings. Whatever a browser reports, the stricter answer wins: a load that is not proven to be
 the reload of that tab asks for the passkey.
 
-What an opening does: at the start of the app it removes the kept entry, its display copy and its reload marker and
-ends its session on wallet-api, unless a tab of this browser holds the wallet now (its Web Lock, one open wallet per
-browser, M-07); that tab's entry then stays for that tab and opens nothing in the new one. The new tab shows "Your
+What an opening does: at the start of the app it removes the kept entry, its display copy and its reload marker, and
+ends its session on wallet-api `REPLACED_SESSION_DELAY_MS` later (Invariant B below), unless a tab of this browser
+holds the wallet now (its Web Lock, one open wallet per browser, M-07); that tab's entry then stays for that tab and
+opens nothing in the new one. The new tab shows "Your
 wallet is open in another tab." while the other tab holds it, and its Use here is a passkey sign-in, not a restore; the
 restore of an opening never opens the entry. That entry goes, with its session ended on wallet-api, when the new tab's
 restore finds the wallet free (it claims the tab first), when a sign-in replaces it (`keepOpenPasskey` reads the stored
@@ -2646,8 +2647,8 @@ it may still be open and in a payment that holds its lock off until the payment 
 ends its own session at its deferred lock, so the payment never stops half way; the late sign-out then changes nothing.
 The token waits in the signing-in page's memory only: a page closed before the delay ends leaves that session live on
 wallet-api until it ends there, at most 12 hours after its sign-in, with its token nowhere on the device. A browser
-without Web Locks counts no tab as holding the wallet, so the new tab's start already removed that entry and ended its
-session, and a sign-in that still finds another session's entry ends it after the same delay, also while a tab may
+without Web Locks counts no tab as holding the wallet, so the new tab's start already removed that entry and ends its
+session after the delay, and a sign-in that still finds another session's entry ends it after the same delay, also while a tab may
 still use it, whose requests wallet-api then refuses), at the next opening, with any lock, or when it ends. With the
 switch off a sign-in replaces the entry without ending its session, as before.
 A second reload made while the restore of the first reload is still running asks for the passkey: until the restore
@@ -2663,18 +2664,40 @@ browser freezes and resumes is the same open page, not an opening: a restore tha
 tab. A tab the browser discards fires no `pagehide` and writes no mark, so its next load is an opening. At an opening,
 the browser may still report the Web Lock of a document that was just closed as held for a moment: the start asks for
 the lock again `LOCK_RECHECKS` times, `LOCK_RECHECK_MS` apart (150 ms in all), and removes the entry once no tab holds
-it; a lock still held after that leaves the entry to its tab, and a reload marker that changes meanwhile (a sign-in
-or a lock in a tab) ends the wait and leaves the store alone. The removal of an opening takes only the entry whose
-marker the start saw: the marker goes at once while it is still that value, and the queued step, which reads the store
-only after the wallet's files loaded, removes the stored entry only when its end is that value and no marker was set
-again meanwhile. A tab that signs in while the opening tab is still loading therefore keeps its entry and its session,
-and its sign-in ends the session of the closed tab's entry it replaces (`keepOpenPasskey`). If that tab locks again
-before its own entry was written, its sign-out removes the closed tab's entry it was about to replace and ends that
-session `REPLACED_SESSION_DELAY_MS` later, as its sign-in would have; it does not give that entry its marker back, so
-the entry does not outlive the opening. A reload marker that is no time in the future (a localStorage that cannot be
+it; a lock still held after that leaves the entry to its tab (also one whose marker is no time in the future), and a
+reload marker that changes meanwhile (a sign-in or a lock in a tab) ends the wait and leaves the store alone. The
+removal of an opening takes only the entry whose marker the start saw: the marker goes at once while it is still that
+value, and the queued step, which reads the store only after the wallet's files loaded, removes the stored entry only
+when its end is that value and no other tab's marker was set meanwhile. A tab that signs in while the opening tab is
+still loading therefore keeps its entry and its session, and its sign-in ends the session of the closed tab's entry it
+replaces (`keepOpenPasskey`). If that tab locks again before its own entry was written, its sign-out removes the closed
+tab's entry it had read before (only that one) and ends that session after the delay, as its sign-in would have; it
+does not give that entry its marker back. A reload marker that is no time in the future (a localStorage that cannot be
 read, a value that is no number, an end that passed) names no entry: the opening, at the start and in the restore,
-removes the stored entry whatever its end and ends its session, unless a marker in the future was set meanwhile, as the
-start removes such an entry with the switch off.
+removes the stored entry whatever its end only while no tab holds the wallet's Web Lock (the restore holds it itself,
+so no other tab does), and never while another tab's marker in the future is set.
+
+While the switch is on, every path of `passkey-reload.ts` that removes the stored entry or ends a session
+(`forgetOpenPasskey`, `forgetEntryAt`, `forgetAtOpening`, `removeAgain`, `keepOpenPasskey`, `endReloadOfDocument`,
+`markOnPageHide`, the removals of the restore, the held sign-outs and `endLater`) keeps two invariants (Review 1 on
+`b258ce3c`, which found the second and third variant of the same defect after path-by-path fixes):
+
+- Invariant A, which entry: a path removes the stored entry only when it is the entry that path identified (by its
+  token, or by the end it saw) or this page's own, and it reads the reload marker again after reading the store. A
+  marker that is a time in the future and that this page did not set (neither the marker of the session it keeps nor
+  the end of the entry its reload proves to be this tab's) means another tab keeps an entry now, and the store is left
+  alone. Where the path cannot tell (the marker cannot be read at all, or the end it saw is no time in the future, or
+  the entry is no record), it removes an entry it did not identify only while no tab holds the wallet's Web Lock.
+  `keepOpenPasskey` reads the store before it writes: an entry it did not read first, or another tab's marker, leaves
+  the store alone, and that session then keeps no entry.
+- Invariant B, whose session: this page's own session (the one it kept or restored, or the entry of its own reload
+  that its offline view holds) may end at once. Any other session ends only `REPLACED_SESSION_DELAY_MS` later
+  (`endLater`), and not at all when that token is the stored entry once the delay is over (a tab keeps it and holds the
+  wallet, maybe in a payment); a held sign-out is not sent again while its token is the stored entry either. The token
+  waits in the page's memory only, so a page closed before the delay ends leaves that session live on wallet-api until
+  it ends there (at most 12 hours after its sign-in); its entry is gone from the device already. This applies to the
+  session of the closed tab that an opening removes as well: it ends two minutes after the opening, or, when the
+  opening page is closed within those two minutes, when it ends on wallet-api.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429
@@ -2714,8 +2737,8 @@ send no request of its own (Wallet client rule), so the sign-out stays in the qu
 An opening while wallet-api cannot be reached (an offline start, the installed app opened offline from the app-shell
 worker, or wallet-api down) asks for the passkey in the same way: the entry, its display copy and its reload marker are
 removed on the device at once, so the sign-in shows and never the offline view ("Last synchronized on"), for a PRF
-wallet and a password wallet alike. Only the end of the session cannot happen then: the sign-out is sent without
-waiting and reaches no wallet-api. While the switch is on, a sign-out that wallet-api did not take (no answer within
+wallet and a password wallet alike. Only the end of the session cannot happen then: the sign-out, sent once the delay
+of Invariant B is over, reaches no wallet-api. While the switch is on, a sign-out that wallet-api did not take (no answer within
 `RESTORE_CHECK_MS`, eight seconds, a network failure, a 5xx, 408 or 429; a refusal means the session is no longer live)
 is held in the page's memory, never on the device, and sent again when the browser fires its online event and when a
 session opens on the page (its sign-in shows that wallet-api answers again). The HTTP client has no timeout of its own,
@@ -2733,14 +2756,14 @@ wallet's files, so they cannot be loaded, or the store fails), only the reload m
 runs, the entry with its live token and its display copy stay in IndexedDB and the session stays live on wallet-api;
 nothing of them opens, because a restore never opens an entry without its marker, and the sign-in shows. While the
 switch is on the page remembers that failure in its memory only and runs the removal again, without the shortcut of a
-missing marker, when the browser fires its online event and when a session opens on the page: it removes the entry and
-its copy and ends the session, unless another tab kept an entry since (that tab's sign-in replaced the entry and ended
-its session) or the page keeps a session (one it restored, or the sign-in that triggered the retry); it reads the
-marker again after reading the store, so a sign-in another tab finished meanwhile keeps its entry. A sign-in on the page
-replaces whatever entry it finds itself and ends that session only `REPLACED_SESSION_DELAY_MS` later, as above, so an
-entry another tab kept since the failed removal, whose tab may still be in a payment, is never ended at once. The sessions the failed removal knew without the store
-(the token it was asked for, and the session this page kept, also one a lock ended before its entry was written) are
-held like a sign-out wallet-api did not take and end at the same triggers. A page closed before either leaves the
+missing marker, when the browser fires its online event and when a session opens on the page, under both invariants: it
+never removes the entry of the session the page keeps, leaves the store alone while another tab's marker in the future
+is set, removes only the entry the failed removal named, or, where it cannot tell (an unreadable marker, an end that
+was no time in the future), an entry it did not name only while no tab holds the wallet's Web Lock; the session of a
+removed entry ends after the delay. An entry another tab kept since the failed removal, whose tab may still be in a
+payment, is therefore never ended at once: a sign-in on the page replaces it and ends it after the delay. The session
+this page kept is held like a sign-out wallet-api did not take and ends at the same triggers; a token the failed
+removal named of another session ends after the delay. A page closed before either leaves the
 session live on wallet-api until it ends there (at most 12 hours after its sign-in), and the entry (its token dead once
 the session ended) and its display copy (wallet data of the offline view) in IndexedDB until a later load of the wallet
 whose files load removes them, however long that takes: its restore removes an entry without its marker and ends its
@@ -2759,8 +2782,8 @@ of the tab that held the wallet opens a password wallet as above (the data key, 
 What remains on the device between the closing and the next start of the app: the kept entry, its display copy and its
 reload marker, because a closing tab cannot tell whether it is being reloaded or closed, and the tab's mark in its
 sessionStorage (which the browser removes with the tab, or restores with it). The entry opens nothing by itself: only the
-reload of that tab within 15 seconds opens it, and every other start of the app removes it and ends its session first;
-until then what "What remains" above says applies to it unchanged (a script on the origin, a copy of the profile). The
+reload of that tab within 15 seconds opens it, and every other start of the app removes it first and ends its session
+after the delay of Invariant B; until then what "What remains" above says applies to it unchanged (a script on the origin, a copy of the profile). The
 data key of "Keep the wallet unlocked on this device" stays for its 7 days, as without the switch; it opens no wallet
 without a session of a passkey sign-in. The app-shell cache holds no wallet data.
 
