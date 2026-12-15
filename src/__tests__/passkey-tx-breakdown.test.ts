@@ -133,6 +133,26 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
     },
   );
 
+  it('shows the state the page names instead of a lagging one of the answer, without a refund', () => {
+    // The outbox still says the cancellation waits; the chain view has the payment in a block, so the page names
+    // `confirmedFirst`: the payment Confirmed, the cancellation never sent, nothing comes back.
+    const waiting = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'pending', fee: 251, refund: 38_181, reason: null },
+    });
+    const pair = cancelPair(waiting, [waiting, replacement({ status: 'broadcast' })], 'confirmedFirst');
+    expect(pair).toEqual(
+      expect.objectContaining({
+        state: 'confirmedFirst',
+        original: expect.objectContaining({ status: 'Confirmed' }),
+        replacement: expect.objectContaining({ status: 'Could not be sent' }),
+        refund: undefined,
+      }),
+    );
+    // Without it the answer's own state stands.
+    expect(cancelPair(waiting, [waiting])?.state).toBe('pending');
+  });
+
   it('keeps the payment status of a refused cancellation', () => {
     const queued = payment({
       status: 'queued',

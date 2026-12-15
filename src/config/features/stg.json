@@ -16,6 +16,7 @@
   "walletTradePages": true,
   "walletFiatValues": true,
   "walletCustomFee": true,
+  "walletUltraFee": false,
   "walletBtcAmount": true,
   "walletFiatAmount": false,
   "languageFromAccount": false,
@@ -28,5 +29,6 @@
   "staffHardwareKey": true,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
-  "complianceCustomerBankData": false
+  "complianceCustomerBankData": false,
+  "walletEntryPoints": false
 }

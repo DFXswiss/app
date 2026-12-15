@@ -117,6 +117,8 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     await openEntry(page, received, txid);
     await expect(page.getByText('Completed', { exact: true })).toBeVisible();
     await expect(page.getByText('+0.001 BTC', { exact: true }).first()).toBeVisible();
+    // The payment is on the regtest chain (networkId BitcoinRegtest), which no public explorer knows: no link.
+    await expect(page.getByRole('link', { name: 'View in block explorer' })).toHaveCount(0);
 
     // Back on the desk, the history still holds the entry.
     await page.getByRole('button', { name: 'Back', exact: true }).click();

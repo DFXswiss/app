@@ -259,7 +259,8 @@ function NavigationMenu({ setIsNavigationOpen, small, walletDesign }: Navigation
                 path="/swap"
                 onClose={() => setIsNavigationOpen(false)}
               />
-              {/* Same gate as the home Wallet tile (feature-tree.ts): only with ?feature=Passkey, never embedded */}
+              {/* Same gate as the home Wallet tile (feature-tree.ts): with the switch walletEntryPoints, otherwise
+                  with ?feature=Passkey, never embedded */}
               {isEnabled(PASSKEY_FLAG) && !isEmbedded && (
                 <NavigationLink
                   icon={IconVariant.WALLET}

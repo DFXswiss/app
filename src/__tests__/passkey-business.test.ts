@@ -1,5 +1,6 @@
 import {
   assetSymbol,
+  businessExplorerTxUrl,
   businessHistoryClient,
   businessRefusal,
   businessRow,
@@ -36,6 +37,22 @@ function entry(patch: Partial<BusinessEntry> = {}): BusinessEntry {
     ...patch,
   };
 }
+
+describe('businessExplorerTxUrl', () => {
+  it('links a transaction of Bitcoin and Bitcoin Testnet4 on mempool.space', () => {
+    expect(businessExplorerTxUrl('Bitcoin', 'a'.repeat(64))).toBe(`https://mempool.space/tx/${'a'.repeat(64)}`);
+    expect(businessExplorerTxUrl('BitcoinTestnet4', 'b'.repeat(64))).toBe(
+      `https://mempool.space/testnet4/tx/${'b'.repeat(64)}`,
+    );
+  });
+
+  it('gives no link on a regtest chain, another chain or a name the map does not list itself', () => {
+    expect(businessExplorerTxUrl('BitcoinRegtest', 'c'.repeat(64))).toBeUndefined();
+    expect(businessExplorerTxUrl('Ethereum', `0x${'d'.repeat(64)}`)).toBeUndefined();
+    expect(businessExplorerTxUrl('bitcoin', 'e'.repeat(64))).toBeUndefined();
+    expect(businessExplorerTxUrl('constructor', 'f'.repeat(64))).toBeUndefined();
+  });
+});
 
 describe('businessHistoryClient', () => {
   const calls = {

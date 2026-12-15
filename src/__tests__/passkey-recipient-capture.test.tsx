@@ -171,6 +171,41 @@ describe('the recipient field inside a sheet (Add wallet)', () => {
     expect(onSelect).toHaveBeenCalledWith('word one\nword two');
   });
 
+  it('keeps a value the host refuses with its reason, at the field of several lines and after a paste', async () => {
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { readText: jest.fn().mockResolvedValue('refused text') },
+    });
+    const onSelect = jest.fn();
+    const check = (value: string) => (value.startsWith('refused') ? 'This is not a valid Bitcoin address.' : undefined);
+    render(<PasskeyRecipientCapture contained multiline texts={ADD_WALLET_TEXTS} onSelect={onSelect} check={check} />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Paste' })));
+    expect(screen.getByTestId('passkey-send-recipient-invalid')).toHaveTextContent(
+      'This is not a valid Bitcoin address.',
+    );
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Enter clears the notice; the field says the reason while it is typed and keeps Continue off.
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    expect(screen.queryByTestId('passkey-send-recipient-invalid')).not.toBeInTheDocument();
+    const entry = screen.getByLabelText('Address, key, descriptor or recovery words');
+    fireEvent.change(entry, { target: { value: 'refused words' } });
+    const reason = screen.getByTestId('passkey-send-address-error');
+    expect(reason).toHaveAttribute('aria-live', 'polite');
+    expect(reason).toHaveTextContent('This is not a valid Bitcoin address.');
+    expect(entry).toHaveAttribute('aria-invalid', 'true');
+    expect(entry).toHaveAttribute('aria-describedby', 'passkey-send-address-error passkey-send-address-hint');
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled();
+    fireEvent.change(entry, { target: { value: 'taken words' } });
+    expect(reason).toBeEmptyDOMElement();
+    expect(reason).toHaveClass('sr-only');
+    expect(entry).not.toHaveAttribute('aria-invalid');
+    expect(entry).toHaveAttribute('aria-describedby', 'passkey-send-address-hint');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onSelect).toHaveBeenCalledWith('taken words');
+  });
+
   it("keeps Send's texts and its Enter sheet without contained", async () => {
     Reflect.deleteProperty(navigator, 'mediaDevices');
     render(<PasskeyRecipientCapture onSelect={jest.fn()} />);
@@ -181,5 +216,7 @@ describe('the recipient field inside a sheet (Add wallet)', () => {
     expect(screen.getByRole('dialog', { name: SEND_RECIPIENT_TEXTS.manualTitle })).toBeInTheDocument();
     expect(screen.getByLabelText('Bitcoin address').tagName).toBe('INPUT');
     expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+    // Without a check of the host there is no reason region.
+    expect(screen.queryByTestId('passkey-send-address-error')).not.toBeInTheDocument();
   });
 });

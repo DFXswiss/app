@@ -1,4 +1,5 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
+import BigNumber from 'bignumber.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { useClipboard } from '../../../hooks/clipboard.hook';
@@ -20,6 +21,13 @@ import {
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
 import { isFeeRateRefusal, PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
+import {
+  AMOUNT_BELOW_DUST,
+  belowDust,
+  parseRecipient,
+  recipientDustLimit,
+  recipientOf,
+} from './passkey-send-recipient';
 import { passkeyMessage } from './passkey-host';
 import { qrDecoder, type BarcodeDetectorCtor, type QrDecoder } from './passkey-qr-decoder';
 import {
@@ -62,7 +70,14 @@ export function receiveAddress(keys: KeyRing, family: ReceiveFamily, bitcoinInde
 
 export type FeeChoice = 'fast' | 'normal' | 'slow';
 export const FEE_CHOICES: FeeChoice[] = ['fast', 'normal', 'slow'];
+// Switch walletUltraFee: wallet-api's rates without Slow; Ultra comes before them and Fast is preselected.
+export const ULTRA_FEE_CHOICES: FeeChoice[] = ['fast', 'normal'];
 const FEE_LABELS: Record<FeeChoice, string> = { fast: 'Fast', normal: 'Normal', slow: 'Slow' };
+
+// The fee choice preselected on "Check the payment": Fast with the switch walletUltraFee, Normal without it.
+export function defaultFeeChoice(ultraFee: boolean): FeeChoice {
+  return ultraFee ? 'fast' : 'normal';
+}
 
 // A custom fee rate in sat/vB, a multiple of 0.1 such as 0.2 (switch walletCustomFee). The app only collects the
 // number; wallet-api checks it against its bounds and refuses one outside them (FeeRateOutOfRange).
@@ -70,11 +85,41 @@ export interface CustomFeeRate {
   custom: number;
 }
 
-// The fee of a payment: one of wallet-api's rates, or a custom rate.
-export type SendFeeRate = FeeChoice | CustomFeeRate;
+// Ultra (switch walletUltraFee): wallet-api's next-block rate (`nextBlock` of GET fees, its feature nextBlockFee),
+// sent as that explicit rate (`feeRateSatPerVb`). The method is wallet-api's; the app adds no factor of its own.
+export interface UltraFeeRate {
+  ultra: number;
+}
+
+// The fee of a payment: one of wallet-api's rates, a custom rate, or the Ultra rate.
+export type SendFeeRate = FeeChoice | CustomFeeRate | UltraFeeRate;
 
 export function isCustomFeeRate(rate: SendFeeRate): rate is CustomFeeRate {
-  return typeof rate === 'object';
+  return typeof rate === 'object' && 'custom' in rate;
+}
+
+export function isUltraFeeRate(rate: SendFeeRate): rate is UltraFeeRate {
+  return typeof rate === 'object' && 'ultra' in rate;
+}
+
+// The Ultra rate wallet-api answered, or undefined when it sent none (its feature nextBlockFee off, an older
+// wallet-api, no mempool histogram yet) or a value that is no rate @dfx.swiss/wallet takes (not a positive finite
+// number up to CUSTOM_FEE_RATE_MAX). Without it Ultra is not offered and Fast stays preselected. The rate shown and
+// prepared is sendableFeeRate of it.
+export function ultraFeeRate(fees: SendFees | undefined): number | undefined {
+  const rate = fees?.nextBlock;
+  return typeof rate === 'number' && Number.isFinite(rate) && rate >= CUSTOM_FEE_RATE_MIN && rate <= CUSTOM_FEE_RATE_MAX
+    ? sendableFeeRate(rate)
+    : undefined;
+}
+
+// The explicit rate the fee path of this app takes for a target rate, never below it: the rate itself when
+// isAllowedCustomFeeRate takes it (a multiple of 0.1 sat/vB, DFXswiss/app#2015 with DFXswiss/packages#345), else rounded
+// UP to the next 0.1 sat/vB, at least CUSTOM_FEE_RATE_MIN. wallet-api's next-block rate is such a multiple, so it
+// passes as it is (3.2 stays 3.2); a finer rate (3.25) becomes 3.3 instead of failing on the device.
+export function sendableFeeRate(rate: number): number {
+  if (isAllowedCustomFeeRate(rate)) return rate;
+  return Math.max(CUSTOM_FEE_RATE_MIN, Math.ceil(rate * FEE_RATE_STEPS_PER_SAT - 1e-9) / FEE_RATE_STEPS_PER_SAT);
 }
 
 // The text of the Custom field: exactly as typed or pasted, only a number of digits (with a decimal separator) loses
@@ -161,13 +206,58 @@ export function hasCustomFeeEntry(entry: string): boolean {
 }
 
 export function sameFeeRate(a: SendFeeRate, b: SendFeeRate): boolean {
-  return isCustomFeeRate(a) ? isCustomFeeRate(b) && a.custom === b.custom : a === b;
+  if (isCustomFeeRate(a)) return isCustomFeeRate(b) && a.custom === b.custom;
+  if (isUltraFeeRate(a)) return isUltraFeeRate(b) && a.ultra === b.ultra;
+  return a === b;
 }
 
 export interface SendFees {
   rates: Record<FeeChoice, number>;
   // wallet-api's bounds of a custom rate (its feature customFeeRate); absent while that feature is off.
   custom?: { min: number; max: number };
+  // wallet-api's next-block rate in sat/vB (its feature nextBlockFee, DFXswiss/wallet-api#167); absent while that
+  // feature is off, in an older wallet-api, or while it has no mempool histogram. Read through ultraFeeRate.
+  nextBlock?: number;
+}
+
+// Protection against a typing error in the Custom field (switch walletUltraFee). wallet-api's bound of a custom rate is
+// wide (up to 1000 sat/vB while its feature nextBlockFee is on) and no longer catches an extra digit, so the review
+// warns and asks for an explicit confirmation instead of refusing:
+// - HIGH_FEE_SHARE: the fee of the prepared payment is more than a tenth of the amount sent. The same share bounds the
+//   fee of a sell, which has no review screen (MAX_FEE_SHARE of passkey-send-review.ts).
+// - HIGH_FEE_RATE_MULTIPLE: the custom rate is more than twice the highest rate wallet-api offers (Ultra, else Fast).
+//   Ultra already aims at the top of the next block, so more than twice it buys no earlier confirmation; an extra digit
+//   makes a rate ten times as high and is always caught.
+// - HIGH_FEE_RATE_FLOOR: a rate up to 10 sat/vB never warns by its rate, so a quiet network (Fast at 1 or 2 sat/vB) does
+//   not warn for a few sats; 10 sat/vB was wallet-api's own lowest upper bound of a custom rate before the wide bound.
+export const HIGH_FEE_SHARE = 0.1;
+export const HIGH_FEE_RATE_MULTIPLE = 2;
+export const HIGH_FEE_RATE_FLOOR = 10;
+export const HIGH_FEE_TITLE = 'Please check the network fee';
+export const HIGH_FEE_SHARE_TEXT = 'The network fee is more than a tenth of the amount.';
+export const HIGH_FEE_RATE_TEXT = 'This fee rate is far above what the network asks for right now.';
+export const HIGH_FEE_CONFIRM = 'I have checked the network fee and want to pay it.';
+
+export type HighFeeReason = 'share' | 'rate';
+
+// Why the fee of a payment prepared at a custom rate is so high that the review asks for a confirmation: none, or
+// 'share' and/or 'rate' as described above. No integer is assumed for the rates, and an amount or fee that is no
+// number never warns.
+export function highFeeReasons(
+  review: Pick<SendReview, 'amount' | 'fee'>,
+  rate: number,
+  fees: SendFees | undefined,
+): HighFeeReason[] {
+  const reasons: HighFeeReason[] = [];
+  if (new BigNumber(review.fee).gt(new BigNumber(review.amount).times(HIGH_FEE_SHARE))) reasons.push('share');
+  const offered = [ultraFeeRate(fees), fees?.rates.fast].filter(
+    (value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0,
+  );
+  if (offered.length > 0) {
+    const limit = Math.max(HIGH_FEE_RATE_FLOOR, HIGH_FEE_RATE_MULTIPLE * Math.max(...offered));
+    if (rate > limit) reasons.push('rate');
+  }
+  return reasons;
 }
 
 export interface SendInput {
@@ -235,6 +325,9 @@ const ACTION_TILE =
 
 // Shared by the blocked and live camera footers. The fill is the same blue as dfxBlue-800 at 72%.
 const RECEIVE_TILE = `${ACTION_TILE} border border-dfxGray-500 bg-white text-dfxBlue-800 focus-visible:outline-dfxBlue-800`;
+
+// The columns of the fee choice by its number of options (whole class names, so the CSS build keeps them).
+const FEE_GRID: Record<number, string> = { 2: 'grid-cols-2', 3: 'grid-cols-3', 4: 'grid-cols-4' };
 
 // One option of the fee choice on "Check the payment".
 const FEE_OPTION =
@@ -942,7 +1035,9 @@ export const SEND_RECIPIENT_TEXTS: RecipientCaptureTexts = {
 // The recipient field of Send, shared with Add wallet: the camera stage that reads the first QR code, Paste, Enter (a
 // field typed by hand) and the tiles of the host. The camera starts when the field mounts and stops when it hands a
 // value on, when the manual entry opens, and when it unmounts, so a host leaves the camera by leaving the field. What it
-// reads is handed on as read (trimmed); the host judges it.
+// reads is handed on as read (trimmed); the host judges it. A host that passes `check` judges it here already: a value
+// it names a reason for is not handed on, the reason shows at the Enter field as it is typed and as a notice after a
+// scan or a paste, and the camera keeps reading.
 //
 // `contained` is for a host inside a sheet: the camera stage gets its own height instead of the measured page
 // (bindCameraSurface needs the page's scrollport), and Enter shows its field in place of the camera, not in a second
@@ -958,6 +1053,7 @@ export function PasskeyRecipientCapture({
   tileColumns = 4,
   manualHint,
   multiline = false,
+  check,
 }: {
   scrollRef?: RefObject<HTMLDivElement | null>;
   onSelect: (value: string) => void;
@@ -969,12 +1065,20 @@ export function PasskeyRecipientCapture({
   tileColumns?: 3 | 4;
   manualHint?: string;
   multiline?: boolean;
+  // The host's reason why a value cannot be taken (a text of the catalog), or undefined to take it.
+  check?: (value: string) => string | undefined;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
   const t = (key: string) => translate('screens/home', key);
   const [manualOpen, setManualOpen] = useState(false);
   const [entry, setEntry] = useState('');
   const [pasteState, setPasteState] = useState<'invalid' | 'unavailable'>();
+  // The reason `check` named for the last scanned or pasted value.
+  const [rejected, setRejected] = useState<string>();
+  const checkRef = useRef(check);
+  checkRef.current = check;
+  // The last code the camera read that `check` refused; it is not checked again while the camera runs.
+  const refusedCodeRef = useRef<string | undefined>(undefined);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraState, setCameraState] = useState<CameraState>('live');
   const enterButtonRef = useRef<HTMLButtonElement>(null);
@@ -994,6 +1098,7 @@ export function PasskeyRecipientCapture({
   function stopScan(): void {
     scanGenRef.current += 1;
     cancelledRef.current = true;
+    refusedCodeRef.current = undefined;
     if (frameIdRef.current !== undefined) {
       cancelAnimationFrame(frameIdRef.current);
       frameIdRef.current = undefined;
@@ -1012,9 +1117,13 @@ export function PasskeyRecipientCapture({
     setCameraOpen(false);
   }
 
+  // Hands a pasted, entered or scanned value on, or keeps it with the reason `check` names.
   function select(value: string): void {
     pasteGenRef.current += 1;
     setPasteState(undefined);
+    const reason = checkRef.current?.(value);
+    setRejected(reason);
+    if (reason !== undefined) return;
     stopScan();
     setManualOpen(false);
     onSelectRef.current(value);
@@ -1054,9 +1163,16 @@ export function PasskeyRecipientCapture({
         // A failed frame does not close a camera that can recover on the next one.
       }
       if (scanFrameStale(alive, cancelledRef.current)) return;
-      if (found !== undefined && !busyRef.current) {
-        select(found);
-        return;
+      // A code `check` refuses shows its reason and the camera keeps reading. Such a code often stays in view: it is
+      // checked once, and it leaves a paste in flight and its notices alone.
+      if (found !== undefined && !busyRef.current && found !== refusedCodeRef.current) {
+        const reason = checkRef.current?.(found);
+        if (reason === undefined) {
+          select(found);
+          return;
+        }
+        refusedCodeRef.current = found;
+        setRejected(reason);
       }
       frameIdRef.current = requestAnimationFrame(() => void frame());
     }
@@ -1136,6 +1252,7 @@ export function PasskeyRecipientCapture({
     pasteGenRef.current += 1;
     stopScan();
     setEntry('');
+    setRejected(undefined);
     setManualOpen(true);
   }
 
@@ -1148,6 +1265,12 @@ export function PasskeyRecipientCapture({
     'min-h-[52px] w-full rounded-[12px] border border-[transparent] bg-dfxBlue-800 px-4 py-2 text-base font-semibold leading-[1.5] text-white disabled:border-dfxGray-400 disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
   const entryField =
     'w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal leading-[1.5] text-dfxBlue-800 focus-visible:border-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dfxBlue-800';
+  // The Enter field is checked as it is typed or pasted into: Continue stays off while `check` names a reason.
+  const entered = enteredDestination(entry);
+  const entryError = entered === undefined ? undefined : check?.(entered);
+  const entryDescribedBy = entryError
+    ? 'passkey-send-address-error passkey-send-address-hint'
+    : 'passkey-send-address-hint';
   const manualForm = (
     <div className="grid gap-4">
       <label className="grid gap-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">
@@ -1157,7 +1280,8 @@ export function PasskeyRecipientCapture({
             autoFocus
             value={entry}
             aria-label={t(texts.manualLabel)}
-            aria-describedby="passkey-send-address-hint"
+            aria-describedby={entryDescribedBy}
+            aria-invalid={entryError ? true : undefined}
             autoComplete="off"
             autoCapitalize="off"
             autoCorrect="off"
@@ -1173,20 +1297,32 @@ export function PasskeyRecipientCapture({
             autoFocus
             value={entry}
             aria-label={t(texts.manualLabel)}
-            aria-describedby="passkey-send-address-hint"
+            aria-describedby={entryDescribedBy}
+            aria-invalid={entryError ? true : undefined}
             onChange={(event) => setEntry(event.target.value)}
             className={`h-[52px] ${entryField}`}
           />
         )}
       </label>
+      {/* A polite live region, there whenever the host checks: it is read once the typing settles, not per key. */}
+      {check ? (
+        <p
+          id="passkey-send-address-error"
+          aria-live="polite"
+          data-testid="passkey-send-address-error"
+          className={entryError ? 'text-sm leading-[1.43] text-[#ae445f]' : 'sr-only'}
+        >
+          {entryError ? t(entryError) : null}
+        </p>
+      ) : null}
       <p id="passkey-send-address-hint" className="text-sm leading-[1.43] text-dfxGray-800">
         {manualHint ? t(manualHint) : ''}
       </p>
       <button
         type="button"
         className={`${primary} passkey-manual-submit`}
-        disabled={enteredDestination(entry) === undefined}
-        onClick={() => acceptEnteredAddress(enteredDestination(entry), select)}
+        disabled={entered === undefined || entryError !== undefined}
+        onClick={() => acceptEnteredAddress(entered, select)}
       >
         {t('Continue')}
       </button>
@@ -1287,6 +1423,7 @@ export function PasskeyRecipientCapture({
         {pasteState === 'unavailable' ? (
           <DangerNotice testId="passkey-send-paste-unavailable" title={t(PASTE_UNAVAILABLE)} />
         ) : null}
+        {rejected !== undefined ? <DangerNotice testId="passkey-send-recipient-invalid" title={t(rejected)} /> : null}
       </div>
       <div className={tileColumns === 3 ? SEND_TILES_3 : SEND_TILES} lang={locale}>
         <button
@@ -1407,7 +1544,13 @@ export function PasskeySendPanel({
   const [fiatUnit, setFiatUnit] = useState<WalletCurrency>();
   const [keptSats, setKeptSats] = useState<{ text: string; sats: string }>();
   const [frozenSats, setFrozenSats] = useState<string>();
-  const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? 'normal');
+  // Switch walletUltraFee: Ultra (when wallet-api sends its rate), Fast preselected, no Slow, and the warning for a high
+  // custom fee. Off, the fee choice is Fast, Normal and Slow with Normal preselected, as before.
+  const ultraFeeOn = FeatureFlags.walletUltraFee;
+  const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? defaultFeeChoice(ultraFeeOn));
+  // The review whose high custom fee the user confirmed (HIGH_FEE_CONFIRM); a new prepare is a new review.
+  const [confirmedHighFee, setConfirmedHighFee] = useState<SendReview>();
+  const highFeeId = useId();
   // Switch walletCustomFee: a fourth fee option "Custom" with a field for a rate in sat/vB in steps of 0.1 (0.2, 1.5,
   // 12). `customOpen` is the chosen Custom option (its field shows), `customEntry` the text typed (customFeeEntry);
   // Apply prepares with the rate it names (customFeeRate). Off, the fee choice is the three options of wallet-api's
@@ -1530,7 +1673,15 @@ export function PasskeySendPanel({
   const satsAmount = frozenSats !== undefined && stage !== 'amount' ? frozenSats : liveSats;
   // With the switch the amount step refuses more than the balance in every unit (wallet-api still decides the rest).
   const overBalance = fiatAmount && stage === 'amount' && exceedsBalance(liveSats, availableSats);
-  const canContinue = destination.trim() !== '' && satsAmount !== undefined && stage === 'amount' && !overBalance;
+  // An amount below the dust limit of the recipient's output type cannot be sent: it is refused here, not at prepare,
+  // in every unit (the sats the typed amount names).
+  const dustLimit = destination.trim() === '' ? undefined : recipientDustLimit(destination.trim(), network);
+  const dust = belowDust(liveSats, dustLimit);
+  const dustId = useId();
+  // The amount field is described by the dust message and the missing fee estimates, whichever shows.
+  const amountDescribedBy = [dust ? dustId : '', feesFailed ? feeHelpId : ''].filter(Boolean).join(' ') || undefined;
+  const canContinue =
+    destination.trim() !== '' && satsAmount !== undefined && stage === 'amount' && !overBalance && !dust;
   // The unit is passed along only with the switch on, so a request without it stays as it was.
   const unitInput = btcAmount ? { unit } : {};
 
@@ -1667,6 +1818,22 @@ export function PasskeySendPanel({
     if (isCustomFeeRate(rate)) setCustomEntry(feeRateText(rate.custom, separator));
   }
 
+  // Switch walletUltraFee: wallet-api's fees again before every prepare, so the options, the warning for a high custom
+  // fee (highFeeReasons) and above all the Ultra rate are those of now, not of the moment the panel opened; the
+  // next-block rate follows the mempool from block to block. The Ultra choice takes the fresh rate; when wallet-api no
+  // longer sends one, the payment is prepared at Fast. A failed reload keeps the fees and the rate already shown.
+  async function freshFeeRate(choice: SendFeeRate): Promise<SendFeeRate> {
+    const fresh = await loadFeesRef.current().catch(() => undefined);
+    if (fresh === undefined) return choice;
+    setFees(fresh);
+    setFeesFailed(false);
+    if (!isUltraFeeRate(choice)) return choice;
+    const rate = ultraFeeRate(fresh);
+    const next: SendFeeRate = rate === undefined ? 'fast' : { ultra: rate };
+    setFeeRate(next);
+    return next;
+  }
+
   // `previous` is the rate of the shown review when a change of the fee prepares again (changeFee).
   async function prepareSend(
     choice: SendFeeRate,
@@ -1691,7 +1858,9 @@ export function PasskeySendPanel({
     setRefreshingReview(keepReview);
     if (!keepReview) setStage('preparing');
     try {
-      const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: choice, ...unitInput };
+      const rate = ultraFeeOn ? await freshFeeRate(choice) : choice;
+      if (generation !== sendGenerationRef.current) return;
+      const input: SendInput = { destination: destination.trim(), amount: requested, feeRate: rate, ...unitInput };
       const sent = await send(input, (prepared) => {
         if (generation !== sendGenerationRef.current) return Promise.resolve(false);
         setReview(prepared);
@@ -1803,6 +1972,14 @@ export function PasskeySendPanel({
     changeFee(choice);
   }
 
+  // Ultra (switch walletUltraFee): wallet-api's next-block rate as an explicit rate; like a preset it closes Custom.
+  function chooseUltra(rate: number): void {
+    if (stage === 'send-failed') return;
+    setCustomOpen(false);
+    setCustomError(undefined);
+    changeFee({ ultra: rate });
+  }
+
   // The Custom option opens its field and prepares nothing until Apply.
   function chooseCustom(): void {
     if (stage === 'send-failed') return;
@@ -1831,10 +2008,26 @@ export function PasskeySendPanel({
     changeFee({ custom: rate });
   }
 
+  // Why the recipient field does not take a value: the reason of parseRecipient (a BIP21 URI or an address of the
+  // wallet's network is taken).
+  function recipientReason(value: string): string | undefined {
+    const parsed = parseRecipient(value, network);
+    return parsed.ok ? undefined : parsed.error;
+  }
+
   // The recipient field has stopped its camera and its paste before it hands the value on; leaving the camera stage
-  // unmounts it, which stops whatever it still runs.
+  // unmounts it, which stops whatever it still runs. Only the bare address is kept; a BIP21 URI's amount fills the
+  // amount field in the chosen unit of Bitcoin (BTC or sats; a fiat entry goes back to it, since the URI names BTC).
+  // The field hands on only what recipientReason took.
   function selectDestination(value: string): void {
-    setDestination(value);
+    const recipient = recipientOf(value, network);
+    setDestination(recipient.address);
+    if (recipient.amount !== undefined) {
+      setSendMax(false);
+      setFiatUnit(undefined);
+      setKeptSats(undefined);
+      setAmount(amountText(recipient.amount, unit, separator));
+    }
     setSendError(undefined);
     setStage('amount');
   }
@@ -1989,6 +2182,16 @@ export function PasskeySendPanel({
           hasCustomFeeEntry(customEntry) &&
           feeRate.custom === enteredCustomRate(customEntry)
         ));
+    // Switch walletUltraFee: the fee options. Ultra shows only with wallet-api's rate (or for a payment restored at it).
+    const presets = ultraFeeOn ? ULTRA_FEE_CHOICES : FEE_CHOICES;
+    const ultraRate = ultraFeeOn ? (isUltraFeeRate(feeRate) ? feeRate.ultra : ultraFeeRate(fees)) : undefined;
+    const optionCount = presets.length + (ultraRate !== undefined ? 1 : 0) + (customFeeOn ? 1 : 0);
+    // A high fee of a payment prepared at a custom rate needs an explicit confirmation (highFeeReasons).
+    const highFee =
+      ultraFeeOn && stage === 'review' && review && isCustomFeeRate(feeRate) && !customPending
+        ? highFeeReasons(review, feeRate.custom, fees)
+        : [];
+    const highFeeOpen = highFee.length > 0 && confirmedHighFee !== review;
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.
@@ -2065,11 +2268,26 @@ export function PasskeySendPanel({
             <fieldset disabled={busyReview} className="m-0 min-w-0 border-0 p-0">
               <legend className="mb-2 text-sm font-semibold leading-[1.43] text-dfxBlue-800">{t('Network fee')}</legend>
               <div
-                className={`passkey-review-speeds grid ${
-                  customFeeOn ? 'grid-cols-4' : 'grid-cols-3'
-                } gap-0 rounded-[16px] bg-dfxGray-300 p-1`}
+                className={`passkey-review-speeds grid ${FEE_GRID[optionCount]} gap-0 rounded-[16px] bg-dfxGray-300 p-1`}
               >
-                {FEE_CHOICES.map((choice) => {
+                {ultraRate !== undefined ? (
+                  <button
+                    type="button"
+                    aria-pressed={!customOpen && isUltraFeeRate(feeRate)}
+                    aria-disabled={stage === 'send-failed' || undefined}
+                    tabIndex={stage === 'send-failed' ? -1 : undefined}
+                    onClick={() => chooseUltra(ultraRate)}
+                    className={`${FEE_OPTION} ${stage === 'send-failed' ? 'pointer-events-none ' : ''}${
+                      !customOpen && isUltraFeeRate(feeRate) ? 'bg-dfxBlue-800 text-white' : 'text-dfxBlue-400'
+                    }`}
+                  >
+                    <span className="block font-semibold">{t('Ultra')}</span>
+                    <small className="block text-sm font-normal leading-[1.43]">
+                      {t('{{rate}} sat/vB', { rate: feeRateText(ultraRate, separator) })}
+                    </small>
+                  </button>
+                ) : null}
+                {presets.map((choice) => {
                   const chosen = !customOpen && feeRate === choice;
                   return (
                     <button
@@ -2188,6 +2406,25 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
+        {stage === 'review-error' && !review ? (
+          // A refused prepare (for example InsufficientFunds) keeps what the person asked for on the screen, so the
+          // page is never empty: the requested amount (not for Send everything) and the recipient.
+          <div className="grid gap-4" data-testid="passkey-send-review-request">
+            {satsAmount !== undefined && satsAmount !== 'max' ? (
+              <p className="passkey-review-value pt-4 text-center font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
+                {shownAmount(satsAmount)}
+              </p>
+            ) : null}
+            <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+              <div className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2">
+                <dt className="text-base text-dfxBlue-400">{t('To')}</dt>
+                <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">
+                  <GroupedAddress address={destination.trim()} />
+                </dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
         {review ? (
           <>
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
@@ -2201,6 +2438,28 @@ export function PasskeySendPanel({
                 </div>
               ))}
             </dl>
+            {highFee.length > 0 ? (
+              // A warning, not a refusal: the payment can be sent once the user confirms the fee explicitly.
+              <div
+                role="alert"
+                data-testid="passkey-send-high-fee"
+                className="grid gap-2 rounded-[16px] bg-[#fdf3e1] p-3 text-left text-dfxBlue-800"
+              >
+                <strong className="block text-base font-semibold leading-[24px]">{t(HIGH_FEE_TITLE)}</strong>
+                <p id={highFeeId} className="text-sm leading-[20px]">
+                  {highFee.map((reason) => t(reason === 'share' ? HIGH_FEE_SHARE_TEXT : HIGH_FEE_RATE_TEXT)).join(' ')}
+                </p>
+                <label className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-2 text-sm font-semibold leading-[20px]">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5"
+                    checked={!highFeeOpen}
+                    onChange={(event) => setConfirmedHighFee(event.target.checked ? review : undefined)}
+                  />
+                  <span>{t(HIGH_FEE_CONFIRM)}</span>
+                </label>
+              </div>
+            ) : null}
           </>
         ) : null}
         <div className={`passkey-review-actions ${actions}`}>
@@ -2224,9 +2483,15 @@ export function PasskeySendPanel({
             <button
               type="button"
               className={primary}
-              disabled={busyReview || customPending || reviewStale}
+              disabled={busyReview || customPending || reviewStale || highFeeOpen}
               aria-describedby={
-                customError !== undefined && customOpen ? customErrorId : customPending ? applyHintId : undefined
+                customError !== undefined && customOpen
+                  ? customErrorId
+                  : customPending
+                    ? applyHintId
+                    : highFeeOpen
+                      ? highFeeId
+                      : undefined
               }
               onClick={() => decide(true)}
             >
@@ -2293,7 +2558,8 @@ export function PasskeySendPanel({
                     ? t('Amount ({{currency}})', { currency: fiatUnit })
                     : t(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)')
                 }
-                aria-describedby={feesFailed ? feeHelpId : undefined}
+                aria-describedby={amountDescribedBy}
+                aria-invalid={dust || undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -2321,7 +2587,8 @@ export function PasskeySendPanel({
                 ref={amountInputRef}
                 inputMode="numeric"
                 aria-label={t('Amount (sats)')}
-                aria-describedby={feesFailed ? feeHelpId : undefined}
+                aria-describedby={amountDescribedBy}
+                aria-invalid={dust || undefined}
                 value={amount}
                 disabled={stage === 'preparing'}
                 placeholder="0"
@@ -2336,6 +2603,16 @@ export function PasskeySendPanel({
               </span>
             </label>
           )}
+          {dust ? (
+            <p
+              id={dustId}
+              aria-live="polite"
+              data-testid="passkey-send-dust"
+              className="text-center text-sm leading-[1.43] text-[#ae445f]"
+            >
+              {t(AMOUNT_BELOW_DUST, { amount: shownAmount(dustLimit as number) })}
+            </p>
+          ) : null}
           {amountFiat !== undefined
             ? fiatLine(amountFiat.value, amountFiat.testValue, 'text-center', 'passkey-amount-fiat')
             : null}
@@ -2408,6 +2685,7 @@ export function PasskeySendPanel({
       scrollRef={scrollRef}
       busy={sellBusy}
       onSelect={selectDestination}
+      check={recipientReason}
       manualHint={network ? bitcoinAddressHint(network) : undefined}
       notices={
         dfxUnreachable ? (
