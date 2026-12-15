@@ -322,8 +322,10 @@ export default function ComplianceRecommendationGraphScreen(): JSX.Element {
 
       {selectedId != null && (
         <div className="w-80 shrink-0 border-l border-dfxGray-300 bg-white overflow-auto p-4 text-sm">
-          {/* The panel's way back at its top left (CONTRIBUTING.md, "Navigation: the way back"). */}
-          <div className="flex items-center gap-3 mb-3">
+          <div className="flex items-center justify-between mb-3">
+            <div className="font-semibold text-dfxBlue-800">
+              {translate('screens/compliance', 'UserData')} #{selectedId}
+            </div>
             <button
               className="text-dfxGray-700 hover:text-dfxBlue-800"
               aria-label={translate('screens/compliance', 'Close')}
@@ -332,9 +334,6 @@ export default function ComplianceRecommendationGraphScreen(): JSX.Element {
             >
               ✕
             </button>
-            <div className="font-semibold text-dfxBlue-800">
-              {translate('screens/compliance', 'UserData')} #{selectedId}
-            </div>
           </div>
 
           {selectedNode && (

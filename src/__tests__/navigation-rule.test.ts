@@ -77,13 +77,17 @@ function visibleCloses(text: string): number {
   return CLOSE_PATTERNS.reduce((count, pattern) => count + (text.match(pattern)?.length ?? 0), 0);
 }
 
-// A header option that takes the way back away: `backButton:` with anything but `true`, or `noHeader:`.
+// A header option that takes the way back away: `backButton` with anything but `true` (as a property `backButton: x`,
+// the shorthand `{ backButton }` or a JSX attribute `backButton={x}`), or `noHeader` in any of these forms.
 function headerWithoutWayBack(text: string): string[] {
   const found: string[] = [];
-  for (const match of text.matchAll(/\bbackButton:\s*([^,\n}]+)/g)) {
-    if (match[1].trim() !== 'true') found.push(`backButton: ${match[1].trim()}`);
+  for (const match of text.matchAll(/\bbackButton(?::\s*([^,\n}]+)|=\{([^}\n]*)\}|\s*(?=[,}]))/g)) {
+    const value = (match[1] ?? match[2] ?? '').trim();
+    if (value !== 'true') found.push(`backButton: ${value || '(shorthand)'}`);
   }
-  for (const match of text.matchAll(/\bnoHeader:\s*([^,\n}]+)/g)) found.push(`noHeader: ${match[1].trim()}`);
+  for (const match of text.matchAll(/\bnoHeader(?::\s*([^,\n}]+)|=\{([^}\n]*)\}|\s*(?=[,}]))/g)) {
+    found.push(`noHeader: ${(match[1] ?? match[2] ?? '').trim() || '(shorthand)'}`);
+  }
   return found;
 }
 
@@ -122,6 +126,13 @@ describe('navigation rule', () => {
       'noHeader: open',
     ]);
     expect(headerWithoutWayBack('useLayoutOptions({ title, backButton: true, onBack });')).toEqual([]);
+    // shorthand and JSX forms
+    expect(headerWithoutWayBack('useLayoutOptions({ title, backButton });')).toEqual(['backButton: (shorthand)']);
+    expect(headerWithoutWayBack('useLayoutOptions({ noHeader, title })')).toEqual(['noHeader: (shorthand)']);
+    expect(headerWithoutWayBack('<Navigation backButton={false} />')).toEqual(['backButton: false']);
+    expect(headerWithoutWayBack('<Navigation backButton={true} noHeader={open} />')).toEqual(['noHeader: open']);
+    // a type or a default is no option that switches it off
+    expect(headerWithoutWayBack('interface X { backButton?: boolean; noHeader?: boolean }')).toEqual([]);
   });
 
   it('switches the way back of the header off only on the listed screens', () => {

@@ -96,6 +96,8 @@ export default function ComplianceMrosDetailScreen(): JSX.Element {
     getMrosById(+id)
       .then(async (entry) => {
         setMros(entry);
+        // no report under this id: the screen says so (below) instead of failing on the missing entry
+        if (!entry) return;
         const overrides = parsePersonOverrides(entry.personOverrides);
         reset({
           status: entry.status,

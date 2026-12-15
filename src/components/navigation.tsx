@@ -83,18 +83,21 @@ export const Navigation = forwardRef<HTMLDivElement, NavigationIframeProps>(
     { title, backButton = true, onBack, isOpen, setIsOpen, small = false, walletDesign = false }: NavigationIframeProps,
     ref,
   ): JSX.Element => {
-    const { params, isEmbedded } = useAppHandlingContext();
+    const { params, isEmbedded, canClose } = useAppHandlingContext();
     const { translate } = useSettingsContext();
     const webComponent = isWebComponent();
+    // headless leaves the navigation to the partner that frames or opens the app; in a tab of its own, with no partner
+    // to return to, the page keeps its way back (CONTRIBUTING.md, "Navigation: the way back")
+    const headless = params.headless === 'true' && (isEmbedded || canClose === true);
 
     return title || !isEmbedded ? (
       <div
         className={`dfx-wallet-navigation flex w-full h-14 shrink-0 px-4 items-center justify-center ${
-          params.headless !== 'true' ? 'relative bg-dfxGray-300' : webComponent ? 'relative' : ''
+          !headless ? 'relative bg-dfxGray-300' : webComponent ? 'relative' : ''
         }`}
         ref={ref}
       >
-        {params.headless !== 'true' && (
+        {!headless && (
           <>
             {backButton && <BackButton onBack={onBack} />}
             {title && !walletDesign ? (

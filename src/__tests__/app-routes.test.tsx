@@ -9,7 +9,7 @@ import { join } from 'path';
 import { PropsWithChildren, type JSX } from 'react';
 import { createMemoryRouter, LoaderFunctionArgs, RouteObject, RouterProvider } from 'react-router-dom';
 import { WALLET_ROUTES } from '../components/home/wallet/passkey-wallet-routes';
-import { isOwnPage, useBackNavigation } from '../hooks/back-navigation.hook';
+import { isOwnPage, useBackNavigation, useTrackAppHistory } from '../hooks/back-navigation.hook';
 
 type AppModule = typeof import('../App');
 
@@ -470,6 +470,8 @@ describe('the way back of every route', () => {
   const OWN_WAY_BACK = new Set(['/', '/payment-link', '/recommendation']);
 
   function BackProbe(): JSX.Element {
+    // as the layout does, so the router's history is known from its first page on
+    useTrackAppHistory();
     const back = useBackNavigation();
     return (
       <button type="button" onClick={back}>
@@ -502,12 +504,15 @@ describe('the way back of every route', () => {
     .map((path) => (path.length > 1 ? path.replace(/\/$/, '') : path))
     .filter((path) => !OWN_WAY_BACK.has(path) && path !== '/wallet' && !path.startsWith('/wallet/'));
 
-  function open(entries: string[]) {
-    const router = createMemoryRouter(probeRoutes(table), {
-      initialEntries: entries,
-      initialIndex: entries.length - 1,
-    });
+  // The first entry is opened directly; every further one is reached by a navigation inside the app.
+  async function open(entries: string[]) {
+    const router = createMemoryRouter(probeRoutes(table), { initialEntries: [entries[0]] });
     const view = render(<RouterProvider router={router} />);
+    for (const entry of entries.slice(1)) {
+      await act(async () => {
+        await router.navigate(entry);
+      });
+    }
     return { router, view };
   }
 
@@ -517,7 +522,7 @@ describe('the way back of every route', () => {
   });
 
   it.each(paths)('opened directly, %s leads back to a parent page of the app', async (path) => {
-    const { router, view } = open([path]);
+    const { router, view } = await open([path]);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
 
     const target = router.state.location.pathname;
@@ -531,7 +536,7 @@ describe('the way back of every route', () => {
   });
 
   it.each(paths)('with a page before it, %s leads back to that page', async (path) => {
-    const { router, view } = open(['/account', path]);
+    const { router, view } = await open(['/account', path]);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
 
     expect(router.state.location.pathname).toBe('/account');
@@ -548,7 +553,7 @@ describe('the way back of every route', () => {
     ['/dashboard/financial/history/expenses', '/dashboard/financial/history'],
     ['/compliance/no-such-page', '/compliance'],
   ])('opened directly, %s leads back to %s', async (path, parent) => {
-    const { router, view } = open([path]);
+    const { router, view } = await open([path]);
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Back' })));
 
     expect(router.state.location.pathname).toBe(parent);

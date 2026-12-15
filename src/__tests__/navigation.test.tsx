@@ -1,6 +1,7 @@
 let mockWebComponent = false;
 const mockParams: { headless?: string } = {};
 let mockIsEmbedded = true;
+let mockCanClose = false;
 let mockHasCustody = false;
 // The SDK's own user context; the menu's onboarding-fee entry does not read it.
 let mockUser: object | undefined;
@@ -68,7 +69,12 @@ jest.mock('src/hooks/guard.hook', () => ({ SUPPORT_DASHBOARD_ROLES: ['Admin', 'C
 
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ params: mockParams, isEmbedded: mockIsEmbedded, closeServices: mockCloseServices }),
+  useAppHandlingContext: () => ({
+    params: mockParams,
+    isEmbedded: mockIsEmbedded,
+    canClose: mockCanClose,
+    closeServices: mockCloseServices,
+  }),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -188,6 +194,7 @@ describe('Navigation', () => {
     mockWebComponent = false;
     mockParams.headless = undefined;
     mockIsEmbedded = true;
+    mockCanClose = false;
     mockHasCustody = false;
     mockUser = undefined;
     mockFetches.length = 0;
@@ -253,6 +260,24 @@ describe('Navigation', () => {
       expect(classes(bar)).not.toContain('bg-dfxGray-300');
       expect(screen.queryByText('Login')).not.toBeInTheDocument();
       expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
+    });
+
+    it('hides the bar in headless mode for a partner redirect as well', () => {
+      mockIsEmbedded = false;
+      mockCanClose = true;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+      expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
+    });
+
+    // No partner frames or opened the app: headless would leave the page without a way out (CONTRIBUTING.md,
+    // "Navigation: the way back"), so the bar with its back arrow stays.
+    it('keeps the back arrow in headless mode in a tab of its own, with no partner to return to', () => {
+      mockIsEmbedded = false;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+      expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+      expect(screen.getByText('Login')).toBeInTheDocument();
     });
 
     it('keeps the bar as positioning anchor in headless web component mode', () => {

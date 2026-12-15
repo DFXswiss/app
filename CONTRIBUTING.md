@@ -2668,12 +2668,18 @@ content:
 - **App header** (`src/components/navigation.tsx`): the back arrow at the left.
   Without a screen's own `onBack` it calls `useBackNavigation`
   (`src/hooks/back-navigation.hook.ts`): with a page of the app before it, it
-  goes back one step; without one (opened by a link, typed in, or reloaded as
-  the first page of the tab) it replaces the page with the nearest parent path
+  goes back one step; without one (opened by a link, typed in, reloaded as the
+  first page of the tab, or reached by a redirect that replaced the first page,
+  such as the removal of URL parameters) it replaces the page with the nearest parent path
   that the route table of `src/App.tsx` answers with a page of its own (never a
   path that only a "not found" catch-all such as `compliance/*` answers), and
-  `/` at the latest. A screen never uses `navigate(-1)` as its way back: in a
-  tab opened on that page it leaves the app or does nothing.
+  `/` at the latest. Which pages lie before is followed from the router's own
+  navigations (`useTrackAppHistory` in the layout: a push is one page deeper, a
+  replace keeps the depth, a pop returns to it, a page from before a reload
+  takes the position the browser kept), never from the browser history alone,
+  so a widget or the library (memory router) and a page whose URL parameters
+  the app removed are judged right. A screen never uses `navigate(-1)` as its
+  way back: in a tab opened on that page it leaves the app or does nothing.
 - **`Modal`** (`src/components/modal.tsx`, see [Overlays](#overlays)): the X at
   the start of its header row, before the title.
 - **`PasskeySheet`** (`src/components/home/wallet/passkey-sheet.tsx`): the X at
@@ -2686,19 +2692,20 @@ content:
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
-| Where                                                                                     | What                  | Why                                                                                                                                                                       |
-| ----------------------------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/` (start page)                                                                          | no way back           | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                        |
-| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back           | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                       |
-| `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back           | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                          |
-| `/pl/pos`                                                                                 | no way back           | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                             |
-| `headless=true`, or embedded without a page title                                         | no header             | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row).                                                                 |
-| `/buy/info`, `/sell/info`                                                                 | Close at the bottom   | Shown only in a frame, a widget or with a partner redirect: it hands the customer back to the partner app (`closeServices` CANCEL), which the way back of the app cannot. |
-| buy, sell, swap and Safe completion                                                       | Close at the bottom   | Completes the flow: sends the result to the partner app, or opens the account page.                                                                                       |
-| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure | Folds the panel inside the transaction page; the arrow at the top left leaves the page.                                                                                   |
-| sign-in while the passkey prompt runs (`connect-passkey.tsx`), wallet creation            | Cancel at the bottom  | Gives the running passkey ceremony up (an operation with an effect of its own).                                                                                           |
-| views inside a sheet (wallets, imported wallets: password, details, add)                  | Back at the bottom    | Returns to the sheet's view before; the X at the top left closes the whole sheet.                                                                                         |
-| Back with its own target (personal IBAN, link, staff KYC required, error hints, warnings) | Back at the bottom    | Leads to the stored start of the flow (`goBack`), the account page or the step before, not to the page before in the history.                                             |
+| Where                                                                                     | What                       | Why                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
+| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
+| `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
+| `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
+| `/buy/info`, `/sell/info`                                                                 | Close at the bottom        | Shown only in a frame, a widget or with a partner redirect: it hands the customer back to the partner app (`closeServices` CANCEL), which the way back of the app cannot.         |
+| buy, sell, swap and Safe completion                                                       | Close at the bottom        | Completes the flow: sends the result to the partner app, or opens the account page.                                                                                               |
+| side panel of the recommendation graph (`/compliance/recommendations/:id`)                | X at the panel's top right | A panel inside the page, not an overlay: the X folds it, the arrow of the header is the page's way back.                                                                          |
+| Cancel payment panel (`passkey-cancel-payment.tsx`)                                       | Close after a failure      | Folds the panel inside the transaction page; the arrow at the top left leaves the page.                                                                                           |
+| sign-in while the passkey prompt runs (`connect-passkey.tsx`), wallet creation            | Cancel at the bottom       | Gives the running passkey ceremony up (an operation with an effect of its own).                                                                                                   |
+| views inside a sheet (wallets, imported wallets: password, details, add)                  | Back at the bottom         | Returns to the sheet's view before; the X at the top left closes the whole sheet.                                                                                                 |
+| Back with its own target (personal IBAN, link, staff KYC required, error hints, warnings) | Back at the bottom         | Leads to the stored start of the flow (`goBack`), the account page or the step before, not to the page before in the history.                                                     |
 
 Enforced by tests:
 

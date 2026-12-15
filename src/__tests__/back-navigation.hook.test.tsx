@@ -4,12 +4,22 @@ jest.mock('src/hooks/navigation.hook', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
 }));
 
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { hasAppHistory, isOwnPage, parentPage, parentPaths, useBackNavigation } from 'src/hooks/back-navigation.hook';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { createBrowserRouter, createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
+import {
+  browserDepth,
+  hasAppHistory,
+  isOwnPage,
+  parentPage,
+  parentPaths,
+  TrackedRouter,
+  trackAppHistory,
+  useBackNavigation,
+  useTrackAppHistory,
+} from 'src/hooks/back-navigation.hook';
 
-// The way back of a page (CONTRIBUTING.md, "Navigation: the way back"): back one step with history inside the app,
-// else to the nearest parent page, never nowhere.
+// The way back of a page (CONTRIBUTING.md, "Navigation: the way back"): back one step with a page of the app before
+// it, else to the nearest parent page, never nowhere.
 
 const ROUTES = [
   {
@@ -27,6 +37,7 @@ const ROUTES = [
 ];
 
 function Probe(): JSX.Element {
+  useTrackAppHistory();
   const back = useBackNavigation();
   return (
     <button type="button" onClick={back}>
@@ -35,29 +46,108 @@ function Probe(): JSX.Element {
   );
 }
 
+// A data router whose navigations the test drives by hand.
+function fakeRouter(key: string): TrackedRouter & { emit: (key: string, action: string) => void } {
+  let listener: (state: TrackedRouter['state']) => void = () => undefined;
+  const router = {
+    state: { location: { key }, historyAction: 'POP' },
+    subscribe: (next: typeof listener) => {
+      listener = next;
+      return () => undefined;
+    },
+    emit: (next: string, action: string) => {
+      router.state = { location: { key: next }, historyAction: action };
+      listener(router.state);
+    },
+  };
+  return router;
+}
+
+function probeRoutes(): { path: string; element: JSX.Element }[] {
+  return ['/', '/buy', '/buy/info', '/compliance', '/compliance/user/:id', '/compliance/*'].map((path) => ({
+    path,
+    element: <Probe />,
+  }));
+}
+
 describe('useBackNavigation', () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     window.history.replaceState(null, '', '/');
   });
 
-  describe('hasAppHistory', () => {
-    it('reads the position of a browser router when the history state is its own', () => {
-      expect(hasAppHistory({ key: 'k2' }, { idx: 2, key: 'k2' })).toBe(true);
-      // the first page of the tab, also after a reload or a redirect that replaced it
-      expect(hasAppHistory({ key: 'k0' }, { idx: 0, key: 'k0' })).toBe(false);
+  describe('browserDepth', () => {
+    it("reads the position a browser router keeps when the state is the router's own for the location", () => {
+      expect(browserDepth('k2', { idx: 2, key: 'k2' })).toBe(2);
+      expect(browserDepth('k0', { idx: 0, key: 'k0' })).toBe(0);
     });
 
-    it("ignores a history state that is not the router's own (a widget on a host page)", () => {
-      expect(hasAppHistory({ key: 'default' }, { idx: 5, key: 'host' })).toBe(false);
-      expect(hasAppHistory({ key: 'abc' }, { idx: 5, key: 'host' })).toBe(true);
+    it('counts a foreign, wiped or malformed state as the first page', () => {
+      expect(browserDepth('mine', { idx: 5, key: 'host' })).toBe(0);
+      expect(browserDepth('mine', null)).toBe(0);
+      expect(browserDepth('mine', undefined)).toBe(0);
+      expect(browserDepth('mine', { idx: 'no number', key: 'mine' })).toBe(0);
+      expect(browserDepth('mine')).toBe(0);
+    });
+  });
+
+  describe('trackAppHistory', () => {
+    it('counts a push one page deeper, keeps the depth on a replace and returns to it on a pop', () => {
+      const router = fakeRouter('first');
+      trackAppHistory(router, () => null);
+      expect(hasAppHistory({ key: 'first' }, router)).toBe(false);
+
+      // a redirect of the first page (the URL parameters the app strips, a guard) stays the first page
+      router.emit('first-replaced', 'REPLACE');
+      expect(hasAppHistory({ key: 'first-replaced' }, router)).toBe(false);
+
+      router.emit('second', 'PUSH');
+      expect(hasAppHistory({ key: 'second' }, router)).toBe(true);
+      router.emit('second-replaced', 'REPLACE');
+      expect(hasAppHistory({ key: 'second-replaced' }, router)).toBe(true);
+
+      router.emit('first-replaced', 'POP');
+      expect(hasAppHistory({ key: 'first-replaced' }, router)).toBe(false);
+
+      // a state update of the same location (a loader) changes nothing
+      router.emit('first-replaced', 'POP');
+      expect(hasAppHistory({ key: 'first-replaced' }, router)).toBe(false);
     });
 
-    it('falls back to the key of the first location without a history state', () => {
-      expect(hasAppHistory({ key: 'default' }, null)).toBe(false);
-      expect(hasAppHistory({ key: 'xyz' }, undefined)).toBe(true);
-      expect(hasAppHistory({ key: 'xyz' }, { idx: 'no number', key: 'xyz' })).toBe(true);
+    it('takes the depth the browser kept for a page from before a reload', () => {
+      const router = fakeRouter('reloaded');
+      const states: Record<string, unknown> = {
+        reloaded: { idx: 3, key: 'reloaded' },
+        older: { idx: 2, key: 'older' },
+      };
+      let current = 'reloaded';
+      trackAppHistory(router, () => states[current]);
+      expect(hasAppHistory({ key: 'reloaded' }, router)).toBe(true);
+
+      current = 'older';
+      router.emit('older', 'POP');
+      expect(hasAppHistory({ key: 'older' }, router)).toBe(true);
+
+      current = 'unknown';
+      router.emit('unknown', 'POP');
+      expect(hasAppHistory({ key: 'unknown' }, router)).toBe(false);
+    });
+
+    it('follows a router once, however often it is asked', () => {
+      const router = fakeRouter('a');
+      const subscribe = jest.spyOn(router, 'subscribe');
+      trackAppHistory(router);
+      trackAppHistory(router);
+      hasAppHistory({ key: 'a' }, router);
+      expect(subscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to the browser for a location it has not seen, and to the key without a data router', () => {
+      const router = fakeRouter('seen');
+      trackAppHistory(router, () => null);
+      expect(hasAppHistory({ key: 'unseen' }, router)).toBe(false);
       expect(hasAppHistory({ key: 'default' })).toBe(false);
+      expect(hasAppHistory({ key: 'xyz' })).toBe(true);
     });
   });
 
@@ -84,23 +174,73 @@ describe('useBackNavigation', () => {
     expect(parentPage('/a/b/c')).toBe('/a/b');
   });
 
-  it('goes back one step when a page of the app comes before', () => {
-    render(
-      <MemoryRouter initialEntries={['/buy', '/buy/info']} initialIndex={1}>
-        <Probe />
-      </MemoryRouter>,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(mockNavigate).toHaveBeenCalledWith(-1);
+  it('opens the start page when no candidate is a page of its own', () => {
+    expect(parentPage('/a/b', [{ path: '/a/b' }])).toBe('/');
   });
 
-  it('opens the parent page in place of a page opened directly', () => {
-    render(
-      <MemoryRouter initialEntries={['/buy/info']}>
-        <Probe />
-      </MemoryRouter>,
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+  describe('with a plain MemoryRouter (no data router)', () => {
+    it('goes back one step when a page of the app comes before', () => {
+      render(
+        <MemoryRouter initialEntries={['/buy', '/buy/info']} initialIndex={1}>
+          <Probe />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(mockNavigate).toHaveBeenCalledWith(-1);
+    });
+
+    it('opens the parent page in place of a page opened directly', () => {
+      render(
+        <MemoryRouter initialEntries={['/buy/info']}>
+          <Probe />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+    });
+  });
+
+  describe('with the browser router of the app', () => {
+    // The review case: the app opened with a URL parameter it strips (lang, session, ...). The app replaces the URL
+    // through the router (a new key) and then the address bar; an earlier version wiped the router's state there.
+    it('opens the parent page for a page opened with stripped URL parameters, also when the state was wiped', async () => {
+      window.history.replaceState(null, '', '/buy/info?lang=de');
+      const router = createBrowserRouter(probeRoutes());
+      render(<RouterProvider router={router} />);
+      await act(async () => {
+        await router.navigate('/buy/info', { replace: true });
+      });
+      window.history.replaceState(undefined, '', '/buy/info');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+      expect(mockNavigate).not.toHaveBeenCalledWith(-1);
+    });
+
+    it('goes back one step after a navigation inside the app', async () => {
+      window.history.replaceState(null, '', '/buy');
+      const router = createBrowserRouter(probeRoutes());
+      render(<RouterProvider router={router} />);
+      await act(async () => {
+        await router.navigate('/buy/info');
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(mockNavigate).toHaveBeenCalledWith(-1);
+    });
+  });
+
+  describe('with the memory router of the widget', () => {
+    it('opens the parent page after a redirect of the first entry, whatever the host page keeps', async () => {
+      window.history.replaceState({ idx: 4, key: 'host' }, '', '/host-page');
+      const router = createMemoryRouter(probeRoutes(), { initialEntries: ['/buy/info?lang=de'] });
+      render(<RouterProvider router={router} />);
+      await act(async () => {
+        await router.navigate('/buy/info', { replace: true });
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+    });
   });
 });

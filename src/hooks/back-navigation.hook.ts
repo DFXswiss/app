@@ -2,19 +2,57 @@ import { useContext } from 'react';
 import { Location, matchRoutes, RouteObject, UNSAFE_DataRouterContext, useLocation } from 'react-router-dom';
 import { useNavigation } from './navigation.hook';
 
-// The way back of a page (CONTRIBUTING.md, "Navigation: the way back"). With history inside the app it returns to the
-// page before. Without (the page was opened by a link, typed in or reloaded as the first page of the tab) it opens the
-// nearest parent path that is a page of its own, never a path that only the "not found" catch-all of a section answers,
-// and the start page at the latest. It never leaves the app and never does nothing.
+// The way back of a page (CONTRIBUTING.md, "Navigation: the way back"). With a page of the app before it, it returns
+// to that page. Without (the page was opened by a link, typed in, reloaded as the first page of the tab, or reached by
+// a redirect that replaced the first page) it opens the nearest parent path that is a page of its own, never a path
+// that only the "not found" catch-all of a section answers, and the start page at the latest. It never leaves the app
+// and never does nothing.
 
-// Whether the router holds a page of this app before the current one. A browser router keeps its position in the
-// browser's history state (`idx`), which a redirect with `replace` keeps as well; that state is ours only when its key is
-// the key of the current location (in a widget or the library, the memory router's location is not the host page's
-// history). Otherwise the first location of a router has the key 'default'.
-export function hasAppHistory(location: Pick<Location, 'key'>, state: unknown = window.history.state): boolean {
-  const browser = state as { idx?: unknown; key?: unknown } | null;
-  if (browser && typeof browser.idx === 'number' && browser.key === location.key) return browser.idx > 0;
-  return location.key !== 'default';
+// The part of a data router (createBrowserRouter, createMemoryRouter) the way back reads.
+export interface TrackedRouter {
+  state: { location: Pick<Location, 'key'>; historyAction: string };
+  subscribe: (listener: (state: TrackedRouter['state']) => void) => () => void;
+}
+
+// The position of a location in the router's history, by its key: how many pages of the app lie before it.
+const depths = new WeakMap<TrackedRouter, Map<string, number>>();
+
+// The position the browser keeps for a location (history.state.idx of a browser router, kept over a reload), when the
+// history state is the router's own for exactly this location; else 0. A widget's memory router never matches the
+// state of the host page, and a state an earlier version of the app wiped says nothing: both count as the first page.
+export function browserDepth(key: string, state: unknown = window.history.state): number {
+  const browser = state as { idx?: unknown; key?: unknown } | null | undefined;
+  return browser && typeof browser.idx === 'number' && browser.key === key ? browser.idx : 0;
+}
+
+// Follows the navigations of a router from its first location on: a push is one page deeper, a replace keeps the depth
+// of the page it replaces (a redirect of the first page stays the first page), and a pop returns to the depth the
+// location had (or, for a page from before a reload, the depth the browser kept). Called once per router, from the
+// layout; a later call does nothing.
+export function trackAppHistory(router: TrackedRouter, state: () => unknown = () => window.history.state): void {
+  if (depths.has(router)) return;
+  const map = new Map<string, number>();
+  depths.set(router, map);
+  let current = router.state.location.key;
+  map.set(current, browserDepth(current, state()));
+  router.subscribe((next) => {
+    const key = next.location.key;
+    if (key === current) return;
+    // every location the router showed has its depth: the first one above, each later one below
+    const before = map.get(current) as number;
+    if (next.historyAction === 'PUSH') map.set(key, before + 1);
+    else if (next.historyAction === 'REPLACE') map.set(key, before);
+    else if (!map.has(key)) map.set(key, browserDepth(key, state()));
+    current = key;
+  });
+}
+
+// Whether a page of the app lies before the location. Without a data router (a plain MemoryRouter in a test) the first
+// location has the key 'default'.
+export function hasAppHistory(location: Pick<Location, 'key'>, router?: TrackedRouter): boolean {
+  if (!router) return location.key !== 'default';
+  trackAppHistory(router);
+  return (depths.get(router)?.get(location.key) ?? browserDepth(location.key)) > 0;
 }
 
 // The candidates above a path, nearest first: /a/b/c -> /a/b, /a, /.
@@ -33,20 +71,30 @@ export function isOwnPage(routes: RouteObject[], pathname: string): boolean {
   return deepest != null && !(deepest.path ?? '').includes('*');
 }
 
-// The parent page of a path: the nearest candidate the route table answers with a page of its own. Without a route
-// table (a test with a plain MemoryRouter) every candidate counts.
+// The parent page of a path: the nearest candidate the route table answers with a page of its own, else the start
+// page. Without a route table (a test with a plain MemoryRouter) every candidate counts.
 export function parentPage(pathname: string, routes?: RouteObject[]): string {
   const candidates = parentPaths(pathname);
   return candidates.find((candidate) => !routes || isOwnPage(routes, candidate)) ?? '/';
 }
 
+function useDataRouter(): (TrackedRouter & { routes: RouteObject[] }) | undefined {
+  return useContext(UNSAFE_DataRouterContext)?.router as (TrackedRouter & { routes: RouteObject[] }) | undefined;
+}
+
+// Starts following the router's history; the layout calls it, so the first page of the tab is known from the start.
+export function useTrackAppHistory(): void {
+  const router = useDataRouter();
+  if (router) trackAppHistory(router);
+}
+
 export function useBackNavigation(): () => void {
   const location = useLocation();
   const { navigate } = useNavigation();
-  const routes = useContext(UNSAFE_DataRouterContext)?.router.routes as RouteObject[] | undefined;
+  const router = useDataRouter();
 
   return () => {
-    if (hasAppHistory(location)) navigate(-1);
-    else navigate(parentPage(location.pathname, routes), { replace: true });
+    if (hasAppHistory(location, router)) navigate(-1);
+    else navigate(parentPage(location.pathname, router?.routes), { replace: true });
   };
 }
