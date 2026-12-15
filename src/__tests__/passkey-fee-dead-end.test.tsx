@@ -209,7 +209,10 @@ describe('the preselected fee falls back to the highest option that can pay the 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
     await screen.findByRole('button', { name: 'Confirm and send' });
-    expect(send).toHaveBeenLastCalledWith({ destination: ADDR, amount: '20000', feeRate: 'fast' }, expect.any(Function));
+    expect(send).toHaveBeenLastCalledWith(
+      { destination: ADDR, amount: '20000', feeRate: 'fast' },
+      expect.any(Function),
+    );
     expect(pressed(/^Fast/)).toBe('true');
     expect(screen.queryByTestId('passkey-send-fee-fallback')).not.toBeInTheDocument();
   });

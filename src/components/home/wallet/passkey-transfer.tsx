@@ -1652,8 +1652,8 @@ export function PasskeySendPanel({
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
-  // What can resolve a refused prepare (refusalRemedy): the review keeps Change amount and, for 'fee', the fee choice,
-  // so the screen is never a dead end.
+  // What can resolve a refused prepare (refusalRemedy): the review keeps the fee choice for 'fee' and 'rate', and Change
+  // amount for 'fee' and 'amount', so the screen is never a dead end.
   const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
   // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
   const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
