@@ -141,7 +141,7 @@ import PasskeyImportsSheet, {
   subscribeImportPayments,
 } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
-import { walletFeatureOn } from './wallet-features';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -638,7 +638,7 @@ export default function PasskeyDesk({
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
-    setPortfolioFeature(walletFeatureOn(config, 'portfolioHistory'));
+    setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();

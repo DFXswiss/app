@@ -187,8 +187,8 @@ test.describe('Passkey entry states', () => {
 });
 
 test.describe('Passkey wallet home states', () => {
-  // wallet-api's feature portfolioHistory is on in the mocked config: the card shows the pre-computed portfolio chart at once, and
-  // the asset list follows the actions.
+  // wallet-api's feature portfolioHistory is on in the mocked config: the card shows the pre-computed portfolio chart
+  // at once, and the asset list follows the actions.
   test('shows the card, the chart and the assets while they load', async ({ page }) => {
     await page.setViewportSize(MOBILE);
     await openDesk(page, 'unlocked', true);

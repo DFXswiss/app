@@ -2,7 +2,7 @@ import { useWalletApi } from '@dfx.swiss/react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { openWalletEventStream, WalletStreamRefused } from '../../../util/wallet-event-stream';
-import { walletFeatureOn } from './wallet-features';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Live updates of the open passkey wallet (switch walletLiveUpdates, src/config/features/). wallet-api pushes an event
 // whenever the data of the session changes (GET /v1/wallet/events, its feature liveUpdates): a payment in the mempool,
@@ -53,9 +53,9 @@ export function useLiveVersion(): number {
   return useSyncExternalStore(subscribeLiveVersion, getLiveVersion, getLiveVersion);
 }
 
-/** Whether wallet-api offers the event stream (its feature `liveUpdates`, wallet-features.ts). */
+/** Whether wallet-api offers the event stream (its feature `liveUpdates`, passkey-wallet-features.ts). */
 export function liveUpdatesOffered(config: object): boolean {
-  return walletFeatureOn(config, 'liveUpdates');
+  return isWalletFeatureEnabled(config, 'liveUpdates');
 }
 
 type Timer = ReturnType<typeof setTimeout>;

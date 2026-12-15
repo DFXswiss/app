@@ -446,7 +446,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
   feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
   wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
-  (`src/components/home/wallet/wallet-features.ts`, the one reader of wallet-api's features). While that answer has it
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  features). While that answer has it
   off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
   wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
   403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
