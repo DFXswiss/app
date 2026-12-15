@@ -66,6 +66,8 @@ jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate:
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
   usePasskeyDfxAccount: () => ({
     connect: mockConnect,
+    // no DFX session of another account is live, so no sign-in asks first
+    replacesSession: () => false,
     disconnect: mockDisconnect,
     isOwnSession: () => mockOwnSession,
     invitationPending: false,

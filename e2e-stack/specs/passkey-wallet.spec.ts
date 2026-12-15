@@ -1601,7 +1601,11 @@ test.describe('Passkey wallet through an invitation link', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await registerWallet(page, 'E2E invitation over a session');
 
-    // the passkey wallet signs in for the invitation on its own, over the mail account's session
+    // the passkey wallet asks before its sign-in for the invitation replaces the mail account's session; Continue
+    // signs it in over that session
+    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await expect(replace).toBeVisible({ timeout: 60_000 });
+    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
     const response = await signIn;
     expect(response.ok(), `POST /v1/auth returned ${response.status()}`).toBe(true);
     const body = response.request().postDataJSON() as { address: string; wallet?: unknown; inviteKey?: unknown };
@@ -2007,9 +2011,14 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       .toBe(true);
     await loginWallet(page);
 
-    // The sell tile signs the wallet in over that session; the page shows the form with the wallet account's IBAN.
+    // The sell tile asks before it signs the wallet in over that session; after Continue the page shows the form with
+    // the wallet account's IBAN.
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await expect(replace).toBeVisible({ timeout: 30_000 });
+    expect(signIns).toEqual([address]);
+    await replace.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     await expect.poll(() => signIns, { timeout: 60_000 }).toEqual([address, address]);
     const sell = walletPage(page, 'Sell');
@@ -2023,6 +2032,50 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(ibanDialog.getByText('Wallet own BA')).toBeVisible();
     await expect(ibanDialog.getByText('Other account BA')).toHaveCount(0);
     expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  test('Cancel keeps the DFX session of another account and signs the wallet in nowhere', async ({ page }) => {
+    test.setTimeout(240_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+
+    // a mail sign-in has opened a DFX session of the mail account in this browser
+    const email = testEmail('passkey-cancel-over-session');
+    await requestMailLogin(email);
+    const mailSession = await completeMailLogin(email);
+    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
+    trackRow('user_data', mailAccount.id);
+    await ensurePasskeyPage();
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await registerWallet(page, 'E2E cancel over a session');
+
+    // Bank purchase asks; Cancel leaves the customer on Receive, still signed in with the mail account
+    await page.getByRole('button', { name: 'Receive', exact: true }).click();
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const replace = page.getByRole('dialog', { name: 'Switch your DFX login?' });
+    await expect(replace).toBeVisible({ timeout: 30_000 });
+    await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(replace).toHaveCount(0);
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+
+    // /wallet/buy reached without its tile (browser history, a link inside the app) asks as well; Cancel leads back to
+    // Receive
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/wallet/buy?lang=en');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await expect(replace).toBeVisible({ timeout: 60_000 });
+    await replace.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+
+    expect(signIns).toEqual([]);
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'))).toBe(mailSession);
   });
 
   test('a sell on /wallet/sell is paid by the wallet itself to the quoted deposit address', async ({ page }) => {

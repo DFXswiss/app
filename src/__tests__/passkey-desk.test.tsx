@@ -92,6 +92,9 @@ jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
     mockDfxAccountInvitation(invitation);
     return {
       connect: mockConnect,
+      // No DFX session of another account is live: no case of this file asks before the sign-in
+      // (passkey-replace-session.test.tsx covers the question with the real hook).
+      replacesSession: () => false,
       disconnect: mockDisconnect,
       isOwnSession: (keys: unknown) => mockIsOwnSession(keys),
       invitationPending: mockInvitationPending,
@@ -1142,7 +1145,7 @@ describe('PasskeyDesk', () => {
       await click('Bank purchase', page('Receive'));
       await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
 
-      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       expect(mockGrantHistory).toHaveBeenCalledTimes(1);
       expect(saveDfxLink).toHaveBeenCalledWith({ credential: CREDENTIAL });
       expect(pathname()).toBe('/wallet/buy');
@@ -2109,7 +2112,7 @@ describe('PasskeyDesk', () => {
       await renderDesk();
       await click('Receive');
       await click('Bank purchase', page('Receive'));
-      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       expect(mockNavigate).toHaveBeenLastCalledWith('/buy');
       expect(pathname()).toBe('/buy');
       expect(mockTradeCalls).not.toHaveBeenCalled();
@@ -2662,7 +2665,7 @@ describe('PasskeyDesk', () => {
     await renderDesk();
     await click('Receive');
     await click('Bank purchase', page('Receive'));
-    expect(mockConnect).toHaveBeenCalledWith(session.keys);
+    expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
     // Pushed from the QR page as the wallet's own page, so its Back returns there; the app's /buy never opens.
     expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/buy', '/wallet/receive'));
     expect(mockNavigate).not.toHaveBeenCalledWith('/buy');
@@ -2887,7 +2890,7 @@ describe('PasskeyDesk', () => {
       unlocked.session = open();
     });
     await act(async () => undefined);
-    expect(mockConnect).toHaveBeenCalledWith(unlocked.session?.keys);
+    expect(mockConnect).toHaveBeenCalledWith(unlocked.session?.keys, false);
     // A reload or deep link stays on the wallet's own page; nothing replaces it with the app's /buy.
     expect(mockNavigate).not.toHaveBeenCalled();
     expect(pathname()).toBe('/wallet/buy');
@@ -2972,7 +2975,7 @@ describe('PasskeyDesk', () => {
 
     await click('Bank account', page('Send'));
     expect(mockConnect).toHaveBeenCalledTimes(2);
-    expect(mockConnect).toHaveBeenLastCalledWith(replacement);
+    expect(mockConnect).toHaveBeenLastCalledWith(replacement, false);
     expect(mockNavigate).toHaveBeenLastCalledWith(...tradeOpened('/wallet/sell', '/wallet/send'));
     expect(pathname()).toBe('/wallet/sell');
     expect(mockIsOwnSession).toHaveBeenLastCalledWith(replacement);
@@ -5430,7 +5433,7 @@ describe('PasskeyDesk', () => {
 
       await click('Pay out EUR');
 
-      expect(mockConnect).toHaveBeenCalledWith(session.keys);
+      expect(mockConnect).toHaveBeenCalledWith(session.keys, false);
       // As path and search, so the router hook lets this action and currency win over any left in the URL.
       expect(mockNavigate).toHaveBeenCalledWith({
         pathname: '/wallet/fiat-balance',
@@ -5632,7 +5635,7 @@ describe('PasskeyDesk', () => {
       mockInvitationPending = true;
       const session = open();
       await renderDesk();
-      await waitFor(() => expect(mockConnect).toHaveBeenCalledWith(session.keys));
+      await waitFor(() => expect(mockConnect).toHaveBeenCalledWith(session.keys, false));
       await waitFor(() => expect(screen.getByRole('button', { name: 'Receive' })).toBeEnabled());
       expect(mockConnect).toHaveBeenCalledTimes(1);
       expect(pathname()).toBe('/wallet');
@@ -5670,7 +5673,7 @@ describe('PasskeyDesk', () => {
       await click('Receive');
       await click('Bank purchase', page('Receive'));
       expect(mockConnect).toHaveBeenCalledTimes(2);
-      expect(mockConnect).toHaveBeenLastCalledWith(session.keys);
+      expect(mockConnect).toHaveBeenLastCalledWith(session.keys, false);
       expect(pathname()).toBe('/wallet/buy');
     });
 
@@ -5700,7 +5703,7 @@ describe('PasskeyDesk', () => {
       await act(async () => fail());
 
       await waitFor(() => expect(mockConnect).toHaveBeenCalledTimes(2));
-      expect(mockConnect).toHaveBeenLastCalledWith(next?.keys);
+      expect(mockConnect).toHaveBeenLastCalledWith(next?.keys, false);
     });
 
     it('signs no other passkey in once a sign-in carried the invitation', async () => {
@@ -5745,7 +5748,7 @@ describe('PasskeyDesk', () => {
       await renderDesk();
 
       expect(mockConnect).toHaveBeenCalledTimes(1);
-      expect(mockConnect).toHaveBeenCalledWith(replaced?.keys);
+      expect(mockConnect).toHaveBeenCalledWith(replaced?.keys, false);
       expect(mockConnect).not.toHaveBeenCalledWith(first.keys);
     });
 

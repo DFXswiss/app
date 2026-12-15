@@ -37,8 +37,13 @@ export interface HistoryGrant {
 
 export interface PasskeyDfxAccount {
   // Signs in to the DFX API with the passkey Bitcoin login address unless that session is already open; while an
-  // invitation is due, also over that session, which was opened without it.
-  connect: (keys: KeyRing) => Promise<void>;
+  // invitation is due, also over that session, which was opened without it. Over the live DFX session of another
+  // account (replacesSession) it signs in only with `replaceConfirmed`, the customer's yes to the wallet's question;
+  // without it nothing is signed or sent and that session stays as it is.
+  connect: (keys: KeyRing, replaceConfirmed: boolean) => Promise<void>;
+  // A DFX session of another account is live on this device (a mail sign-in, a crypto wallet, a launch): the wallet's
+  // DFX sign-in would replace it, so the wallet asks first. False without a live session and over the wallet's own.
+  replacesSession: (keys: KeyRing) => boolean;
   // The history grant at the DFX login: called right after connect, it binds the grant to the DFX session that login
   // opened (none without a session). The grant it returns asks the DFX API for the read-only history grant of that DFX
   // account with that session's token (no second login), and only while it is still the open DFX session; its
@@ -76,16 +81,22 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     return isLoggedIn && activeWallet === WalletType.PASSKEY && session?.address === dfxLoginAddress(keys);
   }
 
-  async function connect(keys: KeyRing): Promise<void> {
+  function replacesSession(keys: KeyRing): boolean {
+    return isLoggedIn && !isOwnSession(keys);
+  }
+
+  async function connect(keys: KeyRing, replaceConfirmed: boolean): Promise<void> {
     const address = dfxLoginAddress(keys);
     const due = invitationDue();
     if (!due && isOwnSession(keys)) return;
+    // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
+    // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
+    const replaces = replacesSession(keys);
+    // The customer did not say yes to replacing that session: nothing is signed, sent or consumed, and it stays live.
+    if (replaces && !replaceConfirmed) return;
     // The SDK signs only the DFX login text of this address, as BIP-137 P2WPKH, on this device; the key
     // stays in the ring. The env is the one the ring was opened with (same host mapping as wallet-client).
     const signer = new LoginAutoSigner(keys, walletEnvForHost(window.location.hostname));
-    // SEC-275: over the live session of another account (a mail sign-in, a launch) this sign-in replaces that session,
-    // so it carries only what this page load's own link brought, never what an earlier visit or that account stored
-    const replacesSession = isLoggedIn && !isOwnSession(keys);
     await login(
       WalletType.PASSKEY,
       address,
@@ -100,7 +111,7 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
       },
       undefined,
       undefined,
-      replacesSession,
+      replaces,
     );
     if (due) invitationCarried.current = true;
   }
@@ -141,5 +152,12 @@ export function usePasskeyDfxAccount(invitation = false): PasskeyDfxAccount {
     await logout();
   }
 
-  return { connect, sessionHistoryGrant, disconnect, isOwnSession, invitationPending: invitationDue() };
+  return {
+    connect,
+    replacesSession,
+    sessionHistoryGrant,
+    disconnect,
+    isOwnSession,
+    invitationPending: invitationDue(),
+  };
 }

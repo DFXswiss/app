@@ -90,6 +90,7 @@ import { sendReview } from './passkey-send-review';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
 import { keepWalletDisplay } from './passkey-reload';
+import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
@@ -497,6 +498,11 @@ export default function PasskeyDesk({
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
+  // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx): shown
+  // while it waits for its answer, which is asked again for every action (nothing remembers a yes).
+  const [replaceAsked, setReplaceAsked] = useState(false);
+  const replaceAnswer = useRef<((yes: boolean) => void) | undefined>(undefined);
+  const replaceFor = useRef<OpenPasskey | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;
@@ -560,9 +566,40 @@ export default function PasskeyDesk({
     setNote(undefined);
   }
 
+  // Asks before the wallet's DFX sign-in replaces the live DFX session of another account; resolves with the answer.
+  function askReplace(session: OpenPasskey): Promise<boolean> {
+    return new Promise((resolve) => {
+      replaceAnswer.current = resolve;
+      replaceFor.current = session;
+      setReplaceAsked(true);
+    });
+  }
+
+  // The answer to that question. Leaving the page, another passkey and the end of the desk answer no: the action they
+  // left signs nothing in and opens nothing.
+  function answerReplace(yes: boolean): void {
+    const resolve = replaceAnswer.current;
+    replaceAnswer.current = undefined;
+    replaceFor.current = undefined;
+    if (mounted.current) setReplaceAsked(false);
+    resolve?.(yes);
+  }
+
+  // The wallet's DFX sign-in, the only one of the desk. Over the live DFX session of another account it asks first and
+  // signs in only after Continue (SEC-275: that sign-in replaces the session and carries only this page load's own
+  // link). Cancel resolves false: no logout, no sign-in, no invitation or partner value consumed, and the other
+  // account stays signed in as before.
+  async function connectDfx(session: OpenPasskey & { keys: KeyRing }): Promise<boolean> {
+    const replaces = dfxAccount.replacesSession(session.keys);
+    if (replaces && !(await askReplace(session))) return false;
+    await dfxAccount.connect(session.keys, replaces);
+    return true;
+  }
+
   useEffect(() => {
     mounted.current = true;
     const unsubscribe = subscribeOpenPasskey(() => {
+      if (replaceFor.current && !sameSession(getOpenPasskey(), replaceFor.current)) answerReplace(false);
       if (sheetRef.current && sheetSession.current && !sameSession(getOpenPasskey(), sheetSession.current)) {
         closeSheet();
         return;
@@ -588,13 +625,16 @@ export default function PasskeyDesk({
       clearToastTimer();
       clearAccountTimer();
       unsubscribe();
+      answerReplace(false);
     };
   }, []);
 
   useEffect(() => {
     if (shownPage.current === page) return;
     shownPage.current = page;
-    // Leaving a page ends what it was doing: an open sheet, its note and the result of a run it started.
+    // Leaving a page ends what it was doing: an open sheet, its note, the question it asked and the result of a run it
+    // started.
+    answerReplace(false);
     closeSheet();
     setTradeRun(undefined);
   }, [page]);
@@ -830,7 +870,13 @@ export default function PasskeyDesk({
         if (!canUseKeys(session)) return;
         // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
         invitationAttempt.current = session.token;
-        await dfxAccount.connect(session.keys);
+        if (!(await connectDfx(session))) {
+          // Cancel opens nothing. A trade page that signs in on its own (only a trade page has the origin page) leads
+          // back to its parent instead of waiting for a sign-in that does not come; a page left meanwhile is not left
+          // twice.
+          if (origin === 'page' && isCurrent()) leavePage(target as TradePage);
+          return;
+        }
         if (!isCurrent()) return;
         // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
         // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
@@ -1016,7 +1062,9 @@ export default function PasskeyDesk({
       invitationAttempt.current = session.token;
       if (!canUseKeys(session)) return;
       try {
-        await dfxAccount.connect(session.keys);
+        // Over another account's live DFX session this asks too; Cancel leaves the invitation due for the next
+        // sign-in of this wallet and does not ask again for this passkey.
+        await connectDfx(session);
       } catch (caught) {
         // A passkey closed or replaced meanwhile has nothing left to tell about its sign-in.
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
@@ -1594,6 +1642,10 @@ export default function PasskeyDesk({
       {toast}
     </div>
   );
+  // On every view of the open wallet (home, a page, the offline view): the action that asked waits for the answer.
+  const replaceView = replaceAsked && (
+    <PasskeyReplaceSessionSheet onContinue={() => answerReplace(true)} onCancel={() => answerReplace(false)} />
+  );
 
   function pageAlert(): JSX.Element | null {
     if (!note || noteKind === 'dfx') return null;
@@ -1744,6 +1796,7 @@ export default function PasskeyDesk({
           onSignOut={signOut}
         />
         {toastView}
+        {replaceView}
       </>
     );
   }
@@ -1773,6 +1826,7 @@ export default function PasskeyDesk({
           {subpage(current)}
         </PasskeyWalletPage>
         {toastView}
+        {replaceView}
       </main>
     );
   }
@@ -1971,6 +2025,7 @@ export default function PasskeyDesk({
         }
       />
       {toastView}
+      {replaceView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
