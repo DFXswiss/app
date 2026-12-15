@@ -21,7 +21,6 @@ jest.mock('src/contexts/app-handling.context', () => ({
 jest.mock('src/hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 
 import { renderHook } from '@testing-library/react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { pendingProofTarget, usePendingHardwareKeyRedirect } from 'src/hooks/pending-hardware-key-redirect.hook';
 
 function jwt(claims: Record<string, unknown>): string {
@@ -30,7 +29,6 @@ function jwt(claims: Record<string, unknown>): string {
 }
 
 const PENDING = jwt({ role: 'Account', account: 7, hardwareKeyUser: 12 });
-const originalSwitch = FeatureFlags.staffHardwareKey;
 
 beforeEach(() => {
   mockToken = PENDING;
@@ -39,11 +37,6 @@ beforeEach(() => {
   mockRedirectPath = undefined;
   mockLocation = { pathname: '/buy', search: '' };
   mockNavigate.mockClear();
-  FeatureFlags.staffHardwareKey = true;
-});
-
-afterAll(() => {
-  FeatureFlags.staffHardwareKey = originalSwitch;
 });
 
 describe('usePendingHardwareKeyRedirect', () => {
@@ -186,8 +179,8 @@ describe('usePendingHardwareKeyRedirect', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/hardware-key', { replace: true, state: undefined });
   });
 
-  it('sends nothing while the switch staffHardwareKey is off: the staff sign-in answers 404 then', () => {
-    FeatureFlags.staffHardwareKey = false;
+  it('sends nothing for the staff role token the API mints while its switch hardwareKeyLogin is off', () => {
+    mockToken = jwt({ role: 'Support', account: 7 });
 
     renderHook(() => usePendingHardwareKeyRedirect());
 

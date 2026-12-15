@@ -591,7 +591,7 @@ test.describe('Passkey login', () => {
     // are random and not photographed.
     await sheet.getByRole('button', { name: 'Close' }).last().click();
     await openSettings(page);
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const words = page.getByRole('dialog', { name: 'Export recovery phrase' });
     for (const box of await words.getByRole('checkbox').all()) await box.check();
