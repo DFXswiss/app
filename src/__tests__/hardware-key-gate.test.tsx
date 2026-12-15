@@ -340,7 +340,7 @@ describe('HardwareKeyGate', () => {
       expect(mockWebAuthn.get).not.toHaveBeenCalled();
       expect(mockWebAuthn.create).not.toHaveBeenCalled();
       expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
-      expect(mockLayoutOptions).toHaveBeenCalledWith({ title: 'Staff sign-in', backButton: false });
+      expect(mockLayoutOptions).toHaveBeenCalledWith({ title: 'Staff sign-in' });
     });
 
     it('shows a busy screen while it works, with nothing to do', async () => {

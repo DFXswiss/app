@@ -25,13 +25,15 @@
   "walletOfflineView": true,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": true,
-  "walletPendingInvite": false,
+  "walletPendingInvite": true,
   "walletSeedImport": false,
   "optionalMails": false,
   "complianceOrganizationEdit": false,
+  "walletSettingsGroups": false,
   "complianceCustomerBankData": true,
-  "walletEntryPoints": false,
+  "walletEntryPoints": true,
   "walletLiveUpdates": true,
+  "walletPullToRefresh": false,
   "walletAssetIcons": false,
   "walletOnchainIcon": false
 }

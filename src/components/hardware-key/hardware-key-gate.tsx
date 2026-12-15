@@ -42,7 +42,7 @@ export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{
 
 function GateLayout(): null {
   const { translate } = useSettingsContext();
-  useLayoutOptions({ title: translate(NS, 'Staff sign-in'), backButton: false });
+  useLayoutOptions({ title: translate(NS, 'Staff sign-in') });
   return null;
 }
 
