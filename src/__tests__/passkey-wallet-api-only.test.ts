@@ -149,7 +149,7 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
-    // The address rule of an e-mail account (switch walletEmailLogin), checked on the device: a pure function, no request.
+    // The address rule of an e-mail account (wallet-api feature emailPasswordLogin), checked on the device: a pure function, no request.
     'normalizeEmail',
     // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
     // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
@@ -261,7 +261,7 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'ImportedWallets',
       // Further wallets of the account (switch walletManagement) on the same WalletApi.
       'WalletManagement',
-      // The account of an e-mail address and a password (switch walletEmailLogin) on the same WalletApi: the login proof
+      // The account of an e-mail address and a password (wallet-api feature emailPasswordLogin) on the same WalletApi: the login proof
       // and the password wallet's seed on the device, only wallet-api's e-mail routes and the seed route.
       'EmailPasswordWallet',
     ]),

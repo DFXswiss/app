@@ -1,6 +1,6 @@
 /**
- * The wallet of an e-mail address and a password, without a passkey (switch `walletEmailLogin`, on in test.json, with
- * `passwordWallet`; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and DFXswiss/packages#356), against the real
+ * The wallet of an e-mail address and a password, without a passkey (wallet-api feature `emailPasswordLogin`, which the app
+ * reads from `features` of `GET /v1/wallet/config`, with the app's `passwordWallet`; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and DFXswiss/packages#356), against the real
  * wallet-api: the real frontend, wallet-api with its own Postgres and sync service, and the Bitcoin regtest chain. No
  * authenticator is installed: nothing of it asks the browser for a passkey.
  *
@@ -43,6 +43,7 @@ import {
   waitFor,
   waitForAccountSynced,
   waitForChainTip,
+  walletApiGet,
   walletApiPost,
   walletDb,
 } from './fixtures/wallet-api';
@@ -140,6 +141,9 @@ test.describe('Wallet with e-mail and password', () => {
     expect((answer.body as { code?: string }).code).not.toBe('WalletFeatureDisabled');
     expect(answer.status).toBeLessThan(300);
     expect((answer.body as { kdf?: unknown }).kdf).toBeDefined();
+    // The app offers the e-mail account only from this answer (the app has no switch of its own for it).
+    const config = await walletApiGet('/v1/wallet/config', ENV);
+    expect((config.body as { features?: { emailPasswordLogin?: unknown } }).features?.emailPasswordLogin).toBe(true);
   });
 
   test('creates a wallet, receives and sends on regtest, signs out, reloads and opens it in a second browser', async ({

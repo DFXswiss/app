@@ -1,7 +1,8 @@
-// The e-mail account of the wallet client (switch walletEmailLogin): the calls of @dfx.swiss/wallet's EmailPasswordWallet
+// The e-mail account of the wallet client (wallet-api feature emailPasswordLogin): the calls of @dfx.swiss/wallet's EmailPasswordWallet
 // and what the client makes of their answers. The package itself (proof derivation, routes) is tested in DFXswiss/packages.
 const mockSyncAddresses = jest.fn();
 const mockApiLogout = jest.fn();
+const mockConfig = jest.fn();
 const mockAccountCreated = jest.fn((_deps: unknown) => undefined);
 const mockAccount = { register: jest.fn(), login: jest.fn(), changePassword: jest.fn() };
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
@@ -51,7 +52,7 @@ jest.mock('@dfx.swiss/core', () => ({
     return { http: true };
   },
   WalletApi: function WalletApi() {
-    return { logout: (...args: unknown[]) => mockApiLogout(...args) };
+    return { logout: (...args: unknown[]) => mockApiLogout(...args), config: () => mockConfig() };
   },
 }));
 
@@ -61,6 +62,7 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 }));
 
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import { loadWalletFeatures, resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { createWalletClient, EMAIL_LOGIN_SWITCHED_OFF } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
 
@@ -80,10 +82,9 @@ function signedIn(wallet = passwordWallet()) {
 }
 
 describe('the e-mail account of the wallet client', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
     Object.assign(FeatureFlags, flags, {
-      walletEmailLogin: true,
       passwordWallet: true,
       walletSeedImport: true,
       walletManagement: true,
@@ -91,6 +92,10 @@ describe('the e-mail account of the wallet client', () => {
     mockSyncAddresses.mockResolvedValue(undefined);
     mockApiLogout.mockResolvedValue(undefined);
     setOpenPasskey(undefined);
+    // wallet-api offers the e-mail account: `features.emailPasswordLogin` of its config.
+    resetWalletFeatures();
+    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
+    await loadWalletFeatures();
   });
 
   afterAll(() => {
@@ -172,12 +177,24 @@ describe('the e-mail account of the wallet client', () => {
     expect(mockApiLogout).not.toHaveBeenCalled();
   });
 
+  it('reads the config through wallet-api', async () => {
+    mockConfig.mockResolvedValue({ families: {} });
+    await expect(createWalletClient().walletConfig()).resolves.toEqual({ families: {} });
+  });
+
   it.each([
-    ['walletEmailLogin', 'emailLogin'],
-    ['passwordWallet', 'emailLogin'],
-    ['walletEmailLogin', 'emailRegister'],
-  ] as const)('builds nothing and sends nothing while %s is off (%s)', async (flag, call) => {
-    FeatureFlags[flag] = false;
+    ['wallet-api has not answered its config', 'emailLogin'],
+    ['wallet-api has the feature off', 'emailLogin'],
+    ['the password wallet is off', 'emailLogin'],
+    ['wallet-api has not answered its config', 'emailRegister'],
+  ] as const)('builds nothing and sends nothing while %s (%s)', async (reason, call) => {
+    if (reason === 'wallet-api has not answered its config') resetWalletFeatures();
+    if (reason === 'wallet-api has the feature off') {
+      resetWalletFeatures();
+      mockConfig.mockResolvedValue({ features: { emailPasswordLogin: false } });
+      await loadWalletFeatures();
+    }
+    if (reason === 'the password wallet is off') FeatureFlags.passwordWallet = false;
     const client = createWalletClient();
     const attempt =
       call === 'emailLogin'

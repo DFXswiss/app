@@ -1,4 +1,4 @@
-// The e-mail steps of the wallet (switch walletEmailLogin): what the person types is checked here, every answer of
+// The e-mail steps of the wallet (wallet-api feature emailPasswordLogin): what the person types is checked here, every answer of
 // wallet-api and the package gets its sentence. connect-passkey-email.test.tsx covers the steps inside the login screen.
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -26,7 +26,14 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
 }));
 
+// wallet-api's config (GET /v1/wallet/config), which names the features it offers.
+const mockWalletConfig = jest.fn();
+jest.mock('../components/home/wallet/wallet-client', () => ({
+  createWalletClient: () => ({ walletConfig: () => mockWalletConfig() }),
+}));
+
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { loadWalletFeatures, resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
   PASSKEY_EMAIL_FEATURE_OFF,
@@ -81,15 +88,33 @@ describe('passkey-email', () => {
   });
 
   describe('passkeyEmailLoginOn', () => {
+    afterEach(() => {
+      resetWalletFeatures();
+    });
+
+    it("is off until wallet-api's config is in", () => {
+      FeatureFlags.passwordWallet = true;
+      expect(passkeyEmailLoginOn()).toBe(false);
+    });
+
     it.each([
-      [true, true, true],
-      [true, false, false],
-      [false, true, false],
-      [false, false, false],
-    ])('walletEmailLogin %s and passwordWallet %s: %s', (email, password, on) => {
-      FeatureFlags.walletEmailLogin = email;
+      [{ features: { emailPasswordLogin: true } }, true, true],
+      [{ features: { emailPasswordLogin: true } }, false, false],
+      [{ features: { emailPasswordLogin: false } }, true, false],
+      [{ features: {} }, true, false],
+      [{ families: {} }, true, false],
+    ])('config %j and passwordWallet %s: %s', async (config, password, on) => {
       FeatureFlags.passwordWallet = password;
+      mockWalletConfig.mockResolvedValue(config);
+      await loadWalletFeatures();
       expect(passkeyEmailLoginOn()).toBe(on);
+    });
+
+    it('stays off when the config fails', async () => {
+      FeatureFlags.passwordWallet = true;
+      mockWalletConfig.mockRejectedValue(new Error('network'));
+      await loadWalletFeatures();
+      expect(passkeyEmailLoginOn()).toBe(false);
     });
   });
 

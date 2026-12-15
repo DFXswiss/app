@@ -30,7 +30,7 @@ interface PasskeyWelcomeProps {
   onBack: () => void;
   // Translation key of a rejection of this name by the wallet package; the parent clears it on a name change.
   nameError?: string;
-  // Only while the switch walletEmailLogin is on: creates the wallet with an e-mail address and a password instead.
+  // Only while wallet-api offers the e-mail account (feature emailPasswordLogin): creates the wallet with an e-mail address and a password instead.
   onEmail?: () => void;
 }
 

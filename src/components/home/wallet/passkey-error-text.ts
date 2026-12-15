@@ -43,7 +43,7 @@ export const PASSKEY_ERROR_INVOICE_OPEN = 'This invoice is already being paid.';
 export const PASSKEY_ERROR_FEE_RATE =
   'This fee rate is not possible right now. Please enter a fee rate within the limits shown.';
 
-// The e-mail account (switch walletEmailLogin, wallet-api emailPasswordLogin): a wrong password and an unknown address
+// The e-mail account (wallet-api feature emailPasswordLogin): a wrong password and an unknown address
 // get the same answer (401 EmailLoginFailed), and an address with an account is refused at registration (409 EmailTaken).
 export const PASSKEY_ERROR_EMAIL_LOGIN_FAILED = 'The e-mail address or the password is not correct.';
 export const PASSKEY_ERROR_EMAIL_TAKEN = 'There is already a wallet with this e-mail address. Log in instead.';

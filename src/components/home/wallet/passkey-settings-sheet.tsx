@@ -35,7 +35,7 @@ interface PasskeySettingsSheetProps {
   onRevoke: () => void;
   onCancel: () => void;
   onClose: () => void;
-  // An account of an e-mail address and a password (switch walletEmailLogin): it has no passkey, so the sheet names its
+  // An account of an e-mail address and a password (wallet-api feature emailPasswordLogin): it has no passkey, so the sheet names its
   // factor and offers no passkey status, no "Use another passkey" and no Block passkey; Change password and Sign out stay.
   emailAccount?: boolean;
 }

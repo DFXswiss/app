@@ -2,8 +2,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './visual/fixtures';
 import { fulfillJson, installPasskeySpecHooks, openDesk, openSettings } from './helpers/passkey-spec';
 
-// The wallet of an e-mail address and a password, without a passkey (switch walletEmailLogin, on in test.json;
-// DFXswiss/app#2065 on DFXswiss/wallet-api#183 and DFXswiss/packages#356). The steps run the real wallet package in the
+// The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin, which the
+// app reads from `features` of GET /v1/wallet/config; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
+// DFXswiss/packages#356). The steps run the real wallet package in the
 // browser (Argon2id, the login proof, the password wallet's envelope); the routes below stand for wallet-api's e-mail
 // routes: they store what the device sends and answer with it, as wallet-api does, and they answer every refusal the
 // routes know (401 EmailLoginFailed, 429 EmailLoginRateLimited with its retry time, 409 EmailTaken, 403
@@ -53,12 +54,13 @@ function refuse(route: Parameters<typeof fulfillJson>[0], refusal: Refusal): Pro
 }
 
 // The passkey login of /wallet (the desk's routes), then the routes of the e-mail account.
-async function openEmail(page: Page): Promise<EmailState> {
+async function openEmail(page: Page, offered = true): Promise<EmailState> {
   await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
   await page.addInitScript(() => {
     (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
   });
-  await openDesk(page, 'locked');
+  // wallet-api offers the e-mail account: its config names the feature as on.
+  await openDesk(page, 'locked', false, { features: { emailPasswordLogin: offered } });
   const state: EmailState = { seed: null, holdRegister: false, passwordChanges: 0 };
   await page.route('**/v1/wallet/email/**', async (route) => {
     const request = route.request();
@@ -115,6 +117,7 @@ async function openEmail(page: Page): Promise<EmailState> {
   await page.route('**/v1/wallet/wallets', (route) =>
     fulfillJson(route, { statusCode: 403, code: 'WalletFeatureDisabled', message: 'off' }, 403),
   );
+  if (!offered) return state;
   await page.getByRole('button', { name: 'Use e-mail and password' }).click();
   await expect(page.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
   return state;
@@ -138,6 +141,17 @@ async function logIn(page: Page, password = PASSWORD): Promise<void> {
 }
 
 test.describe('Wallet with e-mail and password', () => {
+  test('offers nothing of it while wallet-api has the feature off, and asks none of its routes', async ({ page }) => {
+    const emailRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/v1/wallet/email/')) emailRequests.push(request.url());
+    });
+    await openEmail(page, false);
+    await expect(page.getByText('Log in with your passkey')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toHaveCount(0);
+    expect(emailRequests).toEqual([]);
+  });
+
   test('shows the login step beside the passkey login and refuses what is not an address', async ({ page }) => {
     await openEmail(page);
     await expect(page.getByLabel('E-mail address')).toBeFocused();

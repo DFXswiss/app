@@ -77,8 +77,9 @@ das Browsersymbol findest.
 
 ### Mit E-Mail und Passwort, ohne Passkey
 
-Wo eingeschaltet (Schalter `walletEmailLogin` zusammen mit `passwordWallet`, ihr Wert je Umgebung steht in
-`src/config/features/`), bietet die Anmeldung unter **Log in** auch **Use e-mail and password** an, und der
+Bietet der Wallet-Server die Anmeldung mit E-Mail und Passwort an (seine Funktion `emailPasswordLogin`, die die App
+aus seiner Konfiguration liest; ein eigener Schalter der App existiert dafür nicht), bietet die Anmeldung unter
+**Log in** auch **Use e-mail and password** an, und der
 Willkommensschritt **Use e-mail and password instead**. Die Wallet braucht dann keinen Passkey: Sie ist eine
 Passwort-Wallet, deren Passkey-Anmeldung durch die E-Mail-Adresse und das Passwort ersetzt ist. Das Passwort verlässt
 das Gerät nie. Das Gerät leitet daraus einen Anmeldenachweis ab, den allein der Wallet-Server prüft, und getrennt

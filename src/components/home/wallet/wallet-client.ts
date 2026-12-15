@@ -31,6 +31,7 @@ import {
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
+import { EMAIL_LOGIN_FEATURE, isWalletFeatureEnabled } from './passkey-wallet-features';
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
@@ -79,7 +80,7 @@ function passwordDeviceStore(): KeyValueStore {
 // the passkey sign-in of the account first.
 export const PASSWORD_DEVICE_UNLOCK_DAYS = 7;
 
-// The e-mail sign-in was asked for while its switch is off: a mistake of the caller, never shown on a screen.
+// The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
@@ -389,14 +390,17 @@ export function createWalletClient() {
     if (!updateOpenPasskey(session, { wallets, walletsWithoutKey })) wallets.wipe();
   }
 
-  // The account of an e-mail address and a password (switch walletEmailLogin, wallet-api emailPasswordLogin): no passkey.
-  // The package (EmailPasswordWallet) derives the login proof and the seed's password key from the password on this
-  // device (Argon2id, then HKDF for the proof), sends wallet-api only the proof, and opens or sets up the seed with the
-  // existing PasswordWallet. This app passes the e-mail address and the password through and keeps neither: the address
-  // stays in the tab's memory with the open session (`email`), the password nowhere.
-  // While the switch is off (or the password wallet it builds on) nothing of it is built and no request goes out.
+  // The account of an e-mail address and a password (wallet-api feature emailPasswordLogin): no passkey. The package
+  // (EmailPasswordWallet) derives the login proof and the seed's password key from the password on this device
+  // (Argon2id, then HKDF for the proof), sends wallet-api only the proof, and opens or sets up the seed with the existing
+  // PasswordWallet. This app passes the e-mail address and the password through and keeps neither: the address stays in
+  // the tab's memory with the open session (`email`), the password nowhere.
+  // While wallet-api's config does not name the feature as on (not loaded yet, failed, absent, off), or the app's
+  // password wallet it builds on is off, nothing of it is built and no request goes to the e-mail routes.
   function emailWallet(): EmailPasswordWallet {
-    if (!FeatureFlags.walletEmailLogin || !FeatureFlags.passwordWallet) throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
+    if (!isWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) || !FeatureFlags.passwordWallet) {
+      throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
+    }
     return new EmailPasswordWallet({ api, bitcoinNetwork, env });
   }
 
@@ -427,6 +431,8 @@ export function createWalletClient() {
 
   return {
     bitcoinNetwork,
+    // GET /v1/wallet/config (public): the families and `features` wallet-api offers (passkey-wallet-features.ts).
+    walletConfig: () => api.config(),
     // The device store where a reload finds the open session (passkey-reload.ts).
     reloadStore: passwordDeviceStore,
     // The key ring of the words a reload kept, derived as WalletApiAuth derives the ring of a PRF login.

@@ -529,9 +529,10 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     keptToken = session.token;
     keptEnd = value.expiresAt;
     removeAt(value.expiresAt, session.token);
-    // An e-mail account (switch walletEmailLogin) is a password account without a passkey: wallet-api lists none for it.
-    // The entry keeps no mark of it and no address; the token check says it, so its screens name no passkey.
-    const emailAccount = FeatureFlags.walletEmailLogin && Array.isArray(passkeys) && passkeys.length === 0;
+    // An e-mail account (wallet-api feature emailPasswordLogin) is a password account without a passkey: wallet-api lists
+    // none for it, while it lists every passkey of a passkey account, revoked ones too (with `revokedAt`). The entry keeps
+    // no mark of it and no address; the token check says it, so its screens name no passkey.
+    const emailAccount = Array.isArray(passkeys) && passkeys.length === 0;
     return emailAccount ? { ...session, email: {} } : session;
   }
   let inner: CryptoKey;

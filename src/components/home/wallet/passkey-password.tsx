@@ -33,7 +33,7 @@ export const PASSKEY_PASSWORD_WORKING = 'Securing your wallet. This can take a f
 export const PASSKEY_PASSWORD_CHANGE = 'Change password';
 export const PASSKEY_PASSWORD_CHANGE_STEP_UP = 'Your browser then asks for your passkey to confirm the change.';
 export const PASSKEY_PASSWORD_CHANGED = 'The password was changed.';
-// An e-mail account (switch walletEmailLogin) has no passkey: its current password confirms the change.
+// An e-mail account (wallet-api feature emailPasswordLogin) has no passkey: its current password confirms the change.
 export const PASSKEY_EMAIL_CHANGE_STEP_UP = 'Your current password confirms the change.';
 export const PASSKEY_EMAIL_LABEL = 'E-mail address';
 export const PASSKEY_EMAIL_INVALID = 'Please enter a valid e-mail address.';
@@ -375,7 +375,7 @@ export function PasskeyPasswordSheet({
   onClose: () => void;
   returnFocus?: HTMLElement | null;
   accountId?: string;
-  // An e-mail account (switch walletEmailLogin): its current password confirms the change, and the package needs its
+  // An e-mail account (wallet-api feature emailPasswordLogin): its current password confirms the change, and the package needs its
   // address. A session a reload reopened holds none, so the sheet asks for it.
   email?: { address?: string };
 }): JSX.Element {
@@ -552,7 +552,7 @@ export default function PasskeyPassword({
   onSubmit: (password: string) => void;
   onCancel: () => void;
   accountId?: string;
-  // The unlock step of an e-mail account a reload reopened (switch walletEmailLogin): no passkey in its sentences.
+  // The unlock step of an e-mail account a reload reopened (wallet-api feature emailPasswordLogin): no passkey in its sentences.
   email?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();

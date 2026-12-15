@@ -1,4 +1,4 @@
-// What the wallet screens show for an account of an e-mail address and a password (switch walletEmailLogin): the
+// What the wallet screens show for an account of an e-mail address and a password (wallet-api feature emailPasswordLogin): the
 // settings without the passkey entries, the password change confirmed by the current password (with the address asked
 // for when the session holds none), the unlock step of a reopened e-mail account and the way from the welcome step.
 const LANGUAGES = [{ id: 2, symbol: 'EN', name: 'English', foreignName: 'English' }];

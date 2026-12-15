@@ -20,7 +20,7 @@ import PasskeyBusinessDetail from './passkey-business-detail';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
   passkeyEmailErrorText,
-  passkeyEmailLoginOn,
+  usePasskeyEmailLogin,
   PASSKEY_EMAIL_USE,
   rememberEmailAccount,
   type PasskeyEmailErrorText,
@@ -296,12 +296,15 @@ export default function ConnectPasskey(
   // "Keep the wallet unlocked on this device" of the password steps; kept here, so a switch from the set to the unlock
   // step keeps the customer's choice.
   const [rememberDevice, setRememberDevice] = useState(true);
-  // The e-mail steps (switch walletEmailLogin): the address carried from one step to the other, the wallet name the
+  // The e-mail steps (wallet-api feature emailPasswordLogin): the address carried from one step to the other, the wallet name the
   // create step starts with, the last failure, and whether the visitor left the e-mail step a lock showed.
   const [emailAddress, setEmailAddress] = useState('');
   const [emailName, setEmailName] = useState('');
   const [emailError, setEmailError] = useState<PasskeyEmailErrorText>();
   const [emailLockLeft, setEmailLockLeft] = useState(false);
+  // wallet-api offers the e-mail account (`features.emailPasswordLogin` of its config, loaded on mount): until its answer
+  // is in, and when it fails or names no such feature, nothing of the e-mail sign-in shows.
+  const emailOffered = usePasskeyEmailLogin();
   // The signed-in but locked wallet-api session of a password account, until its password opens the wallet. It
   // holds no key; it is dropped on Cancel and never becomes the open passkey without keys.
   const lockedSessionRef = useRef<OpenPasskey | undefined>(undefined);
@@ -886,7 +889,7 @@ export default function ConnectPasskey(
     );
   }
 
-  // An e-mail sign-in, or a new e-mail account (switch walletEmailLogin): no passkey prompt. The package derives the
+  // An e-mail sign-in, or a new e-mail account (wallet-api feature emailPasswordLogin): no passkey prompt. The package derives the
   // login proof and the seed's password key on this device, which takes a few seconds (Argon2id), meanwhile the step
   // shows its busy line. The session comes back unlocked and opens like every other one (tab claim, staleness, lock).
   function startEmail(
@@ -1049,19 +1052,17 @@ export default function ConnectPasskey(
     );
   }
 
-  // The e-mail steps (switch walletEmailLogin, together with passwordWallet): opened from the login, the welcome step or
+  // The e-mail steps (wallet-api feature emailPasswordLogin, with the app's passwordWallet): opened from the login, the welcome step or
   // the other e-mail step, and shown by itself after the lock of an e-mail account (idle, another tab, Sign out) until
   // the visitor chooses the passkey. While a step runs it stays with its busy line; a restore shows preparing() instead.
   const lockedEmail =
-    view === 'idle' && lockReason !== undefined && !emailLockLeft && passkeyEmailLoginOn()
-      ? lastEmailAccountOfTab()
-      : undefined;
+    view === 'idle' && lockReason !== undefined && !emailLockLeft && emailOffered ? lastEmailAccountOfTab() : undefined;
   const emailView: EmailEntry | undefined = isEmailEntry(view)
     ? view
     : lockedEmail !== undefined
       ? 'email-login'
       : undefined;
-  if (emailView !== undefined && passkeyEmailLoginOn() && !restoring && (!busy || entry === emailView)) {
+  if (emailView !== undefined && emailOffered && !restoring && (!busy || entry === emailView)) {
     return (
       <PasskeyEmailStep
         key={emailView}
@@ -1244,7 +1245,7 @@ export default function ConnectPasskey(
         }}
         onCreate={startRegister}
         onBack={backFromWelcome}
-        onEmail={passkeyEmailLoginOn() ? () => openEmail('email-create') : undefined}
+        onEmail={emailOffered ? () => openEmail('email-create') : undefined}
       />
     );
   }
@@ -1320,9 +1321,9 @@ export default function ConnectPasskey(
             label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
             onClick={() => startLogin()}
           />
-          {/* Switch walletEmailLogin (with passwordWallet): the wallet of an e-mail address and a password, no passkey.
+          {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
               Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
-          {passkeyEmailLoginOn() ? (
+          {emailOffered ? (
             <PasskeyFlowButton
               tone="secondary"
               label={translate('screens/home', PASSKEY_EMAIL_USE)}

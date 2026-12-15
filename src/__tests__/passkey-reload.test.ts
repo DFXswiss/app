@@ -615,9 +615,9 @@ describe('passkey-reload', () => {
       expect(mockKeysFromWords).not.toHaveBeenCalled();
     });
 
-    // Switch walletEmailLogin: an e-mail account is a password account without a passkey. The entry keeps no mark of it;
-    // wallet-api listing no passkey for the session names it, so its screens name no passkey.
-    describe('an e-mail account (switch walletEmailLogin)', () => {
+    // wallet-api feature emailPasswordLogin: an e-mail account is a password account without a passkey. The entry keeps no
+    // mark of it; wallet-api listing no passkey for the session names it, so its screens name no passkey.
+    describe('an e-mail account', () => {
       const passwordSession = (): OpenPasskey => ({
         ...prfSession(),
         credentialId: undefined,
@@ -625,12 +625,7 @@ describe('passkey-reload', () => {
         password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
       });
 
-      afterEach(() => {
-        FeatureFlags.walletEmailLogin = true;
-      });
-
-      it('comes back as an e-mail account without its address while the switch is on', async () => {
-        FeatureFlags.walletEmailLogin = true;
+      it('comes back as an e-mail account without its address', async () => {
         await keepOpenPasskey(passwordSession());
         expect(JSON.stringify(stored())).not.toContain('person@example.com');
         const restored = await restoreOpenPasskey();
@@ -638,25 +633,15 @@ describe('passkey-reload', () => {
         expect(restored?.keys).toBeUndefined();
       });
 
-      it('comes back as a password wallet while the switch is off', async () => {
-        FeatureFlags.walletEmailLogin = false;
-        await keepOpenPasskey(passwordSession());
-        const restored = await restoreOpenPasskey();
-        expect(restored).toBeDefined();
-        expect(restored?.email).toBeUndefined();
-      });
-
       // wallet-api lists revoked passkeys too (with `revokedAt`): an account whose passkeys were all blocked is no e-mail
       // account.
       it('takes an account whose passkeys were all revoked for a passkey account', async () => {
-        FeatureFlags.walletEmailLogin = true;
         mockCredentials.mockResolvedValue([{ id: 'cred', revokedAt: '2026-12-15T09:00:00.000Z', lastActive: false }]);
         await keepOpenPasskey(passwordSession());
         expect((await restoreOpenPasskey())?.email).toBeUndefined();
       });
 
       it('takes an answer that is no list for a passkey account', async () => {
-        FeatureFlags.walletEmailLogin = true;
         mockCredentials.mockResolvedValue(undefined);
         await keepOpenPasskey(passwordSession());
         expect((await restoreOpenPasskey())?.email).toBeUndefined();

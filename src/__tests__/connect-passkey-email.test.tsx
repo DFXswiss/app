@@ -1,6 +1,6 @@
-// The e-mail steps inside the login screen of /wallet (switch walletEmailLogin, with passwordWallet): where they are
+// The e-mail steps inside the login screen of /wallet (wallet-api feature emailPasswordLogin, with the app's passwordWallet): where they are
 // offered, the sign-in and the registration, their failures, the lock of an e-mail account, another tab, a reload that
-// reopens an e-mail account, and both positions of the switch.
+// reopens an e-mail account, and both positions of wallet-api's feature as its config answers it.
 const mockNavigate = jest.fn();
 const mockCheckPasskeyPlatform = jest.fn();
 const mockLogin = jest.fn();
@@ -8,6 +8,7 @@ const mockEmailLogin = jest.fn();
 const mockEmailRegister = jest.fn();
 const mockSeedState = jest.fn();
 const mockUnlockFromDevice = jest.fn();
+const mockWalletConfig = jest.fn();
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -54,6 +55,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
     emailRegister: (...args: unknown[]) => mockEmailRegister(...args),
     seedState: (...args: unknown[]) => mockSeedState(...args),
     unlockFromDevice: (...args: unknown[]) => mockUnlockFromDevice(...args),
+    walletConfig: () => mockWalletConfig(),
   }),
 }));
 
@@ -99,6 +101,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react';
 import ConnectPasskey from '../components/home/wallet/connect-passkey';
 import { lastEmailAccountOfTab, rememberEmailAccount } from '../components/home/wallet/passkey-email';
+import { resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { setWalletLockReason } from '../components/home/wallet/passkey-lock';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import { FeatureFlags } from '../config/feature-flags';
@@ -173,7 +176,10 @@ async function logIn(address = ADDRESS, password = PASSWORD): Promise<void> {
 describe('ConnectPasskey with the e-mail sign-in', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    Object.assign(FeatureFlags, flags, { walletEmailLogin: true, passwordWallet: true, walletReload: false });
+    Object.assign(FeatureFlags, flags, { passwordWallet: true, walletReload: false });
+    // wallet-api offers the e-mail account (`features.emailPasswordLogin` of GET /v1/wallet/config).
+    resetWalletFeatures();
+    mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
     setOpenPasskey(undefined);
     setWalletLockReason(undefined);
     rememberEmailAccount(undefined);
@@ -420,13 +426,17 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     });
   });
 
-  describe('switch off', () => {
+  describe('wallet-api does not offer it', () => {
     it.each([
-      ['walletEmailLogin', false, true],
-      ['passwordWallet', true, false],
-    ] as const)('offers no e-mail sign-in (%s off) and sends nothing', async (_name, email, password) => {
-      FeatureFlags.walletEmailLogin = email;
-      FeatureFlags.passwordWallet = password;
+      [
+        'its config names the feature off',
+        () => mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: false } }),
+      ],
+      ['its config lacks the feature', () => mockWalletConfig.mockResolvedValue({ families: {} })],
+      ['its config fails', () => mockWalletConfig.mockRejectedValue(new Error('network'))],
+      ['the app has its password wallet off', () => (FeatureFlags.passwordWallet = false)],
+    ] as const)('offers no e-mail sign-in while %s and sends nothing', async (_reason, arrange) => {
+      arrange();
       await renderReady();
       expect(screen.queryByRole('button', { name: 'Use e-mail and password' })).not.toBeInTheDocument();
       await toWelcome();
@@ -435,9 +445,18 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
       expect(mockEmailRegister).not.toHaveBeenCalled();
     });
 
+    it('shows nothing of it before the config is in, and the entry once it is', async () => {
+      let answer!: (config: unknown) => void;
+      mockWalletConfig.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      await renderReady();
+      expect(screen.queryByRole('button', { name: 'Use e-mail and password' })).not.toBeInTheDocument();
+      await act(async () => answer({ features: { emailPasswordLogin: true } }));
+      expect(screen.getByRole('button', { name: 'Use e-mail and password' })).toBeInTheDocument();
+    });
+
     it('shows the passkey login after the lock of an e-mail account', async () => {
       rememberEmailAccount({ address: ADDRESS });
-      FeatureFlags.walletEmailLogin = false;
+      mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: false } });
       setWalletLockReason('idle');
       await renderReady();
       expect(screen.queryByLabelText('E-mail address')).not.toBeInTheDocument();
@@ -445,7 +464,7 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
     });
 
     it('names a reopened password wallet as before', async () => {
-      FeatureFlags.walletEmailLogin = false;
+      mockWalletConfig.mockResolvedValue({ features: {} });
       FeatureFlags.walletReload = true;
       mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest' });
       mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });

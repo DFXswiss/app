@@ -3746,7 +3746,7 @@ describe('PasskeyDesk', () => {
     expect(lock).toHaveBeenCalledTimes(1);
   });
 
-  // Switch walletEmailLogin: an account of an e-mail address and a password has no passkey. Its settings show Change
+  // wallet-api feature emailPasswordLogin: an account of an e-mail address and a password has no passkey. Its settings show Change
   // password (confirmed by the current password through wallet-api's e-mail route) and Sign out, no passkey entry.
   it('changes the password of an e-mail account with its address and offers no passkey entry', async () => {
     const session = open(ring(), {

@@ -35,10 +35,11 @@ import {
   passkeyWalletNameRejected,
   PASSKEY_WALLET_NAME_REJECTED,
 } from './passkey-wallet-name';
+import { EMAIL_LOGIN_FEATURE, isWalletFeatureEnabled, useWalletFeature } from './passkey-wallet-features';
 import { PASSKEY_CREATE_WALLET, PASSKEY_WALLET_NAME_HINT, PASSKEY_WALLET_NAME_LABEL } from './passkey-welcome';
 
-// The wallet of an e-mail address and a password, without a passkey (switch walletEmailLogin, wallet-api
-// emailPasswordLogin, DFXswiss/app#2065). It is a password wallet whose passkey sign-in is replaced by the e-mail address
+// The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin,
+// DFXswiss/app#2065). It is a password wallet whose passkey sign-in is replaced by the e-mail address
 // and a login proof the wallet package derives from the password on this device. These screens collect the address, the
 // password and the wallet name and show wallet-api's answer; the package does every derivation, and neither the address
 // nor the password is stored on the device.
@@ -61,10 +62,17 @@ export const PASSKEY_EMAIL_TAKEN = PASSKEY_ERROR_EMAIL_TAKEN;
 export const PASSKEY_EMAIL_FEATURE_OFF =
   'Signing in with e-mail and password is not available right now. Please try again later.';
 
-// The e-mail sign-in shows only while its switch and the password wallet it builds on are both on: an e-mail account is a
-// password account, and wallet-api refuses its routes while either of its own switches is off.
+// The e-mail sign-in shows only while wallet-api's config names its feature `emailPasswordLogin` as on (the effective
+// state: true only while its e-mail routes work) and the app's password wallet it builds on is on: an e-mail account is a
+// password account. Before the config is in, when it fails or does not name the feature, nothing of it shows. The app has
+// no switch of its own for it (owner rule of 2026-12-15).
 export function passkeyEmailLoginOn(): boolean {
-  return FeatureFlags.walletEmailLogin && FeatureFlags.passwordWallet;
+  return isWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) && FeatureFlags.passwordWallet;
+}
+
+// The same for a screen: it loads wallet-api's config on mount and renders again once the answer is in.
+export function usePasskeyEmailLogin(): boolean {
+  return useWalletFeature(EMAIL_LOGIN_FEATURE) && FeatureFlags.passwordWallet;
 }
 
 // The last e-mail account this tab opened, in memory only: after a lock (idle, another tab, Sign out) the login shows the
