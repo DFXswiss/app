@@ -35,7 +35,7 @@ import {
   type WalletDisplay,
   type WalletDisplayHistory,
 } from './passkey-offline';
-import PasskeyOutgoing, { outgoingOfHistoryRow } from './passkey-outgoing';
+import { historyWithPayments, outgoingOfHistoryRow, shownOutgoing } from './passkey-outgoing';
 import { useLiveVersion } from './passkey-live';
 import {
   DEFAULT_PERIOD,
@@ -69,6 +69,8 @@ import {
   writePortfolioCache,
 } from './passkey-portfolio';
 import PasskeyPortfolioChart from './passkey-portfolio-chart';
+import PasskeyPullIndicator from './passkey-pull-indicator';
+import { usePullToRefresh, useStandaloneDisplay } from './passkey-pull-refresh';
 import {
   fiatKey,
   formatWalletAmount,
@@ -86,6 +88,7 @@ import {
   clearDeskSendProgress,
   getDeskSend,
   getOpenPasskey,
+  keptSellPayment,
   reserveDeskSend,
   sameSession,
   setOpenPasskey,
@@ -116,7 +119,7 @@ import {
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
 import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
-import PasskeyBusinessHistory, { useBusinessClient } from './passkey-business-history';
+import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
 import PasskeyWalletPage from './passkey-wallet-page';
@@ -409,6 +412,11 @@ export default function PasskeyDesk({
   // From the start of a reload (reloadWallet), which clears what the desk shows, until its load succeeds: the display
   // copy keeps the last good state meanwhile. A failed reload leaves it set, so that copy stays until the next sync.
   const [reloading, setReloading] = useState(false);
+  // Switch walletPullToRefresh: the reload of the home's reload button or of a pull runs (refreshHome).
+  const [refreshing, setRefreshing] = useState(false);
+  // The reload button and pull to reload only where the browser has no reload of its own: the installed app.
+  const standalone = useStandaloneDisplay();
+  const homeReload = FeatureFlags.walletPullToRefresh && standalone;
   const shownDisplay = useWalletDisplay();
   // The history list the home page showed last, as PasskeyBusinessHistory reports it; the display copy keeps that list.
   const [historyShown, setHistoryShown] = useState<ShownHistoryList>();
@@ -465,6 +473,8 @@ export default function PasskeyDesk({
   const pageAttempt = useRef<string | undefined>(undefined);
   // The buy or sell form of a trade page runs a payment (reported by the form through onBusy).
   const [tradeBusy, setTradeBusy] = useState(false);
+  // The trade page whose form held the wallet during this visit of it: it shows that payment's result until it is left.
+  const [tradeRun, setTradeRun] = useState<WalletPage>();
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
@@ -566,6 +576,7 @@ export default function PasskeyDesk({
     shownPage.current = page;
     // Leaving a page ends what it was doing: an open sheet, its note and the result of a run it started.
     closeSheet();
+    setTradeRun(undefined);
   }, [page]);
 
   function isLive(session: OpenPasskey): boolean {
@@ -722,6 +733,22 @@ export default function PasskeyDesk({
   function reloadOpenWallet(): void {
     const session = getOpenPasskey();
     if (session) reloadWallet(session).catch(() => undefined);
+  }
+
+  // Switch walletPullToRefresh: the reload button and a pull on the home of the installed app run the reload of
+  // «Reload data» (run and reloadWallet). No sheet is open to hold a note, so a failure shows as a toast, as the first
+  // load's does; a reload the visitor left (another page or session) shows nothing.
+  function refreshHome(): void {
+    void run(async (_client, session, isCurrent) => {
+      setRefreshing(true);
+      try {
+        await reloadWallet(session);
+      } catch (caught) {
+        if (isCurrent()) displayToast(translate('screens/home', walletAnswerText(caught)));
+      } finally {
+        if (mounted.current) setRefreshing(false);
+      }
+    });
   }
 
   // Buy and sell stay on the DFX API, on the wallet's own pages. The bank tile signs in with the passkey login address
@@ -1093,6 +1120,17 @@ export default function PasskeyDesk({
     if (back && FeatureFlags.walletOfflineView) reloadOpenWallet();
   }, [online]);
 
+  // A trade page's form holds the wallet (its payment from the click on, a kept sell payment): the page keeps showing it
+  // (tradeRun). When the hold ends - the payment went through, failed, or the page was left - while wallet-api counted
+  // as unreachable, the desk loads the wallet again, as after its own send: only a successful load ends the offline
+  // view, and nothing else asks wallet-api again once it answers while the switch walletLiveUpdates is off (its value
+  // per environment is in `src/config/features/`). The effect runs on a change of the hold, and on mount, where
+  // `unreachable` is still false.
+  useEffect(() => {
+    if (tradeBusy) setTradeRun(currentPage.current);
+    else if (online && unreachable && FeatureFlags.walletOfflineView) reloadOpenWallet();
+  }, [tradeBusy]);
+
   const submissionPending = deskSend?.operation !== undefined;
   // A payment of an imported wallet that is still being sent after a page change closed its sheet; the desk renders
   // again when one starts or ends.
@@ -1114,6 +1152,41 @@ export default function PasskeyDesk({
         : translate('screens/home', sendProgress.error),
     );
   }, [sendProgress]);
+
+  // Offline (the browser, or wallet-api on the last load): the last synced state of this session, read-only, on every
+  // wallet page. A payment in flight keeps its page, and so does a send page that shows the outcome of a payment of
+  // this session: after a submission without an answer it is the only place that says the payment may have been sent
+  // and submits the same signed payment again (Try again); the reload after that submission fails while wallet-api is
+  // away. The same holds for a sell payment of this session whose submission got no answer (kept by the sell page in
+  // the session, also after that page was left): while the browser is online the send pages lead to it (To bank, which
+  // needs the network), and the sell page submits it again, until it is sent or refused for good. A trade page whose
+  // form held the wallet during this visit keeps showing that payment's result. Without a synced state the desk shows
+  // as before.
+  const sendPage = page === 'send' || page === 'send-address';
+  const keptSell = open !== undefined && keptSellPayment(open) !== undefined;
+  const sendOutcomeShown = sendPage && (sendProgress !== undefined || (keptSell && online));
+  const tradeOutcomeShown = tradeRun === page || (page === 'sell' && keptSell);
+  const offlineDisplay =
+    open &&
+    FeatureFlags.walletOfflineView &&
+    (!online || unreachable) &&
+    !submissionPending &&
+    !tradeBusy &&
+    !sendOutcomeShown &&
+    !tradeOutcomeShown
+      ? shownDisplay?.token === open.token && shownDisplay.display
+      : undefined;
+
+  // Pull to reload on the home of the installed app, while no sheet lies over it, the browser is online and the desk
+  // does not show its offline view (offlineDisplay); a pull while any run of the desk or a payment holds it is ignored.
+  // Without a display copy an unreachable wallet-api keeps the normal home, and a pull there reloads like its button.
+  // The scroll box of the page is the layout's (`.dfx-wallet-scroll`).
+  const pull = usePullToRefresh(
+    homeReload && open !== undefined && page === 'home' && !sheet && online && !offlineDisplay,
+    busy || submissionPending,
+    refreshHome,
+    scrollRef,
+  );
 
   if (!open) return <StyledVerticalStack gap={2} center />;
 
@@ -1580,16 +1653,6 @@ export default function PasskeyDesk({
     );
   }
 
-  // Offline (the browser, or wallet-api on the last load): the last synced state of this session, read-only, on every
-  // wallet page. A payment in flight keeps its page, and so does a send page that shows the outcome of a payment of
-  // this session: after a submission without an answer it is the only place that says the payment may have been sent
-  // and submits the same signed payment again (Try again); the reload after that submission fails while wallet-api is
-  // away. Without a synced state the desk shows as before.
-  const sendOutcomeShown = (page === 'send' || page === 'send-address') && sendProgress !== undefined;
-  const offlineDisplay =
-    FeatureFlags.walletOfflineView && (!online || unreachable) && !submissionPending && !tradeBusy && !sendOutcomeShown
-      ? shownDisplay?.token === open.token && shownDisplay.display
-      : undefined;
   if (offlineDisplay) {
     return (
       <>
@@ -1641,8 +1704,15 @@ export default function PasskeyDesk({
   // A payment of this wallet that wallet-api still sends opens its Bitcoin transaction page by its page id: sending
   // status and, while wallet-api allows it, Cancel payment. The hand-off keeps the merged history's page away from it.
   const openPayment = (id: string) => navigate(walletTxPath(id), { state: { payment: true } });
-  // A row of the history that is a payment of Outgoing payments (a row of the Bitcoin history, or a pending entry of
-  // the merged history) opens that payment's Bitcoin page like its row there; every other row opens its own page.
+  // wallet-api's payments that it still sends or could not send (queued, sent and waiting for a block, being
+  // cancelled, refused by the network, not sent): each is a row of the history, there is no list of its own. The
+  // handbook's history holds its own rows.
+  const paymentsShown: HistoryPayments = {
+    rows: account && !history ? shownOutgoing(account.unresolvedPayment ?? undefined, account.outgoing ?? []) : [],
+    pageId: (row) => txPageId(row, opaqueIds),
+  };
+  // A row of the history that is such a payment (its own row, a row of the Bitcoin history, or a pending entry of the
+  // merged history) opens that payment's Bitcoin page; every other row opens its own page.
   const openHistoryRow = (id: string, entry?: BusinessEntry) => {
     const payment =
       entry === undefined || businessPending(entry.state)
@@ -1661,6 +1731,7 @@ export default function PasskeyDesk({
 
   return (
     <main className="mx-auto mt-2 w-full max-w-[520px] pb-10 text-left text-dfxBlue-800 [.p-5_&]:mt-[calc(8px_-_var(--dfx-page-padding-top,20px))] sm:mt-8 sm:[.p-5_&]:mt-[calc(32px_-_var(--dfx-page-padding-top,20px))] [font-family:var(--passkey-font)] [will-change:opacity]">
+      {homeReload && <PasskeyPullIndicator pull={pull} reloading={refreshing} />}
       <PasskeyWalletCard
         onHome={onHome}
         total={total}
@@ -1695,6 +1766,8 @@ export default function PasskeyDesk({
         onSettings={() => openSheet('settings')}
         // DFX Ultra opens from the settings; coming back from it focuses Settings again.
         focusSettings={leftPage === 'ultra'}
+        onReload={homeReload ? refreshHome : undefined}
+        reloading={refreshing}
       />
       <PasskeyWalletActions
         busy={busy || submissionPending}
@@ -1782,22 +1855,28 @@ export default function PasskeyDesk({
           </div>
         </section>
       )}
-      {account && !history ? (
-        <PasskeyOutgoing
-          unresolved={account.unresolvedPayment ?? undefined}
-          outgoing={account.outgoing ?? []}
-          pageId={(row) => txPageId(row, opaqueIds)}
-          // The payment's Bitcoin page (sending status, Cancel payment), never the merged history's entry of its id.
-          onOpen={openPayment}
-        />
-      ) : null}
       <PasskeyBusinessHistory
         onOpen={openHistoryRow}
         reload={historyReload}
         onShown={setHistoryShown}
+        payments={paymentsShown}
         fallback={
           <PasskeyWalletHistory
-            history={shownHistory}
+            history={
+              shownHistory && {
+                ...shownHistory,
+                items: historyWithPayments(
+                  shownHistory.items,
+                  shownHistory.items.map((tx) => ({
+                    id: txPageId(tx, opaqueIds),
+                    txids: tx.txid ? [tx.txid] : [],
+                  })),
+                  paymentsShown.rows,
+                  paymentsShown.pageId,
+                  t,
+                ),
+              }
+            }
             pageId={(tx) => txPageId(tx, opaqueIds)}
             onOpen={(id) => openHistoryRow(id)}
           />
@@ -1885,8 +1964,7 @@ export default function PasskeyDesk({
               : undefined
           }
           onRevoke={openRevoke}
-          // The bottom Close of the sheet closes the sheet, like its header button; it does not leave the wallet.
-          onCancel={requestCloseSheet}
+          // The X at the top left, Escape and a click beside the sheet close the sheet; they do not leave the wallet.
           onClose={requestCloseSheet}
         />
       )}

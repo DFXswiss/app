@@ -32,13 +32,14 @@ import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
 const mockChangeLanguage = jest.fn();
+// In the order the settings context offers them (settings-context-coverage.test.tsx).
 const mockLanguages = [
-  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
   { id: 2, symbol: 'EN', name: 'English' },
+  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
   { id: 3, symbol: 'FR', name: 'French', foreignName: 'Français' },
   { id: 4, symbol: 'IT', name: 'Italian', foreignName: 'Italiano' },
 ];
-let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[0];
+let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[1];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -56,6 +57,16 @@ jest.mock('../hooks/navigation.hook', () => ({
 }));
 
 describe('Passkey wallet dialogs', () => {
+  // The settings groups are open (switch walletSettingsGroups off); passkey-settings-sheet.test.tsx tests the groups
+  // that open in place.
+  const shippedGroups = FeatureFlags.walletSettingsGroups;
+  beforeEach(() => {
+    FeatureFlags.walletSettingsGroups = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletSettingsGroups = shippedGroups;
+  });
+
   describe('hardware wallets entry (switch hardwareWallets)', () => {
     const shipped = FeatureFlags.hardwareWallets;
     const props = {
@@ -68,7 +79,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
 
@@ -609,8 +619,7 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics = jest.fn(),
       onAnotherPasskey = jest.fn(),
       onRevoke = jest.fn();
-    const onCancel = jest.fn(),
-      onClose = jest.fn();
+    const onClose = jest.fn();
     const props = {
       busy: false,
       currency: 'CHF' as const,
@@ -622,7 +631,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics,
       onAnotherPasskey,
       onRevoke,
-      onCancel,
       onClose,
     };
     const view = render(<PasskeySettingsSheet {...props} />);
@@ -655,9 +663,10 @@ describe('Passkey wallet dialogs', () => {
     [onWords, onExit, onRefresh, onStatus, onDiagnostics, onAnotherPasskey, onRevoke].forEach((fn) =>
       expect(fn).toHaveBeenCalledTimes(1),
     );
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
+    // The sheet's only Close is the X at the top left (CONTRIBUTING.md, "Navigation: the way back").
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     view.rerender(<PasskeySettingsSheet {...props} note="failure" />);
     expect(screen.getByText('Unlocked')).toBeInTheDocument();
@@ -725,7 +734,6 @@ describe('Passkey wallet dialogs', () => {
         onDiagnostics: jest.fn(),
         onAnotherPasskey: jest.fn(),
         onRevoke: jest.fn(),
-        onCancel: jest.fn(),
         onClose: jest.fn(),
       };
       const view = render(<PasskeySettingsSheet {...props} />);
@@ -776,7 +784,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
     const view = render(<PasskeySettingsSheet {...props} />);
@@ -806,7 +813,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
     const view = render(<PasskeySettingsSheet {...props} />);
@@ -835,10 +841,9 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
-    mockLanguage = mockLanguages[0];
+    mockLanguage = mockLanguages[1];
     const view = render(<PasskeySettingsSheet {...props} />);
     expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
 
@@ -858,7 +863,7 @@ describe('Passkey wallet dialogs', () => {
       within(languages)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
+    ).toEqual(['English', 'Deutsch', 'Français', 'Italiano']);
     expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
     fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));
@@ -870,6 +875,6 @@ describe('Passkey wallet dialogs', () => {
     within(screen.getByRole('group', { name: 'Language' }))
       .getAllByRole('button')
       .forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'false'));
-    mockLanguage = mockLanguages[0];
+    mockLanguage = mockLanguages[1];
   });
 });

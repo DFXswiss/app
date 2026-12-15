@@ -49,6 +49,7 @@ import {
   backToDesk,
   installPrfAuthenticator,
   openReceiveAddress,
+  openSettingsGroup,
   registerWallet,
   reloadUntilShown,
 } from './fixtures/passkey-wallet';
@@ -236,6 +237,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       // The visitor reloads the data: wallet-api cannot be reached, so the desk shows the state of the last sync,
       // read-only and marked as such, and no value it does not have: no chart, the asset and the total of that sync.
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
       await page.getByRole('button', { name: 'Reload data' }).click();
       await expect(offline).toBeVisible({ timeout: 30_000 });
       await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
@@ -254,8 +256,10 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
       await expect(page.getByRole('img', { name: /^Total balance over/ })).toHaveCount(0);
     }, ENV);
 
-    // The desk does not ask again by itself (wallet-api documents no re-read yet): once wallet-api answers again, the
-    // visitor taps Try again and the desk draws the same values from wallet-api.
+    // The desk's live updates reload it on every wallet-api event, on each `ready` of the stream, every 60 s while the
+    // stream is down, when the window gets the focus and when the tab becomes visible again; the stream survives the outage switch and no event follows it, so none of them is bound to
+    // come before the visitor: once wallet-api answers again, the visitor taps Try again and the desk draws the same
+    // values from wallet-api.
     await notice.getByRole('button', { name: 'Try again' }).click();
     await expect(offline).toHaveCount(0, { timeout: 30_000 });
     await expect(portfolioChart(page, '1W', /CHF 36\.26/)).toBeVisible({ timeout: 30_000 });
@@ -291,9 +295,10 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     const headers = await sample.allHeaders();
 
     // wallet-api's limiter is a sliding window that records only the requests it allows. The page's own portfolio
-    // requests (the desk load, each Reload data above) would sit in it next to the loop's: one of them leaving the
-    // window between the loop's end and the Reload data below would free a slot, and that reload would get 200. So
-    // the loop starts only once the last of them is more than a minute old, and the window holds the loop's alone.
+    // requests (the desk load, each Reload data above, each reload of the live updates) would sit in it next to the
+    // loop's: one of them leaving the window between the loop's end and the Reload data below would free a slot, and
+    // that reload would get 200. So the loop starts only once the last of them is more than a minute old, and the
+    // window holds the loop's alone.
     for (;;) {
       const quietUntil = Math.max(...ownPortfolioRequests) + 61_000;
       if (Date.now() >= quietUntil) break;
@@ -319,6 +324,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     // The visitor reloads the data: the account answers, the portfolio does not, so the screen says so instead of
     // showing a value it does not have.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await closeSettings(page);
     await expect(page.getByTestId('passkey-offline-desk')).toHaveCount(0);
@@ -331,6 +337,7 @@ test.describe('Passkey wallet portfolio with wallet-api', () => {
     // A minute later wallet-api answers again: the visitor reloads the data and the desk draws the same values.
     await page.waitForTimeout(61_000);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Reload data' }).click();
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await closeSettings(page);
