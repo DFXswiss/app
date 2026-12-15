@@ -107,9 +107,13 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(review.getByText('0.00015 BTC', { exact: true })).toBeVisible();
     const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
     // Fast, Normal and Slow with wallet-api's rates, then Custom.
-    const rates = (await options.allTextContents()).slice(0, 3).map((text) => Number(/(\d+) sat\/vB/.exec(text)?.[1]));
+    // wallet-api's rates are sat/vB in steps of 0.1, at least the relay minimum of 0.1 (DFXswiss/wallet-api#168): the
+    // pattern reads at most one decimal, a rate it cannot read is NaN and fails.
+    const rates = (await options.allTextContents())
+      .slice(0, 3)
+      .map((text) => Number(/^\D*(\d+(?:\.\d)?) sat\/vB$/.exec(text)?.[1]));
     expect(
-      rates.every((rate) => Number.isInteger(rate) && rate > 0),
+      rates.every((rate) => rate >= 0.1),
       `rates ${rates.join(', ')}`,
     ).toBe(true);
 
@@ -122,18 +126,21 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
 
     // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, which
     // its dev environment has on: a missing line is a failure, not a reason to skip.
-    const bounds = review.getByText(/^\d+ to \d+ sat\/vB$/);
+    const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
     await expect(
       bounds,
       'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
     ).toBeVisible({ timeout: 10_000 });
-    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+/g)!.map(Number);
-    // wallet-api's rule: the relay minimum, and five times the fast rate, at least 10 and at most 1000 sat/vB.
-    expect(min).toBe(1);
-    expect(max).toBe(Math.min(1000, Math.max(10, 5 * rates[0])));
+    const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+    // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
+    // most 1000 sat/vB.
+    expect(min).toBe(0.1);
+    expect(max).toBe(Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
 
     // Above the bounds: wallet-api refuses the rate (422 FeeRateOutOfRange), in its words, and the fee choice stays.
-    await field.fill(String(max + 1));
+    // The field takes whole sat/vB (#1985), so the rate above is the next whole number above the maximum.
+    const above = Math.floor(max) + 1;
+    await field.fill(String(above));
     await review.getByRole('button', { name: 'Apply' }).click();
     const notice = review.getByTestId('passkey-send-review-error');
     await expect(notice).toContainText('The payment could not be prepared', { timeout: 30_000 });
@@ -142,11 +149,11 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     );
     await expect(notice).not.toContainText('FeeRateOutOfRange');
     await expect(review.getByRole('button', { name: 'Confirm and send' })).toHaveCount(0);
-    await expect(field).toHaveValue(String(max + 1));
+    await expect(field).toHaveValue(String(above));
 
-    // Inside the bounds, a rate none of the three choices has: Apply prepares the payment at that rate.
-    const rate = Array.from({ length: max - min + 1 }, (_, index) => min + index).find(
-      (candidate) => candidate > 1 && !rates.includes(candidate),
+    // Inside the bounds, a whole rate none of the three choices has: Apply prepares the payment at that rate.
+    const rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
+      (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
     )!;
     expect(rate, `a rate from ${min} to ${max} other than ${rates.join(', ')}`).toBeDefined();
     await field.fill(String(rate));
