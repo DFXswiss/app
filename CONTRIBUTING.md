@@ -546,7 +546,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a password wallet):
   while it is on, every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`, which
   `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk or
-  from an imported wallet, a sale to DFX and the replacement that cancels a payment. The gate asks wallet-api for a
+  from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions the
+  passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive, and
+  the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
+  it signs and sends the confirmation to a wallet-api route that checks it. The gate asks wallet-api for a
   challenge bound to that prepared payment (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`,
   wallet-api switch `transactionPasskeyConfirmation`), runs the ceremony of the session's passkey and hands the
   assertion to the submit. A cancelled or failed ceremony signs nothing, the package releases the prepared payment and
