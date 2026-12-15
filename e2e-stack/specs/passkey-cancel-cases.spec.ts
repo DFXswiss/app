@@ -21,14 +21,16 @@
  * (`bitcoin_prepared_payment`), its outbox (`btc_outgoing_transaction`) and the chain. The row «Network fee paid so far»
  * of the review is asserted nowhere here (its future is open in another pull request).
  *
- * A payment too small to cancel (422 CancelNotAffordable): wallet-api's replacement always pays more than the payment,
- * so a payment of exactly the dust limit, all of one coin to one output, leaves a refund under it. The case fixes the
- * payment's rate with a custom rate (switch walletCustomFee, wallet-api's customFeeRate), measures the fee of that
- * payment on a first wallet, plants one coin of the dust limit plus that fee on a second, and asserts the page's refusal
- * and that nothing is replaced. Without either of those the rate cannot be fixed (the preset rates are wallet-api's fee
- * estimates of the moment), and the scenario is not automated in that position (DFXswiss/app#2107).
- *
- * Not covered here (docs/test-architecture.md): a payment that
+ * Not covered here (docs/test-architecture.md): a payment too small to cancel (422 CancelNotAffordable;
+ * DFXswiss/app#2107). wallet-api's replacement fee is the most of its size at the market rate, the payment's fee plus its size at
+ * 0.1 sat/vB, and one sat above the payment's fee scaled to the replacement's size, and it refuses a refund under the
+ * dust limit; so the payment needs a coin of at most the dust limit plus the replacement's fee, paid at a rate below the
+ * market rate. The send review cannot prepare such a payment at a rate the case fixes: its first prepare always runs at
+ * the preselected rate (Fast, or Normal without walletUltraFee; the fee choice's initial state in passkey-transfer.tsx),
+ * which leaves less than the dust limit of that coin and is refused, and a refused first prepare clears the review and
+ * shows no fee choice (it shows only while a review exists or a custom rate is already chosen), so Custom never applies
+ * to it. Paying at Normal instead needs a coin inside the window between Normal and the market rate times the size,
+ * which depends on wallet-api's fee estimates of the moment. A payment that
  * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
  * the payment cancellable, which such a payment is not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
  * broadcaster back, DFXswiss/app#2107), a Cancel payment on a page that still offers it while another device's cancellation is being sent
@@ -37,7 +39,7 @@
  * passkey-cancel.spec.ts).
  */
 
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
@@ -45,14 +47,10 @@ import {
   broadcastPayments,
   cancelOn,
   confirmAndSend,
-  createWallet,
-  customBounds,
   doneToDesk,
   customFeeOn,
   ENV,
-  fiatOf,
   followAppSwitch,
-  fund,
   fundedWallet,
   listValue,
   openCancelPayment,
@@ -63,7 +61,6 @@ import {
   preparedReview,
   recordRequests,
   reopenPayment,
-  reviewFeeSats,
   reviewPayment,
   WALLET_PASSWORD,
   walletApiFeatureOn,
@@ -135,48 +132,6 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
 /** The account's prepared payments that replace `txid` (cancellations), oldest first. */
 function cancellationsOf(accountId: string, txid: string) {
   return preparedPayments(accountId).then((rows) => rows.filter((row) => row.replaces_txid === txid));
-}
-
-/** The dust limit of the P2WPKH outputs of these cases: the smallest payment, and the smallest refund wallet-api pays. */
-const DUST = 294;
-
-const CANCEL_TOO_SMALL = 'This payment is too small to cancel: the network fee would take all of it.';
-
-/** The custom rate of the case of a payment too small to cancel: fixed by the case, not read from wallet-api. */
-const TOO_SMALL_RATE = 1;
-
-/**
- * Send everything from the desk to `destination` up to the prepared review, at the custom rate TOO_SMALL_RATE (the
- * switch walletCustomFee and wallet-api's feature customFeeRate on): wallet-api prepares an explicit rate as it is, so
- * the fee of a payment of one coin to one output is its size at that rate, whatever wallet-api's own rates are at the
- * moment. Returns the review and wallet-api's fee.
- */
-async function sendEverythingAtCustomRate(
-  page: Page,
-  accountId: string,
-  destination: string,
-): Promise<{ review: Locator; fee: number }> {
-  const step = await openSendAmount(page, destination);
-  await step.getByRole('button', { name: 'Send everything' }).click();
-  await step.getByRole('button', { name: 'Continue', exact: true }).click();
-  const review = await preparedReview(page, accountId);
-  await review.getByRole('button', { name: 'Custom', exact: true }).click();
-  const bounds = await customBounds(review);
-  expect(TOO_SMALL_RATE, `the custom rate lies within ${bounds.text}`).toBeGreaterThanOrEqual(bounds.min);
-  expect(TOO_SMALL_RATE, `the custom rate lies within ${bounds.text}`).toBeLessThanOrEqual(bounds.max);
-  await review.getByLabel('Fee rate (sat/vB)').fill(String(TOO_SMALL_RATE));
-  await review.getByRole('button', { name: 'Apply' }).click();
-  await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${TOO_SMALL_RATE} sat/vB`, {
-    timeout: 30_000,
-  });
-  const rows = await waitFor(
-    `the payment to be prepared at ${TOO_SMALL_RATE} sat/vB`,
-    () => preparedPayments(accountId),
-    (found) => Number(found.at(-1)?.fee_rate) === TOO_SMALL_RATE && found.at(-1)?.live === true,
-  );
-  const fee = Number(rows.at(-1)!.fee);
-  expect(await reviewFeeSats(review)).toBe(fee);
-  return { review, fee };
 }
 
 /** The page's requests to wallet-api's outgoing payments since the case started (cancelOn reads the cancel route). */
@@ -464,65 +419,6 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       const replacements = (await outbox(accountId)).filter((row) => row.replaces_txid === txid);
       expect(replacements).toHaveLength(1);
       expect(replacements[0].txid).toBe(prepared[1].txid);
-    } finally {
-      await second.close();
-    }
-  });
-
-  test('a payment too small to cancel: Cancel payment says so and nothing is replaced (422 CancelNotAffordable)', async ({
-    page,
-    browser,
-  }) => {
-    test.setTimeout(600_000);
-    // wallet-api's replacement fee is the most of its size at the market rate, the payment's fee plus its size at
-    // 0.1 sat/vB, and one sat above the payment's fee scaled to the replacement's size (the payment's fee × the
-    // replacement's size ÷ the payment's size, rounded down, plus 1), so it always pays more than the payment; it refuses
-    // a refund under the dust limit. A payment of exactly the dust limit, all of one coin to one output, therefore has no
-    // affordable cancellation. The case fixes the payment's rate with a custom rate, so its fee is the same on both
-    // wallets whatever wallet-api's own rates do meanwhile (blocks are mined between the two prepares).
-    //
-    // Without the switch walletCustomFee or wallet-api's customFeeRate the rate cannot be fixed: the preset rates are
-    // wallet-api's fee estimates of the moment, which the sync service refreshes as blocks are mined, so the two
-    // wallets' fees could differ. The scenario is not automated in those positions (DFXswiss/app#2107).
-    const destination = await receiverAddress();
-    if (!followAppSwitch('walletCustomFee') || !(await walletApiFeatureOn('customFeeRate'))) return;
-    const probe = await fundedWallet(page, 'E2E cancel dust probe');
-    const { fee } = await sendEverythingAtCustomRate(page, probe.accountId, destination);
-    expect(fee, 'wallet-api refuses a fee above the amount (FeeExceedsAmount)').toBeLessThanOrEqual(DUST);
-
-    // The second wallet, in a browser of its own, holds one coin of exactly the dust limit plus that fee.
-    const second = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    try {
-      const other = await second.newPage();
-      const requests = recordRequests(other, OUTGOING_ROUTES);
-      const { accountId } = await createWallet(other, 'E2E cancel too small');
-      const [whole, cents] = fiatOf(DUST + fee).split('.');
-      await fund(other, accountId, [DUST + fee], new RegExp(`^Total balance ${whole} \\.${cents} CHF`));
-
-      // Send everything at the same rate: the same size, the same fee, a payment of the dust limit.
-      const sending = await sendEverythingAtCustomRate(other, accountId, destination);
-      expect(sending.fee, 'the payment of the second wallet pays the fee measured on the first').toBe(fee);
-      // A fee above a tenth of the amount asks for its confirmation first (switch walletUltraFee).
-      const warning = sending.review.getByTestId('passkey-send-high-fee');
-      if (followAppSwitch('walletUltraFee') && fee > DUST / 10) {
-        await warning.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
-      } else {
-        await expect(warning).toHaveCount(0);
-      }
-      const done = await confirmAndSend(other, sending.review);
-      const [sent] = await broadcastPayments(accountId);
-      expect(sent).toMatchObject({ amount: String(DUST), fee: String(fee), destination });
-      expect(await mempoolTxids()).toContain(sent.txid);
-      await doneToDesk(other, done);
-      if (!(await cancelOn(other, requests))) return;
-
-      // Cancel payment: wallet-api refuses to prepare the replacement, and the page says why.
-      const cancel = await openCancelPayment(other);
-      await expect(cancel.getByRole('alert')).toHaveText(CANCEL_TOO_SMALL, { timeout: 60_000 });
-      // Nothing is replaced: no cancellation prepared, the outbox holds the payment alone, and it stays in the mempool.
-      expect(await cancellationsOf(accountId, sent.txid)).toEqual([]);
-      expect((await outbox(accountId)).map((row) => row.txid)).toEqual([sent.txid]);
-      expect(await mempoolTxids()).toContain(sent.txid);
     } finally {
       await second.close();
     }
