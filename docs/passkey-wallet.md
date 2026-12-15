@@ -243,9 +243,10 @@ werden, steht der Grund statt des Knopfs (ausser die Seite sagt ihn schon selbst
 oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **Another payment already
 spends part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere Zahlung schon
 weitersendet (auch eine Zahlung des Empfängers), oder **The amount of this transaction is already used by another payment, so it cannot be
-sped up now.** Andere Gründe nennt wallet-api erst, wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel **This
-payment sent everything, and the wallet has no further confirmed coins for the higher network fee.** für eine Zahlung,
-die alles gesendet hat. Nur der Klick öffnet die Prüfung;
+sped up now.** Andere Gründe nennt wallet-api erst, wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel für
+eine Zahlung, die alles gesendet hat, bei der gewählten Rate über dem Feld der Rate: **At 3 sat/vB this payment cannot be
+sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this
+rate.** Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann

@@ -160,8 +160,9 @@ export function entryStatus(
 ): EntryStatus {
   if (speedUp === 'pending') return { title: SPEEDING_UP_TITLE, status: SPEEDING_UP_TITLE, waiting: true, over: false };
   if (speedUp === 'spedUp' || speedUp === 'confirmedFirst') {
+    // The direction of the shown row: a payment's versions are «Sent Bitcoin», a child's «Sent to yourself».
     return {
-      title: HISTORY_TITLES.outgoing,
+      title: HISTORY_TITLES[row.direction],
       status: speedUp === 'spedUp' ? OUTGOING_TITLES.confirmed : CONFIRMED_WITHOUT_SPEED_UP,
       waiting: false,
       over: true,
@@ -383,7 +384,11 @@ export default function PasskeyTxDetail({
   // These rules apply only to a payment with a faster version (a speed-up row of it, read from the rows' own fields): a
   // cancellation of a payment never sped up shows exactly as before the speed-up, also while wallet-api's switch is off:
   // only the payment's own chain row in a block while the cancellation waits says `confirmedFirst`.
-  const hasFaster = payment !== undefined && payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid);
+  // A child of this wallet (its rows exist only while wallet-api's switch is on) follows the same rules: the chain row
+  // of a version in a block decides for it as well, so its page never says confirmed next to a refused cancellation.
+  const hasFaster =
+    payment !== undefined &&
+    (isChildRow(payment) || payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid));
   const cancelTxidOf = payment?.cancellation?.txid;
   const cancelInBlock = cancelTxidOf !== undefined && history.some((r) => r.confirmed && r.txid === cancelTxidOf);
   const answeredCancel = payment?.cancellation?.state;
@@ -406,11 +411,17 @@ export default function PasskeyTxDetail({
   // block height and transaction ID then belong to one transaction; the cards below show both.
   const liveVersion =
     speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : undefined;
-  // A faster version of a child pays the wallet itself, as the child does.
+  // A faster version of a child pays the wallet itself, as the child does. A page opened by the id of a version that is
+  // neither the live nor the winning one (a faster version typed into the address bar) shows the payment itself, so
+  // every figure comes from one version.
+  const rowOf = (version: WalletBitcoinOutgoing) =>
+    history.find((candidate) => candidate.txid === version.txid) ??
+    outgoingRow(version, isChildRow(payment as WalletBitcoinOutgoing));
   const shownRow = liveVersion
-    ? (history.find((candidate) => candidate.txid === liveVersion.txid) ??
-      outgoingRow(liveVersion, isChildRow(payment as WalletBitcoinOutgoing)))
-    : row;
+    ? rowOf(liveVersion)
+    : payment && row && row.txid !== payment.txid
+      ? rowOf(payment)
+      : row;
   // The child that pays for an incoming transaction shown here (not for a payment of the account), with its live version
   // (childOf: the child, its faster version that waits or is in a block, or its cancellation). That version's chain row,
   // in a block, decides (wallet-api's outbox may lag behind it); its height is the chain row's, else the outbox row's.
@@ -442,7 +453,7 @@ export default function PasskeyTxDetail({
           row: shownRow,
           // The payment with the shown state of its cancellation (shownCancel), so the title follows it too.
           ...entryStatus(
-            view.row,
+            shownRow,
             hasFaster && view.payment && shownCancel && view.payment.cancellation
               ? { ...view.payment, cancellation: { ...view.payment.cancellation, state: shownCancel } }
               : view.payment,

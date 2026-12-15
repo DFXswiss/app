@@ -1298,6 +1298,50 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(value('Network fee')).toBe('0.00000282 BTC');
   });
 
+  // A page opened by the id of a faster version that is neither the live nor the winning one (only by a typed address)
+  // shows the payment itself: every figure from one version.
+  it('shows one version on the page of a faster version that neither waits as the live one nor won', async () => {
+    const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
+    // (a) A cancellation waits: the payment is shown, with its own fee, total and transaction ID.
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [outRow(S, false, 1_410)],
+        [
+          payment({
+            currentTxid: S,
+            cancellable: false,
+            cancellation: { txid: 'c'.repeat(64), state: 'pending', fee: 2_000, refund: 56_000, reason: null },
+            speedUp: { possible: false, reason: 'CancelPending' },
+          }),
+          faster(),
+          payment({
+            txid: 'c'.repeat(64),
+            replacesTxid: P,
+            replacementKind: 'cancel',
+            fee: 2_000,
+            currentTxid: 'c'.repeat(64),
+          }),
+        ],
+      ),
+    );
+    let view = await renderPage(S);
+    expect(value('Network fee')).toBe('0.00000282 BTC');
+    expect(value('Total')).toBe('0.00040282 BTC');
+    expect(value('Transaction ID')).toContain(P);
+    expect(screen.queryByText('-0.0004141 BTC')).not.toBeInTheDocument();
+    view.unmount();
+    // (b) The payment itself is in a block while the outbox still sends its faster version: the payment's chain row.
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow(S, false, 1_410), outRow(P, true)], [payment({ currentTxid: S }), faster()]),
+    );
+    view = await renderPage(S);
+    expect(value('Status')).toBe(CONFIRMED_WITHOUT_SPEED_UP);
+    expect(value('Date')).not.toBe('Not yet in a block');
+    expect(value('Block height')).toBe('120');
+    expect(value('Network fee')).toBe('0.00000282 BTC');
+    view.unmount();
+  });
+
   it('finds the payment of the live version by its currentTxid when the faster row is not in the answer', async () => {
     mockReceiveAccount.mockResolvedValue(account([outRow(S, false, 1_410)], [payment({ currentTxid: S })]));
     await renderPage(S);
@@ -2124,6 +2168,77 @@ function expectOffers([speedUp, cancel]: Offers, reason: string | null): void {
   else expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(reason);
 }
 
+// The title of each page of the two tables (finding: a child whose faster version is in a block read «Sent Bitcoin»).
+// 'SENT': «Sent Bitcoin» for a payment, «Sent to yourself» for a child.
+const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child') => string)> = {
+  queued: 'Being sent',
+  broadcast: 'SENT',
+  'broadcast, in a block (outbox behind)': 'SENT',
+  'broadcast, cancellation waits': 'Cancelling…',
+  'broadcast, cancellation waits, the payment in a block (outbox behind)': 'SENT',
+  'broadcast, cancellation waits, the cancellation in a block (outbox behind)': (kind) =>
+    kind === 'child' ? 'Cancelled' : 'Cancelling…',
+  'replaced, cancellation confirmed': 'Cancelled',
+  'confirmed before its cancellation': 'SENT',
+  'broadcast, cancellation refused': 'SENT',
+  'broadcast, cancellation refused, the payment in a block (outbox behind)': 'SENT',
+  'broadcast, one faster version waits': 'Speeding up…',
+  'broadcast, one faster version queued': 'Speeding up…',
+  'broadcast, one faster version in a block (outbox behind)': 'SENT',
+  'broadcast, one faster version waits, cancellation waits': 'Cancelling…',
+  'broadcast, one faster version waits, cancellation waits, the faster version in a block (outbox behind)': 'SENT',
+  'broadcast, one faster version waits, cancellation waits, the cancellation in a block (outbox behind)': 'Cancelled',
+  'replaced, the faster version replaced, cancellation confirmed': 'Cancelled',
+  'broadcast, one faster version waits, cancellation refused': 'Speeding up…',
+  'broadcast, one faster version waits, cancellation refused, the faster version in a block (outbox behind)': 'SENT',
+  'replaced, one faster version confirmed': 'SENT',
+  'replaced, one faster version confirmed before the cancellation': 'SENT',
+  'replaced, two faster versions, the older confirmed': 'SENT',
+  'replaced, two faster versions, the newer confirmed': 'SENT',
+  'broadcast, two faster versions, the newer waits': 'Speeding up…',
+  'broadcast, two faster versions, the newer refused, the older waits': 'Speeding up…',
+  'broadcast, the faster version refused': 'SENT',
+  'broadcast, the faster version not sent': 'SENT',
+  'broadcast, the faster version refused, cancellation waits': 'Cancelling…',
+  'broadcast, the faster version refused, cancellation waits, the payment in a block (outbox behind)': 'SENT',
+  'replaced, the faster version refused, cancellation confirmed': 'Cancelled',
+  'confirmed, the faster version refused, before the cancellation': 'SENT',
+  'broadcast, the faster version refused, cancellation refused': 'SENT',
+  confirmed: 'SENT',
+  'confirmed, the faster version refused': 'SENT',
+  'broadcast, one faster version waits, the payment in a block (outbox behind)': 'SENT',
+  'refused by the network': 'Refused by the Bitcoin network',
+  'not sent': 'Could not be sent',
+};
+// The title of the child's own page (and of the page of its faster version) in the incoming table; the incoming
+// payment's page is always «Received Bitcoin».
+const CHILD_PAGE_TITLES: Record<string, string> = {
+  'child queued': 'Being sent',
+  'child broadcast': 'Sent to yourself',
+  'child confirmed in the same block': 'Sent to yourself',
+  'child confirmed later': 'Sent to yourself',
+  'child refused': 'Refused by the Bitcoin network',
+  'child not sent': 'Could not be sent',
+  'child sped up, its faster version waits': 'Speeding up…',
+  'child sped up, its faster version confirmed in the same block': 'Sent to yourself',
+  'child sped up, its faster version confirmed later': 'Sent to yourself',
+  'child sped up, its faster version refused': 'Sent to yourself',
+  'child sped up, its faster version not sent': 'Sent to yourself',
+  'child sped up twice, the newer waits': 'Speeding up…',
+  'child sped up twice, the newer refused, the older waits': 'Speeding up…',
+  'child sped up twice, the older confirmed later': 'Sent to yourself',
+  'child sped up twice, the newer confirmed in the same block': 'Sent to yourself',
+  'child sped up, its faster version in the same block, the outbox behind': 'Sent to yourself',
+  'child sped up, its faster version confirmed later, not in the chain view': 'Sent to yourself',
+  'child being cancelled': 'Cancelling…',
+  'child cancelled': 'Cancelled',
+  'child sped up, its faster version confirmed before the cancellation': 'Sent to yourself',
+  'child sped up and being cancelled, its faster version in the same block (outbox behind)': 'Sent to yourself',
+  'child being cancelled, the cancellation in a block (outbox behind)': 'Cancelled',
+  'child being cancelled, the child in a block (outbox behind)': 'Sent to yourself',
+  'child confirmed before its cancellation': 'Sent to yourself',
+};
+
 describe('the incoming side: an incoming payment and its child, every reachable combination', () => {
   const C_FEE = '0.00001664 BTC';
   const E_FEE = '0.00003 BTC';
@@ -2500,7 +2615,8 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       PARENT_DONE,
       [
         kid({ status: 'replaced', currentTxid: F, ...DONE }),
-        kidFaster(E, { status: 'rejected' }),
+        // An older faster version of a payment whose newer one is in a block is `replaced` (followChain).
+        kidFaster(E, { status: 'replaced' }),
         kidFaster(F, { status: 'confirmed', blockHeight: 120 }),
       ],
       [chainOf(F, 4_000, 120)],
@@ -2635,8 +2751,8 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       [CHILD, 'Cancelled', C_FEE],
       0,
       null,
-      // Never sped up: the child's own page shows the cancellation as before the speed-up (the outbox decides).
-      'pending',
+      // A child (its rows exist only with wallet-api's switch on) follows the chain view like a sped-up payment.
+      'cancelled',
       [0, 0],
       null,
     ],
@@ -2688,12 +2804,14 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       };
       mockReceiveAccount.mockResolvedValue(account([incoming, ...chain], outbox));
       const incomingPage = await renderPage(PARENT);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Received Bitcoin');
       expectState(text);
       expectCard(card);
       expectOffers([offered, 0], null);
       incomingPage.unmount();
       if (outbox.length === 0) return;
       const childPage = await renderPage(CHILD);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(CHILD_PAGE_TITLES[_row]);
       expectState(ownText);
       expectNote(note);
       expectOffers(offers, reason);
@@ -2701,6 +2819,7 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       // The page of the child's faster version is the child's page (paymentOfRow): the same sentence and offers.
       if (card === null || card[0] === CHILD) return;
       await renderPage(card[0]);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(CHILD_PAGE_TITLES[_row]);
       expectState(ownText);
       expectOffers(offers, reason);
     },
@@ -2882,15 +3001,16 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         own('confirmed'),
       ],
-      // Without a faster version the cancellation shows as before the speed-up: wallet-api's outbox decides.
+      // Without a faster version a payment's cancellation shows as before the speed-up (wallet-api's outbox decides);
+      // a child, whose rows exist only with wallet-api's switch on, follows the chain view like a sped-up payment.
       [
         'broadcast, cancellation waits, the cancellation in a block (outbox behind)',
         [pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
         [chainX(121)],
         null,
         null,
-        'pending',
-        [P, CANCELLING_TITLE],
+        child ? 'cancelled' : 'pending',
+        child ? [P, 'Cancelled'] : [P, CANCELLING_TITLE],
         [0, 0],
         null,
         null,
@@ -2929,7 +3049,7 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         null,
         'failed',
-        [P, PLAIN_WAITING],
+        [P, child ? SENT_WAITING : PLAIN_WAITING],
         [1, 1],
         null,
         own('pending'),
@@ -2940,8 +3060,8 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         [chainP(120)],
         null,
         null,
-        'failed',
-        [P, PLAIN_WAITING],
+        child ? 'confirmedFirst' : 'failed',
+        child ? [P, 'Confirmed'] : [P, PLAIN_WAITING],
         [0, 0],
         null,
         own('confirmed'),
@@ -3032,10 +3152,12 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
       ],
       [
-        'replaced, the faster version still sent, cancellation confirmed',
+        // The confirmation of the cancellation makes every older version `replaced` in one step (followChain), and
+        // without a speed-up in a block the payment is its own live version again (`currentTxid` P).
+        'replaced, the faster version replaced, cancellation confirmed',
         [
-          pay({ status: 'replaced', currentTxid: S, cancellation: cancellationOf('cancelled'), ...CANCELLED }),
-          fast(),
+          pay({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...CANCELLED }),
+          fast({ status: 'replaced' }),
           cancelRow('confirmed'),
         ],
         [chainX(121)],
@@ -3120,7 +3242,8 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         'replaced, two faster versions, the newer confirmed',
         [
           pay({ status: 'replaced', currentTxid: T, ...DONE }),
-          fast({ status: 'rejected' }),
+          // The older faster version is `replaced` once the newer one is in a block (followChain).
+          fast({ status: 'replaced' }),
           newer({ status: 'confirmed', blockHeight: 121 }),
         ],
         [chainT(121)],
@@ -3330,6 +3453,11 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
     async (kind, _row, outbox, chain, text, card, note, cancelFirst, offers, reason, own) => {
       mockReceiveAccount.mockResolvedValue(account(chain, outbox));
       await renderPage(P);
+      const title = OUTGOING_PAGE_TITLES[_row];
+      const sent = kind === 'child' ? 'Sent to yourself' : 'Sent Bitcoin';
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+        title === 'SENT' ? sent : typeof title === 'function' ? title(kind) : title,
+      );
       expectState(text ?? (kind === 'child' && own !== null ? CHILD_OWN_TEXTS[own] : null));
       expectCard(card);
       expectNote(note);
