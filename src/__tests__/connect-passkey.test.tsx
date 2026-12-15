@@ -3497,6 +3497,19 @@ describe('ConnectPasskey: the end of a reload’s restore with walletPasskeyOnOp
     expect(mockEndReload).toHaveBeenCalledTimes(1);
   });
 
+  it('spends nothing when the password step of a passkey sign-in is left', async () => {
+    mockRestore.mockResolvedValue(undefined);
+    await renderReady();
+    mockEndReload.mockClear();
+    mockLogin.mockResolvedValue(locked('signed-in-password'));
+    mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+    mockUnlockFromDevice.mockResolvedValue(undefined);
+    await click('Log in');
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    await click('Cancel');
+    expect(mockEndReload).not.toHaveBeenCalled();
+  });
+
   it('leaves the reload alone while the switch is off', async () => {
     FeatureFlags.walletPasskeyOnOpen = false;
     mockRestore.mockResolvedValue(undefined);
