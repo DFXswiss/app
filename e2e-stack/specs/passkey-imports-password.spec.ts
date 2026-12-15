@@ -5,10 +5,10 @@
  * `prf: false`), so the app opens the wallet as a password account and the password key (a `passphrase` slot) takes
  * the role the passkey's PRF slot key has for an account with PRF.
  *
- * The case runs on the DEV build of the app (API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair; it depends on the
- * switches `passwordWallet` and `walletSeedImport`) on http://localhost:3003 against wallet-api in DEV behind
- * front-api-dev (compose.yml, "The hosted relying parties"), as passkey-wallets.spec.ts does, because it needs wallet-api's switch `passwordWallet`,
- * which its environment files set (src/config/environments/ of wallet-api). The first case checks that it is on there.
+ * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), as passkey-wallets.spec.ts does, and follows the app switches
+ * `passwordWallet` and `walletSeedImport` of the set. It needs wallet-api's feature `passwordWallet`: the first case
+ * reads its position in the pair at runtime (walletApiFeatures()) and, where it is off, proves wallet-api's refusal.
  *
  * Owns no route: the imports live in a sheet of the /wallet desk (Settings › Imported wallets), whose routes
  * auth.spec.ts claims (registry/auth-account.ts).

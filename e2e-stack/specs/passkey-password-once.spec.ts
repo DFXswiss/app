@@ -12,11 +12,12 @@
  *   password step;
  * - the password entered in Imported wallets, then the Wallets list shows the name of a key without a prompt.
  *
- * The cases run on the DEV build of the app (scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in DEV, as passkey-wallets.spec.ts and passkey-imports-password.spec.ts do
- * (fixtures/further-wallets.ts): only wallet-api's `dev` environment has `walletManagement` and `passwordWallet` on.
- * Both cases follow walletManagement (newWallet) and walletSeedImport in the switch set of the run: while one is off
- * the case proves its entry absent and ends.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, as
+ * passkey-wallets.spec.ts and passkey-imports-password.spec.ts do (fixtures/further-wallets.ts), not on the loc app;
+ * they need wallet-api's features `walletManagement` and `passwordWallet`, whose position in the pair is read at runtime
+ * (walletApiFeatures()). Both cases follow walletManagement, the app switch and wallet-api's feature (newWallet), and
+ * walletSeedImport in the switch set of the run: while one is off the case proves its entry absent or wallet-api's
+ * refusal and ends.
  *
  * Owns no route: both sheets belong to the /wallet desk, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *

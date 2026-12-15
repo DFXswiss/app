@@ -1,18 +1,18 @@
 /**
- * Cancel payment of the passkey wallet against the real wallet-api (switch `walletBitcoinCancel` of the app, on in
- * test.json; wallet-api's feature `bitcoinCancel`, on only in its `dev` environment): an unconfirmed payment
+ * Cancel payment of the passkey wallet against the real wallet-api (switch `walletBitcoinCancel` of the app in the
+ * switch set of the run; wallet-api's feature `bitcoinCancel`, whose position is read at runtime): an unconfirmed payment
  * of the wallet is cancelled with a replacement that wallet-api prepares, the device signs, and the sync service sends;
  * once a block holds the replacement the payment is gone and the coins are back. The device is a Chromium virtual
  * authenticator with the PRF extension; the chain is the regtest chain of the harness (Bitcoin Core with full RBF).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
- * `bitcoinCancel` on. A run needs a wallet-api with the route `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`
- * (DFXswiss/wallet-api#134, on wallet-api's develop). The first case checks that `bitcoinCancel` is on before any
- * screen.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. A run needs a wallet-api with the route
+ * `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel` (DFXswiss/wallet-api#134). The first case reads the
+ * position of `bitcoinCancel` in the pair's wallet-api (walletApiFeatures()) before any screen and, where it is off,
+ * proves that wallet-api refuses the cancel route (403 `WalletFeatureDisabled`).
  *
- * The transaction links follow the app switches of test.json the DEV build uses (fixtures/feature-switches.ts,
- * src/config/features/test.json) and wallet-api's config; the cases assert no position of their own. While the app's
+ * The transaction links follow the app switches of the switch set of the run (fixtures/feature-switches.ts) and
+ * wallet-api's feature `opaqueHistoryIds`, read at runtime; the cases assert no position of their own. While the app's
  * `walletOpaqueTxIds` and wallet-api's `opaqueHistoryIds` (DFXswiss/wallet-api#146) are on, the payment's transaction
  * page, the only place of Cancel payment, opens as /wallet/tx/<historyId>, wallet-api's opaque id of the payment's
  * history entry, and the txid is in no URL (e2e-stack/specs/passkey-tx-links.spec.ts covers the links themselves);
@@ -65,7 +65,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
-  walletApiGet,
+  walletApiFeatures,
   walletDb,
   whileWalletApiUnreachable,
 } from './fixtures/wallet-api';
@@ -89,13 +89,13 @@ function lastSegment(page: Page): string {
 }
 
 /**
- * Whether the DEV build links a transaction under wallet-api's opaque id: while the app's switch `walletOpaqueTxIds`
- * (test.json) and wallet-api's `opaqueHistoryIds` (its config) are on. Otherwise under the txid.
+ * Whether the build links a transaction under wallet-api's opaque id: while the app's switch `walletOpaqueTxIds` (the
+ * switch set of the run) and the pair's wallet-api feature `opaqueHistoryIds` (read at runtime; a wallet-api that names
+ * no such feature fails the case) are on. Otherwise under the txid.
  */
 async function opaqueLinks(): Promise<boolean> {
-  if (!followSwitch('walletOpaqueTxIds')) return false;
-  const config = await walletApiGet('/v1/wallet/config', ENV);
-  return (config.body as { features?: Record<string, boolean> }).features?.opaqueHistoryIds === true;
+  const app = followSwitch('walletOpaqueTxIds');
+  return followWalletApiFeature(await walletApiFeatures(ENV), 'opaqueHistoryIds') && app;
 }
 
 /** The payment's page is open under the id its link uses: the opaque id, the txid in no URL, or else the txid. */
@@ -265,8 +265,7 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
   });
 
   test('wallet-api of the pair answers bitcoinCancel in the position it runs', async () => {
-    const config = await walletApiGet('/v1/wallet/config', ENV);
-    const on = followWalletApiFeature((config.body as { features: Record<string, boolean> }).features, 'bitcoinCancel');
+    const on = followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel');
     if (!on) await expectWalletApiSideOff('walletBitcoinCancel', ENV);
   });
 

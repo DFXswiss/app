@@ -1,7 +1,7 @@
 /**
  * The offline view of the passkey wallet against the real wallet-api (switch `walletOfflineView`, its value in
  * `src/config/features/`; owner decision of 2026-12-12: offline, the wallet shows its last state with "Last synchronized on"). The
- * real frontend (switches of test.json), wallet-api with its own Postgres behind front-api, and a Chromium virtual
+ * real frontend (the switch set of the run), wallet-api with its own Postgres behind front-api, and a Chromium virtual
  * authenticator with the PRF extension (fixtures/passkey-wallet.ts).
  *
  * Covered: a wallet that loaded from wallet-api goes offline (the browser context loses its network): the desk shows
@@ -16,8 +16,8 @@
  *
  * Covered elsewhere: the display copy on the device beside the reload entry, the offline view after a reload while
  * wallet-api cannot be reached, its return once wallet-api answers and Sign out of it run in passkey-reload.spec.ts on
- * the DEV build, because the loc app's wallet-api keeps `sessionReloadSecret` off and the loc app keeps no reload entry
- * for a PRF wallet. Not covered end to end (docs/test-architecture.md): the idle lock of that offline view (the unit
+ * the build of the feature pair, which reads wallet-api's feature `sessionReloadSecret` (without it a PRF wallet keeps
+ * no reload entry) at runtime. Not covered end to end (docs/test-architecture.md): the idle lock of that offline view (the unit
  * tests of passkey-guard.ts cover it).
  */
 

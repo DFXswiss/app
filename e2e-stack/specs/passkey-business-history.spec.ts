@@ -18,8 +18,8 @@
  * Pending (test.fixme in each test), switched on in the pull request that brings what it waits for into this
  * repository; until then a test marked so is no run of its function:
  * - every test: the harness's wallet-api (its branch head, or the wallet_api override of full-stack-e2e.yml) with the
- *   merged history (DFXswiss/wallet-api#96), also for a wallet without a registered descriptor, and its switch
- *   dfxHistory on in wallet-api's loc environment;
+ *   merged history (DFXswiss/wallet-api#96), also for a wallet without a registered descriptor, and its feature
+ *   dfxHistory on in the wallet-api the loc app uses;
  * - the linked case also: the history grant routes of the DFX API in the harness's API image (POST /v1/historyGrant,
  *   GET /v1/historyGrant/transactions, DELETE /v1/historyGrant/:id) and the credential key pair of wallet-api and its sync service in compose.yml
  *   (WALLET_DFX_CREDENTIAL_PUBLIC_KEY, SYNC_DFX_CREDENTIAL_KEY);
@@ -27,8 +27,8 @@
  *
  * Not covered here, and no case is written for it yet: the entries of the fiat balance of the linked DFX account
  * (DFXswiss/wallet-api#120: a bank payout, ids f-<hash>, the balance movements of an entry, what came back of a failed
- * or returned one). Such a case needs, beyond the linked case, wallet-api's switch fiatBalances on in its loc
- * environment and a DFX account with fiat balance movements in the harness's API (a deposit credited and a payout),
+ * or returned one). Such a case needs, beyond the linked case, wallet-api's feature fiatBalances on in the wallet-api
+ * the case runs against and a DFX account with fiat balance movements in the harness's API (a deposit credited and a payout),
  * which the harness cannot produce today. Until then only the unit tests of passkey-business.test.ts and
  * passkey-business-detail.test.tsx and the visual states of e2e/passkey-wallet-states.spec.ts (the payout row of
  * business-history, business-detail-payout-returned) check these screens, against fixtures; none of them is a real
@@ -57,7 +57,7 @@ const LINK_HINT = /DFX account is (not )?linked|link to your DFX account/i;
 const COINTRACKING_HEADER =
   'type,buyAmount,buyAsset,sellAmount,sellAsset,fee,feeAsset,exchange,tradeGroup,comment,date,txid,buyValueInEur,sellValueInEur';
 const WAITS_FOR_HISTORY =
-  'Waits for the harness wallet-api with the merged history (DFXswiss/wallet-api#96) and dfxHistory on in its loc environment';
+  'Waits for the harness wallet-api with the merged history (DFXswiss/wallet-api#96) and its feature dfxHistory on for the loc app';
 const WAITS_FOR_LINK = `${WAITS_FOR_HISTORY}, the historyGrant routes of the DFX API in the harness and the credential key pair in compose.yml`;
 const WAITS_FOR_RECEIPTS = `${WAITS_FOR_HISTORY}, and for its business receipts (DFXswiss/wallet-api#97)`;
 

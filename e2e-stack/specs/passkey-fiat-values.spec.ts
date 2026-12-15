@@ -1,14 +1,14 @@
 /**
  * The values in the display currency of the passkey wallet's send flow against the real wallet-api (switch
- * `walletFiatValues` of the app, read from test.json; wallet-api's feature `fiatValues`, DFXswiss/wallet-api#139, of
- * its `dev` environment): the amount step's value from wallet-api's value route, the amount and the fee on
+ * `walletFiatValues` of the app in the switch set of the run; wallet-api's feature `fiatValues`, DFXswiss/wallet-api#139,
+ * whose position is read at runtime): the amount step's value from wallet-api's value route, the amount and the fee on
  * «Check the payment» from `fiat` of wallet-api's prepare answer, and the value on «Payment sent». The device is a
  * Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *
- * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
- * `fiatValues` on; its loc environment, which the loc app of this stack uses, keeps it off and has no switch to turn it
- * on. The amount is typed in BTC, the unit of walletBtcAmount in test.json; the value is the same in sats.
+ * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app, and reads the position of `fiatValues` in
+ * the pair's wallet-api at runtime (walletApiFeatures()). The amount is typed in the unit of the switch walletBtcAmount
+ * of the set (fillSendAmount); the value is the same in either unit.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *

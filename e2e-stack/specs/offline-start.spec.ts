@@ -17,9 +17,10 @@
  *   reload, the page asks the DFX API for the languages and the countries again and gets them, and the screen stays;
  * - a PRF wallet on the build of the feature pair (fixtures/hosted-wallet.ts featurePair, as passkey-reload.spec.ts; a
  *   PRF wallet keeps its reload entry and display copy only where wallet-api has its feature `sessionReloadSecret` on,
- *   whose position in the pair passkey-reload.spec.ts reads at runtime): a reload while the browser is offline shows the
- *   offline view ("Last synchronized on") from the kept state, and back online, without a reload, the wallet opens
- *   again from wallet-api.
+ *   whose position in the pair the case reads at runtime): a reload while the browser is offline shows the offline view
+ *   ("Last synchronized on") from the kept state, and back online, without a reload, the wallet opens again from
+ *   wallet-api. While the feature is off, the case proves that wallet-api refuses the reload secret (403) and that the
+ *   offline reload shows no offline view.
  *
  * Not covered end to end here: a password account. Its reload keeps the display copy only while "Keep the wallet
  * unlocked on this device" is kept, and the harness of develop has no helper for a password account's reload yet (the
@@ -36,7 +37,7 @@
 
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { followSwitch } from './fixtures/feature-switches';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -45,7 +46,7 @@ import {
   openWalletAt,
 } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
-import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
+import { setPriceMockMode, setWalletApiReachable, walletApiFeatures } from './fixtures/wallet-api';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -223,6 +224,12 @@ test.describe('Offline start of the app', () => {
       context,
     }) => {
       test.setTimeout(300_000);
+      // wallet-api's answers to the page's requests for the session's reload secret, by status.
+      const secretAnswers: number[] = [];
+      page.on('response', (response) => {
+        if (new URL(response.url()).pathname.endsWith('/v1/wallet/session/reload-secret'))
+          secretAnswers.push(response.status());
+      });
       await allowHostedNames(page);
       await installPrfAuthenticator(page);
       const origin = await ensureLocalBuildPage(ENV);
@@ -233,12 +240,20 @@ test.describe('Offline start of the app', () => {
       const shell = followSwitch('pwaAppShell');
       const reload = followSwitch('walletReload');
       const offlineView = followSwitch('walletOfflineView');
+      // A PRF wallet keeps its words for a reload only under the session's reload secret, which wallet-api hands out
+      // only with its feature sessionReloadSecret, read here in the pair.
+      const secret = followWalletApiFeature(await walletApiFeatures(ENV), 'sessionReloadSecret');
+      if (reload && !secret) {
+        // The restore's precondition is refused: wallet-api answers the request for the reload secret with 403.
+        await expect.poll(() => secretAnswers, { timeout: 30_000 }).toContain(403);
+        expect(secretAnswers).not.toContain(200);
+      }
       // The next load runs under the worker.
       if (shell) await controlledByWorker(page, origin);
-      if (!shell || !reload || !offlineView) {
+      if (!shell || !reload || !offlineView || !secret) {
         // A part of the offline start is off: no offline view of a kept state. Without the worker nothing answers the
-        // offline reload; under the worker, without the kept state (walletReload) or its display copy
-        // (walletOfflineView), the started app shows no wallet offline.
+        // offline reload; under the worker, without the kept state (walletReload, wallet-api's sessionReloadSecret) or
+        // its display copy (walletOfflineView), the started app shows no wallet offline.
         await context.setOffline(true);
         try {
           const reloaded = await page.reload().then(

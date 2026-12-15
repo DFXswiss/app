@@ -6,19 +6,19 @@
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"), whose wallet-api runs its `dev` environment with the switches `portfolioHistory` and `assetList`
- * on, as Develop runs them. The first case checks that before any screen. wallet-api's `loc` environment, which the
- * loc app of this harness uses, has them on as well since DFXswiss/wallet-api#141; what the loc desk shows of the
- * portfolio for a received payment is passkey-wallet.spec.ts ("a payment to the receive address shows up").
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. The portfolio needs wallet-api's features
+ * `assetList` and `portfolioHistory` (DFXswiss/wallet-api#87, the portfolio routes and the job): the first case reads
+ * their position in the pair at runtime (walletApiFeatures()) before any screen and checks wallet-api's answers in that
+ * position, and every case that shows the portfolio follows them (paidWallet): while one is off it proves what the desk
+ * shows without it and ends there. What the loc desk shows of the portfolio for a received payment is
+ * passkey-wallet.spec.ts ("a payment to the receive address shows up").
  *
  * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
- * fixtures/wallet-api.ts with the environment `dev`, fixtures/hosted-wallet.ts) and its services (wallet-api-dev,
- * wallet-sync-dev, wallet-db-dev, front-api-dev, wallet-link-dev, tls-edge, frontend-dev, price mock, bitcoind,
+ * fixtures/wallet-api.ts with the environment of the pair, fixtures/hosted-wallet.ts) and the pair's services (its
+ * wallet-api, sync service, database, front-api and wallet link, tls-edge, its build, the price mock, bitcoind and
  * electrs). It needs a wallet-api in the stack (the head of the chosen branch, or the `wallet_api` input of the
- * Full-stack E2E workflow, CONTRIBUTING.md "Tests on demand") that has DFXswiss/wallet-api#87 (the portfolio routes
- * and the job) with both switches on in its `dev` environment.
+ * Full-stack E2E workflow, CONTRIBUTING.md "Tests on demand") that has DFXswiss/wallet-api#87.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -32,12 +32,12 @@
  *
  * Not covered here: the syncing state of a new account (it lasts until the next run of the `portfolio` job, at most
  * 30 seconds, so a screen check of it would race the job), a stale answer (it needs the job or the chain tip to stop
- * for two minutes), and Ethereum or Spark assets (their families are off in wallet-api's dev environment). The unit
+ * for two minutes), and Ethereum or Spark assets (the harness's regtest chain has no such family). The unit
  * tests and the visual gate show these states with answers of the contract.
  *
  * Not covered either, and no case is written for it yet: the EUR and CHF balances of a linked DFX account (assets
  * fiat:EUR and fiat:CHF of the source fiat, DFXswiss/wallet-api#119). Such a case needs wallet-api's switches
- * fiatBalances and dfxHistory on (they are in its dev environment) and a linked DFX account with fiat balances in
+ * fiatBalances and dfxHistory on and a linked DFX account with fiat balances in
  * the harness's API, which the harness cannot produce today; only the unit tests passkey-portfolio.test.ts and
  * passkey-asset-list.test.tsx and the visual state passkey-home-fiat of e2e/passkey-wallet-states.spec.ts (fixture
  * fiat) check those rows, against fixtures; none of them is a real test.
@@ -119,10 +119,12 @@ async function closeSettings(page: Page): Promise<void> {
 
 /**
  * Registers a new wallet, pays `sats` to its receive address, confirms the payment and returns the account id and
- * that address. `on` is the position of the switch walletPortfolio in the set of the run (fixtures/feature-switches.ts);
- * while it is off this proves before it returns that the desk shows its balance as before, without the portfolio's
- * chart and asset list, and asks wallet-api for none of the portfolio, its history and the asset registry. A case goes
- * on with the function only while `on` is true.
+ * that address. `on` is true while the switch walletPortfolio in the set of the run (fixtures/feature-switches.ts) and
+ * the pair's wallet-api features assetList and portfolioHistory (read at runtime, followWalletApiFeature) are on. While
+ * the app switch is off this proves before it returns that the desk shows its balance as before, without the
+ * portfolio's chart and asset list, and asks wallet-api for none of the portfolio, its history and the asset registry;
+ * while only a wallet-api feature is off, that the desk shows its balance without the part that feature serves. A case
+ * goes on with the function only while `on` is true.
  */
 async function paidWallet(
   page: Page,
@@ -146,14 +148,23 @@ async function paidWallet(
   await payTo(address, sats);
   await mineBlocks(1);
   await waitForChainTip(await blockCount(), 60_000, ENV);
-  const on = followSwitch('walletPortfolio');
-  if (!on) {
+  const app = followSwitch('walletPortfolio');
+  const features = await walletApiFeatures(ENV);
+  const assets = followWalletApiFeature(features, 'assetList');
+  const history = followWalletApiFeature(features, 'portfolioHistory');
+  if (!app) {
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
     await expect(assetList(page)).toHaveCount(0);
     await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
     expect(portfolioRequests, 'requests for the portfolio and the asset registry').toEqual([]);
+  } else if (!assets || !history) {
+    // The app shows the portfolio, the pair's wallet-api has a feature of it off: the desk still shows its balance;
+    // without assetList there is no asset list (wallet-api refuses the registry), without portfolioHistory no chart.
+    await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
+    if (!assets) await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
+    if (!history) await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
   }
-  return { accountId: account!.wallet_account_id, address, on };
+  return { accountId: account!.wallet_account_id, address, on: app && assets && history };
 }
 
 test.describe('Passkey wallet portfolio with wallet-api', () => {

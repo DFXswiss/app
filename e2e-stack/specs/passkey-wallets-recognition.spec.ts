@@ -1,12 +1,15 @@
 /**
- * Add wallet with content recognition against the real wallet-api (switch walletManagement, on in test.json): the visitor
+ * Add wallet with content recognition against the real wallet-api (switch walletManagement in the switch set of the run,
+ * and wallet-api's feature of that name, read at runtime): the visitor
  * pastes or types (Enter) what a wallet can be added from, the real `@dfx.swiss/wallet` in the page recognises it on the
  * device, the sheet shows what it recognised, and Add wallet adds it. End to end: the real frontend, wallet-api with its
  * own Postgres and its sync service, and the Bitcoin regtest chain. The device is the Chromium virtual authenticator
  * with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app against wallet-api in its `dev` environment, as passkey-wallets.spec.ts
- * does (fixtures/further-wallets.ts): wallet-api's `loc` environment keeps `walletManagement` off.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run, as
+ * passkey-wallets.spec.ts does (fixtures/further-wallets.ts), not on the loc app. newWallet reads the position of
+ * wallet-api's feature `walletManagement` in the pair at runtime (walletApiFeatures()); while it or the app switch is
+ * off the case proves the wallets unreachable or wallet-api's refusal and ends.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *

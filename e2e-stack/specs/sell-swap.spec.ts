@@ -1941,7 +1941,7 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // key of the pending invite the DFX API keeps (walletPendingInvite, on in test.json), and the verified master the
+  // key of the pending invite the DFX API keeps (walletPendingInvite, followed in the switch set of the run), and the verified master the
   // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,

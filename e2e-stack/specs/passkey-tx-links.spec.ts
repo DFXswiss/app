@@ -12,8 +12,8 @@
  * (fixtures/feature-switches.ts) and assert no position of their own: while `walletOpaqueTxIds` and wallet-api's
  * `opaqueHistoryIds` are on the link case proves the opaque links, otherwise it proves the txid links.
  *
- * While `walletBusinessHistory` is on, the desk shows wallet-api's merged history (wallet-api in DEV serves it, its
- * feature `dfxHistory`), whose rows open the merged entry page (a received payment titled «Received», its txid under
+ * While `walletBusinessHistory` is on, the desk shows wallet-api's merged history (the pair's wallet-api serves it with
+ * its feature `dfxHistory`), whose rows open the merged entry page (a received payment titled «Received», its txid under
  * «Chain transactions»); while it is off, the Bitcoin history, whose rows open the Bitcoin page («Received Bitcoin»).
  * The case expects the one the build has. A tap on the history row of a payment wallet-api still sends opens the
  * Bitcoin page under its opaque id (passkey-cancel.spec.ts).

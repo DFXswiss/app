@@ -449,7 +449,7 @@ test.describe('Auth area e2e', () => {
   test('/login shows login description and crypto/mail tiles, the passkey tile only with the switch', async ({
     page,
   }) => {
-    // The switch walletEntryPoints (on in test.json) shows the passkey tile without ?feature=Passkey; this case
+    // The switch walletEntryPoints (followed in the switch set of the run) shows the passkey tile without ?feature=Passkey; this case
     // switches it off itself (src/hooks/feature-flag.hook.ts), wallet-entry-points.spec.ts covers it on.
     await page.addInitScript(() => {
       (window as unknown as { __dfxWalletEntryPointsOff?: boolean }).__dfxWalletEntryPointsOff = true;

@@ -1,7 +1,7 @@
 /**
  * The password of a password wallet belongs to that wallet in the browser's password manager, against the real
- * wallet-api (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, wallet-api in DEV with
- * its own Postgres, and the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so
+ * wallet-api (CONTRIBUTING.md, "Password wallets are equal to PRF wallets"): the real frontend, the wallet-api of the
+ * feature pair with its own Postgres, and the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so
  * the app opens the wallet as a password account.
  *
  * Chrome saves a password together with the username field next to it. Without one it guessed, and offered to update

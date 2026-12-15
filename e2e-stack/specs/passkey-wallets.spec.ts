@@ -1,16 +1,16 @@
 /**
- * Further wallets of the passkey wallet against the real wallet-api (switch walletManagement, on in test.json): the
+ * Further wallets of the passkey wallet against the real wallet-api (app switch walletManagement in the switch set of
+ * the run; wallet-api's feature walletManagement, whose position is read at runtime): the
  * wallet list, adding addresses, an extended public key, a descriptor, a private key and recovery words, and removing a
  * wallet, end to end: the real
  * frontend, wallet-api with its own Postgres and its sync service, and the Bitcoin regtest chain. The device is the
  * Chromium virtual authenticator with PRF (fixtures/passkey-wallet.ts).
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"), as passkey-portfolio.spec.ts does: wallet-api's `loc` environment, which the loc app of this
- * harness uses, keeps `walletManagement` off (every `/v1/wallet/wallets` route answers 403 `WalletFeatureDisabled`)
- * and has no way to switch it on, while its `dev` environment has it on, as Develop runs it. The first case checks
- * that before any screen.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run
+ * (fixtures/further-wallets.ts, fixtures/hosted-wallet.ts; compose.yml, "The hosted relying parties"), as
+ * passkey-portfolio.spec.ts does, not on the loc app. The first case reads the position of wallet-api's feature
+ * `walletManagement` in the pair at runtime (walletApiFeatures()) before any screen: while it is on a wallets route
+ * without a session answers 401 `SessionRequired`, while it is off 403 `WalletFeatureDisabled`.
  *
  * Owns no route: the wallets are a sheet of /wallet, whose route auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -25,7 +25,7 @@
  * passkey-wallets-recognition.spec.ts, and the QR scan with Chromium's fake camera in passkey-wallets-scan.spec.ts (a
  * file of its own: a browser with other launch options cannot start inside a describe).
  *
- * Wallet data on wallet-api (switch walletDataCentral; wallet-api's walletNames and walletSettings, on in its `dev`,
+ * Wallet data on wallet-api (switch walletDataCentral; wallet-api's features walletNames and walletSettings,
  * DFXswiss/wallet-api#145): the cases follow the switch as the switch set of the run holds it
  * (fixtures/feature-switches.ts) and never assert its position. While it is on, the name of a watch-only wallet is stored in `account_wallet.name`
  * (set right after the create, renamed and cleared in the sheet) and the display currency in
@@ -34,8 +34,9 @@
  * the passkey. While it is off, the name and the currency stay on the device as before, wallet-api stores neither and
  * no request goes to the name or the settings route; the rename and the currency cases prove that instead.
  *
- * Every case that reaches the further wallets follows the switch walletManagement (fixtures/further-wallets.ts,
- * newWallet): while it is off it proves the wallets unreachable and ends there.
+ * Every case that reaches the further wallets follows the app switch walletManagement and wallet-api's feature of the
+ * same name (fixtures/further-wallets.ts, newWallet): while the app switch is off it proves the wallets unreachable,
+ * while wallet-api's feature is off it proves wallet-api's refusal, and in either case it ends there.
  *
  * Not covered here (see docs/test-architecture.md, reality declaration "wallet-api in the harness"):
  * - Spending from a private-key wallet: the app offers no payment from a further wallet yet.

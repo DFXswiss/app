@@ -2113,6 +2113,7 @@ Review 1, and heavy suites only by hand. This is this repository's row of it.
 
   ```sh
   gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging
+  gh workflow run full-stack-e2e.yml --repo DFXswiss/app --ref staging -f branch=staging -f app=<head sha> -f switch_set=prd
   gh workflow run visual.yml --repo DFXswiss/app --ref staging
   gh workflow run codeql.yml --repo DFXswiss/app --ref staging
   gh workflow run pr-review-bot.yml --repo DFXswiss/app --ref staging -f pr_number=<release pull request> -f base_ref=main
@@ -3040,6 +3041,12 @@ path it does not know, no request to its backend, and wallet-api's routes of the
 switch which cases ran in which position and fails when a switch of the set was followed by no case, when a case
 failed, and when a case was skipped: only a pending case (`test.fixme`) and a skip named with its reason in
 `e2e-stack/specs/registry/expected-skips.json` stay, and both are listed (`e2e-stack/scripts/switch-report.mjs`).
+
+Both sets are required for a release: stage 3 of the release into `main` needs a successful run of the set `test` and
+one of the set `prd` at the head of the release pull request (see "Stage 3" in the release workflow above). The
+release gate `release-gate-main.yml` enforces the run of the set `prd` only with its follow-up pull request ("Release
+gate requires the full-stack E2E of both switch sets"), which changes a merge rule and is merged by a person; until
+then a person checks the run of the set `prd` before the merge, as for the other parts of stage 3 the gate cannot see.
 
 A run at the heads of activation pull requests tests the coming production set before they are merged, and a run on
 `staging` tests what goes to `main`:

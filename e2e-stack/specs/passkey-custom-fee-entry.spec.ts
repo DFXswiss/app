@@ -6,9 +6,10 @@
  * reaches wallet-api. Spaces around a whole number are no part of it. Before the fix of this case the field dropped
  * every character but digits, so 1.5 became the rate 15 and was prepared.
  *
- * The case runs on the DEV build of the app (with the switch set prd the STG pair, featurePair) on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on, with a PRF passkey
- * of the Chromium virtual authenticator. The field needs no key and no login state, so a password account gets the same
+ * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app, and reads the position of wallet-api's
+ * feature `customFeeRate` in the pair at runtime (walletApiFeatures()), with a PRF passkey of the Chromium virtual
+ * authenticator. The field needs no key and no login state, so a password account gets the same
  * field. The bounds are read from the review: wallet-api derives them from its fallback rates while the regtest node
  * has no fee estimates, and from the node's estimates once enough payments were mined.
  *

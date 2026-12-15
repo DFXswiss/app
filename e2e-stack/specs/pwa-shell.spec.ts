@@ -1,5 +1,5 @@
 /**
- * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, on in test.json).
+ * Installable wallet: the app-shell service worker (src/service-worker.ts, switch pwaAppShell, followed in the switch set of the run).
  *
  * The visitor opens the wallet in the real frontend of the stack, the browser installs the worker the page registers,
  * and the next start of the wallet runs under it, online and offline. The checks read what the browser itself

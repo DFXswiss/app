@@ -11,12 +11,13 @@
  * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload (switch walletLiveUpdates), Receive
  * (unconfirmed and confirmed in the history and on the transaction page; the total, the chart and the asset row of
- * wallet-api's portfolio, which its `loc` environment switches on with `assetList` and `portfolioHistory`, valued at
- * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
+ * wallet-api's portfolio while the app switch walletPortfolio and wallet-api's features `assetList` and
+ * `portfolioHistory`, read at runtime, are on, valued at the price source's price in CHF and EUR, kept while the price
+ * source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
  * confirmation, the payment's history row with wallet-api's status and the transaction page unconfirmed and confirmed; a
- * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
+ * custom fee rate and the values in CHF, which run on the build of the feature pair, are passkey-custom-fee.spec.ts and
  * passkey-fiat-values.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
  * with Try again, Receive without an address while wallet-api names no receive index, the passkey status and a
@@ -52,8 +53,9 @@
  * chain.
  *
  * Not covered here (see docs/test-architecture.md, reality declaration "wallet-api in the harness"):
- * - Spark, Lightning, EVM, LNURL and ENS lookups: switched off in wallet-api's loc environment
- *   (403 WalletFamilyDisabled / LookupDisabled), as in every deployed environment; nothing to mock yet.
+ * - Spark, Lightning, EVM, LNURL and ENS lookups: the harness's chain is Bitcoin regtest only, and no case follows
+ *   wallet-api's families or lookups (they answer 403 WalletFamilyDisabled / LookupDisabled where off); nothing to mock
+ *   yet.
  * - Bitcoin mainnet and testnet4: the app uses regtest on the loc relying party.
  * - Fee estimates: regtest has none, wallet-api answers its fallback rates.
  */
@@ -866,12 +868,17 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByText('Data reloaded.')).toBeVisible({ timeout: 30_000 });
     await page.keyboard.press('Escape');
 
-    // A reload shows the login form: wallet-api's loc environment hands out no reload secret, so this browser keeps
-    // no session, while the token stays valid on wallet-api for the requests below. Then the account uses up
-    // wallet-api's budget of account requests (60 a minute per account): wallet-api answers 429 AccountRateLimited,
-    // and the next login gets no account answer and so no receive index. The device guesses no address.
+    // A reload: while the switch walletReload and the loc app's wallet-api feature sessionReloadSecret (read at runtime)
+    // are on, it keeps the open wallet; otherwise it shows the login form, as this browser keeps no session. The token
+    // stays valid on wallet-api for the requests below either way. Then the account uses up wallet-api's budget of
+    // account requests (60 a minute per account): wallet-api answers 429 AccountRateLimited, and the next opening of
+    // the wallet (a reload that restores it, or the login) gets no account answer and so no receive index. The device
+    // guesses no address.
+    const restores =
+      followSwitch('walletReload') && followWalletApiFeature(await walletApiFeatures(), 'sessionReloadSecret');
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    if (restores) await expectDesk(page);
+    else await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     const headers = await sample.allHeaders();
     let status = 0;
     for (let attempt = 0; attempt < 80 && status !== 429; attempt++) {
@@ -887,7 +894,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     const refusalShown = expect(
       page.getByText('Your wallet was refreshed too often. Please try again in a minute.').first(),
     ).toBeVisible({ timeout: 30_000 });
-    await loginWallet(page);
+    if (restores) {
+      await page.reload();
+      await expectDesk(page);
+    } else {
+      await loginWallet(page);
+    }
     await refusalShown;
     await expect(page.getByText('AccountRateLimited')).toHaveCount(0);
     // Reload data while wallet-api still refuses: the settings show the same sentence, never the code.
@@ -1628,7 +1640,7 @@ test.describe('Passkey wallet with wallet-api', () => {
 });
 
 // An invitation link (?invite=<wallet name>) on the passkey wallet: the app hands the invite to the DFX API, which
-// keeps it as a pending invite (walletPendingInvite, on in test.json), and keeps only its key. As soon as the new
+// keeps it as a pending invite (walletPendingInvite, followed in the switch set of the run), and keeps only its key. As soon as the new
 // wallet is open, it signs in to DFX with that key while the API reports the invite pending, and the API records the
 // new account as the referrer's confirmed wallet invitation.
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;

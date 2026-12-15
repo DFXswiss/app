@@ -17,9 +17,10 @@
  * answering for it in the browser would replace this service's API (CONTRIBUTING.md, "Real tests"); that refusal is
  * covered by the unit tests of withPrepareFiat and of the send panel.
  *
- * The cases run on the DEV build of the app (with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
- * passkey-fiat-values.spec.ts does. They are a file of their own so that they do not touch the cancel and fiat value
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), as passkey-fiat-values.spec.ts does, and read the position of
+ * wallet-api's feature `fiatValues` in the pair at runtime (walletApiFeatures()). They are a file of their own so that
+ * they do not touch the cancel and fiat value
  * specs of other open pull requests.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
@@ -31,7 +32,7 @@
 
 import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { followSwitch } from './fixtures/feature-switches';
+import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -57,6 +58,7 @@ import {
   waitForChainTip,
   waitForSyncJobSuccess,
   walletAccountOfCredential,
+  walletApiFeatures,
   walletApiGet,
 } from './fixtures/wallet-api';
 
@@ -165,6 +167,13 @@ test.describe('Passkey wallet: the values of Check the payment are bound to the 
         await expect(amountLine).toHaveCount(0);
         await expect(feeLine).toHaveCount(0);
         expect(valueRequests, 'requests to the value route').toEqual([]);
+        return;
+      }
+      // wallet-api's feature fiatValues, read in the pair: while it is off the prepare answer carries no `fiat`, so the
+      // review shows no value in the display currency either.
+      if (!followWalletApiFeature(await walletApiFeatures(ENV), 'fiatValues')) {
+        await expect(amountLine).toHaveCount(0);
+        await expect(feeLine).toHaveCount(0);
         return;
       }
 

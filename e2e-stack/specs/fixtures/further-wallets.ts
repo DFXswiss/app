@@ -1,5 +1,5 @@
 import { expect, type Page, type Request } from '@playwright/test';
-import { followSwitch } from './feature-switches';
+import { followSwitch, followWalletApiFeature } from './feature-switches';
 import {
   allowHostedNames,
   ensureLocalBuildPage,
@@ -14,7 +14,7 @@ import {
   registerWallet,
 } from './passkey-wallet';
 import { expectWalletApiSideOff } from './switch-off';
-import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
+import { waitFor, walletAccountOfCredential, walletApiFeatures, walletDb } from './wallet-api';
 
 /**
  * The further wallets of the passkey wallet (switch walletManagement) as the specs that import this file reach them
@@ -109,12 +109,15 @@ async function expectNoPasswordWallet(page: Page, name: string, sent: string[]):
 /**
  * A new passkey wallet on the build of FURTHER_WALLETS_ENV, every request of the page recorded: with the PRF
  * authenticator, or with `password` a password wallet of a passkey without PRF (with `keepUnlocked`, kept unlocked on
- * this device). `origin` is the page's origin, for example for the clipboard permissions. `on` is the position of the
- * switch walletManagement in the set of the run (fixtures/feature-switches.ts); while it is off the further wallets are
+ * this device). `origin` is the page's origin, for example for the clipboard permissions. `on` is true while both the
+ * app switch walletManagement in the set of the run (fixtures/feature-switches.ts) and wallet-api's feature of the same
+ * name (read at runtime, followWalletApiFeature) are on. While the app switch is off the further wallets are
  * unreachable, which this proves before it returns: Settings has no Wallets entry, the page asks wallet-api for no
- * wallet, and wallet-api refuses the wallet list where its own switch is off. With `password` the case also follows
- * the switch passwordWallet: while it is off this proves the password wallet unreachable (expectNoPasswordWallet) and
- * returns `on` false with no account. A case goes on with the function only while `on` is true.
+ * wallet, and wallet-api refuses the wallet list where its own feature is off. While only wallet-api's feature is off,
+ * this proves that wallet-api refuses the list the sheet asks for (403 WalletFeatureDisabled). With `password` the case
+ * also follows the switch passwordWallet: while it is off this proves the password wallet unreachable
+ * (expectNoPasswordWallet) and returns `on` false with no account. A case goes on with the function only while `on` is
+ * true.
  */
 export async function newWallet(
   page: Page,
@@ -140,14 +143,29 @@ export async function newWallet(
     () => walletAccountOfCredential(credentialId, FURTHER_WALLETS_ENV),
     (row) => row !== undefined,
   );
-  const on = followSwitch('walletManagement');
-  if (!on) {
+  const app = followSwitch('walletManagement');
+  const api = followWalletApiFeature(await walletApiFeatures(FURTHER_WALLETS_ENV), 'walletManagement');
+  if (!app) {
     await expectNoSettingsEntry(page, [/^Manage wallets/]);
     await expect(page.getByRole('dialog', { name: 'Wallets' })).toHaveCount(0);
     expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/wallets/.test(request))).toEqual([]);
+    if (!api) await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
+  } else if (!api) {
+    // The app offers the further wallets, wallet-api has its feature off: the list the sheet asks for is refused with
+    // 403 WalletFeatureDisabled, and the sheet shows no list of wallets.
+    const listed = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/wallet/wallets',
+      { timeout: 60_000 },
+    );
+    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: /^Manage wallets/ }).click();
+    const list = await listed;
+    expect(list.status()).toBe(403);
+    expect(((await list.json()) as { code?: string }).code).toBe('WalletFeatureDisabled');
+    await expect(page.getByRole('list', { name: 'Wallets' })).toHaveCount(0);
     await expectWalletApiSideOff('walletManagement', FURTHER_WALLETS_ENV);
   }
-  return { walletAccountId: account!.wallet_account_id, sent, origin, on };
+  return { walletAccountId: account!.wallet_account_id, sent, origin, on: app && api };
 }
 
 /**

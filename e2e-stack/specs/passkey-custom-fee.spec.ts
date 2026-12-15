@@ -1,14 +1,14 @@
 /**
- * The custom fee rate of the passkey wallet against the real wallet-api (switch `walletCustomFee` of the app, on in
- * test.json; wallet-api's feature `customFeeRate`, on only in its `dev` environment): wallet-api's bounds of
- * a custom rate, its refusal of a rate above them in its words, and a payment prepared, sent and confirmed at a rate
- * inside them. The device is a Chromium virtual authenticator with the PRF extension; the chain is the regtest chain of
- * the harness.
+ * The custom fee rate of the passkey wallet against the real wallet-api (switch `walletCustomFee` of the app in the
+ * switch set of the run; wallet-api's feature `customFeeRate`, DFXswiss/wallet-api#136, whose position is read at
+ * runtime): while both are on, wallet-api's bounds of a custom rate, its refusal of a rate above them in its words, and a
+ * payment prepared, sent and confirmed at a rate inside them; while wallet-api's feature is off, the review names no
+ * bounds and takes a custom rate as before the feature. The device is a Chromium virtual authenticator with the PRF
+ * extension; the chain is the regtest chain of the harness.
  *
- * The case runs on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), the one wallet-api of the harness with
- * `customFeeRate` on (DFXswiss/wallet-api#136); its loc environment, which the loc app of this stack uses, keeps it off
- * and has no switch to turn it on. test.json has walletBtcAmount on too, so the amount is typed in BTC.
+ * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. The unit of the amount follows the switch
+ * walletBtcAmount of the set (fillSendAmount).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -155,12 +155,25 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(confirm).toBeDisabled();
     await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
 
-    // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, which
-    // its dev environment has on: a missing line is a failure, not a reason to skip.
+    // wallet-api names the bounds of a custom rate (`custom` of GET fees) only with its feature customFeeRate, whose
+    // position in the pair is read here: while it is on a missing line is a failure, not a reason to skip.
     const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
+    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate')) {
+      // Off: no bounds line, and a custom rate is taken as before the feature, without bounds of wallet-api.
+      await expect(bounds).toHaveCount(0);
+      const unbounded = [2, 3, 4, 5, 6, 7].find((candidate) => !rates.includes(candidate))!;
+      await field.fill(String(unbounded));
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${unbounded} sat/vB`, {
+        timeout: 30_000,
+      });
+      await expect(review.getByTestId('passkey-custom-fee-error')).toHaveCount(0);
+      await expect(confirm).toBeEnabled();
+      return;
+    }
     await expect(
       bounds,
-      'wallet-api in DEV names the bounds of a custom fee rate (its feature customFeeRate is on there)',
+      'wallet-api names the bounds of a custom fee rate while its feature customFeeRate is on',
     ).toBeVisible({ timeout: 10_000 });
     const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
     // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
@@ -194,8 +207,8 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await expect(confirm).toBeEnabled();
     // The network fee wallet-api prepared for that rate.
     const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
-    // With walletFiatValues (test.json; wallet-api in DEV has fiatValues on) the row adds wallet-api's value of the fee
-    // after the sats, "≈ CHF 0.41".
+    // With walletFiatValues and wallet-api's fiatValues on the row adds wallet-api's value of the fee after the sats,
+    // "≈ CHF 0.41"; the pattern accepts the row with or without it.
     const feeText = ((await feeRow.locator('dd').textContent()) ?? '').trim();
     const shownFee = Number(/^(\d+) sats(?:≈ (?:CHF|€|\$) \d+\.\d{2})?$/.exec(feeText)?.[1]);
     expect(Number.isInteger(shownFee) && shownFee > 0, `network fee ${shownFee}`).toBe(true);

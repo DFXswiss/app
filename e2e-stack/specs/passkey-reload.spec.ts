@@ -1,5 +1,5 @@
 /**
- * A page reload of the passkey wallet against the real wallet-api (switch `walletReload`, on in test.json;
+ * A page reload of the passkey wallet against the real wallet-api (switch `walletReload` in the switch set of the run;
  * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload keeps the open wallet without a passkey sign-in while its
  * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
  * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
@@ -9,17 +9,17 @@
  * read-only with "Last synchronized on", the next load once wallet-api answers opens the wallet, and signing out (also
  * from the offline view) removes the entry and the copy.
  *
- * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev; with the switch set prd the STG pair, featurePair) on
- * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps its switch
- * `sessionReloadSecret` off and has no way to switch it on, while its `dev` environment has it on. There the loc app
- * keeps no words, which passkey-wallet.spec.ts checks. A run needs a wallet-api with the route
- * `POST /v1/wallet/session/reload-secret` (DFXswiss/wallet-api#130; until it is merged, the `wallet_api` input of the
- * Full-stack E2E workflow names it). The first case checks that before any screen.
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; its build on http://localhost, whose relying party is `localhost`; compose.yml, "The hosted relying
+ * parties"), not on the loc app. They need wallet-api's feature `sessionReloadSecret` (the route
+ * `POST /v1/wallet/session/reload-secret`, DFXswiss/wallet-api#130), whose position in the pair the first case reads at
+ * runtime (GET /v1/wallet/config) before any screen; where it is off, that case proves that wallet-api refuses the route
+ * (403 `WalletFeatureDisabled`). What the loc app keeps on a reload follows the loc app's wallet-api in the same way
+ * (passkey-wallet.spec.ts).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
+ * What the tests plant: in the pair's wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours). Outcomes are checked on the screen first, then where they land: the browser's IndexedDB entry and
  * wallet-api's `wallet_session` row.
  *
