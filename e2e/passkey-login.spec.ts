@@ -238,9 +238,12 @@ test.describe('Passkey login', () => {
     await openDesk(second, 'unlocked');
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Log in' })).toHaveCount(0);
-    // no Close of its own: "Back to DFX" at the top left leaves the wallet to the other tab
+    // no Close of its own: Back at the top left returns to the login card and leaves the wallet to the other tab
+    // (owner decision of 2026-12-15: the navigation rule of the sign-in wins on this view)
     await expect(second.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await expect(second.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
+    const back = second.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true });
+    await expect(back).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
     await expect(second).toHaveScreenshot('passkey-login-elsewhere.png', { fullPage: true });
     await second.getByRole('button', { name: 'Use here' }).click();
     await expect(second.getByRole('button', { name: 'Settings' })).toBeVisible();

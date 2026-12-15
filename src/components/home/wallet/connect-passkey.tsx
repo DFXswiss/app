@@ -92,7 +92,7 @@ import {
   subscribeWalletLockReason,
   type WalletLockReason,
 } from './passkey-lock';
-import { WALLET_ROOT } from './passkey-wallet-routes';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
@@ -245,6 +245,7 @@ export default function ConnectPasskey(
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
+  const onWalletPage = isWalletArea(location.pathname);
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -900,14 +901,24 @@ export default function ConnectPasskey(
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
-  // The sign-in of the wallet shows no header of the main app. Every view of it that is not in the middle of something
-  // (a running passkey ceremony keeps its Cancel; the welcome and password steps keep their Back) has its way back at
-  // the top left to the start of the main app (owner order of 2026-12-15: no page the customer cannot get out of): the
-  // platform check, a browser, in-app browser, operating system or host the wallet cannot use, another tab that holds
-  // the wallet, the login card with its notices, the choice, the unknown passkey and the error card. It is the one
-  // declared exit of this file (wallet-no-main-app-links.test.ts); the open wallet itself has none.
+  // The sign-in of the wallet shows no header of the main app (owner order of 2026-12-15: no page the customer cannot
+  // get out of). The views that would otherwise have no way out of /wallet at all have "Back to DFX" at the top left,
+  // to the start of the main app: the platform check, a browser, in-app browser, operating system or host the wallet
+  // cannot use, and the login card with its notices (signed out, revoked, locked). It is the one declared exit of this
+  // file (wallet-no-main-app-links.test.ts); the open wallet itself has none.
   function backToDfx(): { label: string; onClick: () => void } {
     return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
+  }
+
+  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back";
+  // owner decision of 2026-12-15: the navigation rule of the wallet's sign-in wins on these views): the choice after a
+  // dismissed passkey prompt, the unknown passkey, the error card and another tab that holds the wallet return to the
+  // wallet's login card (the wallet starts over), whose "Back to DFX" then leads out: every view has a way out in at
+  // most two steps. Only on a wallet page: it shows no app header, while elsewhere (/login) the arrow of the header is
+  // the way back.
+  function signInBack(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('general/actions', 'Back'), onClick: cancel };
   }
 
   function preparing(ceremony = true): JSX.Element {
@@ -1080,14 +1091,14 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; "Back to DFX" at the top left leaves it to the other tab. A second tab that would
-  // reopen the session a reload kept (walletReload) shows this view as well: Use here then signs in with the passkey, so
-  // each tab holds a session of its own.
+  // ceremony that was asked for; the way back (of the header, or on a wallet page at the top left of the screen) leaves
+  // it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this view as
+  // well: Use here then signs in with the passkey, so each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={backToDfx()}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1111,7 +1122,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={backToDfx()}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1157,7 +1168,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={backToDfx()}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1188,7 +1199,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
-        back={backToDfx()}
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton

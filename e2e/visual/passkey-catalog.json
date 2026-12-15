@@ -115,19 +115,19 @@
       "id": "login-choice",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-choice",
-      "description": "Wallet choice after a dismissed login"
+      "description": "Wallet choice after a dismissed login, with Back to the login card at the top left"
     },
     {
       "id": "login-unknown",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-unknown",
-      "description": "This passkey does not belong to a DFX wallet"
+      "description": "This passkey does not belong to a DFX wallet, with Back to the login card at the top left"
     },
     {
       "id": "login-error",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-error",
-      "description": "General ceremony error (your bitcoin is safe) with Try again"
+      "description": "General ceremony error (your bitcoin is safe) with Try again and Back to the login card at the top left"
     },
     {
       "id": "login-unreachable",
@@ -367,7 +367,7 @@
       "id": "login-elsewhere",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-elsewhere",
-      "description": "The wallet is open in another tab: Use here, or Back to DFX at the top left"
+      "description": "The wallet is open in another tab: Use here, or Back to the login card at the top left"
     },
     {
       "id": "welcome",

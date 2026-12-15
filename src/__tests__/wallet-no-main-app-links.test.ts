@@ -37,12 +37,14 @@ export const ALLOWED_EXITS: Record<string, string> = {
   // another site, not the main app (passkeySupportUrl in passkey-help-links.ts builds only
   // https://docs.dfx.swiss/<language>/faq.html).
   'passkey-settings-sheet.tsx href={supportUrl}': 'external FAQ on docs.dfx.swiss',
-  // The wallet's sign-in has no header of the main app. Every view of it that is not in the middle of something (the
-  // platform check, no passkey support, an in-app browser, an operating system too old, a host that is not the passkey
-  // host, another tab that holds the wallet with its "Use here", the login card with its notices, the choice, the
-  // unknown passkey and the error card) has its way back at the top left, "Back to DFX", which opens the start of the
-  // main app (owner order of 2026-12-15: no page the customer cannot get out of). The open wallet has none.
-  "connect-passkey.tsx navigate('/')": 'way back of the sign-in views of the wallet',
+  // The wallet's sign-in has no header of the main app. The views of it that would otherwise have no way out of /wallet
+  // at all (the platform check, no passkey support, an in-app browser, an operating system too old, a host that is not
+  // the passkey host, and the login card with its notices: signed out, revoked, locked) have their way back at the top
+  // left, "Back to DFX", which opens the start of the main app (owner order of 2026-12-15: no page the customer cannot
+  // get out of). The screens after the login card (another tab that holds the wallet, the choice, the unknown passkey,
+  // the error card) return to the login card instead (owner decision of 2026-12-15: the navigation rule of the
+  // sign-in wins there), so they add no exit. The open wallet has none.
+  "connect-passkey.tsx navigate('/')": 'way back of the login card and the platform views of the wallet',
 };
 
 function walletUiFiles(): string[] {

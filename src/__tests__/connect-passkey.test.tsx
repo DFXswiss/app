@@ -231,7 +231,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 import { RP_IDS } from '@dfx.swiss/wallet';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'react';
 import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
@@ -550,7 +550,8 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('desk')).toBeInTheDocument();
     });
 
-    // Leaving the wallet to the other tab is "Back to DFX" at the top left (CONTRIBUTING.md, "Navigation: the way back").
+    // Outside the wallet pages (/login) the arrow of the app header leaves the wallet to the other tab (CONTRIBUTING.md,
+    // "Navigation: the way back"); on a wallet page the Back at the top left does (the cases "on a wallet page").
     it('offers Use here and no Close of its own when another tab holds the wallet', async () => {
       mockClaim.mockResolvedValueOnce('busy');
       await renderReady();
@@ -558,8 +559,7 @@ describe('ConnectPasskey', () => {
       expect(screen.getByRole('button', { name: 'Use here' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Back to DFX' }));
-      expect(mockNavigate).toHaveBeenCalledWith('/');
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
       expect(mockOnCancel).not.toHaveBeenCalled();
       expect(mockTakeOver).not.toHaveBeenCalled();
     });
@@ -700,9 +700,29 @@ describe('ConnectPasskey', () => {
       expect(mockOnCancel).not.toHaveBeenCalled();
     });
 
-    // Every view of the sign-in that is not in the middle of something leads back to DFX at the top left.
+    // The login card, the start of the wallet, leads back to DFX at the top left.
+    it('leads back to DFX from the login card', async () => {
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      const back = screen.getByRole('button', { name: 'Back to DFX' });
+      expect(screen.getByTestId('passkey-flow-back')).toContainElement(back);
+      fireEvent.click(back);
+      expect(mockNavigate).toHaveBeenCalledWith('/');
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    });
+
+    // Owner decision of 2026-12-15: on the screens after the login card the navigation rule of the sign-in wins. Back at
+    // the top left (as the first row of the screen) returns to the login card (the wallet starts over), whose "Back to
+    // DFX" then leads out: a way out in at most two steps.
     it.each([
-      ['the login card', async () => undefined, 'Log in with your passkey'],
+      [
+        'the open-elsewhere card',
+        async () => {
+          mockClaim.mockResolvedValueOnce('busy');
+          await click('Log in');
+        },
+        'Your wallet is open in another tab.',
+      ],
       [
         'the choice after a dismissed login',
         async () => {
@@ -727,14 +747,17 @@ describe('ConnectPasskey', () => {
         },
         GENERIC,
       ],
-    ])('leads back to DFX from %s', async (_name, reach, text) => {
+    ])('returns from %s to the login card', async (_name, reach, text) => {
       await renderReady();
       await reach();
       expect(screen.getByText(text)).toBeInTheDocument();
-      const back = screen.getByRole('button', { name: 'Back to DFX' });
-      expect(screen.getByTestId('passkey-flow-back')).toContainElement(back);
-      fireEvent.click(back);
-      expect(mockNavigate).toHaveBeenCalledWith('/');
+      expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
+      const back = screen.getByTestId('passkey-flow-back');
+      expect(screen.getByTestId('passkey-flow').firstElementChild).toBe(back);
+      fireEvent.click(within(back).getByRole('button', { name: 'Back' }));
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(mockTakeOver).not.toHaveBeenCalled();
     });
 
     it('leads back to DFX while the platform check is open, but not while a ceremony runs', async () => {
@@ -1523,7 +1546,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     await renderReady();
     await click('Log in');
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
-    expect(buttonNames()).toEqual(['Back to DFX', 'Try again']);
+    expect(buttonNames()).toEqual(['Try again']);
   });
 
   it('keeps only Try again on the error card of a failed registration, which creates the wallet again', async () => {
@@ -1533,7 +1556,7 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     mockRegister.mockRejectedValueOnce(new Error('raw server text'));
     await createWallet();
     expect(screen.getByRole('alert')).toHaveTextContent(GENERIC);
-    expect(buttonNames()).toEqual(['Back to DFX', 'Try again']);
+    expect(buttonNames()).toEqual(['Try again']);
   });
 
   // Owner decision of 2026-12-11: /wallet shows no way to the recovery words before the wallet is open.
@@ -1549,7 +1572,8 @@ describe('ConnectPasskey error card with a way to a new wallet', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The wallet service cannot be reached right now.');
     expect(view.container).not.toHaveTextContent(/recovery words|Emergency|not reachable/i);
     expect(screen.queryByTestId('passkey-emergency-words')).not.toBeInTheDocument();
-    expect(buttonNames()).toEqual(['Back to DFX', 'Try again', 'Create a new wallet']);
+    // on /login the arrow of the app header is the way back of the error card (no way back of its own)
+    expect(buttonNames()).toEqual(['Try again', 'Create a new wallet']);
   });
 
   it('offers a new wallet on the error card of a failed login, through the welcome step of the entry screen', async () => {
