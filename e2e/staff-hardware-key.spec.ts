@@ -34,6 +34,8 @@ interface Scenario {
   enrollCode?: string; // code of a refused registration
   verifyCode?: string; // code of a refused verification (HTTP 401)
   verifyStatus?: number; // HTTP status of a refused verification
+  // code of a refused WebAuthn verification (status 403) when it differs from the helper's (default: verifyCode)
+  webAuthnVerifyCode?: string;
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -148,6 +150,10 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         namespace: 'login@api.dfx.swiss',
         expiry: new Date(Date.now() + 60_000).toISOString(),
       });
+    }
+    if (method === 'POST' && path === '/v1/auth/hardwareKey/webAuthn/verify' && scenario.webAuthnVerifyCode) {
+      const body = { statusCode: 403, message: 'synthetic', code: scenario.webAuthnVerifyCode };
+      return fulfillJson(route, body, 403);
     }
     const verifyPaths = ['/v1/auth/hardwareKey/verify', '/v1/auth/hardwareKey/webAuthn/verify'];
     if (method === 'POST' && verifyPaths.includes(path)) {
@@ -513,10 +519,13 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-28-helper-outdated-cancelled.png');
   });
 
+  // the helper login answers HardwareKeyPending (so the fallback happens), the touch HardwareKeyNotRegistered: the
+  // wrong-key screen names the page for a further YubiKey, with the hint
   test('29 the DFX YubiKey app is outdated: the touched YubiKey is not a key of the account', async ({ page }) => {
-    await openGate(page, OUTDATED_PENDING, CONFIRM);
+    await openGate(page, { ...OUTDATED_PENDING, webAuthnVerifyCode: 'HardwareKeyNotRegistered' }, CONFIRM);
     await page.getByRole('button', { name: 'Mit YubiKey bestätigen' }).click();
     await expect(page.getByRole('heading', { name: 'Das ist nicht dein registrierter YubiKey' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Weiteren YubiKey hinzufügen' })).toBeVisible();
     await expect(page.getByTestId(HINT)).toBeVisible();
     await shot(page, 'hardware-key-29-helper-outdated-wrong-key.png');
   });
