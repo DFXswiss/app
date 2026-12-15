@@ -32,7 +32,10 @@
  * `wallet_account_setting`; neither is kept on the device (`dfx.wallet.labels.v1` and `dfx.wallet.currency` stay
  * empty), and the currency comes back from `GET /v1/wallet/settings` after the wallet was closed and opened again with
  * the passkey. While it is off, the name and the currency stay on the device as before, wallet-api stores neither and
- * no request goes to the name or the settings route; the rename and the currency cases prove that instead.
+ * no request goes to the name or the settings route; the rename and the currency cases prove that instead. With the
+ * switch on, wallet-api's walletNames and walletSettings act each on their own (walletData()): walletNames off, a new
+ * wallet is added without its name and a rename is refused ("Wallet names are not available yet."); walletSettings off,
+ * the currency holds in the tab's memory only. Neither is then kept on the device either.
  *
  * Every case that reaches the further wallets follows the app switch walletManagement and wallet-api's feature of the
  * same name (fixtures/further-wallets.ts, newWallet): while the app switch is off it proves the wallets unreachable,
@@ -81,18 +84,26 @@ import {
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /**
- * Whether the harness builds keep wallet names and the display currency on wallet-api: the switch walletDataCentral in
- * the set of the run (fixtures/feature-switches.ts), recorded on the running case.
+ * Where the wallet data lies (CONTRIBUTING.md, `walletDataCentral`), each part followed on its own:
+ * - `app`: the switch walletDataCentral in the set of the run (fixtures/feature-switches.ts). While it is off the names
+ *   and the currency stay on the device as before, and no request goes to the name or settings routes. While it is on
+ *   the client deletes `dfx.wallet.labels.v1` and `dfx.wallet.currency`, and the parts below decide;
+ * - `names`: the app on and the pair's wallet-api feature walletNames on (read at runtime): names lie on wallet-api.
+ *   With the app on and walletNames off a new wallet is added without its name, the sheet says "Wallet names are not
+ *   available yet.", and a rename is refused with that sentence;
+ * - `settings`: the app on and wallet-api's walletSettings on: the currency lies on wallet-api. With the app on and
+ *   walletSettings off a choice stays in the memory of the tab only and is gone after a new sign-in.
  */
-async function dataCentral(): Promise<{ on: boolean; app: boolean }> {
-  // The data lies on wallet-api only while the pair's wallet-api has its features walletNames and walletSettings on
-  // (read here); without them the app keeps the name and the currency on the device as before.
+async function walletData(): Promise<{ app: boolean; names: boolean; settings: boolean }> {
   const app = followSwitch('walletDataCentral');
   const features = await walletApiFeatures(ENV);
   const names = followWalletApiFeature(features, 'walletNames');
   const settings = followWalletApiFeature(features, 'walletSettings');
-  return { on: app && names && settings, app };
+  return { app, names: app && names, settings: app && settings };
 }
+
+/** The sentence of the wallets sheet while wallet-api has walletNames off (passkey-wallets-sheet.tsx). */
+const NAMES_DISABLED = 'Wallet names are not available yet.';
 
 /** The name wallet-api stores for one wallet (`account_wallet.name`, feature walletNames). */
 async function storedName(walletId: string): Promise<string | null> {
@@ -190,13 +201,23 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     const second = await receiverAddress();
     await openWallets(page);
 
+    const data = await walletData();
+    // With walletDataCentral on and wallet-api's walletNames off the wallet is added without its name: its row shows
+    // its kind, found by «Watch-only».
+    const unnamed = data.app && !data.names;
+    const shown = unnamed ? 'Watch-only' : 'Savings watch';
     await fillAdd(page, /^Addresses/, 'Savings watch', `${first}\n${second}`);
     await submitAdd(page);
-    const row = walletRow(page, 'Savings watch');
+    const row = walletRow(page, shown);
     await expect(row).toContainText('Watch-only');
+    if (unnamed) {
+      await expect(page.getByRole('alert').filter({ hasText: NAMES_DISABLED })).toBeVisible({ timeout: 30_000 });
+      await expect(walletRow(page, 'Savings watch')).toHaveCount(0);
+    }
 
-    // wallet-api stored an address wallet with both addresses. Its name: with walletDataCentral on wallet-api and not
-    // on the device; with the switch off on the device, keyed by the wallet id, and wallet-api stores none.
+    // wallet-api stored an address wallet with both addresses. Its name: with walletDataCentral and walletNames on
+    // wallet-api and not on the device; with walletDataCentral on and walletNames off nowhere; with the switch off on the
+    // device, keyed by the wallet id, and wallet-api stores none.
     const [stored] = await waitFor(
       'the address wallet',
       () => accountWallets(walletAccountId),
@@ -204,9 +225,12 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     );
     expect(stored).toMatchObject({ kind: 'address', blockchain: 'BitcoinRegtest', descriptor: null });
     expect((await walletAddresses(stored.id)).sort()).toEqual([first, second].sort());
-    if ((await dataCentral()).on) {
+    if (data.names) {
       expect(await storedName(stored.id)).toBe('Savings watch');
       expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+    } else if (data.app) {
+      expect(await storedName(stored.id)).toBeNull();
+      expect((await deviceWalletData(page)).labels).toBeNull();
     } else {
       expect(await storedName(stored.id)).toBeNull();
       const device = await deviceWalletData(page);
@@ -217,16 +241,18 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     await payTo(first, 30_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount(), 60_000, ENV);
-    await reopenUntilRowShows(page, 'Savings watch', '0.0003 BTC');
+    await reopenUntilRowShows(page, shown, '0.0003 BTC');
 
     // The detail of the wallet: watch-only, nothing can be sent. Removing it removes it from wallet-api.
     await row.click();
     await expect(page.getByText('This wallet only shows its coins. Nothing can be sent from it.')).toBeVisible();
     await page.getByRole('button', { name: 'Remove wallet' }).click();
-    await expect(page.getByText('Remove Savings watch from this account?')).toBeVisible();
+    await expect(
+      page.getByText(unnamed ? /^Remove .+ from this account\?$/ : 'Remove Savings watch from this account?'),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'Remove', exact: true }).click();
     await expect(page.getByRole('list', { name: 'Wallets' })).toBeVisible({ timeout: 30_000 });
-    await expect(walletRow(page, 'Savings watch')).toHaveCount(0);
+    await expect(walletRow(page, shown)).toHaveCount(0);
     expect(await accountWallets(walletAccountId)).toEqual([]);
   });
 
@@ -417,15 +443,29 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
       () => accountWallets(walletAccountId),
       (r) => r.length === 1,
     );
-    // Switch walletDataCentral or wallet-api's features off: the name stays on the device, keyed by the wallet id, and
-    // wallet-api stores none; with the app switch off no request goes to the name route.
-    const central = await dataCentral();
-    if (!central.on) {
+    const data = await walletData();
+    // Switch walletDataCentral off: the name stays on the device, keyed by the wallet id, wallet-api stores none, and
+    // no request goes to the name route.
+    if (!data.app) {
       expect(await storedName(stored.id)).toBeNull();
       expect(JSON.parse((await deviceWalletData(page)).labels ?? '{}')).toEqual({ [stored.id]: 'Till' });
-      if (!central.app) {
-        expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
-      }
+      expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/wallets\/[^/\s]+\/name/.test(request))).toEqual([]);
+      return;
+    }
+    // walletDataCentral on, wallet-api's walletNames off: the wallet was added without its name (the sheet says names
+    // are not available yet), a rename is refused with the same sentence, and the name lies nowhere.
+    if (!data.names) {
+      await expect(page.getByRole('alert').filter({ hasText: NAMES_DISABLED })).toBeVisible({ timeout: 30_000 });
+      const unnamed = walletRow(page, 'Watch-only');
+      await expect(walletRow(page, 'Till')).toHaveCount(0);
+      await unnamed.click();
+      await page.getByRole('button', { name: 'Rename wallet' }).click();
+      const rename = page.getByRole('dialog', { name: 'Rename wallet' });
+      await rename.getByLabel('Name').fill('Shop till');
+      await rename.getByRole('button', { name: 'Save' }).click();
+      await expect(page.getByRole('alert').filter({ hasText: NAMES_DISABLED })).toBeVisible({ timeout: 30_000 });
+      expect(await storedName(stored.id)).toBeNull();
+      expect((await deviceWalletData(page)).labels).toBeNull();
       return;
     }
     await waitFor(
@@ -470,20 +510,38 @@ test.describe('Passkey wallet: further wallets with wallet-api', () => {
     // The currency is a setting of the desk: the case needs no further wallet (newWallet records walletManagement).
     const { walletAccountId, sent } = await newWallet(page, 'E2E wallets currency');
     expect(await storedCurrency(walletAccountId)).toBeUndefined();
-    // Switch walletDataCentral or wallet-api's features off: the choice stays on the device and wallet-api stores no
-    // currency; with the app switch off no request goes to the settings route.
-    const central = await dataCentral();
-    if (!central.on) {
+    const data = await walletData();
+    // Switch walletDataCentral off: the choice stays on the device, wallet-api stores no currency, and no request goes
+    // to the settings route.
+    if (!data.app) {
       await page.getByRole('button', { name: 'Settings' }).click();
       const choice = page.getByRole('group', { name: 'Currency' });
       await choice.getByRole('button', { name: 'EUR', exact: true }).click();
       await expect(choice.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await page.keyboard.press('Escape');
       expect((await deviceWalletData(page)).currency).not.toBeNull();
-      if (!central.app) {
-        expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/settings/.test(request))).toEqual([]);
-      }
+      expect(sent.filter((request) => /^\w+ [^\n]*\/v1\/wallet\/settings/.test(request))).toEqual([]);
       expect(await storedCurrency(walletAccountId)).toBeUndefined();
+      return;
+    }
+    // walletDataCentral on, wallet-api's walletSettings off: the choice holds in this tab's memory only. Nothing is on
+    // the device, wallet-api stores nothing, and after a new sign-in the desk shows CHF again.
+    if (!data.settings) {
+      await page.getByRole('button', { name: 'Settings' }).click();
+      const choice = page.getByRole('group', { name: 'Currency' });
+      await choice.getByRole('button', { name: 'EUR', exact: true }).click();
+      await expect(choice.getByRole('button', { name: 'EUR', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
+      expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
+      expect(await storedCurrency(walletAccountId)).toBeUndefined();
+      await signOutWallet(page);
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expectDesk(page);
+      await page.getByRole('button', { name: 'Settings' }).click();
+      await expect(choice.getByRole('button', { name: 'CHF', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      expect(await deviceWalletData(page)).toEqual({ labels: null, currency: null });
       return;
     }
 

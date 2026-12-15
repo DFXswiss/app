@@ -90,7 +90,12 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     // The value route is public and checks its feature first: 403 WalletFeatureDisabled without fiatValues. A fresh
     // stack answers 503 PricesNotSynced until the sync service's job price-quotes stored a price, so the case waits for
     // that job once. Where wallet-api has the feature off, its refusal is the proof of its side.
-    if (followWalletApiFeature(await walletApiFeatures(ENV), 'fiatValues')) {
+    const apiFiat = followWalletApiFeature(await walletApiFeatures(ENV), 'fiatValues');
+    // The screen shows values only while both are on. With the app's switch on and wallet-api's feature off the app asks
+    // the value route, which refuses it, and the prepare answer carries no `fiat`: no value shows on any step, as
+    // passkey-fiat-values-bound.spec.ts proves for the review.
+    const shown = fiat && apiFiat;
+    if (apiFiat) {
       let probe = await valueRoute(15_000);
       if (probe.status === 503) {
         await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
@@ -133,7 +138,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     const amount = await openSendAmount(page, destination);
     const shownAmount = await fillSendAmount(amount, 15_000);
     const amountFiat = amount.getByTestId('passkey-amount-fiat');
-    if (fiat) {
+    if (shown) {
       await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
       await expect(amountFiat).toContainText('≈');
       await expect(amountFiat).toContainText('Test value at the Bitcoin price');
@@ -157,6 +162,17 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
       // A moment for the debounced value request the switch would send.
       await page.waitForTimeout(2_000);
       await expect(amountFiat).toHaveCount(0);
+      if (fiat && followSwitch('walletBtcAmount')) {
+        // App on, wallet-api's fiatValues off: without wallet-api's price the chip offers no currency (walletFiatAmount
+        // in either position), only BTC and sats, and the way back gives the same BTC.
+        followSwitch('walletFiatAmount');
+        await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+        await expect(amount.getByLabel('Amount (sats)')).toHaveValue('15000');
+        await expect(amount.getByRole('button', { name: /^sats, switch to (CHF|EUR|USD)$/ })).toHaveCount(0);
+        await amount.getByRole('button', { name: 'sats, switch to BTC' }).click();
+        await expect(amount.getByLabel('Amount (BTC)')).toHaveValue('0.00015');
+        await expect(amountFiat).toHaveCount(0);
+      }
     }
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
 
@@ -180,7 +196,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     const feeRow = review.locator('dl > div').filter({ has: page.locator('dt', { hasText: 'Network fee' }) });
     const feeSats = Number(/(\d+) sats/.exec((await feeRow.locator('dd').textContent()) ?? '')?.[1]);
     expect(Number.isInteger(feeSats) && feeSats > 0, `network fee ${feeSats}`).toBe(true);
-    if (fiat) {
+    if (shown) {
       await expect(review.getByTestId('passkey-review-fiat')).toContainText(`CHF ${chfOf(15_000)}`);
       await expect(review.getByTestId('passkey-review-fiat')).toContainText('Test value at the Bitcoin price');
       await expect(review.getByTestId('passkey-review-fee-fiat')).toContainText(`CHF ${chfOf(feeSats)}`);
@@ -194,11 +210,12 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
     await expect(done.getByText(shownAmount, { exact: true })).toBeVisible();
-    if (fiat) {
+    if (shown) {
       await expect(done.getByTestId('passkey-send-done-fiat')).toContainText(`CHF ${chfOf(15_000)}`);
     } else {
       await expect(done.getByTestId('passkey-send-done-fiat')).toHaveCount(0);
-      expect(valueRequests, 'requests to the value route').toEqual([]);
+      // App off: the page asked the value route nothing (app on, wallet-api off: it asked and was refused, above).
+      if (!fiat) expect(valueRequests, 'requests to the value route').toEqual([]);
     }
     const [sent] = await waitFor(
       'the payment to be broadcast',

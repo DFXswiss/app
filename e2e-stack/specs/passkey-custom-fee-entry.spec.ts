@@ -1,10 +1,12 @@
 /**
  * What the Custom fee field of the passkey wallet takes, against the real wallet-api (switch `walletCustomFee` of the
- * app, followed in the switch set of the run; wallet-api's feature `customFeeRate`): only a whole number of sat/vB names a rate. A fraction
- * (1.5, 2.5, 2,5), an exponent (1e2), a sign, letters, digits of another script and 0 stay in the field as typed and
- * are refused on the device in wallet-api's words; none of them is turned into the number its digits make, and none
- * reaches wallet-api. Spaces around a whole number are no part of it. Before the fix of this case the field dropped
- * every character but digits, so 1.5 became the rate 15 and was prepared.
+ * app, followed in the switch set of the run; wallet-api's feature `customFeeRate`): only a number of sat/vB in steps of
+ * 0.1 names a rate (1.5 is the rate 1.5). A comma in English (2,5), an exponent (1e1), a sign, letters, digits of
+ * another script, inner spaces and 0 stay in the field as typed and are refused on the device with the bounds it checks;
+ * none of them is turned into the number its digits make, and none reaches wallet-api. Spaces around a number are no
+ * part of it. Before the fix of this case the field dropped every character but digits, so 1.5 became the rate 15 and
+ * was prepared. The bounds are wallet-api's while its feature customFeeRate is on, else the app's own (0.1 to 1000);
+ * the case runs in both positions.
  *
  * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
  * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app, and reads the position of wallet-api's
@@ -64,7 +66,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await setWalletApiReachable(true, ENV);
   });
 
-  test('only a whole number is a rate: fractions, exponents, signs, letters and other digits are refused, never read as their digits', async ({
+  test('only a number in steps of 0.1 is a rate: exponents, signs, letters and other digits are refused, never read as their digits', async ({
     page,
   }) => {
     test.setTimeout(480_000);
@@ -132,14 +134,6 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate');
       return;
     }
-    // The case reads wallet-api's bounds of a custom rate from the review, which wallet-api names only with its feature
-    // customFeeRate (read here in the pair). Off: the field exists, the review names no bounds, and the case ends.
-    if (!followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate')) {
-      await review.getByRole('button', { name: 'Custom', exact: true }).click();
-      await expect(review.getByLabel('Fee rate (sat/vB)')).toBeVisible();
-      await expect(review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/)).toHaveCount(0);
-      return;
-    }
     // The payment that opened the review is prepared at the preselected rate: Fast with walletUltraFee, else Normal.
     const preselectedText =
       (await review
@@ -148,19 +142,31 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
 
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     const field = review.getByLabel('Fee rate (sat/vB)');
+    await expect(field).toBeVisible();
     const apply = review.getByRole('button', { name: 'Apply' });
     const custom = review.getByRole('button', { name: /^Custom/ });
     const inline = review.getByTestId('passkey-custom-fee-error');
-    // wallet-api's bounds: 1 sat/vB to five times Fast, at least 10 (its fallback rates give 15, the node's estimates
-    // of a long run 100). The digits of most of the texts below lie inside them, so wallet-api would prepare them.
-    const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
-    const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
-    expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
-    // With wallet-api's feature nextBlockFee on the bound is 1000 whatever Fast is: it depends only on wallet-api's
-    // feature, read here, not on what the app shows (the Ultra option also follows walletUltraFee).
-    const nextBlockFee = followWalletApiFeature(await walletApiFeatures(ENV), 'nextBlockFee');
-    const max = nextBlockFee ? 1000 : Math.min(1000, Math.max(10, 5 * fast));
-    await expect(review.getByText(`1 to ${max} sat/vB`, { exact: true })).toBeVisible();
+    const boundsLine = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
+    // The bounds the field checks: wallet-api's, which it names on the review only with its feature customFeeRate (read
+    // here in the pair); without them the app's own, the bounds of the package (0.1 to 1000 sat/vB, passkey-transfer.tsx
+    // CUSTOM_FEE_RATE_MIN and CUSTOM_FEE_RATE_MAX), and the review names none. The field takes the same texts either
+    // way: the regression below runs in both positions.
+    let min = 0.1;
+    let max = 1000;
+    if (followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate')) {
+      // wallet-api's bounds: the relay minimum of 0.1 sat/vB to five times Fast, at least 10; with its feature
+      // nextBlockFee on 1000 whatever Fast is (read here, not from the Ultra option, which also follows walletUltraFee).
+      await expect(boundsLine).toBeVisible({ timeout: 10_000 });
+      [min, max] = ((await boundsLine.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+      const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
+      const fast = Number(/(\d+(?:\.\d)?) sat\/vB/.exec(fastText)?.[1]);
+      expect(fast > 0, `Fast: ${fastText}`).toBe(true);
+      const nextBlockFee = followWalletApiFeature(await walletApiFeatures(ENV), 'nextBlockFee');
+      expect(min).toBe(0.1);
+      expect(max).toBe(nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * fast)) * 10) / 10);
+    } else {
+      await expect(boundsLine).toHaveCount(0);
+    }
     expect(max, 'the digits of 1.5 lie inside the bounds').toBeGreaterThanOrEqual(15);
 
     // Nothing, or only spaces: nothing to apply.
@@ -187,7 +193,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
       await expect(field, `the field after typing ${text}`).toHaveValue(text);
       await apply.click();
       // Refused at the field; the payment at the preselected rate stays on the review and cannot be confirmed.
-      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from 1 to ${max} sat/vB.`, {
+      await expect(inline, `the refusal of ${text}`).toHaveText(`Enter a fee rate from ${min} to ${max} sat/vB.`, {
         timeout: 30_000,
       });
       await expect(notice).toHaveCount(0);
@@ -199,6 +205,18 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     // Only the payment at the preselected rate that opened the review was prepared, nothing at a rate made of the
     // digits.
     expect(await preparedRates()).toEqual([/(\d+) sat\/vB/.exec(preselectedText)?.[1]]);
+
+    // The regression of this case: 1.5 is the rate 1.5 in steps of 0.1, never 15 (its digits). It is prepared as typed.
+    await field.fill('1.5');
+    await apply.click();
+    await expect(custom).toContainText('1.5 sat/vB', { timeout: 30_000 });
+    await expect(custom).not.toContainText('15 sat/vB');
+    await expect(inline).toHaveCount(0);
+    await expect(confirm).toBeEnabled();
+    const afterFraction = await waitFor('the payment to be prepared at 1.5 sat/vB', preparedRates, (rates) =>
+      /^1\.50*$/.test(rates.at(-1) ?? ''),
+    );
+    expect(afterFraction, 'no payment prepared at the rate 15').not.toContain('15');
 
     // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');

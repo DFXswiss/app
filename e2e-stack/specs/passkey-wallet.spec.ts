@@ -586,6 +586,49 @@ test.describe('Passkey wallet with wallet-api', () => {
     });
   });
 
+  // Switch walletOnchainIcon, apart from the portfolio (passkey-portfolio.spec.ts follows it on the asset list): while it
+  // is on, the history row of a transaction on the chain and the network of its Bitcoin page carry the small chain icon
+  // named "On-chain"; while it is off, neither shows any. The switch has no route and no request of its own.
+  test('the on-chain icon marks a received payment in the history and on its Bitcoin page while its switch is on', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const onchain = followSwitch('walletOnchainIcon');
+    // The history (merged or Bitcoin) and its page follow their switches (fixtures/history-form.ts).
+    const form = await historyForm();
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E on-chain icon wallet');
+    const address = await openReceiveAddress(page);
+    await backToDesk(page, 'Receive');
+    const txid = await payTo(address, 40_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const received = page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button')
+      .filter({ hasText: form.received })
+      .filter({ hasText: '+0.0004' });
+    await reloadUntilShown(page, received.filter({ hasNotText: form.pending }));
+    await expect(received.getByRole('img', { name: 'On-chain', exact: true })).toHaveCount(onchain ? 1 : 0);
+
+    await received.click();
+    await expect(page).toHaveURL(historyRowUrl(form, txid));
+    await expect(page.getByRole('heading', { level: 1, name: form.received, exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
+    if (form.merged) {
+      // The merged entry is no Bitcoin page; with the switch off no page of the wallet shows the icon.
+      if (!onchain) await expect(page.getByTestId('passkey-onchain-icon')).toHaveCount(0);
+      return;
+    }
+    // The Bitcoin page names the network of the transaction, with the icon while the switch is on.
+    const network = page.locator('dl > div').filter({ has: page.locator('dt', { hasText: /^Network$/ }) });
+    await expect(network).toBeVisible();
+    await expect(network.getByRole('img', { name: 'On-chain', exact: true })).toHaveCount(onchain ? 1 : 0);
+    if (!onchain) await expect(page.getByTestId('passkey-onchain-icon')).toHaveCount(0);
+  });
+
   test('a payment is prepared by wallet-api, signed on the device, sent by the sync service and confirmed', async ({
     page,
   }) => {
