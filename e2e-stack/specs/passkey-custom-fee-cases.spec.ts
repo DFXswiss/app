@@ -278,16 +278,38 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const apply = review.getByRole('button', { name: 'Apply' });
     const custom = review.getByRole('button', { name: /^Custom/ });
     const notice = page.getByTestId('passkey-send-review-error');
-    // wallet-api allows 10 prepares per account and minute; the review used one. The bounds hold at least 10 whole
-    // rates (from 1 to at least 10 sat/vB).
+    // wallet-api allows 10 prepares per account and minute (PrepareLimiter, counting every prepare that passes it, also
+    // one that ends in an error); the review used at least one. The bounds hold at least 10 whole rates (from 1 to at
+    // least 10 sat/vB). Apply shows the typed rate on Custom at once and keeps the earlier review until wallet-api
+    // answers, so the case decides on the answer to each Apply's own prepare request, not on the label.
+    const prepareAnswer = () =>
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          /\/v1\/wallet\/bitcoin\/[^/]+\/prepare$/.test(new URL(response.url()).pathname),
+        { timeout: 30_000 },
+      );
     const { max } = await customBounds(review);
     let refusedAt: number | undefined;
     for (let rate = 1; rate <= max && refusedAt === undefined; rate += 1) {
       await field.fill(String(rate));
+      const answer = prepareAnswer();
       await apply.click();
-      // Rates rise one by one, so the rate shown before ("9 sat/vB") never contains the one awaited ("10 sat/vB").
-      await expect(custom.filter({ hasText: `${rate} sat/vB` }).or(notice)).toBeVisible({ timeout: 30_000 });
-      if (await notice.isVisible()) refusedAt = rate;
+      const status = (await answer).status();
+      expect([200, 201, 429], `wallet-api's answer to the prepare at ${rate} sat/vB`).toContain(status);
+      if (status === 429) {
+        refusedAt = rate;
+        await expect(notice).toBeVisible({ timeout: 30_000 });
+      } else {
+        // Prepared at that rate: the review shows it, without a notice.
+        await expect(custom).toContainText(`${rate} sat/vB`);
+        await waitFor(
+          `the payment to be prepared at ${rate} sat/vB`,
+          () => preparedPayments(accountId),
+          (rows) => Number(rows.at(-1)?.fee_rate) === rate && rows.at(-1)?.live === true,
+        );
+        await expect(notice).toHaveCount(0);
+      }
     }
     expect(refusedAt, 'wallet-api refused a prepare within the minute').toBeDefined();
     await expect(notice).toContainText('The payment could not be prepared');
@@ -297,8 +319,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await expect(field).toHaveValue(String(refusedAt));
     expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain(String(refusedAt));
 
-    // After the window: Try again prepares the same rate. wallet-api's window slides and does not count a refused prepare
-    // (its SlidingWindowLimiter), so the visitor taps Try again until wallet-api answers the prepare with no 429.
+    // After the window: Try again prepares the same rate. wallet-api's window slides and records no prepare it refused
+    // with 429 (SlidingWindowLimiter), so the visitor taps Try again until wallet-api answers the prepare with no 429.
     await expect
       .poll(
         async () => {
