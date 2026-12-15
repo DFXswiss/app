@@ -435,10 +435,13 @@ test.describe('WalletConnect e2e', () => {
 
     await expect(page.getByText(SUCCESS)).toBeVisible({ timeout: 30000 });
     await expectCoinSend(connection, customer, ETHEREUM, SELL_ETH_AMOUNT);
-    // the wallet is on Gnosis: the app asks it to switch back to Ethereum, then sends there
+    // The only switch the wallet gets is the SDK's echo of its own change: EthereumProvider answers the chainChanged
+    // event with wallet_switchEthereumChain to Gnosis, which the session does not list, so it reaches the wallet. The
+    // app's switch back to Ethereum is made in the page, because Ethereum is a chain of the session, and the send is
+    // scoped to Ethereum (expectCoinSend above).
     const after = connection.peer.requests.slice(asked);
     expect(after.map(({ method }) => method)).toEqual(['wallet_switchEthereumChain', 'eth_sendTransaction']);
-    expect(after[0].params).toEqual([{ chainId: '0x1' }]);
+    expect(after[0].params).toEqual([{ chainId: `0x${GNOSIS.toString(16)}` }]);
   });
 
   test('/sell: a Polygon sell while the session is on Ethereum switches within the session and completes', async ({
