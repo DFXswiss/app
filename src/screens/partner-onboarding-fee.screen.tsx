@@ -54,10 +54,7 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
   const { partnerOnboardingFeeAttributesToCaller } = onboardingFeeCapabilities(user);
   const canViewPartnerCustomerOverview = partnerCustomerOverviewCapability(user);
   const { translate, translateError } = useSettingsContext();
-  const { getOnboardingFeeAmounts, setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();
-
-  const [amounts, setAmounts] = useState<number[]>();
-  const [amountsError, setAmountsError] = useState<string>();
+  const { setPartnerOnboardingFee, removePartnerOnboardingFee } = useOnboardingFee();
 
   const [isSaving, setIsSaving] = useState(false);
   const [assignError, setAssignError] = useState<string>();
@@ -98,25 +95,15 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     defaultValues: { address: '' },
   });
 
-  // The suggested fees are global; load them once. They only offer quick picks for the input, so
-  // Assign does not wait for them and a failed load does not block typing an amount.
   useEffect(() => {
     mountedRef.current = true;
-    getOnboardingFeeAmounts()
-      .then((loaded) => {
-        if (mountedRef.current) setAmounts(loaded);
-      })
-      .catch((e: unknown) => {
-        if (mountedRef.current)
-          setAmountsError(failureMessage(e, translate('screens/partner', 'Failed to load the onboarding fee amounts')));
-      });
     return () => {
       mountedRef.current = false;
     };
   }, []);
 
   // Both forms carry default values, so watch returns the string even before the fields mount. Any
-  // whole CHF amount within the API's range enables Assign, whether typed or picked from a suggestion.
+  // whole CHF amount within the API's range enables Assign.
   const assignAddress = watchAssign('address');
   const assignAmount = parseOnboardingFeeAmount(watchAssign('amount'));
   const removeAddress = watchRemove('address');
@@ -157,11 +144,6 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
     const min = formatSwissNumber(ONBOARDING_FEE_MIN_AMOUNT);
     const max = formatSwissNumber(ONBOARDING_FEE_MAX_AMOUNT);
     return translate('screens/partner', 'Enter a whole CHF amount between {{min}} and {{max}}.', { min, max });
-  }
-
-  // A suggestion fills the input like typing would, including the validation that clears an error.
-  function pickAmount(value: number): void {
-    setAssignValue('amount', String(value), { shouldValidate: true, shouldDirty: true, shouldTouch: true });
   }
 
   async function handleAssign(data: AssignFormData): Promise<void> {
@@ -281,28 +263,6 @@ export default function PartnerOnboardingFeeScreen(): JSX.Element {
               full
               smallLabel
             />
-
-            {!!amounts?.length && (
-              <div
-                role="group"
-                aria-label={translate('screens/partner', 'Suggested amounts')}
-                className="w-full flex flex-wrap gap-2"
-              >
-                {amounts.map((value) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 transition-colors disabled:opacity-50"
-                    onClick={() => pickAmount(value)}
-                    disabled={isSaving}
-                  >
-                    {formatChf(value)}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {amountsError && <ErrorHint message={amountsError} />}
 
             <StyledButton
               type="submit"
