@@ -2628,8 +2628,9 @@ request besides the sign-in that wallet-api counts as use of the session. A
 hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
 idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
 whose last activity is 15 minutes (`RELOAD_IDLE_MS`) or more ago, or that has no such time (an entry of an earlier
-build), as idle. They remove it before asking wallet-api anything, and the next load shows the sign-in; a restore also
-ends its session on wallet-api. A page that started while another tab holds the entry removes it when it becomes idle,
+build), as idle. They remove it before asking wallet-api anything, and the next load shows the sign-in; a restore that
+finds the entry first also ends its session on wallet-api (the start of the app removes an idle entry without ending
+its session, below). A page that started while another tab holds the entry removes it when it becomes idle,
 unless the user was active in that tab meanwhile; activity after the limit does not make the entry live again. The start
 of the app does not end the session of an idle entry: the stored time lags the user's last activity by up to 30 seconds,
 so the tab that holds the open wallet may have its user back after a pause of 14:30 to 15:00, and that tab keeps a live

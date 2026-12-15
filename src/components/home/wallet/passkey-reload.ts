@@ -1124,7 +1124,8 @@ async function keptAccountOf(device: ReloadDevice, entry: unknown, end: number |
 // removed when it ends, and a display copy without a valid entry goes.
 function followEnd(end: number): void {
   if (!(end > Date.now())) void dropEntry({ end });
-  // An entry that is idle already (SEC-260) has its idle end now: the timer fires at once and ends its session.
+  // An entry that is idle already (SEC-260) has its idle end now: the timer fires at once and, its marker still
+  // valid, removes the entry without ending its session (see removeAt).
   else removeAt(Math.min(end, idleEnd(Date.now())));
   void sweepDisplay();
 }
