@@ -10,11 +10,15 @@ const mockWidgetPersonalIban = jest.fn();
 const mockNavigate = jest.fn();
 const mockUseAppParams = jest.fn();
 const mockUseLocation = jest.fn();
+// the DFX session of the auth context, and the invitation this page load's own link brought (SEC-275)
+let mockAuthSession: { account: number } | undefined;
+let mockLinkInvite: string | undefined;
 
 jest.mock('@dfx.swiss/react', () => ({
   Utils: { createRules: () => ({}) },
   Validations: { Required: undefined, Mail: undefined, Custom: () => undefined },
   useSessionContext: () => ({ logout: jest.fn() }),
+  useAuthContext: () => ({ session: mockAuthSession }),
   // the mail sign-in without the key of a pending invite stays the SDK's
   useApi: () => ({ call: jest.fn() }),
   useAuth: () => ({
@@ -57,6 +61,8 @@ jest.mock('../contexts/app-handling.context', () => ({
     widgetPersonalIban: mockWidgetPersonalIban(),
     // no pending invite: the mail sign-in stays the SDK's
     inviteKeyForSignIn: () => Promise.resolve(undefined),
+    // a sign-in that replaces a session sends only this page load's own invitation (app-handling.context.tsx)
+    inviteForSignIn: (replacesSession?: boolean) => (replacesSession ? mockLinkInvite : mockUseAppParams()?.invite),
   }),
 }));
 
@@ -102,6 +108,8 @@ describe('ConnectMail login redirect', () => {
     mockWidgetPersonalIban.mockReturnValue(undefined);
     mockUseAppParams.mockReturnValue({ wallet: undefined, recommendationCode: undefined });
     mockUseLocation.mockReturnValue({ search: '?user=user@example.com', pathname: '/connect' });
+    mockAuthSession = undefined;
+    mockLinkInvite = undefined;
     onCancel = jest.fn();
 
     locationStub = {
@@ -131,13 +139,13 @@ describe('ConnectMail login redirect', () => {
     });
   });
 
-  function renderConnectMail() {
+  function renderConnectMail(isConnect = false) {
     return render(
       <ConnectMail
         rootRef={createRef<HTMLDivElement>()}
         wallet={'Mail' as WalletType}
         blockchain={undefined}
-        isConnect={false}
+        isConnect={isConnect}
         onLogin={jest.fn()}
         onCancel={onCancel}
         onSwitch={jest.fn()}
@@ -328,6 +336,40 @@ describe('ConnectMail login redirect', () => {
     await submitNext();
 
     expect(mockSignInWithMail.mock.calls[0][3]).toBe('Partner');
+  });
+
+  // SEC-275: a mail sign-in over a session (the code login logs it out at the end) replaces that session, so it sends
+  // only the invitation of this page load's own link, never one an earlier visit or the signed-in identity stored
+  describe('over a session of another account', () => {
+    beforeEach(() => {
+      mockAuthSession = { account: 1 };
+      mockRedirectPath.mockReturnValue('/buy');
+      mockUseAppParams.mockReturnValue({ wallet: 'DFX', invite: 'Earlier', recommendationCode: undefined });
+    });
+
+    it('sends no invite an earlier visit stored', async () => {
+      renderConnectMail();
+      await submitNext();
+
+      expect(mockSignInWithMail.mock.calls[0][3]).toBe('DFX');
+    });
+
+    it('sends the invite of this page load own link, also with a code request', async () => {
+      mockLinkInvite = 'Partner';
+      mockIsWidget.mockReturnValue(true);
+
+      renderConnectMail();
+      await submitNext(mockRequestMailLoginCode);
+
+      expect(mockRequestMailLoginCode.mock.calls[0][3]).toBe('Partner');
+    });
+
+    it('sends the invitation as before when it connects to the session instead of replacing it', async () => {
+      renderConnectMail(true);
+      await submitNext();
+
+      expect(mockSignInWithMail.mock.calls[0][3]).toBe('Earlier');
+    });
   });
 
   // A mail sign-in signs in the mail account, not the passkey wallet's address: the passkey wallet still signs in for

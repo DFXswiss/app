@@ -371,8 +371,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   memory, without touching the host page's storage) end at every change of the DFX session after the start - the
   sign-in that carried it (it is used once), a switch to another account or address, and a logout or the end of the
   session. A session that had already expired at the start counts as none: what an earlier visit stored ends at
-  once, and an invitation of this page load's own link stays through a failed first sign-in.
-  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `walletPendingInvite` in both positions.
+  once, and an invitation of this page load's own link stays through a failed first sign-in. A sign-in that replaces
+  a session in one flow (the connect flow logs out and signs in at once, a mail sign-in over a session) reads the
+  invitation when it is sent and carries only the one of this page load's own link or widget, never one an earlier
+  visit or the signed-in identity stored (`inviteForSignIn`, `inviteKeyForSignIn`).
+  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `walletPendingInvite` in both positions,
+  `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
 - `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes

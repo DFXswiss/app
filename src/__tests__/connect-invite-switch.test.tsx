@@ -1,0 +1,213 @@
+// SEC-275 through the real connect flow: ConnectBase logs the live session A out and signs B in within one call, with
+// the real wallet context and the real app-handling context; only the SDK, the wallets and the API are faked. What an
+// earlier visit stored never reaches B's sign-in; the invitation this page load's own link brought does.
+
+type MockAuthState = { session?: { account: number; address: string }; isLoggedIn: boolean };
+
+const mockAuthStore = {
+  state: { isLoggedIn: false } as MockAuthState,
+  listeners: new Set<() => void>(),
+  set(state: MockAuthState) {
+    this.state = state;
+    this.listeners.forEach((listener) => listener());
+  },
+};
+
+function mockUseAuth(): MockAuthState {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { useSyncExternalStore } = require('react');
+  return useSyncExternalStore(
+    (listener: () => void) => {
+      mockAuthStore.listeners.add(listener);
+      return () => mockAuthStore.listeners.delete(listener);
+    },
+    () => mockAuthStore.state,
+  );
+}
+
+const mockLogout = jest.fn();
+const mockAuthenticate = jest.fn();
+const mockAuthenticateWithChallenge = jest.fn();
+const mockCall = jest.fn();
+
+jest.mock('@dfx.swiss/react/dist/definitions/auth', () => ({
+  AuthWalletType: { METAMASK: 'MetaMask', RABBY: 'Rabby', WALLET_BROWSER: 'WalletBrowser' },
+}));
+
+jest.mock('@dfx.swiss/react', () => ({
+  Blockchain: { ETHEREUM: 'Ethereum', BITCOIN: 'Bitcoin' },
+  Utils: { isJwt: () => false },
+  useAuthContext: () => ({ isInitialized: true, ...mockUseAuth() }),
+  useSessionContext: () => ({
+    isInitialized: true,
+    isLoggedIn: mockUseAuth().isLoggedIn,
+    availableBlockchains: [],
+    logout: (...args: unknown[]) => mockLogout(...args),
+    authenticate: (...args: unknown[]) => mockAuthenticate(...args),
+  }),
+  useApiSession: () => ({ updateSession: jest.fn() }),
+  useUserContext: () => ({ reloadUser: jest.fn(), addSpecialCode: jest.fn() }),
+  useApi: () => ({ call: mockCall }),
+}));
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  SpinnerSize: { LG: 'lg' },
+  StyledLoadingSpinner: () => <div>loading</div>,
+}));
+
+jest.mock('browser-lang', () => ({ __esModule: true, default: () => 'en' }));
+
+jest.mock('../hooks/wallets/metamask.hook', () => ({
+  WalletType: { META_MASK: 'MetaMask', RABBY: 'Rabby', IN_APP_BROWSER: 'InAppBrowser' },
+  useMetaMask: () => ({ getWalletType: () => undefined }),
+}));
+
+jest.mock('../hooks/sign-in-challenge.hook', () => ({
+  signsStaticMessage: () => false,
+  useSignInChallenge: () => ({
+    getSignInfo: () => Promise.resolve({ message: 'sign this' }),
+    authenticate: (...args: unknown[]) => mockAuthenticateWithChallenge(...args),
+  }),
+}));
+
+jest.mock('../components/home/wallet/passkey-lock', () => ({ lockOpenPasskey: jest.fn() }));
+
+jest.mock('../components/url-login-gate', () => ({
+  UrlLoginGate: ({ children }: { children?: unknown }) => children,
+}));
+
+jest.mock('../contexts/balance.context', () => ({ useBalanceContext: () => ({ readBalances: jest.fn() }) }));
+
+jest.mock('../hooks/iframe.hook', () => ({ useIframe: () => ({ isUsedByIframe: false, sendMessage: jest.fn() }) }));
+
+jest.mock('../components/home/install-hint', () => ({ InstallHint: () => null }));
+jest.mock('../components/home/sign-hint', () => ({ SignHint: () => null }));
+
+import { act, render, waitFor } from '@testing-library/react';
+import { createRef } from 'react';
+import type { DataRouter as Router } from 'react-router-dom';
+import { ConnectBase } from '../components/home/connect-base';
+import { ConnectContentProps } from '../components/home/connect-shared';
+import { FeatureFlags } from '../config/feature-flags';
+import { AppHandlingContextProvider } from '../contexts/app-handling.context';
+import { WalletContextProvider, WalletType } from '../contexts/wallet.context';
+
+const QUERY_PARAMS_KEY = 'dfx.srv.queryParams';
+const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
+const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
+const EARLIER_KEY = 'Y'.repeat(43);
+const A = { account: 1, address: '0xa' };
+const B_ADDRESS = '0xb';
+
+let content: ConnectContentProps | undefined;
+
+function renderFlow() {
+  const router = { state: { location: { pathname: '/' } }, navigate: jest.fn() } as unknown as Router;
+  return render(
+    <AppHandlingContextProvider isWidget={false} router={router}>
+      <WalletContextProvider router={router}>
+        <ConnectBase
+          rootRef={createRef<HTMLDivElement>()}
+          wallet={WalletType.META_MASK}
+          blockchain={'Ethereum' as never}
+          isConnect={false}
+          isSupported={() => true}
+          getAccount={() => Promise.resolve({ address: B_ADDRESS, signature: 'signature-b' })}
+          signMessage={jest.fn()}
+          renderContent={(props) => {
+            content = props;
+            return <div />;
+          }}
+          onLogin={jest.fn()}
+          onCancel={jest.fn()}
+          onSwitch={jest.fn()}
+        />
+      </WalletContextProvider>
+    </AppHandlingContextProvider>,
+  );
+}
+
+async function connectB(): Promise<void> {
+  await act(async () => {
+    renderFlow();
+  });
+  await waitFor(() => expect(content).toBeDefined());
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await act(async () => {
+    await content?.connect();
+  });
+}
+
+// the wallet and the key the sign-in of B sent, whichever way it went to the API
+function sentByB(): { wallet?: string; inviteKey?: string } {
+  const plain = mockAuthenticate.mock.calls.find(([address]) => address === B_ADDRESS);
+  if (plain) return { wallet: plain[4] };
+  const withChallenge = mockAuthenticateWithChallenge.mock.calls.find(([address]) => address === B_ADDRESS);
+  if (!withChallenge) throw new Error('B did not sign in');
+  return { wallet: withChallenge[4], inviteKey: withChallenge[10] };
+}
+
+describe('the connect flow over a live session of another account (SEC-275)', () => {
+  const invitationSwitch = FeatureFlags.walletInvitation;
+  const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    content = undefined;
+    localStorage.clear();
+    sessionStorage.clear();
+    window.history.pushState({}, '', '/');
+    FeatureFlags.walletInvitation = true;
+    mockAuthStore.set({ session: A, isLoggedIn: true });
+    mockLogout.mockImplementation(async () => mockAuthStore.set({ isLoggedIn: false }));
+    const signIn = async () => {
+      mockAuthStore.set({ session: { account: 2, address: B_ADDRESS }, isLoggedIn: true });
+      return 'session-b';
+    };
+    mockAuthenticate.mockImplementation(signIn);
+    mockAuthenticateWithChallenge.mockImplementation(signIn);
+    mockCall.mockImplementation(({ method }: { method: string }) =>
+      Promise.resolve(method === 'POST' ? { key: KEY, expires: '2026-12-19T00:00:00.000Z' } : { status: 'Pending' }),
+    );
+  });
+
+  afterEach(() => {
+    FeatureFlags.walletInvitation = invitationSwitch;
+    FeatureFlags.walletPendingInvite = pendingInviteSwitch;
+  });
+
+  it('sends B no invite an earlier visit stored on the device (walletPendingInvite off)', async () => {
+    FeatureFlags.walletPendingInvite = false;
+    localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
+
+    await connectB();
+
+    expect(mockLogout).toHaveBeenCalled();
+    expect(sentByB()).toEqual({ wallet: undefined });
+  });
+
+  it('sends B no key an earlier visit left on the device (walletPendingInvite on)', async () => {
+    FeatureFlags.walletPendingInvite = true;
+    localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+
+    await connectB();
+
+    expect(sentByB()).toEqual({ wallet: undefined });
+    expect(mockAuthenticateWithChallenge).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'sends B the invitation of this page load own link (walletPendingInvite %p)',
+    async (pendingInvite) => {
+      FeatureFlags.walletPendingInvite = pendingInvite;
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      window.history.pushState({}, '', '/?invite=Partner');
+
+      await connectB();
+
+      expect(sentByB()).toEqual(pendingInvite ? { wallet: 'Partner', inviteKey: KEY } : { wallet: 'Partner' });
+    },
+  );
+});

@@ -164,6 +164,20 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       expect(storedQueryParams()).toBeUndefined();
     });
 
+    // the connect flow logs the session out and signs the next account in at once (connect-base.tsx)
+    it('gives a sign-in that replaces the session no invite an earlier visit stored, before and after the logout', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      expect(ctx.inviteForSignIn()).toBe('Earlier');
+      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+
+      await setAuth(result, { isInitialized: true, session: undefined });
+
+      expect(ctx.inviteForSignIn()).toBeUndefined();
+      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+    });
+
     it('ends it when the session expires during the visit: the SDK keeps it set, no longer logged in', async () => {
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
       const session = { account: 1, address: '0xa' };
@@ -357,6 +371,46 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       expect(ctx.inviteKey).toBeUndefined();
       expect(ctx.invitePending).toBe(false);
       await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
+      // the logout of a sign-in that replaces the session in one flow: that sign-in still carries this page load's own
+      await expect(ctx.inviteKeyForSignIn(true)).resolves.toBe(KEY);
+    });
+
+    it('keeps no key for a replacing sign-in when another account took over before the DFX API answered', async () => {
+      let answerRegistration: (answer: { key: string; expires: string }) => void = () => undefined;
+      mockCall.mockReturnValue(new Promise((resolve) => (answerRegistration = resolve)));
+      window.history.pushState({}, '', '/buy?invite=Partner');
+      mockAuth = { isInitialized: true, session: { account: 1 } };
+      const result = await renderProvider();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2 } });
+      await act(async () => {
+        answerRegistration({ key: KEY, expires: EXPIRES });
+      });
+      await settle();
+
+      await expect(ctx.inviteKeyForSignIn(true)).resolves.toBeUndefined();
+      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+    });
+
+    // the connect flow logs the session out and signs the next account in at once (connect-base.tsx)
+    it('gives a sign-in that replaces the session only the key and invite of this page load own link', async () => {
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      window.history.pushState({}, '', '/buy?invite=Partner');
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      await settle();
+
+      await setAuth(result, { isInitialized: true, session: undefined });
+
+      expect(ctx.inviteForSignIn()).toBeUndefined();
+      expect(ctx.inviteForSignIn(true)).toBe('Partner');
+      await expect(ctx.inviteKeyForSignIn(true)).resolves.toBe(KEY);
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+
+      // the sign-in that carried it ends it for good
+      await setAuth(result, { isInitialized: true, session: { account: 2, address: '0xb' } });
+      expect(ctx.inviteForSignIn(true)).toBeUndefined();
+      await expect(ctx.inviteKeyForSignIn(true)).resolves.toBeUndefined();
     });
 
     it('ends the key of a widget in its memory and leaves the key of the host page alone', async () => {

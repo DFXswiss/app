@@ -230,8 +230,17 @@ interface AppHandlingContextInterface {
   /**
    * The key a sign-in sends as `inviteKey`: waits for a registration of this visit's invite that still runs, so a
    * sign-in that starts before the DFX API answered carries the key too; after a failed one, the key kept before.
+   * `replacesSession`: the sign-in replaces a session in one flow; it sends only the key of this page load's own
+   * invitation (SEC-275).
    */
-  inviteKeyForSignIn: () => Promise<string | undefined>;
+  inviteKeyForSignIn: (replacesSession?: boolean) => Promise<string | undefined>;
+  /**
+   * The invite a sign-in sends in place of `wallet`, read when it is sent, so a sign-in that started before a logout
+   * sends none the logout ended. `replacesSession`: the sign-in replaces a session in one flow (the connect flow logs
+   * out and signs in at once); it sends only the invitation of this page load's own link or widget, never one an
+   * earlier visit or another identity stored (SEC-275).
+   */
+  inviteForSignIn: (replacesSession?: boolean) => string | undefined;
 }
 
 interface AppHandlingContextProps extends PropsWithChildren {
@@ -360,10 +369,15 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       ),
     ),
   );
-  // this page load's address brings an invitation of its own (SEC-275)
-  const [urlBringsInvite] = useState(
-    () => withoutSwitchedOffParams(extractUrlParams(props.params)).invite !== undefined,
-  );
+  // SEC-275: the invitation this page load's own address or widget attribute brought, as long as no sign-in carried it
+  // and no other identity took over, and the key the DFX API returned for it. A sign-in that replaces a session sends
+  // only these: what an earlier visit or another identity stored never reaches the next account.
+  const [urlInvite] = useState(() => withoutSwitchedOffParams(extractUrlParams(props.params)).invite);
+  const linkInvite = useRef(urlInvite);
+  const linkInviteKey = useRef<string | undefined>(undefined);
+  // the invite a sign-in sends, read when it is sent: a sign-in that started before a logout sends none it ended
+  const inviteRef = useRef(params.invite);
+  inviteRef.current = params.invite;
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -393,7 +407,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   // SEC-275: an invitation belongs to the browser before the sign-in that carries it, never to an account. Every change
   // of the DFX session after the start - the sign-in that carried it (it is used once), a switch to another account or
-  // address, a logout - ends it, also one this page load's address brought, so it never reaches another account.
+  // address, a logout - ends it, also one this page load's address brought. Only a sign-in that replaces the session in
+  // one flow (the connect flow's logout and sign-in) still sends this page load's own invitation (inviteForSignIn); what
+  // an earlier visit or another identity stored never reaches another account.
   // A session that has already expired at the start is no session the invitation was kept for: the SDK keeps it set
   // with isLoggedIn false and ends it with no change the app sees. What an earlier visit stored ends at once, and the
   // invitation of this page load's own address waits for the first sign-in that opens a session.
@@ -407,7 +423,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
 
     const identity = session && JSON.stringify([session.account, session.address]);
-    if (inviteSession.current && inviteSession.current.identity !== identity) endInvitation();
+    // a session that ends without another one is a logout (see clearCustomerSessionState)
+    if (inviteSession.current && inviteSession.current.identity !== identity) endInvitation(identity !== undefined);
     inviteSession.current = { identity };
   }, [isAuthInitialized, session?.account, session?.address]);
 
@@ -462,7 +479,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   function clearCustomerSessionState() {
     // A logout ends the invitation (SEC-275), also one whose session never changed in the SDK (an expired one).
-    endInvitation();
+    endInvitation(false);
     storeQueryParams.remove();
     storeRedirectUri.remove();
     // The widget's attributes are the host page's configuration, not customer session state: keep
@@ -474,13 +491,21 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   // SEC-275: the invitation ends - the stored `invite`, the key of the pending invite and the invite of this visit in
-  // memory. A widget leaves the host page's storage alone (SEC-076): its key and invite live in memory only.
-  function endInvitation() {
+  // memory. A widget leaves the host page's storage alone (SEC-076): its key and invite live in memory only. A logout
+  // (`final` false) keeps only this page load's own invitation for a sign-in that replaces the session in one flow
+  // (`inviteForSignIn`): the connect flow logs out and signs in the next account at once. A sign-in or a switch to
+  // another identity ends that as well.
+  function endInvitation(final: boolean) {
     invitationsEnded.current++;
+    if (final) {
+      linkInvite.current = undefined;
+      linkInviteKey.current = undefined;
+    }
     if (!props.params) {
       removeStoredInviteParam();
       removeInviteKey();
     }
+    inviteRef.current = undefined;
     inviteKeyRef.current = undefined;
     setPendingInvite({ pending: false });
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
@@ -494,9 +519,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     if (props.params) return;
 
     if (earlierInviteKey.current) forgetInviteKey(earlierInviteKey.current);
-    if (urlBringsInvite) return;
+    if (urlInvite !== undefined) return;
 
     removeStoredInviteParam();
+    inviteRef.current = undefined;
     setParams((p) => ('invite' in p ? withoutInvite(p) : p));
   }
 
@@ -582,8 +608,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     registration.current = createPendingInvite(invite)
       .then(({ key }) => {
+        if (!isInviteKey(key)) return;
+        // this page load's own invitation keeps its key for a sign-in that replaces the session, also after a logout
+        if (linkInvite.current === invite) linkInviteKey.current = key;
         // an invitation that ended while the DFX API answered keeps no key (SEC-275)
-        if (!isInviteKey(key) || invitationsEnded.current !== ended) return;
+        if (invitationsEnded.current !== ended) return;
         if (!props.params) storeInviteKey(key);
         inviteKeyRef.current = key;
         setPendingInvite({ key, pending: true });
@@ -592,10 +621,18 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   // The key a sign-in sends: it waits for a registration of this visit's invite that is still running; a failed one
-  // lets the sign-in go on with the key kept before, if any.
-  async function inviteKeyForSignIn(): Promise<string | undefined> {
+  // lets the sign-in go on with the key kept before, if any. A sign-in that replaces a session sends only the key of
+  // this page load's own invitation (SEC-275).
+  async function inviteKeyForSignIn(replacesSession?: boolean): Promise<string | undefined> {
     await registration.current;
-    return inviteKeyRef.current;
+    return replacesSession ? linkInviteKey.current : inviteKeyRef.current;
+  }
+
+  // The invite a sign-in sends, read when it is sent. A sign-in that replaces a session (the connect flow logs out and
+  // signs in at once) sends only this page load's own invitation, never one an earlier visit or another identity
+  // stored (SEC-275).
+  function inviteForSignIn(replacesSession?: boolean): string | undefined {
+    return replacesSession ? linkInvite.current : inviteRef.current;
   }
 
   // A key kept from an earlier visit counts only while the DFX API reports its invite as pending; a redeemed, expired
@@ -873,6 +910,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       invitePending: pendingInvite.pending,
       inviteRedeemed,
       inviteKeyForSignIn,
+      inviteForSignIn,
     }),
     [
       props.isWidget,

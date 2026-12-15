@@ -379,12 +379,14 @@ describe('ConnectBase login', () => {
     expect(mockOnLogin).toHaveBeenCalled();
   });
 
+  // SEC-275: a login that logs out a session replaces it, and the wallet context then sends only the invitation of this
+  // page load's own link
   it.each([
-    ['another wallet is active', WalletType.WALLET_CONNECT, { address: '0xabc' }],
-    ['the address differs from the session', WalletType.META_MASK, { address: '0xdef' }],
-    ['the session has no address', WalletType.META_MASK, {}],
-    ['there is no session', WalletType.META_MASK, undefined],
-  ])('logs out and logs in again when %s', async (_case, activeWallet, session) => {
+    ['another wallet is active', WalletType.WALLET_CONNECT, { address: '0xabc' }, true],
+    ['the address differs from the session', WalletType.META_MASK, { address: '0xdef' }, true],
+    ['the session has no address', WalletType.META_MASK, {}, true],
+    ['there is no session', WalletType.META_MASK, undefined, false],
+  ])('logs out and logs in again when %s', async (_case, activeWallet, session, replacesSession) => {
     mockActiveWallet = activeWallet;
     mockSession = session;
     await renderReady();
@@ -400,6 +402,7 @@ describe('ConnectBase login', () => {
       expect.any(Function),
       undefined,
       undefined,
+      replacesSession,
     );
     expect(mockOnLogin).toHaveBeenCalled();
   });
@@ -421,6 +424,7 @@ describe('ConnectBase login', () => {
       expect.any(Function),
       'public-key',
       undefined,
+      false,
     );
   });
 
@@ -464,6 +468,7 @@ describe('ConnectBase login', () => {
       expect.any(Function),
       undefined,
       signInfo,
+      false,
     );
   });
 

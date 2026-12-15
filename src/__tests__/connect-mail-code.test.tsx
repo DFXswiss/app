@@ -36,6 +36,7 @@ jest.mock('@dfx.swiss/react', () => ({
     Custom: (validator: (value: string) => true | string) => validator,
   },
   useSessionContext: () => ({ logout: mockLogout }),
+  useAuthContext: () => ({ session: undefined }),
   useApi: () => ({ call: mockCall }),
   useAuth: () => ({
     requestMailLoginCode: mockRequestMailLoginCode,
@@ -108,6 +109,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     isWidget: mockIsWidget(),
     widgetPersonalIban: undefined,
     inviteKeyForSignIn: () => Promise.resolve(mockInviteKey),
+    inviteForSignIn: () => mockUseAppParams()?.invite,
     inviteRedeemed: mockInviteRedeemed,
   }),
 }));
