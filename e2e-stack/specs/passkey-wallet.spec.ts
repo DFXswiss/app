@@ -1577,11 +1577,15 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     return address;
   }
 
-  /** Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks. */
+  /**
+   * Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks. With
+   * `sell` the account also gets the mail a sell quote needs (addSellMail).
+   */
   async function makeTradeReady(
     page: Page,
     address: string,
     extraIbans: { iban: string; label: string }[] = [],
+    { sell = false }: { sell?: boolean } = {},
   ): Promise<{ userId: number; userDataId: number }> {
     const user = await waitForRow<{ id: number; userDataId: number }>(
       `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
@@ -1591,6 +1595,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     trackRow('user_data', user.userDataId);
     await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
     await ensurePersonalDataComplete(user.userDataId, {});
+    if (sell) await addSellMail(user.userDataId);
     const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
     expect(jwt).toBeTruthy();
     await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet trade BA' });
@@ -1600,6 +1605,15 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Log in' }).click();
     return { userId: user.id, userDataId: user.userDataId };
+  }
+
+  /**
+   * Gives the wallet's DFX account a mail address. A sell quote needs every KYC data field of the account, the mail
+   * among them (the API's `UserData.isDataComplete`; without it the quote answers KycDataRequired and the sell page
+   * offers "Enter user data"); a passkey wallet signs in by its address and has none. The buy needs none.
+   */
+  async function addSellMail(userDataId: number): Promise<void> {
+    await queryRows(`UPDATE user_data SET mail = $1 WHERE id = $2`, [testEmail('passkey-wallet-sell'), userDataId]);
   }
 
   function recordQuotes(page: Page, path: string): { depositAddress?: string }[] {
@@ -1642,7 +1656,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
 
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
-    await makeTradeReady(page, address);
+    const { userDataId } = await makeTradeReady(page, address);
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
     const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
@@ -1677,6 +1691,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expectDesk(page);
 
     // Sell: the tile opens the wallet's own page; the quote names a deposit address the page never shows.
+    await addSellMail(userDataId);
     const deposit = await seedRegtestDeposit();
     const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
     await page.getByRole('button', { name: 'Send', exact: true }).click();
@@ -1796,7 +1811,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await makeTradeReady(page, address);
+    await makeTradeReady(page, address, [], { sell: true });
 
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
@@ -1876,10 +1891,16 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // Two IBANs on the account; the second one is chosen in the dialog the wallet's sell page opens.
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }]);
+    await makeTradeReady(page, address, [{ iban: TEST_COUNTERPARTY_IBAN, label: 'Wallet trade second BA' }], {
+      sell: true,
+    });
     const sell = walletPage(page, 'Sell');
-    await expect(sell.getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
-    const ibanButton = sell.getByRole('button').filter({ hasText: /Wallet trade BA|Add or select your IBAN/ });
+    // With two IBANs and neither of them the default, the form chooses none (BankAccountSelector): it asks for one, and
+    // without an IBAN there is no quote and no payment information yet.
+    const ibanButton = sell.getByRole('button').filter({ hasText: 'Add or select your IBAN' });
+    await expect(ibanButton).toBeVisible({ timeout: 60_000 });
+    await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible();
+    await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
     const ibanDialog = page.getByRole('dialog', { name: 'Select payment account' });
     const amountField = sell.getByRole('spinbutton').first();
     const amountBefore = await amountField.inputValue();
@@ -1908,6 +1929,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await ibanDialog.getByText('Wallet trade second BA').click();
     await expect(ibanDialog).toHaveCount(0);
     await expect(sell.getByRole('button').filter({ hasText: 'Wallet trade second BA' })).toBeVisible();
+    await expect(sell.getByTestId('wallet-sell-info')).toContainText('Your wallet sends', { timeout: 60_000 });
+    await expect(sell.getByTestId('wallet-sell-info')).toContainText(ibanTextPattern(TEST_COUNTERPARTY_IBAN));
     await expect.poll(() => quotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 }).toBe(true);
 
     // wallet-api goes away the moment the signed payment is submitted: front-api answers 503 and nobody can tell
