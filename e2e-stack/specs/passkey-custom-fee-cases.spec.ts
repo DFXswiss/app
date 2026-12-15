@@ -6,10 +6,13 @@
  * Custom to Fast and Normal with the rate each shows as the rate of the prepared payment (wallet-api#138), a connection
  * that drops on the review (the offline view replaces it; the next prepare releases the earlier one), and wallet-api's
  * limit of prepares per minute (429 PrepareRateLimited). With a PRF account and with a password account (a passkey
- * without PRF). What the field takes (empty, 0, fractions, signs, letters) is passkey-custom-fee-entry.spec.ts.
+ * without PRF). What the field takes (empty, 0, rates in steps of 0.1, finer fractions, signs, letters) is
+ * passkey-custom-fee-entry.spec.ts.
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `customFeeRate` on. The cases read the
+ * (compose.yml, "The hosted relying parties"). The positions of the switches come from src/config/features/ (the set of
+ * the run) and that of wallet-api's feature `customFeeRate` from its GET /v1/wallet/config; each case reads them at run
+ * time (followAppSwitch, requireWalletApiFeature) and asserts no position of its own. The cases read the
  * rates and the bounds from the review (fixtures/passkey-send-flow.ts): wallet-api's fallback rates while the regtest
  * node has no estimates, the node's estimates once enough payments were mined.
  *

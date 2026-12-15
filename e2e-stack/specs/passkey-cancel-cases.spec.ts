@@ -6,11 +6,13 @@
  * password account that cancel the same payment; and a cancellation shown longer than wallet-api keeps it.
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `bitcoinCancel` on, with the Chromium
+ * (compose.yml, "The hosted relying parties"), with the Chromium
  * virtual authenticator; the chain is the regtest chain of the harness (Bitcoin Core with full RBF). The home screen
  * offers no Cancel payment: the payment's history row (there is no list of outgoing payments of its own) opens its
  * transaction page, which offers it while wallet-api says the payment can be cancelled (fixtures/passkey-send-flow.ts,
- * openCancelPayment).
+ * openCancelPayment). The positions of the switches come from src/config/features/ (the set of the run) and those of
+ * wallet-api's features from its GET /v1/wallet/config; each case reads them at run time (followAppSwitch,
+ * requireWalletApiFeature) and asserts no position of its own.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -25,7 +27,10 @@
  * limit after its cancellation while Fast is 3 sat/vB or more, which wallet-api's regtest fallback is), a payment that
  * another payment spends (PaymentHasDescendants; the transaction page offers Cancel payment only while wallet-api calls
  * the payment cancellable, which such a payment is not), a payment that wallet-api has not broadcast yet (PaymentNotBroadcast; the harness has no control that holds the
- * broadcaster back), and the race of a payment mined before its queued replacement (see passkey-cancel.spec.ts).
+ * broadcaster back), a Cancel payment on a page that still offers it while another device's cancellation is being sent
+ * (409 CancelPending; the page reads wallet-api again by itself and after Close, and that re-read cannot be held back
+ * without a mock, DFXswiss/app#2093), and the race of a payment mined before its queued replacement (see
+ * passkey-cancel.spec.ts).
  */
 
 import type { Page } from '@playwright/test';
@@ -339,7 +344,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     expect(replacements[0].txid).toBe(prepared[1].txid);
   });
 
-  test('password account on two devices: the later cancellation wins, the earlier one has expired, and a third is refused', async ({
+  test('password account on two devices: the later cancellation wins, the earlier one has expired, and its page then shows the cancellation', async ({
     page,
     browser,
   }) => {
@@ -392,18 +397,16 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       await review.getByRole('button', { name: 'Close' }).click();
       await expect(review).toHaveCount(0);
 
-      // Its page may still offer Cancel payment from wallet-api's earlier answer: wallet-api refuses a third
-      // cancellation. Once the page has read wallet-api again (it does every 30 seconds), it says the payment is being
-      // cancelled and offers none.
-      const stale = page.getByRole('button', { name: 'Cancel payment' });
-      if ((await stale.count()) > 0) {
-        await stale.click();
-        await expect(review.getByRole('alert')).toHaveText('A cancellation of this payment is already being sent.', {
-          timeout: 30_000,
-        });
-      } else {
-        await expect(page.getByRole('heading', { level: 1 })).toHaveText('Cancelling…');
-      }
+      // Close reads wallet-api again; once that answer is in (or after the page's own re-read, every 30 seconds, or a
+      // reopen of the payment from its history row) the first device's page shows one state: the payment is being
+      // cancelled, with no Cancel payment. A tap on a page that still offers it from wallet-api's earlier answer
+      // (409 CancelPending) is not automated: the re-read cannot be held back without a mock (#2093).
+      const heading = page.getByRole('heading', { level: 1 });
+      await expect(async () => {
+        if ((await heading.textContent()) !== 'Cancelling…') await reopenPayment(page);
+        await expect(heading).toHaveText('Cancelling…', { timeout: 10_000 });
+      }).toPass({ timeout: 90_000 });
+      await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
       const replacements = (await outbox(accountId)).filter((row) => row.replaces_txid === txid);
       expect(replacements).toHaveLength(1);
       expect(replacements[0].txid).toBe(prepared[1].txid);

@@ -7,7 +7,9 @@
  * which shows no value and still sends.
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
- * (compose.yml, "The hosted relying parties"), the wallet-api of the harness with `fiatValues` on. The prices are the
+ * (compose.yml, "The hosted relying parties"). The positions of the switches come from src/config/features/ (the set of
+ * the run) and that of wallet-api's feature `fiatValues` from its GET /v1/wallet/config; each case reads them at run
+ * time (followAppSwitch, requireWalletApiFeature) and asserts no position of its own. The prices are the
  * price mock's (images/price-mock/server.mjs: 72 514.31 CHF, 77 810.20 EUR, 90 233.50 USD per BTC), stored by the sync
  * service's job price-quotes.
  *

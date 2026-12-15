@@ -23,9 +23,10 @@ import {
 } from './wallet-api';
 
 /**
- * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, the one
- * wallet-api of the harness with `fiatValues`, `customFeeRate`, `bitcoinCancel` and `passwordWallet` on: a funded wallet
- * of a PRF account or of a password account (a passkey without PRF), the review of a payment, and the rows wallet-api
+ * The send flow of the passkey wallet on the DEV build (http://localhost:3003) against wallet-api in DEV, whose features
+ * `fiatValues`, `customFeeRate`, `bitcoinCancel` and `passwordWallet` the cases need; their positions are those of its
+ * GET /v1/wallet/config (requireWalletApiFeature), and those of the app's switches come from src/config/features/
+ * (followAppSwitch). The helpers: a funded wallet of a PRF account or of a password account (a passkey without PRF), the review of a payment, and the rows wallet-api
  * keeps of prepared and sent payments, and the way to Cancel payment. Used by passkey-btc-amount.spec.ts,
  * passkey-fiat-values-cases.spec.ts, passkey-custom-fee-cases.spec.ts and passkey-cancel-cases.spec.ts.
  *
@@ -53,8 +54,8 @@ export function followAppSwitch(name: string): boolean {
 
 /**
  * The position of a wallet-api feature of the wallet-api these cases use (its GET /v1/wallet/config), recorded like an
- * app switch as `wallet-api:<name>=on|off`. The cases need the feature on: wallet-api in DEV is the one wallet-api of the
- * harness that runs it, and the case fails with the feature's name when it does not.
+ * app switch as `wallet-api:<name>=on|off`. The cases need the feature on, and a case fails with the feature's name
+ * when the wallet-api it uses does not run it.
  */
 export async function requireWalletApiFeature(name: string): Promise<void> {
   const config = await walletApiGet('/v1/wallet/config', ENV);

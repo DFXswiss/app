@@ -1414,8 +1414,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `walletBtcAmount`, no value and no request to the value route without `walletFiatValues`, no Custom option without
   `walletCustomFee`, no Cancel payment and no request to the cancel route without `walletBitcoinCancel`, the app's
   refusal of a passkey without PRF without `passwordWallet`). It records the wallet-api features it needs
-  (`wallet-api:<name>`) and fails when the wallet-api in DEV does not run them. Every one of these switches is on in
-  `test.json` and `prd.json`, so no run so far has gone through an off branch.
+  (`wallet-api:<name>`) from wallet-api's GET /v1/wallet/config and fails when the wallet-api in DEV does not run them.
+  The positions themselves are those of the switch set of the run in `src/config/features/` and of that config, read at
+  run time; a run proves only the branch of the position it met.
   `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
   the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
   the result in the unit chosen and whole sats in the outbox and at the receiver; that a text with a comma in English
@@ -1433,14 +1434,17 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   expected reasons from the fee and the rates on the screen), the way back from Custom to Fast and Normal with the
   prepared rate of each, a connection that drops on the review (the offline view replaces it, the next prepare
   releases the earlier one), and 429 `PrepareRateLimited` after wallet-api's ten prepares per minute; what the Custom
-  field takes (empty, 0, fractions, signs, letters) is `passkey-custom-fee-entry.spec.ts`.
+  field takes (empty, 0, rates in steps of 0.1, finer fractions, signs, letters) is `passkey-custom-fee-entry.spec.ts`.
   `e2e-stack/specs/passkey-cancel-cases.spec.ts` opens Cancel payment on the payment's transaction page, as a visitor
   does, and proves the refund and the new fee of wallet-api's replacement on a 390-pixel screen, the cancellation of a
   payment sent at a custom rate, a password account, a confirmation that arrives while the cancellation is shown (409
   `PaymentConfirmed`, nothing queued), a reload while it is shown, two devices of one password account (the later
-  cancellation wins, the earlier one answers 410 `PrepareExpired`, a third 409 `CancelPending` while the page still
-  offers it) and a cancellation shown longer than wallet-api's 10 minutes. It asserts nothing of the row «Network fee
-  paid so far». They do not prove 422 `CancelNotAffordable` (wallet-api's replacement pays at least Fast for its size
+  cancellation wins, the earlier one answers 410 `PrepareExpired`, and once its page has read wallet-api again it shows
+  «Cancelling…» with no Cancel payment) and a cancellation shown longer than wallet-api's 10 minutes. It asserts nothing
+  of the row «Network fee paid so far». They do not prove 409 `CancelPending` on the screen (a Cancel payment tapped on a
+  page that still offers it while another device's cancellation is being sent: the page reads wallet-api again by
+  itself and after Close, and that re-read cannot be held back without a mock; DFXswiss/app#2093, covered by
+  `src/__tests__/passkey-cancel-payment.test.tsx`), 422 `CancelNotAffordable` (wallet-api's replacement pays at least Fast for its size
   and more than the payment's fee, a payment pays no more fee than its amount, and «Check the payment» first prepares
   at Fast, so no payment the review can prepare leaves less than the dust limit after its cancellation while Fast is
   3 sat/vB or more, which is wallet-api's regtest fallback), 409 `PaymentHasDescendants` (the transaction page offers
