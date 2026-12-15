@@ -270,6 +270,15 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
   },
+  // Named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), for this file and these two names
+  // only (SEC-276): the cancel fee check proves on the device that the payment to cancel paid the fee wallet-api names,
+  // from its signed transaction (decode it, hash it to its txid). The pinned @dfx.swiss/wallet does not export that
+  // proof; @scure/btc-signer is the version (1.8.1) it bundles, a pure library without any connection. To be replaced by
+  // an export of @dfx.swiss/wallet once DFXswiss/packages pull request 348 is published.
+  'passkey-send-review.ts': {
+    'package:@scure/btc-signer': new Set(['RawTx']),
+    'package:@scure/btc-signer/utils': new Set(['sha256x2']),
+  },
 };
 
 const WALLET_FOLDER = 'components/home/wallet';
@@ -571,8 +580,17 @@ export function findViolations(file: string, text: string): string[] {
     }
     const module = governedModule(specifier.text, file);
     if (module.startsWith('package:')) {
-      if (!ALLOWED_PACKAGES.has(specifier.text)) {
+      if (ALLOWED_PACKAGES.has(specifier.text)) return;
+      // A package named in FILE_EXCEPTIONS of this file: only its named imports there, never all of it or at runtime.
+      const named = (!reexport && exceptions[module]) || undefined;
+      if (!named) {
         report(node, `imports '${specifier.text}', which is not an allowed package for the wallet`);
+      } else if (!Array.isArray(names)) {
+        report(node, `imports all of '${specifier.text}', not only its allowed names`);
+      } else {
+        names
+          .filter((name) => !named.has(name))
+          .forEach((name) => report(node, `uses ${name} of '${specifier.text}', not an allowed name of it`));
       }
       return;
     }
@@ -1576,6 +1594,37 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
       "import { BitcoinSend } from '@dfx.swiss/wallet';",
       "passkey-desk.tsx:1: uses BitcoinSend of '@dfx.swiss/wallet', not wallet-api",
     ],
+    // The @scure/btc-signer exception holds only in passkey-send-review.ts and only for its two names.
+    [
+      'passkey-send.tsx',
+      "import { RawTx } from '@scure/btc-signer';",
+      "passkey-send.tsx:1: imports '@scure/btc-signer', which is not an allowed package for the wallet",
+    ],
+    [
+      'passkey-send-review.ts',
+      "import { Transaction } from '@scure/btc-signer';",
+      "passkey-send-review.ts:1: uses Transaction of '@scure/btc-signer', not an allowed name of it",
+    ],
+    [
+      'passkey-send-review.ts',
+      "import * as btc from '@scure/btc-signer';",
+      "passkey-send-review.ts:1: imports all of '@scure/btc-signer', not only its allowed names",
+    ],
+    [
+      'passkey-send-review.ts',
+      "const btc = await import('@scure/btc-signer');",
+      "passkey-send-review.ts:1: imports all of '@scure/btc-signer', not only its allowed names",
+    ],
+    [
+      'passkey-send-review.ts',
+      "export { RawTx } from '@scure/btc-signer';",
+      "passkey-send-review.ts:1: imports '@scure/btc-signer', which is not an allowed package for the wallet",
+    ],
+    [
+      'passkey-send-review.ts',
+      "import { RawTx } from '@scure/btc-signer';\nexport const decoder = RawTx;",
+      'passkey-send-review.ts:2: passes on RawTx, an exception of this file only',
+    ],
     // A nested wallet file resolves its relative imports from its own folder.
     [
       'passkey-net/index.ts',
@@ -1602,6 +1651,11 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import BigNumber from 'bignumber.js';"],
     ['a.ts', "import { checkPasskeyPlatform } from '@dfx.swiss/wallet';"],
     ['a.ts', "import { StyledButton } from '@dfx.swiss/react-components';"],
+    [
+      'passkey-send-review.ts',
+      "import { RawTx } from '@scure/btc-signer';\nimport { sha256x2 } from '@scure/btc-signer/utils';\n" +
+        'let tx: ReturnType<typeof RawTx.decode>;\nconst id = sha256x2(RawTx.encode(tx));',
+    ],
     ['a.ts', "import type { Alchemy } from 'alchemy-sdk';"],
     ['a.ts', "import { useWalletApi } from '@dfx.swiss/react/dist/index';"],
     ['a.ts', 'const m = await import(`./passkey-desk`);'],

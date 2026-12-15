@@ -341,10 +341,26 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
 
 const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
 
+// The payment a cancellation replaces, as wallet-api sends it signed (`originalTransaction`): the input of the
+// cancellation below, SEND_AMOUNT to SEND_DESTINATION and the change back to `own`, at SEND_FEE. Its witness is a
+// placeholder of the size of a P2WPKH witness (a 72-byte signature and a 33-byte public key): the device proves the
+// payment by its txid, which commits to everything but the witness, and counts the witness itself (SEC-276).
+export function cancelledPayment(own: string): bitcoin.Transaction {
+  const funding = fundingTransaction(own);
+  const payment = new bitcoin.Transaction();
+  payment.version = 2;
+  payment.addInput(funding.getHash(), 0, 0xfffffffd);
+  payment.addOutput(bitcoin.address.toOutputScript(SEND_DESTINATION, REGTEST), BigInt(SEND_AMOUNT));
+  payment.addOutput(bitcoin.address.toOutputScript(own, REGTEST), BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE));
+  payment.setWitness(0, [new Uint8Array(72).fill(0x30), new Uint8Array(33).fill(0x02)]);
+  return payment;
+}
+
 // A wallet-api cancellation (`POST outgoing/:txid/cancel`, feature bitcoinCancel) the SDK verifies: the input of the
 // payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
-// that address. A fixture: no wallet-api decided it and no node will see it.
-export function preparedCancel(txid: string, own: string): Record<string, unknown> {
+// that address, and, when given, the signed payment it replaces (`originalTransaction`). A fixture: no wallet-api
+// decided it and no node will see it.
+export function preparedCancel(txid: string, own: string, originalTransaction?: string): Record<string, unknown> {
   const funding = fundingTransaction(own);
   const inputTxid = funding.getId();
   const refund = DESK_BALANCE_SATS - CANCEL_FEE;
@@ -369,7 +385,8 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
     fee: CANCEL_FEE,
     feeRate: 4,
     vsize: 110,
-    originalFee: 282,
+    originalFee: SEND_FEE,
+    ...(originalTransaction === undefined ? {} : { originalTransaction }),
     originalAmount: SEND_AMOUNT,
     totalInput: DESK_BALANCE_SATS,
     inputs: [{ txid: inputTxid, vout: 0, value: DESK_BALANCE_SATS, address: own }],
@@ -379,8 +396,10 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
 
 export interface DeskRouteOptions {
   // How `POST outgoing/:txid/cancel` answers: a cancellation the SDK accepts, no answer at all (the review stays at
-  // "Preparing the cancellation…"), or a refusal of wallet-api.
-  cancel?: 'ok' | 'hold' | Record<string, unknown>;
+  // "Preparing the cancellation…"), or a refusal of wallet-api. `proven` adds the signed payment it replaces
+  // (cancelledPayment), and every outgoing payment of the account takes that payment's txid, so the device proves its
+  // fee; `unproven` adds the same signed payment to a payment of another txid, which the device refuses (SEC-276).
+  cancel?: 'ok' | 'proven' | 'unproven' | 'hold' | Record<string, unknown>;
   // wallet-api error answer of prepare (status in `statusCode`).
   prepareError?: Record<string, unknown>;
   // Answer prepare with a payment the SDK accepts (see preparedPayment).
@@ -467,13 +486,19 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     if (method === 'POST' && path.endsWith('/diagnostics')) return fulfillJson(route, {});
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/account')) {
       firstReceive = postedReceiveAddresses(request.postData())?.[0] ?? firstReceive;
+      // A proven cancellation replaces the payment of cancelledPayment: the outgoing payments carry its txid.
+      const provenTxid = options.cancel === 'proven' && firstReceive ? cancelledPayment(firstReceive).getId() : '';
+      const outgoing = provenTxid
+        ? options.account?.outgoing?.map((row) => ({ ...row, txid: provenTxid }))
+        : options.account?.outgoing;
+      const listed = outgoing ? { ...options.account, outgoing } : options.account;
       // After a cancellation was submitted, wallet-api reports it pending on its payment, which it no longer offers.
       const done = cancelled;
       const account =
-        done && options.account?.outgoing
+        done && listed?.outgoing
           ? {
-              ...options.account,
-              outgoing: options.account.outgoing.map((row) =>
+              ...listed,
+              outgoing: listed.outgoing.map((row) =>
                 row.txid === done.replaces
                   ? {
                       ...row,
@@ -489,14 +514,17 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
                   : row,
               ),
             }
-          : options.account;
+          : listed;
       return fulfillJson(route, deskAccountAnswer(request.postData(), account));
     }
     const cancel = /\/bitcoin\/BitcoinRegtest\/outgoing\/([0-9a-f]{64})\/cancel$/.exec(path);
     if (method === 'POST' && cancel && options.cancel) {
       if (options.cancel === 'hold') return;
-      if (options.cancel !== 'ok') return fulfillJson(route, options.cancel, Number(options.cancel.statusCode));
-      const prepared = preparedCancel(cancel[1], firstReceive);
+      if (typeof options.cancel === 'object') {
+        return fulfillJson(route, options.cancel, Number(options.cancel.statusCode));
+      }
+      const original = options.cancel === 'ok' ? undefined : cancelledPayment(firstReceive).toHex();
+      const prepared = preparedCancel(cancel[1], firstReceive, original);
       preparedTxid = String(prepared.txid);
       cancelPrepared = { txid: preparedTxid, replaces: cancel[1], refund: Number(prepared.refund) };
       return fulfillJson(route, prepared, 201);

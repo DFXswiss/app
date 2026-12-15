@@ -1547,7 +1547,14 @@ in the file they may only be called, constructed, have a member read (`new DfxHt
 `wallet-client.ts`. Of other npm packages it allows only `react`, `react-router-dom`, `bignumber.js`,
 `@dfx.swiss/react-components` and `jsqr` (a pure QR decoding function over camera pixels, used only by
 `passkey-qr-decoder.ts`, the one QR reader of the import and the send page, where the browser has no `BarcodeDetector`
-that reads QR codes); any other package fails. Type-only imports are free. `import()` and `require` may load
+that reads QR codes); any other package fails, except one named exception for one file: `passkey-send-review.ts` may
+import `RawTx` of `@scure/btc-signer` and `sha256x2` of `@scure/btc-signer/utils`, these two names only and only as
+named imports (no namespace, no `import()`, no re-export; the names stay in the file like the per-file names above).
+The reason: before a payment cancellation is signed, the app must check on the device that the payment to cancel paid
+the fee the server names (SEC-276), by decoding its signed transaction and hashing it to its txid; the pinned
+`@dfx.swiss/wallet` does not export that proof. It is the version 1.8.1 that `@dfx.swiss/wallet` bundles, a pure
+library without any connection, and is to be replaced by an export of `@dfx.swiss/wallet` once DFXswiss/packages pull
+request 348 is published. Type-only imports are free. `import()` and `require` may load
 only allowed npm packages and wallet files; at runtime the DFX packages and the app's modules always fail, as does a
 computed module name. Also failing are `require` used other than as a direct call (`require.context`),
 `module.require`, webpack's own runtime (`__webpack_require__`, `__webpack_modules__` and every other `__webpack_*`
