@@ -34,5 +34,6 @@
   "walletEntryPoints": false,
   "walletLiveUpdates": true,
   "kycTaxResidence": false,
-  "walletAssetIcons": false
+  "walletAssetIcons": false,
+  "walletOnchainIcon": false
 }

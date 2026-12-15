@@ -9,6 +9,7 @@ import {
   type FiatHoldingCurrency,
   type ShownPortfolioRow,
 } from './passkey-portfolio';
+import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { SYNCING } from './passkey-portfolio-chart';
 import { formatMoney, type WalletCurrency } from './passkey-price';
 
@@ -109,6 +110,8 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
         <div className="flex min-h-[60px] items-center justify-between gap-3 px-4 py-2">
           <div className="min-w-0">
             {icon ? <AssetIcon icon={icon} label={row.label} /> : <b className="font-medium">{row.label}</b>}
+            {/* The Spark address is no on-chain address: it gets no chain. */}
+            {'address' in row && family !== 'spark' && <PasskeyOnchainIcon className="ml-1" />}
             {'address' in row ? (
               <p
                 className="truncate font-mono text-sm leading-[1.43] text-dfxBlue-400 [font-feature-settings:'calt'_0]"

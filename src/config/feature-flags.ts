@@ -51,6 +51,7 @@ export const FEATURE_FLAG_NAMES = [
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
   'kycTaxResidence', // KYC step TaxResidence (tax self-certification, CARF): its form, the quote hint TaxResidenceRequired and the staff review tab
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
+  'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
 ] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];

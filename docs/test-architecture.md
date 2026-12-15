@@ -177,14 +177,12 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   (`compliance-user-15`) intercepts `GET /v2/kyc/file/:uid?access=View` and answers HTTP 500 with a
   fixed message. A green run proves that the loaded dossier keeps rendering the file error in its
   preview area, not that the API rejects a real KYC-file request or returns that message.
-- **The onboarding-fee visuals answer the clerk lookup, the address list, the suggested amounts and the error
-  themselves.** `e2e/compliance.spec.ts` (`compliance-user-16`, `-17` and `-24`) answer
-  `GET /v1/support/issue/clerk` with a fixed clerk name, answer `GET /v1/partner/onboardingFee/amounts`
-  with the suggested amounts `{ "amounts": [400, 800] }`, and, when the fetched dossier has no users, supply
-  one synthetic address; `-17` also intercepts `PUT /v1/userData/1005/onboardingFee` and answers
-  HTTP 400 with `Address is blocked or deleted`. A green run proves how the form renders those values,
-  not that the account has that address, that the API resolves that clerk, that the API serves those
-  suggested amounts, or that it rejects a real address. For `-24`, a green run proves that the form shows
+- **The onboarding-fee visuals answer the clerk lookup, the address list and the error themselves.**
+  `e2e/compliance.spec.ts` (`compliance-user-16`, `-17` and `-24`) answer `GET /v1/support/issue/clerk`
+  with a fixed clerk name and, when the fetched dossier has no users, supply one synthetic address; `-17`
+  also intercepts `PUT /v1/userData/1005/onboardingFee` and answers HTTP 400 with
+  `Address is blocked or deleted`. A green run proves how the form renders those values, not that the
+  account has that address, that the API resolves that clerk, or that it rejects a real address. For `-24`, a green run proves that the form shows
   the range hint and a disabled Save for a typed `0`, not that the API refuses that amount.
 - **The personal-data edit visual answers the save itself.** `e2e/compliance.spec.ts`
   (`compliance-user-20`) intercepts `PUT /v1/userData/1005/operatorMutation` and answers HTTP 404, as
@@ -787,7 +785,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   run does not prove that the buy processing, the fee booking or the reward jobs write these rows; it proves
   what the overview shows for them.
 - **The partner customer-overview visual answers every API call itself.** `e2e/partner-customer-overview.spec.ts`
-  builds a JWT with role `Partner`, answers `GET /v1/partner/onboardingFee/amounts`, `GET /v1/partner/customers`,
+  builds a JWT with role `Partner`, answers `GET /v1/partner/customers`,
   `GET /v1/partner/commission` and `GET /v1/partner/customer` with synthetic customers, buys and commissions
   (fake addresses, ids 92101 and up), answers the bootstrap GETs, `/v2/user` (with the capabilities
   `canManagePartnerOnboardingFee` and `canViewPartnerCustomerOverview` granted) and the client-error report
@@ -1197,7 +1195,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   sell, the deposit pool of a deployed environment, a lost answer after wallet-api took the payment (the cut is
   before it), or that the kept payment survives a reload (it lives in tab memory only, by design). Nor does it
   prove that a passkey wallet without a mail can sell (the sell quote's `KycDataRequired` and the page's "Enter user
-  data" path), because the case sets the mail by SQL instead of the visitor entering it.
+  data" path), because the case sets the mail by SQL instead of the visitor entering it. The sell cases
+  need an API whose loc environment sells BitcoinRegtest (`sellBlockchains.BitcoinRegtest`, DFXswiss/backend#6889).
+  One more case plants a closed chain: an Admin session of the harness sets regtest BTC not buyable and not sellable
+  through `PUT /v1/asset/:id` (the API's own write path, which empties its asset cache, DFXswiss/backend#6890),
+  and puts back the stored
+  flags afterwards; the harness runs serially, so no other case sees the closed chain. A green run proves that
+  `/wallet/buy` and `/wallet/sell` then show **Buying into this wallet is not available yet.** and **Selling from
+  this wallet is not available yet.** instead of a form, also after a reload of the sell page, without a quote and
+  without an address. It does not prove which chains a deployed API closes.
 - **`src/__tests__/passkey-wallet-page.test.tsx`: settings-context substitute.**
   `useSettingsContext` is stubbed so that `translate` returns the key with a `t:` prefix. A green run proves that every label, hint and the Back label go through `translate`, and that the page names itself in jsdom's `document.title` and focuses its heading. It does not prove a real translation, what a real browser tab shows, or what a screen reader announces. `src/__tests__/passkey-choice-list.test.tsx` is removed with the choice list; this branch has no choice-list test.
 - **`src/__tests__/passkey-outgoing.test.tsx`: settings-context substitute.**
@@ -2139,6 +2145,16 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   green run proves how the full-screen bank-account list renders below the app header and that its close control and
   Escape return to the form; it does not prove the session, the account list of a real customer or a quote. The real
   test of the wallet dialog's ways back is the `/wallet/sell` case of `e2e-stack/specs/passkey-wallet.spec.ts`.
+- **The wallet trade-unavailable visuals answer the DFX API themselves.** `e2e/wallet-trade-unavailable.spec.ts`
+  opens the fixture wallet of `e2e/helpers/passkey-wallet.ts` and answers its DFX sign-in like the wallet sell
+  bank-account dialog visual: the login text of the wallet's own address and a synthetic unsigned JWT
+  (`alg: none`, role User, BitcoinRegtest). It fulfils `GET /v2/user` with a synthetic customer at KYC level 30,
+  `GET /v1/asset` with one BitcoinRegtest BTC that is not sellable (sell page) or not buyable (buy page),
+  `GET /v1/fiat`, `GET /v1/bankAccount` and `GET /v1/buy/personalIban` with an empty list and
+  `POST /v1/log/clientError`; any other `/v1/**` or
+  `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
+  `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
+  the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

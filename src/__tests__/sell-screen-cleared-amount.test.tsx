@@ -54,10 +54,14 @@ let mockIsUserLoading = false;
 let mockHasBankAccount = true;
 const mockGetAsset = (list: any[], name?: string) =>
   name ? (list ?? []).find((a: any) => a.name === name) : undefined;
+// The DFX API's asset list: still loading, loaded with none of it sold on the asked chain, or not loaded at all.
+let mockAssetsLoading = false;
+let mockNoneOnChain = false;
+let mockNoAssetsLoaded = false;
 const mockGetAssetsCalls = jest.fn();
 const mockGetAssets = (...args: unknown[]) => {
   mockGetAssetsCalls(...args);
-  return mockAssets;
+  return mockNoneOnChain ? [] : mockAssets;
 };
 const mockLayoutEnabled = jest.fn();
 const mockAddressGuard = jest.fn();
@@ -127,10 +131,13 @@ jest.mock('@dfx.swiss/react', () => ({
     isSameAsset: mockIsSameAsset,
   }),
   useAssetContext: () => ({
-    assets: new Map([
-      ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
-      ['Bitcoin', mockAssets.filter((a) => a.blockchain === 'Bitcoin')],
-    ]),
+    assets: mockNoAssetsLoaded
+      ? new Map()
+      : new Map([
+          ['Ethereum', mockAssets.filter((a) => a.blockchain === 'Ethereum')],
+          ['Bitcoin', mockAssets.filter((a) => a.blockchain === 'Bitcoin')],
+        ]),
+    assetsLoading: mockAssetsLoading,
     getAssets: mockGetAssets,
   }),
   useAuthContext: () => ({ session: mockSession, isLoggedIn: mockIsLoggedIn }),
@@ -300,11 +307,11 @@ jest.mock('@dfx.swiss/react-components', () => {
         rules={rules}
         render={({ field }: any) => (
           <div data-testid={`dropdown-${name}`}>
-            {filterFunc?.(items?.[0], undefined)}
-            {filterFunc?.(items?.[0], 'eth')}
-            {balanceFunc?.(items?.[0])}
-            {descriptionFunc?.(items?.[0])}
-            {assetIconFunc?.(items?.[0])}
+            {items?.[0] && filterFunc?.(items[0], undefined)}
+            {items?.[0] && filterFunc?.(items[0], 'eth')}
+            {items?.[0] && balanceFunc?.(items[0])}
+            {items?.[0] && descriptionFunc?.(items[0])}
+            {items?.[0] && assetIconFunc?.(items[0])}
             {(items ?? []).map((item: any) => (
               <button
                 key={labelFunc(item)}
@@ -464,7 +471,11 @@ jest.mock('../hooks/tx-helper.hook', () => ({
 
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { WalletDesignProvider } from 'src/contexts/wallet-design.context';
-import SellScreen, { SELL_FORM_LOAD_FAILED, WALLET_SELL_FAILED } from 'src/screens/sell.screen';
+import SellScreen, {
+  SELL_FORM_LOAD_FAILED,
+  WALLET_SELL_FAILED,
+  WALLET_SELL_UNAVAILABLE,
+} from 'src/screens/sell.screen';
 import { FeatureFlags } from 'src/config/feature-flags';
 import { setOpenPasskey, type OpenPasskey } from 'src/components/home/wallet/passkey-session';
 import { PASSKEY_ERROR_FUNDS } from 'src/components/home/wallet/passkey-error-text';
@@ -529,6 +540,9 @@ describe('SellScreen', () => {
     mockInterpolate = false;
     mockFormatAmountCrypto.mockImplementation((n: number) => String(n));
     mockAssets = [eth];
+    mockAssetsLoading = false;
+    mockNoneOnChain = false;
+    mockNoAssetsLoaded = false;
     mockSession = undefined;
     mockActiveWallet = undefined;
     mockFlags = undefined;
@@ -2140,6 +2154,14 @@ describe('SellScreen', () => {
     expect(mockBankSelectorProps).toHaveBeenLastCalledWith(expect.objectContaining({ modalVariant: undefined }));
   });
 
+  it('keeps the form on the app page when the DFX API sells nothing on the chosen chain', async () => {
+    mockNoneOnChain = true;
+    render(<SellScreen />);
+    await flushQuote();
+    expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dropdown-asset')).toBeInTheDocument();
+  });
+
   describe('on the app page /sell while the app-wide bank accounts are missing', () => {
     it('shows a spinner while they load and loads none itself', async () => {
       mockContextBankAccounts = undefined;
@@ -2206,6 +2228,52 @@ describe('SellScreen', () => {
           paymentRequest: `bitcoin:${DEPOSIT}?amount=0.001`,
         }),
       );
+    });
+
+    it('says selling is not available when the DFX API sells nothing on the wallet chain, once its assets loaded', async () => {
+      mockNoneOnChain = true;
+      mockAssetsLoading = true;
+      const view = renderWallet();
+      await flushQuote();
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+
+      mockAssetsLoading = false;
+      view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await flushQuote();
+      expect(screen.getByTestId('wallet-trade-unavailable')).toHaveTextContent(WALLET_SELL_UNAVAILABLE);
+      expect(screen.getByRole('alert')).toBe(screen.getByTestId('wallet-trade-unavailable'));
+      expect(screen.queryByTestId('dropdown-asset')).not.toBeInTheDocument();
+      expect(mockReceiveFor).not.toHaveBeenCalled();
+    });
+
+    it('shows no notice while the DFX API has loaded no asset at all', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      renderWallet();
+      await flushQuote();
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
+    });
+
+    it('never shows the notice when the asset list arrives with the wallet chain on it', async () => {
+      mockNoneOnChain = true;
+      mockNoAssetsLoaded = true;
+      const view = renderWallet();
+      await flushQuote();
+      const shown: boolean[] = [];
+      const observer = new MutationObserver(() =>
+        shown.push(view.container.querySelector('[data-testid="wallet-trade-unavailable"]') !== null),
+      );
+      observer.observe(view.container, { childList: true, subtree: true });
+
+      // The list and the end of loading arrive in one update, as the SDK sets them.
+      mockNoneOnChain = false;
+      mockNoAssetsLoaded = false;
+      view.rerender(<SellScreen wallet={{ blockchain: 'Bitcoin' as never, onDone }} />);
+      await flushQuote();
+      observer.disconnect();
+
+      expect(shown).not.toContain(true);
+      expect(screen.queryByTestId('wallet-trade-unavailable')).not.toBeInTheDocument();
     });
 
     describe('while its bank accounts or currencies are missing', () => {
