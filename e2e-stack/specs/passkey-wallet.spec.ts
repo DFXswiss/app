@@ -624,6 +624,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     await amount.getByLabel('Amount (BTC)').fill('0.009');
     await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
     await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
+    // The amount the visitor asks wallet-api for, which Change amount keeps below.
+    let requested = '900000';
     if (testSwitch('walletFiatAmount')) {
       await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveText(
         'Your balance is not enough for this (including the network fee).',
@@ -632,6 +634,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       // 49 990 of the 50 000 sats: within the balance, so the device lets it through, but no fee fits beside it.
       await amount.getByLabel('Amount (sats)').fill('49990');
       await expect(amount.getByTestId('passkey-amount-over-balance')).toHaveCount(0);
+      requested = '49990';
     }
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const refused = page.getByTestId('passkey-send-review-error');
@@ -655,7 +658,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     // Change amount leads to the amount step with the amount kept; an amount the balance pays is prepared by
     // wallet-api and can be confirmed.
     await refusedReview.getByRole('button', { name: 'Change amount' }).click();
-    await expect(amount.getByLabel('Amount (sats)')).toHaveValue('900000');
+    await expect(amount.getByLabel('Amount (sats)')).toHaveValue(requested);
     await amount.getByLabel('Amount (sats)').fill('30000');
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm and send' })).toBeEnabled({ timeout: 30_000 });
