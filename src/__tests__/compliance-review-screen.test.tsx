@@ -989,7 +989,11 @@ describe('save handlers', () => {
 
 describe('tax residence tab (switch kycTaxResidence)', () => {
   const initial = FeatureFlags.kycTaxResidence;
-  const result = JSON.stringify({ accountType: 'Personal', taxResidences: [{ country: { id: 1, symbol: 'CH' } }], confirmed: true });
+  const result = JSON.stringify({
+    accountType: 'Personal',
+    taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+    confirmed: true,
+  });
 
   afterEach(() => {
     FeatureFlags.kycTaxResidence = initial;

@@ -515,7 +515,6 @@ describe('SellInfoScreen', () => {
     expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument();
   });
 
-
   describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
     const initial = FeatureFlags.kycTaxResidence;
     afterEach(() => {

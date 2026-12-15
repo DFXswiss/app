@@ -29,8 +29,16 @@ import {
   StyledSearchDropdown,
   StyledVerticalStack,
 } from '@dfx.swiss/react-components';
-import { RefObject, useEffect, useState, type JSX } from 'react';
-import { Control, FieldError, useFieldArray, useForm, useWatch } from 'react-hook-form';
+import { RefObject, useEffect, useRef, useState, type JSX } from 'react';
+import {
+  Control,
+  FieldError,
+  UseFormSetValue,
+  UseFormTrigger,
+  useFieldArray,
+  useForm,
+  useWatch,
+} from 'react-hook-form';
 import { useSettingsContext } from '../contexts/settings.context';
 import {
   TaxResidenceForm,
@@ -49,6 +57,7 @@ import {
   isValidBirthday,
   locateFinding,
   needsCriterion,
+  normalizeTin,
   toTaxResidenceData,
 } from '../util/tax-residence';
 import { RequiredSwissPaymentTextValidation, SwissPaymentTextValidation } from '../util/validation-rules';
@@ -213,15 +222,42 @@ function ResidenceList({
   control,
   bind,
   rootRef,
+  setValue,
+  trigger,
 }: {
   path: ResidencePath;
   control: Control<TaxResidenceForm>;
   bind: Bind;
   rootRef: RefObject<HTMLDivElement | null>;
+  setValue: UseFormSetValue<TaxResidenceForm>;
+  trigger: UseFormTrigger<TaxResidenceForm>;
 }): JSX.Element {
   const { translate, countries } = useSettingsContext();
   const { fields, append, remove } = useFieldArray({ control, name: path as 'taxResidences' });
   const rows = useWatch({ control, name: path as 'taxResidences' });
+
+  // The country of each row as last seen, by the row's field id (a removed row moves the others up with their ids).
+  // When the country of a row changes, its TIN follows the new country at once: a TIN the new country does not take
+  // is cleared (it is not sent either way), and a TIN already entered is checked again against the new country's rule,
+  // so a disabled Next never comes without its message.
+  const seenCountries = useRef(new Map<string, number | undefined>());
+  useEffect(() => {
+    fields.forEach((field, i) => {
+      const row = rows[i];
+      const countryId = row?.country?.id;
+      const isKnown = seenCountries.current.has(field.id);
+      const previous = seenCountries.current.get(field.id);
+      seenCountries.current.set(field.id, countryId);
+      if (!isKnown || previous === countryId) return;
+
+      const tinPath = `${path}.${i}.tin` as `taxResidences.${number}.tin`;
+      if (!isTinRequired(row?.country)) {
+        if (row?.tin) setValue(tinPath, '', { shouldValidate: true });
+      } else if (normalizeTin(row?.tin)) {
+        trigger(tinPath);
+      }
+    });
+  }, [rows, fields]);
 
   return (
     <StyledVerticalStack gap={4} full>
@@ -311,9 +347,12 @@ function TaxResidenceFormView({
   };
 
   const [isUpdating, setIsUpdating] = useState(false);
+  // the findings of a refused submission (ordinary, correctable answers of the API: shown, never reported), or the
+  // error of a submission that failed without findings
   const [findings, setFindings] = useState<string[]>([]);
+  const [submitError, setSubmitError] = useState<string>();
 
-  const { control, handleSubmit, setValue, getValues, getFieldState, formState } = useForm<TaxResidenceForm>({
+  const { control, handleSubmit, setValue, getValues, getFieldState, formState, trigger } = useForm<TaxResidenceForm>({
     mode: 'onTouched',
     defaultValues: emptyTaxResidenceForm(),
   });
@@ -416,11 +455,13 @@ function TaxResidenceFormView({
 
     setIsUpdating(true);
     setFindings([]);
+    setSubmitError(undefined);
     setTaxResidenceData(code, url, toTaxResidenceData(data, context))
       .then(onDone)
       .catch((error: ApiError) => {
         const list = getApiFindings(error);
-        setFindings(list.length ? list : ['Unknown error']);
+        if (error?.statusCode === 400 && list.length) setFindings(list);
+        else setSubmitError(list[0] ?? 'Unknown error');
       })
       .finally(() => setIsUpdating(false));
   }
@@ -450,8 +491,8 @@ function TaxResidenceFormView({
           {translate(
             'screens/kyc',
             isOrganization
-              ? 'Under the automatic exchange of information on crypto-assets, DFX must know every country in which the organisation is resident for tax purposes, its tax identification number (TIN) where the country issues one, and its classification.'
-              : 'Under the automatic exchange of information on crypto-assets, DFX must know every country in which you are resident for tax purposes and your tax identification number (TIN) where the country issues one.',
+              ? 'Under the automatic exchange of information on crypto-assets, DFX must know every country in which the organisation is resident for tax purposes, its tax identification number (TIN) where this form asks for it, and its classification.'
+              : 'Under the automatic exchange of information on crypto-assets, DFX must know every country in which you are resident for tax purposes and your tax identification number (TIN) where this form asks for it.',
           )}
         </p>
 
@@ -459,7 +500,14 @@ function TaxResidenceFormView({
           <p className="text-dfxGray-700 text-xs font-semibold uppercase text-start ml-3">
             {translate('screens/kyc', 'Tax residences')}
           </p>
-          <ResidenceList path="taxResidences" control={control} bind={bind} rootRef={rootRef} />
+          <ResidenceList
+            path="taxResidences"
+            control={control}
+            bind={bind}
+            rootRef={rootRef}
+            setValue={setValue}
+            trigger={trigger}
+          />
         </StyledVerticalStack>
 
         {context.birthdayRequired && (
@@ -606,7 +654,14 @@ function TaxResidenceFormView({
                     full
                     smallLabel
                   />
-                  <ResidenceList path={`${prefix}.taxResidences`} control={control} bind={bind} rootRef={rootRef} />
+                  <ResidenceList
+                    path={`${prefix}.taxResidences`}
+                    control={control}
+                    bind={bind}
+                    rootRef={rootRef}
+                    setValue={setValue}
+                    trigger={trigger}
+                  />
                 </StyledVerticalStack>
               );
             })}
@@ -630,16 +685,24 @@ function TaxResidenceFormView({
         </StyledCheckboxRow>
 
         {findings.length > 0 && (
-          <StyledVerticalStack gap={2} full>
-            <p className="text-dfxRed-100 text-sm text-start">
+          <div role="alert" className="w-full flex flex-col gap-1 text-start">
+            <p className="text-dfxRed-100 text-sm font-semibold">
               {translate('screens/kyc', 'Please correct the following:')}
             </p>
-            {findings.map((finding, i) => (
-              <div key={i}>
-                <ErrorHint message={findingText(finding)} />
-              </div>
-            ))}
-          </StyledVerticalStack>
+            <ul className="list-disc ml-5 flex flex-col gap-1">
+              {findings.map((finding, i) => (
+                <li key={i} className="text-dfxRed-100 text-sm">
+                  {findingText(finding)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {submitError && (
+          <div>
+            <ErrorHint message={submitError} />
+          </div>
         )}
 
         <StyledHorizontalStack gap={4} spanAcross>

@@ -1,12 +1,14 @@
 /**
  * The KYC step TaxResidence (tax self-certification of the crypto AEOI / CARF), end to end: a customer declares the
  * states of tax residence in the real frontend, the real API checks them against the country settings of its database
- * and stores the self-certification, and staff see it in the review tab Steuerdomizil.
+ * and stores the self-certification, and staff see it in the review tab Steuerdomizil. A quote of a customer without
+ * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step.
  *
  * Needs an API with the step (DFXswiss/backend#6927; its `loc` configuration has the switch `kycTaxResidence` on) and
- * the app switch `kycTaxResidence`, which the test switch set has on. The open step is the starting state and is
- * written by SQL (docs/test-architecture.md); the country settings are the ones the API's migration seeds
- * (Switzerland takes no TIN, Austria one in the format 99-999/9999).
+ * the app switch `kycTaxResidence`, which the test switch set has on. Starting states written by SQL
+ * (docs/test-architecture.md): the open step, the account type and date of birth of the account, the organization row
+ * of an organization account, and the setting `taxResidenceCutOffDate` of the gate. The country settings are the ones
+ * the API's migration seeds (Switzerland takes no TIN, Austria one in the format 99-999/9999).
  */
 
 import type { Page } from '@playwright/test';
@@ -17,8 +19,12 @@ import {
   expect,
   gotoWithSession,
   loginAs,
+  queryOne,
+  queryRows,
   test,
+  trackRow,
   waitForMatchingRow,
+  withDb,
 } from './fixtures';
 import { testSwitches } from './fixtures/feature-switches';
 
@@ -29,9 +35,67 @@ interface StepRow {
   result: string | null;
 }
 
+const CUT_OFF_SETTING = 'taxResidenceCutOffDate';
+const AUSTRIAN_TIN = '12-345/6789';
+
 async function chooseCountry(page: Page, index: number, name: string): Promise<void> {
   await page.getByLabel('Country of tax residence').nth(index).click();
   await page.getByRole('button', { name, exact: true }).click();
+}
+
+async function openStep(page: Page, jwt: string): Promise<void> {
+  await gotoWithSession(page, '/kyc?step=TaxResidence', jwt);
+  // a step link of the own account asks before it starts
+  await page.getByRole('button', { name: 'Start' }).click();
+  await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+}
+
+async function confirmAndSubmit(page: Page): Promise<void> {
+  const next = page.getByRole('button', { name: 'Next' });
+  await expect(next).toBeDisabled();
+  await page.getByText(/^I confirm that the information in this self-certification/).click();
+  await expect(next).toBeEnabled();
+  await next.click();
+}
+
+async function submittedResult(kycStepId: number): Promise<Record<string, unknown>> {
+  const step = await waitForMatchingRow<StepRow>(
+    'SELECT status, result FROM kyc_step WHERE id = $1',
+    [kycStepId],
+    (row) => row.status !== 'InProgress',
+    30000,
+  );
+  return JSON.parse(step.result ?? '{}');
+}
+
+/** Starting state of an individual: a personal account, with or without a stored date of birth. */
+async function setPersonalAccount(userDataId: number, birthday: string | null): Promise<void> {
+  await queryRows(`UPDATE user_data SET "accountType" = 'Personal', birthday = $2 WHERE id = $1`, [
+    userDataId,
+    birthday,
+  ]);
+}
+
+/**
+ * Starting state of an entity: an organization account with its linked organization row. Customers create both through
+ * the KYC contact-data step; that step is not what these tests are about, so the rows are seeded.
+ */
+async function createOrganizationCustomer(tag: string): Promise<{ userDataId: number; jwt: string }> {
+  const customer = await createUser({ tag, country: 'CH', language: 'EN' });
+  const organizationId = await withDb(async (client) => {
+    const { rows } = await client.query<{ id: number }>(
+      `INSERT INTO organization (name, street, "houseNumber", zip, location, "countryId")
+       SELECT 'E2E Tax Org AG', 'Org Street', '1', '3000', 'Bern', id FROM country WHERE symbol = 'CH'
+       RETURNING id`,
+    );
+    await client.query(`UPDATE user_data SET "accountType" = 'Organization', "organizationId" = $2 WHERE id = $1`, [
+      customer.userDataId,
+      rows[0].id,
+    ]);
+    return rows[0].id;
+  });
+  trackRow('organization', organizationId);
+  return { userDataId: customer.userDataId, jwt: customer.jwt };
 }
 
 test.describe('KYC step TaxResidence', () => {
@@ -41,16 +105,14 @@ test.describe('KYC step TaxResidence', () => {
     await cleanupCreatedData();
   });
 
-  test('a customer declares Switzerland and Austria with its TIN, and staff see the self-certification', async ({
+  test('an individual without a stored date of birth declares Switzerland and Austria with its TIN, and staff see it', async ({
     page,
   }) => {
     const user = await createUser({ country: 'CH', tag: 'tax-residence' });
+    await setPersonalAccount(user.userDataId, null);
     const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
 
-    await gotoWithSession(page, '/kyc?step=TaxResidence', user.jwt);
-    // a step link of the own account asks before it starts
-    await page.getByRole('button', { name: 'Start' }).click();
-    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await openStep(page, user.jwt);
 
     // Switzerland takes no TIN
     await chooseCountry(page, 0, 'Switzerland');
@@ -63,36 +125,199 @@ test.describe('KYC step TaxResidence', () => {
     await tin.fill('12345');
     await tin.blur();
     await expect(page.getByText(/The TIN does not match the format of Austria/)).toBeVisible();
-    await tin.fill('12-345/6789');
+    await tin.fill(AUSTRIAN_TIN);
     await tin.blur();
 
-    // an account without a stored date of birth is asked for it
-    const birthday = page.getByLabel('Birthday');
-    if (await birthday.isVisible()) await birthday.fill('1980-01-31');
+    // the account has no stored date of birth, so the form asks for it
+    await page.getByLabel('Birthday').fill('1980-01-31');
 
-    const next = page.getByRole('button', { name: 'Next' });
-    await expect(next).toBeDisabled();
-    await page.getByText(/^I confirm that the information in this self-certification/).click();
-    await expect(next).toBeEnabled();
-    await next.click();
+    await confirmAndSubmit(page);
 
-    const step = await waitForMatchingRow<StepRow>(
-      'SELECT status, result FROM kyc_step WHERE id = $1',
-      [kycStepId],
-      (row) => row.status !== 'InProgress',
-      30000,
-    );
-    const result = JSON.parse(step.result ?? '{}');
+    const result = await submittedResult(kycStepId);
     expect(result.confirmed).toBe(true);
+    expect(result.accountType).toBe('Personal');
+    expect(result.birthday).toBe('1980-01-31');
     expect(result.taxResidences).toEqual([
       { country: expect.objectContaining({ symbol: 'CH' }) },
-      { country: expect.objectContaining({ symbol: 'AT' }), tin: '12-345/6789' },
+      { country: expect.objectContaining({ symbol: 'AT' }), tin: AUSTRIAN_TIN },
     ]);
 
     // staff review the submitted self-certification
     const staff = await loginAs('Compliance');
     await gotoWithSession(page, `/compliance/user/${user.userDataId}/kyc?tab=taxResidence`, staff.jwt);
     await expect(page.getByText('Selbstauskunft')).toBeVisible({ timeout: 20000 });
-    await expect(page.getByText('12-345/6789')).toBeVisible();
+    await expect(page.getByText(AUSTRIAN_TIN)).toBeVisible();
+  });
+
+  test('an individual with a stored date of birth is not asked for it', async ({ page }) => {
+    const user = await createUser({ country: 'CH', tag: 'tax-residence-birthday' });
+    await setPersonalAccount(user.userDataId, '1980-01-31');
+    const { kycStepId } = await createKycStep(user.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+    await openStep(page, user.jwt);
+    await chooseCountry(page, 0, 'Switzerland');
+    await expect(page.getByLabel('Birthday')).toHaveCount(0);
+
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result.birthday).toBeUndefined();
+    expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'CH' }) }]);
+  });
+
+  test('an active entity declares its classification and criterion', async ({ page }) => {
+    const customer = await createOrganizationCustomer('tax-residence-active');
+    const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+    await openStep(page, customer.jwt);
+    await chooseCountry(page, 0, 'Switzerland');
+    // an organization is never asked for a date of birth
+    await expect(page.getByLabel('Birthday')).toHaveCount(0);
+
+    await page.getByLabel('Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Active entity/ }).click();
+    await page.getByLabel('Criterion the organisation meets').click();
+    await page.getByRole('button', { name: /^Start-up in its first 24 months/ }).click();
+    await expect(page.getByText('Controlling person 1', { exact: true })).toHaveCount(0);
+
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result.accountType).toBe('Organization');
+    expect(result.entityType).toBe('ActiveEntity');
+    expect(result.entityCriterion).toBe('StartUp');
+    expect(result.controllingPersons).toBeUndefined();
+    expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'CH' }) }]);
+  });
+
+  test('a passive entity declares its controlling person with the person’s own tax residences, and staff see it', async ({
+    page,
+  }) => {
+    const customer = await createOrganizationCustomer('tax-residence-passive');
+    const { kycStepId } = await createKycStep(customer.userDataId, { name: 'TaxResidence', status: 'InProgress' });
+
+    await openStep(page, customer.jwt);
+    await chooseCountry(page, 0, 'Switzerland');
+
+    await page.getByLabel('Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Passive entity/ }).click();
+    await expect(page.getByText('Controlling person 1', { exact: true })).toBeVisible();
+    // a passive entity names no criterion
+    await expect(page.getByLabel('Criterion the organisation meets')).toHaveCount(0);
+
+    await page.getByLabel('First name').fill('Erika');
+    await page.getByLabel('Last name').fill('Muster');
+    await page.getByLabel('Street').fill('Hauptstrasse');
+    await page.getByLabel('House nr.').fill('5');
+    await page.getByLabel('ZIP code').fill('1010');
+    await page.getByLabel('City').fill('Wien');
+    await page.getByLabel('Country', { exact: true }).click();
+    await page.getByRole('button', { name: 'Austria', exact: true }).click();
+    await page.getByLabel('Birthday').fill('1975-06-15');
+    await page.getByLabel('Role').click();
+    await page.getByRole('button', { name: 'Controls the legal person by ownership' }).click();
+    await page.getByText('Controlling person 1', { exact: true }).click(); // closes the role list
+
+    // the person's own tax residence: Austria with its TIN
+    await chooseCountry(page, 1, 'Austria');
+    const tin = page.getByLabel('Tax identification number (TIN)');
+    await tin.fill(AUSTRIAN_TIN);
+    await tin.blur();
+
+    await confirmAndSubmit(page);
+
+    const result = await submittedResult(kycStepId);
+    expect(result.entityType).toBe('PassiveEntity');
+    expect(result.entityCriterion).toBeUndefined();
+    expect(result.taxResidences).toEqual([{ country: expect.objectContaining({ symbol: 'CH' }) }]);
+    expect(result.controllingPersons).toEqual([
+      {
+        firstName: 'Erika',
+        lastName: 'Muster',
+        address: {
+          street: 'Hauptstrasse',
+          houseNumber: '5',
+          zip: '1010',
+          city: 'Wien',
+          country: expect.objectContaining({ symbol: 'AT' }),
+        },
+        birthday: '1975-06-15',
+        roles: ['Ownership'],
+        taxResidences: [{ country: expect.objectContaining({ symbol: 'AT' }), tin: AUSTRIAN_TIN }],
+      },
+    ]);
+
+    const staff = await loginAs('Compliance');
+    await gotoWithSession(page, `/compliance/user/${customer.userDataId}/kyc?tab=taxResidence`, staff.jwt);
+    await expect(page.getByText('Beherrschende Person 1')).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Erika Muster')).toBeVisible();
+    await expect(page.getByText('PassiveEntity')).toBeVisible();
+  });
+
+  test.describe('the quote gate', () => {
+    let previousCutOff: string | null = null;
+
+    test.beforeAll(async () => {
+      const row = await queryOne<{ value: string }>(`SELECT value FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
+      previousCutOff = row?.value ?? null;
+      // every account created since 2000 needs the self-certification for a buy, sale or swap
+      await queryRows(
+        `INSERT INTO setting (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [CUT_OFF_SETTING, '2000-01-01'],
+      );
+    });
+
+    test.afterAll(async () => {
+      if (previousCutOff === null) await queryRows(`DELETE FROM setting WHERE key = $1`, [CUT_OFF_SETTING]);
+      else await queryRows(`UPDATE setting SET value = $1 WHERE key = $2`, [previousCutOff, CUT_OFF_SETTING]);
+    });
+
+    test('a buy without the self-certification shows the hint, and Declare tax residence opens the step', async ({
+      page,
+    }) => {
+      test.setTimeout(90000);
+      // a customer who may trade in every other respect: verified, with a trade approval, without a TaxResidence step
+      const user = await createUser({
+        tag: 'tax-residence-gate',
+        country: 'CH',
+        kycLevel: 50,
+        completePersonalData: true,
+        language: 'EN',
+      });
+      await queryRows(`UPDATE user_data SET "tradeApprovalDate" = NOW() WHERE id = $1`, [user.userDataId]);
+      const before = await queryOne<{ n: string }>(
+        `SELECT COUNT(*) AS n FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence'`,
+        [user.userDataId],
+      );
+      expect(Number(before?.n)).toBe(0);
+
+      const quote = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'PUT' &&
+          /\/buy\/paymentInfos$/.test(new URL(response.url()).pathname) &&
+          Number(response.request().postDataJSON()?.amount) === 100,
+        { timeout: 45000 },
+      );
+      await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
+      const body = (await (await quote).json()) as { error?: string; message?: string };
+      expect(body.error ?? body.message).toBe('TaxResidenceRequired');
+
+      await expect(
+        page.getByText(
+          'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).',
+        ),
+      ).toBeVisible({ timeout: 20000 });
+      await page.getByRole('button', { name: 'Declare tax residence' }).click();
+
+      // the hint starts the step: the API opens it and the form shows
+      await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+      const step = await waitForMatchingRow<{ status: string }>(
+        `SELECT status FROM kyc_step WHERE "userDataId" = $1 AND name = 'TaxResidence' ORDER BY id DESC LIMIT 1`,
+        [user.userDataId],
+        (row) => row.status === 'InProgress',
+        30000,
+      );
+      expect(step.status).toBe('InProgress');
+    });
   });
 });

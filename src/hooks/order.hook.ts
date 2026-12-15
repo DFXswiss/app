@@ -127,7 +127,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   useEffect(() => {
     // a swap asks no balances: the source and target assets of a swap were meant to be joined here, but the line that
     // did it could never run (it only assigned when this list was undefined, which it never is) and was removed
-    const cryptoAssets = isBuy ? targetAssets ?? [] : isSell ? sourceAssets ?? [] : [];
+    const cryptoAssets = isBuy ? (targetAssets ?? []) : isSell ? (sourceAssets ?? []) : [];
 
     if (selectedAddress?.address) {
       getBalances(cryptoAssets as Asset[], selectedAddress.address, selectedAddress.chain).then((balances) =>
@@ -163,8 +163,8 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
         paymentMethod === FiatPaymentMethod.CARD
           ? c.cardSellable
           : paymentMethod === FiatPaymentMethod.INSTANT
-          ? c.instantSellable
-          : c.sellable,
+            ? c.instantSellable
+            : c.sellable,
       ) ?? [],
     [currencies],
   );
@@ -172,7 +172,7 @@ export function useOrder({ orderType, sourceAssets, targetAssets }: UseOrderPara
   // ---- Fetch available blockchain addresses based on session and available crypto assets ----
 
   const addressItems: Address[] = useMemo(() => {
-    const cryptoAssets = (isBuy ? targetAssets ?? [] : sourceAssets ?? []) as Asset[];
+    const cryptoAssets = (isBuy ? (targetAssets ?? []) : (sourceAssets ?? [])) as Asset[];
     const blockchains = availableBlockchains?.filter((b) => cryptoAssets.some((a) => a.blockchain === b));
 
     return session?.address && blockchains?.length

@@ -54,9 +54,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
   StyledButtonWidth: {
     FULL: 'full',
   },
-  StyledInfoText: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="styled-info-text">{children}</div>
-  ),
+  StyledInfoText: ({ children }: { children: React.ReactNode }) => <div data-testid="styled-info-text">{children}</div>,
   StyledLink: ({ label, onClick, dark }: { label: string; onClick: () => void; dark?: boolean }) => (
     <a onClick={onClick} data-testid="styled-link" data-dark={dark || undefined}>
       {label}
@@ -268,9 +266,7 @@ describe('QuoteErrorHint reporting', () => {
     renderHint(<QuoteErrorHint type={TransactionType.BUY} error={TransactionError.NATIONALITY_NOT_ALLOWED} />);
 
     expect(screen.queryByTestId('styled-button')).not.toBeInTheDocument();
-    await expectReported(
-      'We are unable to process this transaction due to restrictions based on your nationality.',
-    );
+    await expectReported('We are unable to process this transaction due to restrictions based on your nationality.');
   });
 
   it('reports IBAN_CURRENCY_MISMATCH without an action button', async () => {
@@ -298,11 +294,7 @@ describe('QuoteErrorHint reporting', () => {
 
   it('reports a message override and keeps standard actions for that error', async () => {
     renderHint(
-      <QuoteErrorHint
-        type={TransactionType.BUY}
-        error={TransactionError.EMAIL_REQUIRED}
-        message="custom blocker"
-      />,
+      <QuoteErrorHint type={TransactionType.BUY} error={TransactionError.EMAIL_REQUIRED} message="custom blocker" />,
     );
 
     expect(screen.getByTestId('styled-info-text').textContent).toBe('custom blocker');
@@ -396,11 +388,7 @@ describe('QuoteErrorHint reporting', () => {
 
   it('hides the already-verified action for a matched standalone identity at KYC level 20', () => {
     renderHint(
-      <QuoteErrorHint
-        type={TransactionType.BUY}
-        error={TransactionError.KYC_REQUIRED}
-        alreadyVerifiedKycLevel={20}
-      />,
+      <QuoteErrorHint type={TransactionType.BUY} error={TransactionError.KYC_REQUIRED} alreadyVerifiedKycLevel={20} />,
       true,
     );
 

@@ -693,10 +693,7 @@ export default function SwapScreen(): JSX.Element {
     } catch (error: any) {
       if (error.code === 4001) return;
       setErrorMessage(
-        translate(
-          'screens/swap',
-          'Transaction failed. Click Retry to see the deposit address for manual transfer.',
-        ),
+        translate('screens/swap', 'Transaction failed. Click Retry to see the deposit address for manual transfer.'),
       );
     } finally {
       setIsProcessing(false);
@@ -732,21 +729,22 @@ export default function SwapScreen(): JSX.Element {
       !flags?.includes('private')
     );
 
-  const quoteDisclosure = hasVisibleQuoteDisclosure && paymentInfo ? (
-    <ExchangeRate
-      exchangeRate={paymentInfo.exchangeRate}
-      rate={paymentInfo.rate}
-      fees={paymentInfo.fees}
-      feeCurrency={paymentInfo.sourceAsset}
-      from={paymentInfo.sourceAsset}
-      to={paymentInfo.targetAsset}
-      steps={paymentInfo.priceSteps}
-      amountIn={paymentInfo.amount}
-      amountOut={paymentInfo.estimatedAmount}
-      type={TransactionType.SWAP}
-      walletDesign={walletDesign}
-    />
-  ) : null;
+  const quoteDisclosure =
+    hasVisibleQuoteDisclosure && paymentInfo ? (
+      <ExchangeRate
+        exchangeRate={paymentInfo.exchangeRate}
+        rate={paymentInfo.rate}
+        fees={paymentInfo.fees}
+        feeCurrency={paymentInfo.sourceAsset}
+        from={paymentInfo.sourceAsset}
+        to={paymentInfo.targetAsset}
+        steps={paymentInfo.priceSteps}
+        amountIn={paymentInfo.amount}
+        amountOut={paymentInfo.estimatedAmount}
+        type={TransactionType.SWAP}
+        walletDesign={walletDesign}
+      />
+    ) : null;
 
   return (
     <>
@@ -869,9 +867,7 @@ export default function SwapScreen(): JSX.Element {
 
                 {walletDesign &&
                   (hasVisibleQuoteDisclosure && paymentInfo ? (
-                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">
-                      {quoteDisclosure}
-                    </div>
+                    <div className="dfx-wallet-rate-card dfx-wallet-rate-card-inline w-full">{quoteDisclosure}</div>
                   ) : (
                     <UnavailableFeeDisclosure />
                   ))}

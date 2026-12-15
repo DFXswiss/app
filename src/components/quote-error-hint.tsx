@@ -61,10 +61,7 @@ export function QuoteErrorHint({
         );
 
       case TransactionError.RECOMMENDATION_REQUIRED:
-        return translate(
-          'screens/kyc',
-          'To trade, you need a recommendation from an existing DFX customer.',
-        );
+        return translate('screens/kyc', 'To trade, you need a recommendation from an existing DFX customer.');
 
       case TransactionError.EMAIL_REQUIRED:
         return translate('screens/kyc', 'To trade, please enter your email address.');
@@ -100,8 +97,8 @@ export function QuoteErrorHint({
               type === TransactionType.SELL
                 ? 'your sell transaction volume'
                 : type === TransactionType.SWAP
-                ? 'your swap transaction volume'
-                : 'your credit card transaction volume',
+                  ? 'your swap transaction volume'
+                  : 'your credit card transaction volume',
             ),
             limit: limitToString(defaultLimit),
           },
@@ -183,15 +180,15 @@ export function QuoteErrorHint({
               error === TransactionError.KYC_DATA_REQUIRED
                 ? 'Enter user data'
                 : isComplete
-                ? 'Increase limit'
-                : 'Complete KYC',
+                  ? 'Increase limit'
+                  : 'Complete KYC',
             )}
             onClick={
               error === TransactionError.KYC_DATA_REQUIRED
                 ? () => navigate('/profile', { setRedirect: true })
                 : isComplete
-                ? () => navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
-                : start
+                  ? () => navigate({ pathname: '/support/issue', search: '?issue-type=LimitRequest' })
+                  : start
             }
             color={
               walletDesign && !isComplete && error !== TransactionError.KYC_DATA_REQUIRED
@@ -199,9 +196,7 @@ export function QuoteErrorHint({
                 : standalonePrimaryColor
             }
           />
-          {showAlreadyVerifiedLink && (
-            <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />
-          )}
+          {showAlreadyVerifiedLink && <AlreadyVerifiedLink kycLevel={alreadyVerifiedKycLevel} />}
         </>
       )}
     </StyledVerticalStack>

@@ -1,11 +1,14 @@
+import { CHF, ETH, USDC, quoteFixture, type TradeMode } from './helpers/handbook-api-fixtures';
 import { expect, Page, Route, test } from './visual/fixtures';
 
 /**
  * Visual variants of the KYC step TaxResidence (tax self-certification, crypto AEOI / CARF), switch kycTaxResidence
  * (on in the test switch set): the form of an individual with the date of birth asked, a foreign country with its TIN
  * and a format finding, the classification and a controlling person of a passive entity, the findings of a refused
- * submission, and the hint when the step is not available. The spec answers the API itself and only brings the
- * screen into each state; what a submission does is the real test's job in e2e-stack/.
+ * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
+ * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, and the staff review tab
+ * Steuerdomizil of an individual and of a passive entity. The spec answers the API itself and only brings each screen
+ * into its state; what a submission does is the real test's job in e2e-stack/.
  */
 
 const KYC_CODE = 'SYNTHETIC_KYC_CODE';
@@ -207,4 +210,291 @@ test.describe('KYC step TaxResidence', () => {
     await expect(page.getByRole('button', { name: 'Back' }).last()).toBeVisible();
     await expect(page).toHaveScreenshot('kyc-tax-residence-05-not-available.png', { fullPage: true });
   });
+
+  test('criteria of an active entity', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' });
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await page.getByLabel('Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Active entity/ }).click();
+    await page.getByLabel('Criterion the organisation meets').click();
+
+    await expect(page.getByRole('button', { name: /^Start-up in its first 24 months/ })).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-06-active-entity-criteria.png', { fullPage: true });
+  });
+
+  test('criterion of an excluded person', async ({ page }) => {
+    await openStep(page, { accountType: 'Organization' });
+    await expect(page.getByText('Tax residence 1', { exact: true })).toBeVisible({ timeout: 20000 });
+
+    await chooseCountry(page, 0, 'Switzerland');
+    await page.getByLabel('Classification of the organisation').click();
+    await page.getByRole('button', { name: /^Excluded person/ }).click();
+    await page.getByLabel('Criterion the organisation meets').click();
+    await page.getByRole('button', { name: 'Central bank', exact: true }).click();
+    await page.getByText(/^I confirm that the information in this self-certification/).click();
+
+    await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-07-excluded-person.png', { fullPage: true });
+  });
+
+  for (const [index, mode, path, ready] of [
+    [8, 'buy', '/buy?asset-in=CHF&asset-out=ETH&amount-in=200&blockchain=Ethereum', 'You spend'],
+    [9, 'sell', '/sell?asset-in=ETH&asset-out=CHF&amount-in=0.1&blockchain=Ethereum', 'You sell'],
+    [10, 'swap', '/swap?asset-in=ETH&asset-out=USDC&amount-in=0.1&blockchain=Ethereum', 'You get about'],
+  ] as const) {
+    test(`quote hint on ${mode}`, async ({ page }) => {
+      await installTradeApi(page, mode);
+      await page.goto(`${path}&session=${encodeURIComponent(tradeJwt())}&lang=en`);
+
+      await expect(page.getByText(ready, { exact: true }).first()).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText(QUOTE_HINT)).toBeVisible({ timeout: 20000 });
+      await expect(page.getByRole('button', { name: 'Declare tax residence' })).toBeVisible();
+      await page.getByText(QUOTE_HINT).scrollIntoViewIfNeeded();
+      await expect(page).toHaveScreenshot(`kyc-tax-residence-${String(index).padStart(2, '0')}-quote-${mode}.png`, {
+        fullPage: true,
+      });
+    });
+  }
+
+  test('staff review tab of an individual', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1200 });
+    await installComplianceApi(page, INDIVIDUAL_RESULT, 'Personal', 'TaxResidenceCountryMismatch');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Selbstauskunft', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('123/456/78901')).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-11-staff-individual.png', { fullPage: true });
+  });
+
+  test('staff review tab of a passive entity', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 1400 });
+    await installComplianceApi(page, PASSIVE_ENTITY_RESULT, 'Organization', 'EntitySelfCertification');
+    await page.goto(`/compliance/user/${USER_DATA_ID}/kyc?session=${staffJwt()}&tab=taxResidence`);
+
+    await expect(page.getByText('Beherrschende Person 1', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Erika Muster')).toBeVisible();
+    await expect(page).toHaveScreenshot('kyc-tax-residence-12-staff-passive-entity.png', { fullPage: true });
+  });
 });
+
+// --- QUOTE HINT --- //
+
+const QUOTE_HINT =
+  'To trade, please declare the countries in which you are resident for tax purposes (tax self-certification).';
+const TRADE_ADDRESS = '0x1111111111111111111111111111111111111111';
+const TRADE_USER_ADDRESS = {
+  address: TRADE_ADDRESS,
+  wallet: 'DFX',
+  explorerUrl: 'https://example.invalid',
+  blockchains: ['Ethereum'],
+  isCustody: false,
+};
+
+function tradeJwt(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 1,
+    user: 1,
+    address: TRADE_ADDRESS,
+    role: 'User',
+    blockchains: ['Ethereum'],
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.synthetic`;
+}
+
+// A customer who may trade in every other respect; every quote is refused with TaxResidenceRequired.
+async function installTradeApi(page: Page, mode: TradeMode): Promise<void> {
+  const bankAccount = {
+    id: 501,
+    iban: 'CH3500000123456789012',
+    preferredCurrency: CHF,
+    label: 'Synthetic payout',
+    default: true,
+    active: true,
+  };
+  const getResponses: Record<string, unknown> = {
+    '/v1/language': [
+      { id: 1, name: 'Deutsch', symbol: 'DE', foreignName: 'Deutsch', enable: true },
+      { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+    ],
+    '/v1/fiat': [CHF],
+    '/v1/asset': [ETH, USDC],
+    '/v1/bankAccount': [bankAccount],
+    '/v1/country': [COUNTRY_CH],
+    '/v1/setting/infoBanner': null,
+    '/v1/sell/address-check': { result: 'Ok' },
+    '/v2/user': {
+      id: 1,
+      accountId: 1,
+      activeAddress: TRADE_USER_ADDRESS,
+      addresses: [TRADE_USER_ADDRESS],
+      mail: 'tax-residence@example.com',
+      currency: CHF,
+      language: { id: 2, name: 'English', symbol: 'EN' },
+      kyc: { level: 50, status: 'Completed', dataComplete: true },
+      tradingLimit: { limit: 50000, period: 'Month' },
+      disabledAddresses: [],
+    },
+  };
+
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+
+    if (method === 'GET' && path in getResponses) return fulfillJson(route, getResponses[path]);
+    if (method === 'PUT' && path === `/v1/${mode}/paymentInfos`) {
+      const body = (request.postDataJSON() ?? {}) as Record<string, unknown>;
+      return fulfillJson(route, { ...quoteFixture(mode, false, body), isValid: false, error: 'TaxResidenceRequired' });
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return fulfillJson(route, {}, 201);
+
+    await fulfillJson(route, { error: `Unexpected ${method} ${path}` }, 501);
+  });
+}
+
+// --- STAFF REVIEW --- //
+
+const USER_DATA_ID = 322190;
+
+function staffJwt(): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 1,
+    user: 1,
+    role: 'Compliance',
+    hardwareKey: 1, // a proven staff session: the hardware-key gate lets it through
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.synthetic`;
+}
+
+// the step results as the API stores them (DFXswiss/backend, KycTaxResidenceResult); synthetic people and TINs
+const INDIVIDUAL_RESULT = {
+  accountType: 'Personal',
+  residenceCountry: { id: 1, symbol: 'CH' },
+  taxResidences: [{ country: { id: 1, symbol: 'CH' } }, { country: { id: 2, symbol: 'DE' }, tin: '123/456/78901' }],
+  birthday: '1980-01-31',
+  confirmed: true,
+  confirmedAt: '2026-12-14T09:30:00.000Z',
+};
+
+const PASSIVE_ENTITY_RESULT = {
+  accountType: 'Organization',
+  residenceCountry: { id: 1, symbol: 'CH' },
+  taxResidences: [{ country: { id: 1, symbol: 'CH' } }],
+  entityType: 'PassiveEntity',
+  controllingPersons: [
+    {
+      firstName: 'Erika',
+      lastName: 'Muster',
+      address: {
+        street: 'Hauptstrasse',
+        houseNumber: '5',
+        zip: '1010',
+        city: 'Wien',
+        country: { id: 3, symbol: 'AT' },
+      },
+      birthday: '1975-06-15',
+      roles: ['Ownership', 'SeniorManagingOfficial'],
+      taxResidences: [{ country: { id: 3, symbol: 'AT' }, tin: '12-345/6789' }],
+    },
+  ],
+  confirmed: true,
+  confirmedAt: '2026-12-14T09:30:00.000Z',
+};
+
+async function installComplianceApi(page: Page, result: object, accountType: string, comment: string): Promise<void> {
+  const fixture = {
+    userData: {
+      id: USER_DATA_ID,
+      created: '2026-07-31T08:00:00.000Z',
+      status: 'Active',
+      riskStatus: 'Normal',
+      kycStatus: 'Completed',
+      kycLevel: 30,
+      accountType,
+      firstname: 'Test',
+      surname: 'Customer',
+      verifiedName: 'Test Customer',
+      mail: 'test.customer@example.com',
+      language: { name: 'German', symbol: 'DE' },
+      nationality: { name: 'Switzerland', symbol: 'CH' },
+    },
+    kycFiles: [],
+    kycSteps: [
+      {
+        id: 900001,
+        name: 'TaxResidence',
+        status: 'ManualReview',
+        sequenceNumber: 0,
+        created: '2026-12-14T09:30:00.000Z',
+        comment,
+        result: JSON.stringify(result),
+      },
+    ],
+    kycLogs: [],
+    transactions: [],
+    bankTxs: [],
+    cryptoInputs: [],
+    ipLogs: [],
+    supportIssues: [],
+    users: [],
+    bankDatas: [],
+    buyRoutes: [],
+    sellRoutes: [],
+    swapRoutes: [],
+    virtualIbans: [],
+    refRewards: [],
+    notifications: [],
+    notes: [],
+    permissions: {
+      viewKycFiles: true,
+      viewKycLogs: true,
+      viewIpLogs: true,
+      viewSupportIssues: true,
+      canRequestLimit: true,
+      canPerformTransactionActions: true,
+      viewRecommendation: true,
+    },
+  };
+
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const method = request.method();
+
+    if (method === 'GET' && path === `/v1/support/${USER_DATA_ID}`) return fulfillJson(route, fixture);
+    if (method === 'GET' && path === '/v1/support/issue/clerk') return fulfillJson(route, { clerk: 'Test Operator' });
+    if (method === 'GET' && /^\/v1\/support\/\d+$/.test(path)) {
+      return fulfillJson(route, { userData: { verifiedName: 'Test Operator' } });
+    }
+    if (
+      method === 'GET' &&
+      ['/v1/language', '/v1/fiat', '/v1/asset', '/v1/bankAccount', '/v1/country'].includes(path)
+    ) {
+      return fulfillJson(route, []);
+    }
+    if (method === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
+
+    await fulfillJson(route, { error: `Unexpected ${method} ${path}` }, 501);
+  });
+
+  await page.route('**/v2/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+
+    if (request.method() === 'GET' && path === '/v2/user') {
+      return fulfillJson(route, {
+        id: 1,
+        activeAddress: { address: '0x0000000000000000000000000000000000000001' },
+        addresses: [],
+        kyc: { level: 50, status: 'Completed' },
+        language: { id: 1, name: 'German', symbol: 'DE' },
+      });
+    }
+
+    await fulfillJson(route, { error: `Unexpected ${request.method()} ${path}` }, 501);
+  });
+}

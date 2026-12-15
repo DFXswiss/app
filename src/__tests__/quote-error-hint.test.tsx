@@ -55,9 +55,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
     FULL: 'full',
   },
   StyledButtonColor: { BLUE: 'blue', RED: 'red' },
-  StyledInfoText: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="styled-info-text">{children}</div>
-  ),
+  StyledInfoText: ({ children }: { children: React.ReactNode }) => <div data-testid="styled-info-text">{children}</div>,
   StyledLink: ({ label, onClick }: { label: string; onClick: () => void }) => (
     <a onClick={onClick} data-testid="styled-link">
       {label}

@@ -333,7 +333,11 @@ jest.mock('../components/kyc-tax-residence', () => {
       React.createElement(
         'form',
         { 'data-testid': 'kyc-form' },
-        React.createElement('span', { 'data-testid': 'tax-residence-step' }, `${props.code}:${props.step.session?.url}`),
+        React.createElement(
+          'span',
+          { 'data-testid': 'tax-residence-step' },
+          `${props.code}:${props.step.session?.url}`,
+        ),
         props.onCancel ? React.createElement('button', { type: 'button', onClick: props.onCancel }, 'Cancel') : null,
       ),
   };

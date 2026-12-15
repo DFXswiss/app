@@ -401,7 +401,7 @@
   },
   "kyc-tax-residence": {
     "title": "KYC-Schritt Steuerdomizil (Selbstauskunft)",
-    "description": "Der KYC-Schritt TaxResidence für den automatischen Informationsaustausch über Kryptowerte (CARF), hinter dem Schalter kycTaxResidence. Varianten: das leere Formular einer Einzelperson mit Geburtsdatum; Schweiz und Deutschland, wobei nur Deutschland eine TIN verlangt und eine TIN im falschen Format mit der Formatbeschreibung des Landes abgelehnt wird; eine passive Organisation mit Klassifikation, Erklärung und einer beherrschenden Person; die Befunde einer vom Server abgelehnten Selbstauskunft, je mit der Zeile, die sie betreffen; und der Hinweis, wenn der Schritt nicht verfügbar ist."
+    "description": "Der KYC-Schritt TaxResidence für den automatischen Informationsaustausch über Kryptowerte (CARF), hinter dem Schalter kycTaxResidence. Varianten: das leere Formular einer Einzelperson mit Geburtsdatum; Schweiz und Deutschland, wobei nur Deutschland eine TIN verlangt und eine TIN im falschen Format mit der Formatbeschreibung des Landes abgelehnt wird; eine passive Organisation mit Klassifikation, Erklärung und einer beherrschenden Person; die Befunde einer vom Server abgelehnten Selbstauskunft, je mit der Zeile, die sie betreffen; der Hinweis, wenn der Schritt nicht verfügbar ist; die Kriterien eines aktiven Rechtsträgers und das gewählte Kriterium einer ausgenommenen Person; der Hinweis TaxResidenceRequired mit „Declare tax residence“ beim Kauf, Verkauf und Tausch; und der Prüf-Tab Steuerdomizil der Compliance für eine Einzelperson und für einen passiven Rechtsträger mit beherrschender Person."
   },
   "kyc-link-prompts": {
     "title": "KYC-Link: Konto und Schritt bestätigen",

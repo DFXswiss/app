@@ -1208,7 +1208,6 @@ describe('BuyScreen cleared amount protection', () => {
     },
   );
 
-
   describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
     const initial = FeatureFlags.kycTaxResidence;
     afterEach(() => {
@@ -1222,7 +1221,9 @@ describe('BuyScreen cleared amount protection', () => {
       FeatureFlags.kycTaxResidence = on;
       mockPersonalIban.mockReturnValue(undefined);
       mockUseAppParams.mockReturnValue(baseAppParams());
-      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }));
+      mockReceiveFor.mockImplementation((req: any) =>
+        Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }),
+      );
       render(<BuyScreen />);
       await settle(() => expect(mockReceiveFor).toHaveBeenCalled());
       await settle(() => expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints));

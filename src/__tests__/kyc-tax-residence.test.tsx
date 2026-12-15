@@ -208,10 +208,18 @@ jest.mock('@dfx.swiss/react-components', () => {
   };
 });
 
+// ErrorHint reports every message it shows to the API's client-error log with the account; the mock records what it
+// was given, so a test sees which messages would be reported
+const mockReportedErrors = new Set<string>();
 jest.mock('../components/error-hint', () => {
   // eslint-disable-next-line @typescript-eslint/no-var-requires
   const React = require('react');
-  return { ErrorHint: ({ message }: { message: string }) => React.createElement('div', { role: 'alert' }, message) };
+  return {
+    ErrorHint: ({ message }: { message: string }) => {
+      mockReportedErrors.add(message);
+      return React.createElement('div', { role: 'alert', 'data-testid': 'error-hint' }, message);
+    },
+  };
 });
 
 const country = (id: number, symbol: string, name: string, tin: Record<string, unknown> = {}) => ({
@@ -327,6 +335,7 @@ async function fillPerson(p: number, residence = 'CH') {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockReportedErrors.clear();
   mockSetTaxResidenceData.mockResolvedValue({ name: 'TaxResidence', status: 'InReview' });
 });
 
@@ -511,6 +520,51 @@ describe('an individual', () => {
     await confirmAndSubmit();
 
     expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 1 } }]);
+  });
+
+  it('checks an entered TIN again at once when the country of its row changes', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:DE');
+    await type('taxResidences.0.tin', '12345678901');
+    await pick('confirm');
+    await waitFor(() => expect(next()).toBeEnabled());
+
+    // a valid German TIN is no valid Austrian one: the message comes with the change, not only on the next blur
+    await pick('taxResidences.0.country:AT');
+    await waitFor(() =>
+      expect(screen.getByTestId('taxResidences.0.tin-error')).toHaveTextContent(
+        'The TIN does not match the format of Austria: \\d{9}',
+      ),
+    );
+    expect(next()).toBeDisabled();
+
+    // and back: the TIN fits again and the message goes
+    await pick('taxResidences.0.country:DE');
+    await waitFor(() => expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument());
+    await waitFor(() => expect(next()).toBeEnabled());
+  });
+
+  it('clears a TIN the new country does not take, so it neither shows nor comes back', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:DE');
+    await type('taxResidences.0.tin', '123');
+    expect(screen.getByTestId('taxResidences.0.tin-error')).toBeInTheDocument();
+
+    await pick('taxResidences.0.country:CH');
+    await pick('taxResidences.0.country:FR');
+
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('');
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+  });
+
+  it('does not show a message for an empty TIN when a country that takes one is chosen', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await pick('taxResidences.0.country:DE');
+
+    expect(screen.getByTestId('taxResidences.0.tin')).toHaveValue('');
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+    expect(next()).toBeDisabled();
   });
 
   it('names the format itself where the country has no description, and the maximum length', async () => {
@@ -818,28 +872,56 @@ describe('submission', () => {
     await pick('taxResidences.0.country:CH');
     await confirmAndSubmit();
 
-    const findings = await screen.findAllByRole('alert');
-    expect(screen.getByText('Please correct the following:')).toBeInTheDocument();
-    expect(findings.map((f) => f.textContent)).toEqual([
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Please correct the following:');
+    expect(screen.getAllByRole('listitem').map((f) => f.textContent)).toEqual([
       'Tax residence 1: tin is not given for a tax residence in Switzerland (CH), which issues or requires no TIN',
       'Controlling person 2, Tax residence 1: country not found',
       'Controlling person 1: address.country not found',
       'birthday is required',
     ]);
+    // an ordinary, correctable answer: shown as plain text, without the generic error sentence and never reported
+    expect(screen.queryByTestId('error-hint')).not.toBeInTheDocument();
+    expect(mockReportedErrors.size).toBe(0);
     expect(onDone).not.toHaveBeenCalled();
     await waitFor(() => expect(next()).toHaveAttribute('data-loading', 'false'));
   });
 
+  it('shows the single finding of a refused submission as a finding, not as an error', async () => {
+    mockSetTaxResidenceData.mockRejectedValue({ statusCode: 400, message: 'birthday is required' });
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await confirmAndSubmit();
+
+    expect(await screen.findByRole('listitem')).toHaveTextContent('birthday is required');
+    expect(mockReportedErrors.size).toBe(0);
+  });
+
   it.each([
-    [{ message: 'Step is not in progress' }, 'Step is not in progress'],
+    [{ statusCode: 409, message: 'Step is not in progress' }, 'Step is not in progress'],
+    [{ statusCode: 400 }, 'Unknown error'],
     [{}, 'Unknown error'],
-  ])('shows a single message or an unknown error %#', async (rejection, text) => {
+  ])('shows any other failure as an error %#', async (rejection, text) => {
     mockSetTaxResidenceData.mockRejectedValue(rejection);
     await openForm();
     await pick('taxResidences.0.country:CH');
     await confirmAndSubmit();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(await screen.findByTestId('error-hint')).toHaveTextContent(text);
+    expect(screen.queryByText('Please correct the following:')).not.toBeInTheDocument();
+    expect([...mockReportedErrors]).toEqual([text]);
+  });
+
+  it('clears the findings of an earlier submission when it sends again', async () => {
+    mockSetTaxResidenceData.mockRejectedValueOnce({ statusCode: 400, message: ['birthday is required'] });
+    await openForm();
+    await pick('taxResidences.0.country:CH');
+    await confirmAndSubmit();
+    expect(await screen.findByRole('listitem')).toHaveTextContent('birthday is required');
+
+    await click('Next');
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 
   it('shows progress while it sends, also while the screen loads', async () => {

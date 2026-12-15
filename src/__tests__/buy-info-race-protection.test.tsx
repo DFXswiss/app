@@ -41,16 +41,14 @@ jest.mock('@dfx.swiss/react', () => {
     TransactionType: { BUY: 'Buy' },
     Utils: { formatAmount: (n: number) => String(n) },
     useAsset: () => ({
-      getAsset: (list: any[], name: string) =>
-        (list ?? []).find((a: any) => a.name === name) ?? list?.[0],
+      getAsset: (list: any[], name: string) => (list ?? []).find((a: any) => a.name === name) ?? list?.[0],
     }),
     useAssetContext: () => ({
       getAssets: () => [{ name: 'BTC', uniqueName: 'Bitcoin' }],
     }),
     useBuy: () => buyInterface,
     useFiat: () => ({
-      getCurrency: (list: any[], name: string) =>
-        (list ?? []).find((c: any) => c.name === name),
+      getCurrency: (list: any[], name: string) => (list ?? []).find((c: any) => c.name === name),
     }),
     useFiatContext: () => ({
       get currencies() {
@@ -160,9 +158,7 @@ describe('BuyInfoScreen quote race protection', () => {
       resolveSlow = resolve;
     });
     mockReceiveFor.mockImplementation((req: any) =>
-      req.personalIbanProvider === undefined
-        ? slow
-        : Promise.resolve(offerFor(req.personalIbanProvider)),
+      req.personalIbanProvider === undefined ? slow : Promise.resolve(offerFor(req.personalIbanProvider)),
     );
 
     const { rerender } = render(<BuyInfoScreen />);

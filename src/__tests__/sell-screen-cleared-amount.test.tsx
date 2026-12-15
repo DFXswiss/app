@@ -1007,7 +1007,6 @@ describe('SellScreen', () => {
     },
   );
 
-
   describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
     const initial = FeatureFlags.kycTaxResidence;
     afterEach(() => {
@@ -1019,7 +1018,9 @@ describe('SellScreen', () => {
       [false, 0],
     ])('routes it through QuoteErrorHint only while the switch is on (%s)', async (on, hints) => {
       FeatureFlags.kycTaxResidence = on;
-      mockReceiveFor.mockImplementation((req: any) => Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }));
+      mockReceiveFor.mockImplementation((req: any) =>
+        Promise.resolve({ ...quoteFor(req), error: 'TaxResidenceRequired' }),
+      );
       render(<SellScreen />);
       await flushQuote();
       expect(screen.queryAllByTestId('quote-error')).toHaveLength(hints);

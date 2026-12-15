@@ -243,7 +243,6 @@ describe('BuyInfoScreen remaining coverage', () => {
     expect(screen.queryByTestId('payment-info')).not.toBeInTheDocument();
   });
 
-
   describe('the quote error TaxResidenceRequired (switch kycTaxResidence)', () => {
     const initial = FeatureFlags.kycTaxResidence;
     afterEach(() => {
