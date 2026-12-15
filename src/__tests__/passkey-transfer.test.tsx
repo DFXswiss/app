@@ -2168,6 +2168,32 @@ describe('PasskeySendPanel', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
   });
 
+  it('keeps the payment on "Check the payment" when the balance is not enough, never an empty page', async () => {
+    await renderSend(async () => {
+      throw Object.assign(new Error('InsufficientFunds'), {
+        statusCode: 422,
+        code: 'InsufficientFunds',
+        userMessage: 'Your balance is not enough for this amount and the network fee.',
+        retryable: false,
+      });
+    });
+    enterAmount(ADDR, '38181');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    const alert = await screen.findByTestId('passkey-send-review-error');
+    expect(alert).toHaveTextContent('Your balance is not enough for this amount and the network fee.');
+    // The page still shows the payment the person asked for: the amount and the recipient, under the inline message.
+    const review = screen.getByTestId('passkey-send-review');
+    expect(within(review).getByText('Check the payment')).toBeInTheDocument();
+    const request = within(review).getByTestId('passkey-send-review-request');
+    expect(request).toHaveTextContent('38181 sats');
+    expect(within(request).getByText('To')).toBeInTheDocument();
+    expect(request.textContent?.replace(/\s/g, '')).toContain(ADDR);
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    // Back returns to the amount with the entry kept.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByLabelText('Amount (sats)')).toHaveValue('38181');
+  });
+
   it('offers Try again after a refused prepare only where wallet-api says the same request can succeed', async () => {
     const send = jest
       .fn()
@@ -2419,7 +2445,8 @@ describe('PasskeySendPanel', () => {
     const alert = await screen.findByTestId('passkey-send-review-error');
     expect(alert).toHaveTextContent('The payment could not be prepared');
     expect(alert).toHaveTextContent('Nothing was sent. Try again.');
-    expect(screen.queryByText('15000 sats')).not.toBeInTheDocument();
+    // The review of the earlier rate is gone (no fee of it); what was asked for stays: the amount and the recipient.
+    expect(within(screen.getByTestId('passkey-send-review-request')).getByText('15000 sats')).toBeInTheDocument();
     expect(screen.queryByText('141 sats')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Fast/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();

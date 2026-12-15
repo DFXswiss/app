@@ -2331,6 +2331,25 @@ export function PasskeySendPanel({
             ) : null}
           </>
         ) : null}
+        {stage === 'review-error' && !review ? (
+          // A refused prepare (for example InsufficientFunds) keeps what the person asked for on the screen, so the
+          // page is never empty: the requested amount (not for Send everything) and the recipient.
+          <div className="grid gap-4" data-testid="passkey-send-review-request">
+            {satsAmount !== undefined && satsAmount !== 'max' ? (
+              <p className="passkey-review-value pt-4 text-center font-bold leading-[1.1] tabular-nums text-dfxBlue-800">
+                {shownAmount(satsAmount)}
+              </p>
+            ) : null}
+            <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
+              <div className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2">
+                <dt className="text-base text-dfxBlue-400">{t('To')}</dt>
+                <dd className="min-w-0 text-right text-base font-semibold text-dfxBlue-800">
+                  <GroupedAddress address={destination.trim()} />
+                </dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
         {review ? (
           <>
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
