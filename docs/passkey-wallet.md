@@ -726,11 +726,13 @@ angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläch
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-darwin.png)
 
-Bei Fragen öffnet **Support for your questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf
-docs.dfx.swiss in deiner Sprache, in einem neuen Tab. Die Gruppen **Security**, **Export**, **Help** und **Danger zone**
-sind beim Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie zu öffnen, und noch einmal, um sie zu
-schließen. **Security** zeigt sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet,
-**Imported wallets**, **DFX Ultra** oder **Hardware wallets**.
+**Export** und **Danger zone** sind bei jedem Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie
+zu öffnen, und noch einmal, um sie zu schließen. Mit dem Schalter `walletSettingsGroups` (Werte je Umgebung in
+`src/config/features/`) sind auch **Security** und **Help** so geschlossen, und bei Fragen öffnet **Support for your
+questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
+neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
+sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
+Ultra** oder **Hardware wallets**.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
 Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
