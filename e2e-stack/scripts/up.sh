@@ -186,7 +186,9 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
 # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
-# specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts and specs/passkey-tx-links.spec.ts): the app
+# specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
+# specs/passkey-offline-kept.spec.ts and specs/passkey-offline-password.spec.ts, and the password wallet cases of
+# specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts): the app
 # built
 # for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
