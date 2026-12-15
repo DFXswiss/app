@@ -5,8 +5,10 @@
  * account, the kept entry, the offline copy beside it and a session that ended; this file adds the wallet pages, the
  * password account, the tabs, the lock and the outages.
  *
- * The cases run on the DEV build of the app (http://localhost:3003) against wallet-api in DEV behind front-api-dev, the
- * one wallet-api of the harness with `sessionReloadSecret` and `passwordWallet` on. A PRF account uses the virtual
+ * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on
+ * http://localhost:3003 with the switch set `test`, the STG build on http://localhost:3002 with `prd`) against its
+ * wallet-api behind front-api, whose `sessionReloadSecret` and `passwordWallet` are on; each case records the switches and
+ * wallet-api features it follows (switchOn, walletApiFeatureOn). A PRF account uses the virtual
  * authenticator with PRF, a password account the one without (fixtures/password-wallet.ts), with or without "Keep the
  * wallet unlocked on this device" as the case says.
  *
@@ -60,6 +62,7 @@ import {
   submitPassword,
   switchOn,
   UNLOCK_HEADING,
+  walletApiFeatureOn,
 } from './fixtures/password-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -71,22 +74,28 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ENV = PASSWORD_ENV;
 
 type Kind = 'prf' | 'password kept' | 'password not kept';
 
-/** A new wallet of `kind` on the DEV build, open on the desk: its origin, account and receive address. */
+/**
+ * A new wallet of `kind` on the build of the password pair, open on the desk: its origin, account and receive address.
+ * The reload these cases cover needs the app switch walletReload and, for a PRF wallet, wallet-api's
+ * sessionReloadSecret; both are on in either switch set, and the positions are recorded on the case.
+ */
 async function openWalletOf(
   page: Page,
   kind: Kind,
   name: string,
 ): Promise<{ origin: string; accountId: string; address: string }> {
+  expect(switchOn('walletReload'), 'the app switch walletReload in the switch set of the run').toBe(true);
   let origin: string;
   let accountId: string;
   if (kind === 'prf') {
+    expect(await walletApiFeatureOn('sessionReloadSecret'), `wallet-api (${ENV}) sessionReloadSecret`).toBe(true);
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page);
     origin = await ensureLocalBuildPage(ENV);
@@ -94,7 +103,7 @@ async function openWalletOf(
     await registerWallet(page, name);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api (${ENV}) to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );

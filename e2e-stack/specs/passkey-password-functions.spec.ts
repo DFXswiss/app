@@ -5,11 +5,12 @@
  * "Keep the wallet unlocked on this device" as the app proposes, unless a case says otherwise. Each case is the
  * password twin of the PRF case named in docs/passkey-wallet-scenarios.md and asserts the same outcome.
  *
- * The cases run on the DEV build of the app (http://localhost:3003) against wallet-api in DEV behind front-api-dev, the
- * one wallet-api of the harness with `passwordWallet` on. They follow the switches of the build
- * (src/config/features/test.json, fixtures/feature-switches.ts): a feature a case covers must be on in it (the message
- * says which), and wallet management, imported seeds, hardware wallets and DFX Ultra are checked in whatever position
- * the build has them, with no request of a feature that is off (fixtures/password-wallet.ts).
+ * The cases run on the build of the password pair (fixtures/password-wallet.ts, PASSWORD_ENV: the DEV build on
+ * http://localhost:3003 with the switch set `test`, the STG build on http://localhost:3002 with `prd`) against its
+ * wallet-api behind front-api, whose `passwordWallet` is on. They follow the switches of the switch set of the run and
+ * record each position (fixtures/password-wallet.ts, switchOn): the feature a case covers is on in both sets (the message
+ * says which; its off position is proven by its PRF case), and wallet management, imported seeds, hardware wallets and
+ * DFX Ultra are checked in whatever position the set has them, with no request of a feature that is off.
  *
  * Covered: PW-PW-008 and PW-PF-003 (receive: unconfirmed, then confirmed, the transaction page, the total, the asset
  * list and the chart from the portfolio, another currency), PW-PW-009 with BTC and sats, the values in CHF and a custom
@@ -21,10 +22,10 @@
  * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
  *
  * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-IN-007 / PW-XI-006 (a new wallet
- * through an invitation link) need the DFX sign-in of the wallet, and the DFX sign-in of the DEV build cannot succeed in
- * the harness: the API runs its `loc` environment and hands out the `loc` login text, while the DEV build's signer
- * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `dev` login text and refuses before `POST /v1/auth`. A password
- * account exists only on the DEV build here (wallet-api's `loc` environment keeps `passwordWallet` off). The PRF cases
+ * through an invitation link) need the DFX sign-in of the wallet, and the DFX sign-in of the STG and DEV builds cannot
+ * succeed in the harness: the API runs its `loc` environment and hands out the `loc` login text, while their signer
+ * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text and refuses before `POST /v1/auth`. A
+ * password account exists only on those builds here (wallet-api's `loc` environment keeps `passwordWallet` off). The PRF cases
  * of both run on the loc app (passkey-wallet.spec.ts); their password twins need either a wallet-api of the loc app with
  * `passwordWallet` on or an API process with the `dev` login text behind front-api-dev.
  *
@@ -72,7 +73,7 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const ENV = PASSWORD_ENV;

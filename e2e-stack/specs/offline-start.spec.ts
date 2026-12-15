@@ -18,8 +18,11 @@
  *   reload while the browser is offline shows the offline view ("Last synchronized on") from the kept state, and back
  *   online, without a reload, the wallet opens again from wallet-api.
  *
- * Not covered here: a password account. Its reload keeps the display copy only while "Keep the wallet unlocked on this
- * device" is kept; passkey-reload-pages.spec.ts covers its reload while offline, with and without it. Also not here: /v1/asset and /v1/fiat, which the package loads once and does not load again (named
+ * Not covered end to end here: a password account. Its reload keeps the display copy only while "Keep the wallet
+ * unlocked on this device" is kept, and the harness of develop has no helper for a password account's reload yet (the
+ * open pull request #1979 adds it). The fix lies before any wallet code (the start page of the feature tree and the
+ * loads of the settings context), the same for both factors; the unit tests of passkey-reload.ts cover the password
+ * account's restore. Also not here: /v1/asset and /v1/fiat, which the package loads once and does not load again (named
  * in the pull request as work for DFXswiss/packages).
  *
  * Owns no route: `/` and the /wallet routes are claimed elsewhere (registry/auth-account.ts).
@@ -30,13 +33,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import {
-  allowHostedNames,
-  controlledByWorker,
-  ensureLocalBuildPage,
-  HOSTED_RESOLVER_ARGS,
-  openWalletAt,
-} from './fixtures/hosted-wallet';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
@@ -44,6 +41,19 @@ import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from '.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const LOGIN_FORM = 'Log in with your passkey';
+
+/** Waits until the app-shell worker of `origin` is active and controls the page (after a reload under it). */
+async function controlledByWorker(page: Page, origin: string): Promise<void> {
+  await expect
+    .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? null), {
+      timeout: 30_000,
+    })
+    .toBe(`${origin}/service-worker.js`);
+  await page.reload();
+  await expect
+    .poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null), { timeout: 30_000 })
+    .toBe(`${origin}/service-worker.js`);
+}
 
 /** Records the answers of the DFX API to the start loads from now on: path and status. */
 function recordStartLoads(page: Page): { path: string; status: number }[] {
