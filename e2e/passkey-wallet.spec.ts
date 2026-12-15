@@ -1156,10 +1156,34 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
+    // Closed at first: only its heading, a button, shows; Block passkey appears once it is opened.
+    const danger = dialog.getByRole('button', { name: 'Danger zone' });
+    await expect(danger).toHaveAttribute('aria-expanded', 'false');
+    await expect(dialog.getByRole('button', { name: 'Block passkey' })).toBeHidden();
+    await danger.click();
+    await expect(danger).toHaveAttribute('aria-expanded', 'true');
     const blockPasskey = dialog.getByRole('button', { name: 'Block passkey' });
     await blockPasskey.scrollIntoViewIfNeeded();
     await expect(blockPasskey).toBeInViewport();
     await expect(page).toHaveScreenshot('passkey-wallet-settings-danger.png');
+  });
+
+  test('shows the advanced group of the settings with the way out of DFX', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWallet(page);
+    await page.getByRole('button', { name: 'Settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    // The way out of DFX is not on the first level; Advanced opens it in place, above the closed danger zone.
+    await expect(dialog.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeHidden();
+    const advanced = dialog.getByRole('button', { name: 'Advanced' });
+    await expect(advanced).toHaveAttribute('aria-expanded', 'false');
+    await advanced.click();
+    await expect(advanced).toHaveAttribute('aria-expanded', 'true');
+    const exit = dialog.getByRole('button', { name: /Open your wallet outside DFX/ });
+    await exit.scrollIntoViewIfNeeded();
+    await expect(exit).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(page).toHaveScreenshot('passkey-wallet-settings-advanced.png');
   });
 
   // M-05: the block sheet warns only when wallet-api marks the last active passkey (`lastActive`) and asks again when
@@ -1191,6 +1215,7 @@ test.describe('Passkey wallet design', () => {
     );
     const credentials = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/credentials'));
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await credentials;
     const dialog = page.getByRole('dialog', { name: 'Block passkey' });
@@ -1214,6 +1239,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     const dialog = page.getByRole('dialog', { name: 'Block passkey' });
     await expect(dialog.getByTestId('passkey-revoke-last')).toBeVisible();
@@ -1444,6 +1470,7 @@ test.describe('Passkey wallet design', () => {
     await runRecoverySelfCheck(page, wordsDialog, 'passkey-wallet-words', false);
     await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Danger zone' }).click();
     await page.getByRole('button', { name: 'Block passkey' }).click();
     await expect(page.getByRole('dialog', { name: 'Block passkey' })).toBeVisible();
     // The routes list one active passkey: the sheet warns that only the 12 words remain and offers them.
@@ -1456,6 +1483,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Advanced' }).click();
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
@@ -1489,6 +1517,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Advanced' }).click();
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
@@ -1501,6 +1530,7 @@ test.describe('Passkey wallet design', () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Advanced' }).click();
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await dialog.getByRole('button', { name: 'Copy: First receive address' }).click();
@@ -1517,6 +1547,7 @@ test.describe('Passkey wallet design', () => {
     );
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();
+    await page.getByRole('button', { name: 'Advanced' }).click();
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     const evm = dialog.getByText('Ethereum & EVM (MetaMask)');
