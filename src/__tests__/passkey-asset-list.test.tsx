@@ -356,6 +356,45 @@ describe('PasskeyAssetList', () => {
       expect(within(panel).getByRole('button', { name: 'Copy address Bitcoin' })).toBeInTheDocument();
     });
 
+    it('keeps the label of the EVM address in the rows of EVM tokens and of Ether, without an icon', () => {
+      const evm: NonNullable<AssetRow['network']> = { id: 'Ethereum', name: 'Ethereum', family: 'evm', testnet: false };
+      const usdt: WalletRegistryAsset = {
+        ...ETH,
+        id: 'Ethereum:USDT',
+        symbol: 'USDT',
+        name: 'Tether',
+        decimals: 6,
+        type: 'token',
+      };
+      const evmRows: AssetRow[] = [
+        {
+          asset: usdt,
+          network: evm,
+          holding: { assetId: usdt.id, source: 'chain', balance: '1', value: 0, state: 'synced', testValue: false },
+        },
+        {
+          asset: ETH,
+          network: evm,
+          holding: { assetId: ETH.id, source: 'chain', balance: '1', value: 0, state: 'synced', testValue: false },
+        },
+      ];
+      render(<PasskeyAssetList rows={evmRows} currency="EUR" addresses={addresses('Ethereum & EVM')} />);
+      const [tether, ether] = within(list()).getAllByTestId('passkey-asset-row');
+      for (const [row, name, icon] of [
+        [tether, /^Tether/, 'USDT'],
+        [ether, /^Ether/, 'ETH'],
+      ] as const) {
+        // The row itself shows the icon of its asset.
+        expect(within(row).getByTestId('passkey-asset-icon')).toHaveAttribute('data-icon', icon);
+        fireEvent.click(within(row).getByRole('button', { name }));
+        const panel = within(row).getByTestId('passkey-asset-address');
+        expect(within(panel).getByText('Ethereum & EVM')).toBeInTheDocument();
+        expect(within(panel).queryByRole('img', { name: 'Ethereum & EVM' })).not.toBeInTheDocument();
+        expect(within(panel).queryByTestId('passkey-asset-icon')).not.toBeInTheDocument();
+        expect(within(panel).getByRole('button', { name: 'Copy address Ethereum & EVM' })).toBeInTheDocument();
+      }
+    });
+
     it('shows no icon and every subtitle while the switch is off', () => {
       FeatureFlags.walletAssetIcons = false;
       render(<PasskeyAssetList rows={[mainnetRow, euroRow]} currency="EUR" addresses={addresses('Bitcoin')} />);

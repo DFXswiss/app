@@ -100,7 +100,8 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
     });
   }
 
-  // With the icon of the row's asset (switch walletAssetIcons), the icon stands in for the label over the address.
+  // With an icon that depicts the label (switch walletAssetIcons: the Bitcoin icon over a Bitcoin address), the icon
+  // stands in for the label over the address.
   function addressPanel(id: string, family: string, shown: AssetAddresses, icon?: AssetIconVariant): JSX.Element {
     const row = shown.read(family);
     return (
@@ -136,7 +137,8 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
   }
 
   // Switch walletAssetIcons: each row starts with the icon of its asset (a neutral circle for an asset the icon set
-  // lacks), a subtitle that only repeats the name is left out, and the expanded row shows the icon over the address.
+  // lacks), a subtitle that only repeats the name is left out, and the expanded row of native BTC on a Bitcoin network
+  // shows the Bitcoin icon in place of the label over the address.
   const icons = FeatureFlags.walletAssetIcons;
 
   let body: JSX.Element;
@@ -235,7 +237,15 @@ export default function PasskeyAssetList({ rows, failed, currency, addresses }: 
               ) : (
                 <div className={header}>{content}</div>
               )}
-              {open && addressPanel(panelId, family as string, addresses as AssetAddresses, icon)}
+              {open &&
+                addressPanel(
+                  panelId,
+                  family as string,
+                  addresses as AssetAddresses,
+                  // The label names the address family; only the Bitcoin icon depicts it (family bitcoin). Every other
+                  // family, such as the EVM address all EVM chains share, keeps its label.
+                  family === 'bitcoin' && icon === AssetIconVariant.BTC ? icon : undefined,
+                )}
             </li>
           );
         })}
