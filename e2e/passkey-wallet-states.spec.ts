@@ -312,7 +312,8 @@ test.describe('Passkey wallet home states', () => {
     await expect(page.getByRole('button', { name: /^Copy address/ })).toHaveCount(0);
 
     await expandAsset(page, 'Bitcoin');
-    await expect(row.getByTestId('passkey-asset-address')).toContainText('Bitcoin Regtest');
+    // The icon of the asset stands in for the network label over the address and carries it as its name.
+    await expect(row.getByTestId('passkey-asset-address').getByRole('img', { name: 'Bitcoin Regtest' })).toBeVisible();
     // The expanded row is the state of the shots passkey-home-address-reuse and passkey-home-address-copied.
     await expect(row.getByRole('button', { name: 'Copy address Bitcoin Regtest' })).toBeVisible();
   });
@@ -1355,6 +1356,7 @@ test.describe('Passkey cancel payment', () => {
     await page.getByRole('button', { name: 'Cancel payment' }).click();
     await expect(page.getByTestId('passkey-cancel-payment')).toBeVisible();
     await page.getByTestId('passkey-cancel-payment').getByRole('button', { name: 'Keep payment' }).click();
+    await expect(page.getByTestId('passkey-cancel-payment')).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     // Back home, the row opens the same page again.
