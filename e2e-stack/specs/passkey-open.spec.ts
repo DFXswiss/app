@@ -8,6 +8,17 @@
  * unchanged, and with the switch off (the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, which only a build of
  * the test switch set reads) a reopened tab opens the kept wallet without the passkey as before.
  *
+ * An opening while wallet-api cannot be reached (front-api answers 503 for it, and the installed app started offline
+ * from the app-shell worker) shows the sign-in only, never the offline view with "Last synchronized on", and the kept
+ * entry and its display copy are gone from IndexedDB at once. wallet-api cannot get the sign-out then, so its session
+ * stays live; the page holds the token in memory only and sends the sign-out again at the browser's online event and at
+ * the next sign-in on the page, which the cases check in wallet-api's `wallet_session` rows. A page closed before either
+ * leaves the session until it ends on wallet-api (CONTRIBUTING.md, "Passkey on every opening").
+ *
+ * The switches come from the test switch set the harness builds with (fixtures/feature-switches.ts): every case needs
+ * `walletPasskeyOnOpen` and `walletReload` on, the offline start `pwaAppShell`, and the display copy is checked where
+ * `walletOfflineView` is on.
+ *
  * Each case runs for a wallet whose seed comes from the passkey (PRF) and for a password wallet (a passkey without
  * PRF) kept unlocked on this device ("Keep the wallet unlocked on this device"): the kept data key must not open the
  * wallet without the passkey ceremony; after the ceremony it opens it without the password, as after any passkey
@@ -47,10 +58,23 @@ import {
   type StoredPasskey,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { testSwitch } from './fixtures/feature-switches';
 import { setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
+
+/**
+ * The switches these cases depend on, as the test switch set the harness builds with holds them
+ * (fixtures/feature-switches.ts): every case needs `walletPasskeyOnOpen` and `walletReload` on (the switch-off case
+ * switches the first off itself, at runtime); whether a display copy of the offline view is kept follows
+ * `walletOfflineView`.
+ */
+function requireSwitches(): void {
+  expect(testSwitch('walletPasskeyOnOpen'), 'test.json sets walletPasskeyOnOpen on').toBe(true);
+  expect(testSwitch('walletReload'), 'test.json sets walletReload on').toBe(true);
+}
+const OFFLINE_VIEW = testSwitch('walletOfflineView');
 
 const ENV = 'dev';
 const RELOAD_MARKER = 'dfx.wallet.reload.v1';
@@ -155,6 +179,43 @@ async function keptToken(page: Page): Promise<string | undefined> {
   );
 }
 
+/** The display copies of the offline view the browser keeps in IndexedDB (an entry with `syncedAt` and `accountId`). */
+async function keptDisplayCopies(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          if (names.length === 0) {
+            db.close();
+            return resolve(0);
+          }
+          const transaction = db.transaction(names, 'readonly');
+          let count = 0;
+          let pending = names.length;
+          for (const name of names) {
+            const all = transaction.objectStore(name).getAll();
+            all.onerror = () => reject(all.error);
+            all.onsuccess = () => {
+              for (const row of all.result as unknown[]) {
+                const value = ((row as { value?: unknown })?.value ?? row) as Record<string, unknown> | undefined;
+                if (typeof value?.syncedAt === 'number' && typeof value?.accountId === 'string') count += 1;
+              }
+              pending -= 1;
+              if (pending === 0) {
+                db.close();
+                resolve(count);
+              }
+            };
+          }
+        };
+      }),
+  );
+}
+
 /** The live wallet-api sessions of the account. */
 async function liveSessions(accountId: string): Promise<number> {
   const [row] = await walletDb<{ live: string }>(
@@ -164,6 +225,35 @@ async function liveSessions(accountId: string): Promise<number> {
     ENV,
   );
   return Number(row.live);
+}
+
+/** The wallet-api sessions of the account that were signed out (revoked). */
+async function revokedSessions(accountId: string): Promise<number> {
+  const [row] = await walletDb<{ revoked: string }>(
+    `SELECT count(*)::text AS revoked FROM wallet_session WHERE wallet_account_id = $1 AND revoked_at IS NOT NULL`,
+    [accountId],
+    ENV,
+  );
+  return Number(row.revoked);
+}
+
+/**
+ * An opening while wallet-api cannot be reached: the sign-in shows and nothing else, no offline view with "Last
+ * synchronized on", no wallet and no passkey ceremony by itself; the entry a reload would open and its display copy are
+ * gone from the browser's IndexedDB, and the reload marker with them. wallet-api did not get the sign-out, so the
+ * session is still live there.
+ */
+async function expectSignInOnly(page: Page, accountId: string, signIns: () => number): Promise<void> {
+  await expect(page.getByText(LOGIN)).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+  await expect(page.getByText(/^Last synchronized on .+/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+  await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeUndefined();
+  await expect.poll(() => keptDisplayCopies(page), { timeout: 30_000 }).toBe(0);
+  expect(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_MARKER)).toBeNull();
+  expect(await liveSessions(accountId)).toBe(1);
+  expect(signIns()).toBe(0);
 }
 
 /** Plants the sessionStorage mark a restored tab brings back (see the header), once, in the first document of `page`. */
@@ -230,7 +320,14 @@ async function nextPage(context: BrowserContext, kind: Kind, passkey: StoredPass
 
 for (const kind of [PRF, PASSWORD_KEPT]) {
   test.describe(`Passkey on every opening, ${kind.name}`, () => {
+    test.beforeAll(requireSwitches);
+
     test.beforeEach(async () => {
+      await setWalletApiReachable(true, ENV);
+    });
+
+    test.afterEach(async ({ context }) => {
+      await context.setOffline(false);
       await setWalletApiReachable(true, ENV);
     });
 
@@ -384,6 +481,68 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       await signInWithPasskey(page, kind, signIns);
     });
 
+    // wallet-api cannot be reached (front-api answers 503, the browser is online) when a closed tab is opened again. The
+    // opening removes the entry and its copy in the browser at once; the sign-out of the session cannot reach wallet-api,
+    // so the page holds the token in its memory and sends the sign-out again once a sign-in shows that wallet-api answers.
+    test('an opening while wallet-api cannot be reached shows the sign-in only; the sign-out follows once wallet-api answers', async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(300_000);
+      const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open unreachable');
+      if (OFFLINE_VIEW) await expect.poll(() => keptDisplayCopies(page), { timeout: 30_000 }).toBe(1);
+      await page.close();
+
+      await setWalletApiReachable(false, ENV);
+      const reopened = await nextPage(context, kind, passkey);
+      const signIns = countPasskeySignIns(reopened);
+      await reopened.goto(`${origin}/wallet?lang=en`);
+      await expectSignInOnly(reopened, accountId, signIns);
+      const revoked = await revokedSessions(accountId);
+
+      await setWalletApiReachable(true, ENV);
+      await signInWithPasskey(reopened, kind, signIns);
+      // The session the closed tab left is signed out now; only the new one is live.
+      await expect.poll(() => revokedSessions(accountId), { timeout: 30_000 }).toBe(revoked + 1);
+      await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);
+    });
+
+    // The installed app opened without a network: the app-shell worker (switch pwaAppShell) starts the app from its cache,
+    // and wallet-api cannot be reached. Back online, the page sends the sign-out it held at the browser's online event,
+    // before any sign-in.
+    test('the installed app opened offline shows the sign-in only; back online the sign-out follows', async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(300_000);
+      expect(testSwitch('pwaAppShell'), 'test.json sets pwaAppShell on').toBe(true);
+      const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open offline app');
+      if (OFFLINE_VIEW) await expect.poll(() => keptDisplayCopies(page), { timeout: 30_000 }).toBe(1);
+      // The first load registered the worker; a reload of the open tab (which keeps the wallet) runs under it, so the
+      // worker keeps the files of the wallet's screens for an offline start.
+      await expect
+        .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state ?? null), {
+          timeout: 30_000,
+        })
+        .toBe('activated');
+      await page.reload();
+      await expectDesk(page);
+      expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+      await page.close();
+
+      await context.setOffline(true);
+      const app = await nextPage(context, kind, passkey);
+      const signIns = countPasskeySignIns(app);
+      await app.goto(`${origin}/wallet?lang=en`);
+      await expectSignInOnly(app, accountId, signIns);
+      const revoked = await revokedSessions(accountId);
+
+      await context.setOffline(false);
+      await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(0);
+      expect(await revokedSessions(accountId)).toBe(revoked + 1);
+      await signInWithPasskey(app, kind, signIns);
+    });
+
     // Decision E-07, unchanged by the switch: 15 minutes without activity lock the open wallet; the page clock runs the
     // idle check forward. Unlock is a passkey sign-in.
     test('the idle lock after 15 minutes is unchanged', async ({ page }) => {
@@ -441,6 +600,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       launchOptions: { args: [...HOSTED_RESOLVER_ARGS], ignoreDefaultArgs: ['--disable-back-forward-cache'] },
     });
 
+    test.beforeAll(requireSwitches);
+
     test.beforeEach(async () => {
       await setWalletApiReachable(true, ENV);
     });
@@ -471,6 +632,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
 }
 
 test.describe(`Passkey on every opening, ${PASSWORD_NOT_KEPT.name}`, () => {
+  test.beforeAll(requireSwitches);
+
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
   });
