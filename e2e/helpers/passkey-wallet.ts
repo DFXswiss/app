@@ -1,5 +1,6 @@
 import { expect, type Page, type Route } from '@playwright/test';
 import * as bitcoin from 'bitcoinjs-lib';
+import { createHash } from 'node:crypto';
 import {
   DESK_CREDENTIAL_BYTES,
   DESK_PRF_SECOND_BYTES,
@@ -78,12 +79,20 @@ export const DESK_CHALLENGE = {
 };
 
 // The answer of `POST prepare/:prepareId/confirm/begin` (wallet-api feature transactionPasskeyConfirmation): request
-// options for the session's passkey with a challenge of 64 bytes (32 random bytes and the digest of the payment), the
-// prepared payment it is bound to.
+// options for the session's passkey with a challenge of 64 bytes, 32 fixed bytes and the digest wallet-api binds to the
+// payment (SHA-256 of `dfx-wallet-transaction-confirmation:v1`, blockchain, lower-case prepareId and txid, one per
+// line), which the device checks before the ceremony; the prepared payment it is bound to.
 export function deskConfirmationChallenge(prepareId: string, txid: string, session: { credentialId: string }) {
+  const digest = createHash('sha256')
+    .update(
+      ['dfx-wallet-transaction-confirmation:v1', 'BitcoinRegtest', prepareId.toLowerCase(), txid.toLowerCase()].join(
+        '\n',
+      ),
+    )
+    .digest();
   return {
     challengeId: '22222222-2222-4222-8222-222222222222',
-    challenge: deskBase64Url(Array.from({ length: 64 }, (_, index) => 64 - index)),
+    challenge: deskBase64Url([...Array.from({ length: 32 }, (_, index) => 64 - index), ...digest]),
     rpId: 'localhost',
     timeout: 600000,
     userVerification: 'required',

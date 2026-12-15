@@ -550,19 +550,25 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive, and
   the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
-  it signs and sends the confirmation to a wallet-api route that checks it. The gate asks wallet-api for a
-  challenge bound to that prepared payment (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`,
-  wallet-api switch `transactionPasskeyConfirmation`), runs the ceremony of the session's passkey and hands the
-  assertion to the submit. A cancelled or failed ceremony signs nothing, the package releases the prepared payment and
-  the page shows "Not confirmed with your passkey. Nothing was sent." or "Your passkey could not confirm this. Nothing
-  was sent. Please try again."; a retry of a payment signed already sends the same confirmation again and asks no
-  second ceremony. The four positions with wallet-api's switch: both on, wallet-api checks the confirmation before it
-  queues the payment; the app's on and wallet-api's off, wallet-api answers the begin with 403 `WalletFeatureDisabled`
-  and the gate confirms with a ceremony of this device alone (one refused request more per payment, nothing more at
-  submit); the app's off and wallet-api's on, the app signs without a ceremony and wallet-api refuses the submit with
-  403 `TransactionConfirmationRequired` ("Please confirm this payment with your passkey. Nothing was sent."), so
-  wallet-api's switch is switched on in an environment only where this one is on; both off, nothing changes and no
-  request is added. It has no route and no menu entry; `src/__tests__/wallet-client.test.ts`,
+  it signs and sends the confirmation to a wallet-api route that checks it. The gate gets the prepared payment with the
+  txid the package computed from the PSBT it checked, asks wallet-api for a challenge bound to it
+  (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`, wallet-api switch
+  `transactionPasskeyConfirmation`), and the package runs the ceremony only when that challenge is bound to exactly
+  this prepareId and txid; it is pinned to the passkey that opened the session (`credentialId` of the session, which
+  `@dfx.swiss/wallet` names at every sign-in). The assertion goes with the submit. A cancelled or failed ceremony signs
+  nothing, the package releases the prepared payment and the page shows "Not confirmed with your passkey. Nothing was
+  sent." or "Your passkey could not confirm this. Nothing was sent. Please try again."; a session that does not know
+  its passkey (kept over a reload by an earlier version of the app) refuses every payment the same way with "Nothing
+  was sent. To confirm payments, sign out and open your wallet again with your passkey."; a retry of a payment signed
+  already sends the same confirmation again and asks no second ceremony. The four positions with wallet-api's switch:
+  both on, wallet-api checks the confirmation before it queues the payment; the app's on and wallet-api's off,
+  wallet-api answers the begin with 403 `WalletFeatureDisabled` and the gate confirms with a ceremony of this device
+  alone, pinned to the session's passkey (one refused request more per payment, nothing more at submit); the app's off
+  and wallet-api's on, the app signs without a ceremony and wallet-api refuses the submit with 403
+  `TransactionConfirmationRequired`: the page shows its sentence ("Please confirm this payment with your passkey.
+  Nothing was sent.") without Try again, and the prepared payment stays reserved until it expires or the next prepare
+  from its addresses replaces it, as after every refused submit, so wallet-api's switch is switched on in an
+  environment only where this one is on; both off, nothing changes and no request is added. It has no route and no menu entry; `src/__tests__/wallet-client.test.ts`,
   `src/__tests__/passkey-transaction-gate.test.ts`, `src/__tests__/passkey-payment.test.ts` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions, and
   `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness.
