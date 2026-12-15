@@ -21,7 +21,8 @@
  *
  * A tab that held the wallet and is closed while a new tab shows "Your wallet is open in another tab." leaves its entry
  * and its live session; Use here in the new tab is a passkey sign-in, whose session replaces that entry and ends the
- * closed tab's session, so exactly one session stays live.
+ * closed tab's session once the longest payment hold of a tab is over (REPLACED_SESSION_DELAY_MS, run forward with the
+ * page clock), so exactly one session stays live.
  *
  * The switches come from the test switch set the harness builds with (fixtures/feature-switches.ts): every case needs
  * `walletPasskeyOnOpen` and `walletReload` on, the offline start `pwaAppShell`, and the display copy is checked where
@@ -411,6 +412,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       const { origin, accountId, passkey } = await openNewWallet(page, kind, 'E2E open closed before use here');
 
       const second = await nextPage(context, kind, passkey);
+      // The page clock runs the delay before the replaced session ends (REPLACED_SESSION_DELAY_MS, two minutes) forward.
+      await second.clock.install();
       const secondSignIns = countPasskeySignIns(second);
       await second.goto(`${origin}/wallet?lang=en`);
       await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible({
@@ -421,10 +424,15 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       expect(await liveSessions(accountId)).toBe(1);
       const revoked = await revokedSessions(accountId);
 
-      // Use here is a passkey sign-in, not a restore: its session replaces the closed tab's entry and ends its session.
+      // Use here is a passkey sign-in, not a restore: its session replaces the closed tab's entry, and the closed tab's
+      // session ends once a payment that tab might still have held is over (REPLACED_SESSION_DELAY_MS): live until then.
       await second.getByRole('button', { name: 'Use here' }).click();
       await expectDesk(second);
       expect(secondSignIns()).toBe(1);
+      await expect.poll(() => keptToken(second), { timeout: 30_000 }).toBeDefined();
+      expect(await liveSessions(accountId)).toBe(2);
+      expect(await revokedSessions(accountId)).toBe(revoked);
+      await second.clock.runFor('02:01');
       await expect.poll(() => revokedSessions(accountId), { timeout: 30_000 }).toBe(revoked + 1);
       await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);
       expect(await keptToken(second)).toBeDefined();

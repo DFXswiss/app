@@ -2615,12 +2615,16 @@ browser, M-07); that tab's entry then stays for that tab and opens nothing in th
 wallet is open in another tab." while the other tab holds it, and its Use here is a passkey sign-in, not a restore; the
 restore of an opening never opens the entry. That entry goes, with its session ended on wallet-api, when the new tab's
 restore finds the wallet free (it claims the tab first), when a sign-in replaces it (`keepOpenPasskey` reads the stored
-entry first and ends the session of another token, for example after the tab that held the wallet was closed and Use
-here signed in: where the browser has Web Locks the signing-in tab holds the wallet's lock then, so no tab uses that
-session any more; a browser without Web Locks counts no tab as holding the wallet, so the new tab's start already
-removed that entry and ended its session, and a sign-in that still finds another session's entry ends it as well,
-also while a tab may still use it, whose requests wallet-api then refuses), at the next opening, with any lock, or
-when it ends. With the switch off a sign-in replaces the entry without ending its session, as before.
+entry first and ends the session of another token `REPLACED_SESSION_DELAY_MS` later, as long as `MAX_LOCK_DELAY_MS` of
+`passkey-guard.ts`, for example after the tab that held the wallet was closed and Use here signed in: the tab that held
+it may still be open and in a payment that holds its lock off until the payment ends, at most that long, and such a tab
+ends its own session at its deferred lock, so the payment never stops half way; the late sign-out then changes nothing.
+The token waits in the signing-in page's memory only: a page closed before the delay ends leaves that session live on
+wallet-api until it ends there, at most 12 hours after its sign-in, with its token nowhere on the device. A browser
+without Web Locks counts no tab as holding the wallet, so the new tab's start already removed that entry and ended its
+session, and a sign-in that still finds another session's entry ends it after the same delay, also while a tab may
+still use it, whose requests wallet-api then refuses), at the next opening, with any lock, or when it ends. With the
+switch off a sign-in replaces the entry without ending its session, as before.
 A second reload made while the restore of the first reload is still running asks for the passkey: until the restore
 opened the entry the tab does not hold it, so its `pagehide` writes no mark (the first reload's start took the one
 before), and the second reload is an opening that removes the entry and ends its session. A page that goes into the back/forward cache locks the open wallet, the

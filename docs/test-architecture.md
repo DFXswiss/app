@@ -2801,9 +2801,11 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   waits for.
 - **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab
   shows "Your wallet is open in another tab.", the tab that held the wallet is closed (a close, no lock), and Use here
-  signs in with the passkey: the case checks that exactly one session stays live and that one more is revoked in
-  wallet-api's `wallet_session` rows, for a PRF wallet and a password wallet kept unlocked. Like the other cases it was
-  written against the harness and type-checks; it runs when a person starts the heavy suite.
+  signs in with the passkey: the case checks that both sessions are live right after the sign-in, runs the page clock
+  past `REPLACED_SESSION_DELAY_MS` (two minutes) and then checks that exactly one session stays live and that one more is
+  revoked in wallet-api's `wallet_session` rows, for a PRF wallet and a password wallet kept unlocked. That a tab still in
+  a payment keeps its session until the delay ends is covered by the unit tests of `passkey-reload.ts` only. Like the
+  other cases it was written against the harness and type-checks; it runs when a person starts the heavy suite.
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
