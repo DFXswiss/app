@@ -195,8 +195,7 @@ describe('HardwareKeyAddScreen', () => {
   it('names the page in the header', async () => {
     renderPage();
     expect(await heading('Add a further YubiKey')).toBeInTheDocument();
-    // the step heading is the page heading: the wallet design draws no second heading from the title
-    expect(mockLayoutOptions).toHaveBeenCalledWith({ title: 'Add a further YubiKey', hasPageHeading: true });
+    expect(mockLayoutOptions).toHaveBeenCalledWith({ title: 'Add a further YubiKey' });
   });
 
   describe('the session', () => {

@@ -782,7 +782,7 @@ test.describe('Staff hardware-key login', () => {
       staff.webAuthn.key = plugged;
       await openMenuEntry(page, 'Add a further YubiKey');
       await waitForPath(page, '/hardware-key/add', 'the menu entry opens the page for a further YubiKey');
-      await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
       const registration = page.waitForResponse((r) =>
         new URL(r.url()).pathname.endsWith('/auth/hardwareKey/webAuthn/registration'),
       );
@@ -1044,7 +1044,7 @@ test.describe('Staff hardware-key login', () => {
       const signed = await serveFakeHelper(page, helper);
 
       await gotoWithSession(page, '/hardware-key/add', jwt);
-      await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+      await expect(page.getByRole('heading', { level: 1, name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
       // the click, not the page load, adds the key
       expect(signed).toEqual([]);
       const registration = nextRegistration(page);
@@ -1085,7 +1085,7 @@ test.describe('Staff hardware-key login', () => {
         const registeredId = await plantWebAuthnKey(staff.account, registered);
 
         await gotoWithSession(page, SECURE_ADD, staff.jwt);
-        await expect(page.getByRole('heading', { name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a further YubiKey' })).toBeVisible({ timeout: 15000 });
         await expect(page.getByTestId('hardware-key-helper-outdated')).toHaveCount(0);
         await page.getByRole('button', { name: 'Add this YubiKey' }).click();
 
