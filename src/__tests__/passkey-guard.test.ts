@@ -443,4 +443,81 @@ describe('passkey wallet guards', () => {
       });
     });
   });
+
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
+  // cache locks the open wallet and the offline view first (pagehide with `persisted`).
+  describe('the back/forward cache', () => {
+    const display = { v: 2 as const, accountId: 'account-1', syncedAt: 1, currency: 'CHF' as const, network: 'regtest' as const };
+    const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+
+    // As loadWithOffline(), with the switch walletPasskeyOnOpen as `on` in that module state.
+    function loadWith(on: boolean): ReturnType<typeof loadWithOffline> {
+      let loaded: ReturnType<typeof loadWithOffline> | undefined;
+      jest.isolateModules(() => {
+        const flags = jest.requireActual<FeatureFlagsModule>('../config/feature-flags').FeatureFlags;
+        flags.walletOfflineView = true;
+        flags.walletPasskeyOnOpen = on;
+        loaded = {
+          guard: jest.requireActual<Guard>('../components/home/wallet/passkey-guard'),
+          session: jest.requireActual<Session>('../components/home/wallet/passkey-session'),
+          lock: jest.requireActual<Lock>('../components/home/wallet/passkey-lock'),
+          offline: jest.requireActual<Offline>('../components/home/wallet/passkey-offline'),
+        };
+      });
+      return loaded as ReturnType<typeof loadWithOffline>;
+    }
+
+    it('locks the open wallet without a sentence when the page goes into the cache, not when it is unloaded', () => {
+      const { guard, session: store, lock } = loadWith(true);
+      const uninstall = guard.installWalletGuards();
+      const open = session();
+      store.setOpenPasskey(open);
+      hide(false);
+      expect(store.getOpenPasskey()).toBe(open);
+
+      // Even while a payment holds every other lock: the page is frozen, nothing of it runs on.
+      guard.holdWalletLock();
+      hide(true);
+      expect(open.keys.wipe).toHaveBeenCalledTimes(1);
+      expect(store.getOpenPasskey()).toBeUndefined();
+      expect(lock.getWalletLockReason()).toBeUndefined();
+      uninstall();
+    });
+
+    it('locks the offline view of a kept wallet, without a sentence', () => {
+      const { guard, offline, lock } = loadWith(true);
+      const uninstall = guard.installWalletGuards();
+      offline.showWalletDisplay({ entry: 'entry-token', end: 1, display });
+      hide(true);
+      expect(offline.getWalletDisplay()).toBeUndefined();
+      expect(lock.getWalletLockReason()).toBeUndefined();
+      uninstall();
+    });
+
+    it('does nothing without an open wallet or view', () => {
+      const { guard, offline, session: store } = loadWith(true);
+      const uninstall = guard.installWalletGuards();
+      hide(true);
+      expect(store.getOpenPasskey()).toBeUndefined();
+      expect(offline.getWalletDisplay()).toBeUndefined();
+      uninstall();
+    });
+
+    it('keeps the wallet open while the switch is off, and after the guards were removed', () => {
+      const off = loadWith(false);
+      const uninstallOff = off.guard.installWalletGuards();
+      const open = session();
+      off.session.setOpenPasskey(open);
+      hide(true);
+      expect(off.session.getOpenPasskey()).toBe(open);
+      uninstallOff();
+
+      const on = loadWith(true);
+      on.guard.installWalletGuards()();
+      const kept = session('kept-token');
+      on.session.setOpenPasskey(kept);
+      hide(true);
+      expect(on.session.getOpenPasskey()).toBe(kept);
+    });
+  });
 });

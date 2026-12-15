@@ -2036,6 +2036,45 @@ describe('ConnectPasskey with a passkey without PRF', () => {
     expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
   });
 
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening. The password step goes when the
+  // page goes into that cache (as Cancel does), so back on the page the passkey is asked first, never the password alone.
+  describe('the back/forward cache with walletPasskeyOnOpen', () => {
+    const configured = FeatureFlags.walletPasskeyOnOpen;
+    const hide = (persisted: boolean) =>
+      act(() => {
+        window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+      });
+
+    afterEach(() => {
+      FeatureFlags.walletPasskeyOnOpen = configured;
+    });
+
+    it('leaves the password step when the page goes into the cache, not when it is unloaded', async () => {
+      FeatureFlags.walletPasskeyOnOpen = true;
+      await loginLocked({ id: 'seed' });
+      hide(false);
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+      hide(true);
+      expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+    });
+
+    it('does nothing on a page without a password step', async () => {
+      FeatureFlags.walletPasskeyOnOpen = true;
+      await renderReady();
+      hide(true);
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+    });
+
+    it('keeps the password step while the switch is off', async () => {
+      FeatureFlags.walletPasskeyOnOpen = false;
+      await loginLocked({ id: 'seed' });
+      hide(true);
+      expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    });
+  });
+
   it.each([
     ['the switch is off on wallet-api', { statusCode: 403, code: 'WalletFeatureDisabled' }],
     ['wallet-api has no seed route', { statusCode: 404, code: 'NotFound' }],

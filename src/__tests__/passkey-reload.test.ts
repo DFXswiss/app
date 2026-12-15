@@ -56,6 +56,19 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
   },
 }));
 
+// Switch walletPasskeyOnOpen and what passkey-opening.ts (tested on its own) answers for this load: the switch is off
+// unless a case switches it on (the Jest setup resets mock implementations before every test, so `passkeyOnOpen`
+// answers undefined, which is off), the end of the entry this load reloads, and whether a tab holds the wallet's lock.
+jest.mock('../components/home/wallet/passkey-opening', () => ({
+  passkeyOnOpen: jest.fn(),
+  reloadedEntry: jest.fn(),
+  walletHeldByATab: jest.fn(),
+  markOpenTab: jest.fn(),
+  clearOpenTabMark: jest.fn(),
+  forgetReloadedEntry: jest.fn(),
+}));
+
+import * as opening from '../components/home/wallet/passkey-opening';
 import { FeatureFlags } from '../config/feature-flags';
 import {
   DISPLAY_ENTRY,
@@ -1085,6 +1098,226 @@ describe('passkey-reload', () => {
       setOpenPasskey(prfSession(jwt({ exp: Date.now() / 1000 + 120 })));
       await settle(() => stored() !== undefined);
       expect(mockStore.set).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Switch walletPasskeyOnOpen (owner order of 2026-12-15): every opening asks for the passkey; only the reload of the
+  // tab that held the entry opens it. passkey-opening.ts decides what the load is; here it answers what each case needs.
+  describe('switch walletPasskeyOnOpen', () => {
+    const onOpen = opening as jest.Mocked<typeof opening>;
+    const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+    const shownCopy = { v: DISPLAY_VERSION, accountId: 'account-1', syncedAt: 1, currency: 'chf', network: 'regtest' };
+
+    // What a closed tab left behind: a valid entry with its marker (a password wallet, so no secret is needed).
+    function plant(token: string, end = Date.now() + 3_600_000): number {
+      mockStoreData.set(ENTRY, { v: RELOAD_VERSION, token, accountId: 'account-1', expiresAt: end, password: true });
+      window.localStorage.setItem(RELOAD_MARKER, String(end));
+      return end;
+    }
+
+    // A new start of the app with the switch on.
+    function start(): void {
+      installReloadPersistence()();
+      installReloadPersistence();
+    }
+
+    beforeEach(() => {
+      onOpen.passkeyOnOpen.mockReturnValue(true);
+      onOpen.reloadedEntry.mockReturnValue(undefined);
+      onOpen.walletHeldByATab.mockResolvedValue(false);
+    });
+
+    afterEach(() => {
+      onOpen.passkeyOnOpen.mockReturnValue(false);
+      start();
+    });
+
+    it('an opening removes the entry a closed tab left, with its display copy, and ends its session', async () => {
+      plant('closed-tab');
+      mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
+      start();
+      await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+      expect(stored()).toBeUndefined();
+      expect(mockStoreData.get(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`)).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).toHaveBeenCalledWith('closed-tab');
+      expect(onOpen.walletHeldByATab).toHaveBeenCalled();
+    });
+
+    it('an opening while another tab holds the wallet leaves that tab its entry and ends no session', async () => {
+      onOpen.walletHeldByATab.mockResolvedValue(true);
+      plant('open-in-other-tab');
+      start();
+      await settle();
+      expect(stored()?.token).toBe('open-in-other-tab');
+      expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('an opening ends no session this page opened while it asked for the lock', async () => {
+      let answer: (held: boolean) => void = () => undefined;
+      onOpen.walletHeldByATab.mockReturnValue(new Promise<boolean>((resolve) => (answer = resolve)));
+      plant('closed-tab');
+      start();
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      answer(false);
+      await settle();
+      expect(stored()?.token).toBe(session.token);
+      expect(mockLogout).not.toHaveBeenCalledWith(session.token);
+    });
+
+    it('the reload of the tab that held the entry keeps it at the start, as walletReload does', async () => {
+      const end = plant('kept');
+      onOpen.reloadedEntry.mockReturnValue(end);
+      start();
+      await settle();
+      expect(stored()?.token).toBe('kept');
+      expect(mockLogout).not.toHaveBeenCalled();
+      expect(onOpen.walletHeldByATab).not.toHaveBeenCalled();
+    });
+
+    it('a restore at an opening opens nothing, removes the entry, ends its session and asks wallet-api nothing', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      expect(mockCredentials).not.toHaveBeenCalled();
+      expect(mockReloadSecret).toHaveBeenCalledTimes(1);
+      expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    it('the reload of the tab that held the entry opens it without the passkey, also on the next reload', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      const end = Number(window.localStorage.getItem(RELOAD_MARKER));
+      onOpen.reloadedEntry.mockReturnValue(end);
+      const keys = ring();
+      mockKeysFromWords.mockReturnValue(keys);
+      expect(await restoreOpenPasskey()).toMatchObject({ token: session.token, keys });
+      expect(await restoreOpenPasskey()).toMatchObject({ token: session.token });
+      expect(mockLogout).not.toHaveBeenCalled();
+    });
+
+    it('the reload of a tab that held another entry opens nothing of the entry kept since', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      onOpen.reloadedEntry.mockReturnValue(Number(window.localStorage.getItem(RELOAD_MARKER)) + 1);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      expect(mockCredentials).not.toHaveBeenCalled();
+    });
+
+    it('a password wallet opens nothing at an opening either, and its reload opens it locked as before', async () => {
+      const password = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
+      const session: OpenPasskey = { ...prfSession(), password };
+      await keepOpenPasskey(session);
+      const end = Number(window.localStorage.getItem(RELOAD_MARKER));
+      onOpen.reloadedEntry.mockReturnValue(end);
+      expect(await restoreOpenPasskey()).toEqual({
+        token: session.token,
+        credentialId: 'cred',
+        accountId: 'account-1',
+        bitcoinNetwork: 'regtest',
+      });
+
+      onOpen.reloadedEntry.mockReturnValue(undefined);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    it('an entry without its marker is still removed and never opened', async () => {
+      const session = prfSession();
+      await keepOpenPasskey(session);
+      window.localStorage.removeItem(RELOAD_MARKER);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      expect(mockCredentials).not.toHaveBeenCalled();
+    });
+
+    describe('at pagehide', () => {
+      it('the tab that holds the kept entry writes its mark with the end of that entry', async () => {
+        start();
+        await keepOpenPasskey(prfSession());
+        hide(false);
+        expect(onOpen.markOpenTab).toHaveBeenCalledWith(Number(window.localStorage.getItem(RELOAD_MARKER)));
+        expect(onOpen.clearOpenTabMark).not.toHaveBeenCalled();
+      });
+
+      it('the offline view of a kept entry writes the mark of that entry', () => {
+        start();
+        const end = plant('kept');
+        showWalletDisplay({ entry: 'kept', end, display: shownCopy as WalletDisplay });
+        hide(false);
+        expect(onOpen.markOpenTab).toHaveBeenCalledWith(end);
+      });
+
+      it('a tab that holds no entry, or whose entry another tab replaced, removes its mark', async () => {
+        start();
+        hide(false);
+        expect(onOpen.clearOpenTabMark).toHaveBeenCalledTimes(1);
+        await keepOpenPasskey(prfSession());
+        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() + 7_200_000));
+        hide(false);
+        expect(onOpen.clearOpenTabMark).toHaveBeenCalledTimes(2);
+        expect(onOpen.markOpenTab).not.toHaveBeenCalled();
+      });
+
+      it('a page that goes into the back/forward cache counts as an opening and removes the entry it kept', async () => {
+        start();
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        hide(true);
+        expect(onOpen.clearOpenTabMark).toHaveBeenCalled();
+        expect(onOpen.forgetReloadedEntry).toHaveBeenCalled();
+        expect(onOpen.markOpenTab).not.toHaveBeenCalled();
+        await settle(() => stored() === undefined);
+        expect(stored()).toBeUndefined();
+        expect(mockLogout).toHaveBeenCalledWith(session.token);
+      });
+
+      it('a page that kept nothing ends no session when it goes into the back/forward cache', async () => {
+        plant('other-tab');
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        start();
+        hide(true);
+        await settle();
+        expect(stored()?.token).toBe('other-tab');
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('while it is off', () => {
+      beforeEach(() => {
+        onOpen.passkeyOnOpen.mockReturnValue(false);
+      });
+
+      it('a start keeps the entry and asks nothing about the load', async () => {
+        plant('kept');
+        start();
+        await settle();
+        expect(stored()?.token).toBe('kept');
+        expect(onOpen.reloadedEntry).not.toHaveBeenCalled();
+        expect(onOpen.walletHeldByATab).not.toHaveBeenCalled();
+      });
+
+      it('any load opens the kept wallet as walletReload does, and pagehide writes no mark', async () => {
+        start();
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        expect(await restoreOpenPasskey()).toMatchObject({ token: session.token });
+        hide(false);
+        hide(true);
+        expect(onOpen.markOpenTab).not.toHaveBeenCalled();
+        expect(onOpen.clearOpenTabMark).not.toHaveBeenCalled();
+        expect(onOpen.forgetReloadedEntry).not.toHaveBeenCalled();
+        expect(stored()).toBeDefined();
+      });
     });
   });
 
