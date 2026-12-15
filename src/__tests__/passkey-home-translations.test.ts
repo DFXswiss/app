@@ -107,8 +107,8 @@ const addedHomeKeys = [
   'Advanced',
   // The support row of the settings (switch walletSettingsGroups).
   'Support',
-  'Contact support',
-  'FAQ and support tickets for your questions',
+  'Support for your questions',
+  'FAQ on docs.dfx.swiss, opens in a new tab',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',
@@ -188,7 +188,6 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Outgoing payments',
   'Being sent',
   'Sent, waiting for confirmation',
   'Refused by the Bitcoin network',

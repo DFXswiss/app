@@ -288,5 +288,7 @@ export function historyItems(rows: ShownHistoryRow[], translate: (key: string) =
     fiatValue: '',
     pending: !row.confirmed,
     pendingLabel: 'Unconfirmed',
+    // Every row of the Bitcoin history is a transaction of the wallet on the blockchain.
+    onchain: true,
   }));
 }

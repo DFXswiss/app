@@ -190,9 +190,12 @@ export function countPasskeySignIns(page: Page): () => number {
 }
 
 /**
- * The desk loads the wallet when it opens and when the visitor asks for it: Settings › Reload data. A payment
- * that arrives later shows up after such a reload. Reloads, as a visitor would, until `shown` is visible; each
- * round waits for «Data reloaded.» and closes the sheet again.
+ * The desk loads the wallet when it opens, when the visitor asks for it (Settings › Reload data) and through its
+ * live updates: on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when
+ * the window gets the focus and when the tab becomes visible again. A state that no event announces shows, while the
+ * stream is up, only after such a load (Reload data, or a focus or a tab that becomes visible again). Reloads, as a
+ * visitor would, until `shown` is visible, so a case does not depend on which of these brings it first; each round
+ * waits for «Data reloaded.» and closes the sheet again.
  */
 export async function reloadUntilShown(page: Page, shown: Locator, timeoutMs = 90_000): Promise<void> {
   const started = Date.now();

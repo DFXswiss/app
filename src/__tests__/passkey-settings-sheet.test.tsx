@@ -207,23 +207,30 @@ describe('PasskeySettingsSheet', () => {
       );
     });
 
-    it('shows the Support row visible after Wallets and before Security, and opens the support page', () => {
+    it('shows the Support row visible after Wallets and before Security, linking the FAQ in the app language', () => {
       renderSheet(everyEntry);
       const heading = screen.getByRole('heading', { name: 'Support' });
-      const support = screen.getByRole('button', { name: /Contact support/ });
+      const support = screen.getByRole('link', { name: /Support for your questions/ });
       expect(support).toBeVisible();
-      expect(support).toHaveTextContent('FAQ and support tickets for your questions');
+      expect(support).toHaveTextContent('FAQ on docs.dfx.swiss, opens in a new tab');
+      // The app language of the mocked context is English; another site in a new tab, never a page of the main app.
+      expect(support).toHaveAttribute('href', 'https://docs.dfx.swiss/en/faq.html');
+      expect(support).toHaveAttribute('target', '_blank');
+      expect(support).toHaveAttribute('rel', 'noopener noreferrer');
       const wallets = screen.getByRole('heading', { name: 'Wallets' });
       const security = screen.getByRole('heading', { name: 'Security' });
       expect(wallets.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(heading.compareDocumentPosition(security) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       fireEvent.click(support);
-      expect(mockNavigate).toHaveBeenCalledWith('/support');
+      expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('disables the Support row while the wallet is busy', () => {
+    it('keeps the Support link usable while the wallet is busy: it opens another site and changes nothing here', () => {
       renderSheet({ busy: true });
-      expect(screen.getByRole('button', { name: /Contact support/ })).toBeDisabled();
+      expect(screen.getByRole('link', { name: /Support for your questions/ })).toHaveAttribute(
+        'href',
+        'https://docs.dfx.swiss/en/faq.html',
+      );
     });
   });
 
@@ -248,7 +255,7 @@ describe('PasskeySettingsSheet', () => {
         expect(screen.getByRole('button', { name: entry })).toBeVisible();
       }
       expect(screen.queryByRole('heading', { name: 'Support' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /Contact support/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Support for your questions/ })).not.toBeInTheDocument();
       // Advanced and the danger zone open in place in both positions.
       expect(screen.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
     });

@@ -4,6 +4,7 @@ import { useSettingsContext } from '../../../contexts/settings.context';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import type { BusinessHistoryClient } from './passkey-business';
 import { PasskeyCoinTrackingExport } from './passkey-business-history';
+import { passkeySupportUrl } from './passkey-help-links';
 import { WALLET_CURRENCIES, type WalletCurrency } from './passkey-price';
 import PasskeySheet from './passkey-sheet';
 
@@ -172,6 +173,7 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
   // Switch walletSettingsGroups: Security, Export and Help open in place like Advanced, and a Support row shows.
   // Without it they are open groups and there is no Support row.
   const grouped = FeatureFlags.walletSettingsGroups;
+  const supportUrl = passkeySupportUrl(language?.symbol);
   // Every group starts closed; the sheet mounts anew each time it opens, so they are closed again on every opening.
   const [openGroups, setOpenGroups] = useState<ReadonlySet<SettingsGroupName>>(new Set());
   const toggleOf = (name: SettingsGroupName) => ({
@@ -261,20 +263,20 @@ export default function PasskeySettingsSheet(props: PasskeySettingsSheetProps): 
           </div>
         </>
       )}
-      {/* The way to the support stays visible above the groups that open in place: the app's own support page
-          (FAQ and support tickets), the destination of "Support" in the app's menu. */}
+      {/* The way to the support stays visible above the groups that open in place: the DFX FAQ on docs.dfx.swiss in
+          a new tab, another site, since the wallet links nothing of the main app (passkeySupportUrl). */}
       {grouped && (
         <>
           <h3 className={group}>{t('Support')}</h3>
           <div className={card}>
-            <button className={row} disabled={props.busy} onClick={() => navigate('/support')}>
+            <a className={row} href={supportUrl} target="_blank" rel="noopener noreferrer">
               <Icon path={icons.support} />
               <span className={text}>
-                {t('Contact support')}
-                <small className={sub}>{t('FAQ and support tickets for your questions')}</small>
+                {t('Support for your questions')}
+                <small className={sub}>{t('FAQ on docs.dfx.swiss, opens in a new tab')}</small>
               </span>
               <Chevron />
-            </button>
+            </a>
           </div>
         </>
       )}

@@ -15,7 +15,7 @@
  * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
- * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
+ * confirmation, the payment's history row with wallet-api's status and the transaction page unconfirmed and confirmed; a
  * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
  * passkey-fiat-values.spec.ts), more
  * than the balance and an amount of 0 refused in wallet-api's words, a submission without an answer submitted again
@@ -69,6 +69,8 @@ import {
   waitForRow,
 } from './fixtures';
 import type { Page } from '@playwright/test';
+import { apiGet, apiPut } from './fixtures/api-client';
+import { loginAs } from './fixtures/auth';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
@@ -317,7 +319,10 @@ test.describe('Passkey wallet with wallet-api', () => {
     // What the desk of this build shows: wallet-api's `loc` environment has the switches `assetList` and
     // `portfolioHistory` on, so the card's total, its chart and the asset list come from the portfolio the sync
     // service pre-computes (job `portfolio`, at most every 30 seconds); the history list and the transaction page
-    // come from the account. The desk reads the portfolio when the wallet opens and on Reload data only.
+    // come from the account. The desk reads the portfolio when the wallet opens, on Reload data and through its live
+    // updates (on every wallet-api event, on each `ready` of the stream, every 60 s while the stream is down, when the
+    // window gets the focus and when the tab becomes visible again); the case reloads the data until the new state
+    // shows, so it does not depend on which of these brings it first.
     const history = page.getByRole('region', { name: 'History' });
     const received = history
       .getByRole('button')
@@ -541,23 +546,29 @@ test.describe('Passkey wallet with wallet-api', () => {
     const paid = mempoolTx.vout.filter((output) => output.scriptPubKey.address === destination);
     expect(paid.map((output) => Math.round(output.value * 100_000_000))).toEqual([15_000]);
 
-    // The desk lists the payment with wallet-api's status of it, and its page shows it unconfirmed.
+    // The history shows the payment as one row with wallet-api's status of it (no list of outgoing payments), and its
+    // page shows it unconfirmed.
     await done.getByRole('button', { name: 'Done' }).click();
     await expectDesk(page);
-    const outgoing = page.getByTestId('passkey-outgoing');
-    const pending = outgoing.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
-    await reloadUntilShown(page, pending);
-    await expect(pending).toContainText('0.00015');
-    // Once the sync service has seen the broadcast payment in the mempool, it is also in the history, unconfirmed.
-    // The transaction page reads the history first, so from the outgoing list it opens that row.
+    await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
     const history = page.getByRole('region', { name: 'History' });
-    await reloadUntilShown(
-      page,
-      history.getByRole('button').filter({ hasText: 'Sent Bitcoin' }).filter({ hasText: 'Unconfirmed' }),
-    );
-    await pending.click();
+    const pending = history.getByRole('button').filter({ hasText: 'Sent, waiting for confirmation' });
+    await reloadUntilShown(page, pending);
+    await expect(pending).toHaveCount(1);
+    await expect(pending).toContainText('0.00015');
+    // Once the sync service has seen the broadcast payment in the mempool, it is also in the chain history, unconfirmed:
+    // the row stays one row, and the transaction page, which reads the history first, opens that entry.
+    await expect(async () => {
+      await pending.click();
+      try {
+        await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 10_000 });
+      } catch (error) {
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await expectDesk(page);
+        throw error;
+      }
+    }).toPass({ timeout: 120_000 });
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
     await expectDesk(page);
@@ -570,13 +581,14 @@ test.describe('Passkey wallet with wallet-api', () => {
     );
     expect(await receivedSats(destination, 1)).toBe(15_000);
 
-    // Confirmed, the payment leaves the outgoing list for the history, and its page says it is confirmed.
+    // Confirmed, the payment's row names no sending state any more, and its page says it is confirmed.
     const confirmed = history
       .getByRole('button')
       .filter({ hasText: 'Sent Bitcoin' })
-      .filter({ hasNotText: 'Unconfirmed' });
+      .filter({ hasNotText: 'Unconfirmed' })
+      .filter({ hasNotText: 'Sent, waiting for confirmation' });
     await reloadUntilShown(page, confirmed);
-    await expect(outgoing).toHaveCount(0);
+    await expect(pending).toHaveCount(0);
     await confirmed.click();
     await expect(page).toHaveURL(new RegExp(`/wallet/tx/${sent.txid}`));
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin' })).toBeVisible({ timeout: 30_000 });
@@ -724,7 +736,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       (rows) => rows[0]?.status === 'rejected',
     );
 
-    // On the home page the payment is listed as refused; it never reached the chain, so its page comes from
+    // In the history the payment's row says it was refused; it never reached the chain, so its page comes from
     // wallet-api's outbox, with wallet-api's status and the time it was made.
     // Back in the header of each send step (the region is named after the step's title) leads to the desk.
     for (let step = 0; step < 4 && !(await page.getByRole('button', { name: 'Settings' }).isVisible()); step++) {
@@ -733,7 +745,7 @@ test.describe('Passkey wallet with wallet-api', () => {
     }
     await expectDesk(page);
     const refusedRow = page
-      .getByTestId('passkey-outgoing')
+      .getByRole('region', { name: 'History' })
       .getByRole('button')
       .filter({ hasText: 'Refused by the Bitcoin network' });
     await reloadUntilShown(page, refusedRow);
@@ -1664,7 +1676,10 @@ test.describe('Passkey wallet through an invitation link', () => {
 // blockchain address is shown on them. Planted starting state: the KYC level, personal data and deposit limit of the
 // account the wallet's sign-in opened (no public endpoint sets them), an unused BitcoinRegtest deposit address for
 // the sell (the stack seeds EVM deposits only and has no regtest node in the DFX API), and the IBAN added through the
-// API before a reload, so the session loads it.
+// API before a reload, so the session loads it. The sell cases need an API whose loc environment sells BitcoinRegtest
+// (DFXswiss/backend#6889). The case of the notices closes regtest BTC for buy and sell through the API's own admin
+// endpoint (which empties its asset cache, DFXswiss/backend#6890) and opens it again afterwards; the harness runs
+// serially.
 test.describe('Passkey wallet: own buy and sell pages', () => {
   test.afterAll(async () => {
     await cleanupCreatedData();
@@ -1740,6 +1755,34 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       quotes.push((await response.json().catch(() => ({}))) as { depositAddress?: string });
     });
     return quotes;
+  }
+
+  type RegtestBtcFlags = { id: number; buyable: boolean; sellable: boolean };
+
+  /** The stored flags of regtest BTC, the only asset of the wallet's chain (the API's answer also folds in its
+   *  environment's sell switch, so a restore takes the row, not the answer). */
+  async function storedRegtestBtc(): Promise<RegtestBtcFlags> {
+    const [row] = await queryRows<RegtestBtcFlags>(
+      `SELECT id, buyable, sellable FROM asset WHERE "uniqueName" = 'BitcoinRegtest/BTC'`,
+    );
+    if (!row) throw new Error('The stack has no BitcoinRegtest/BTC asset');
+    return row;
+  }
+
+  /** Regtest BTC as the DFX API reports it. */
+  async function reportedRegtestBtc(): Promise<{ buyable: boolean; sellable: boolean } | undefined> {
+    const assets = await apiGet<{ blockchain: string; name: string; buyable: boolean; sellable: boolean }[]>(
+      'asset?blockchains=BitcoinRegtest',
+    );
+    return assets.find((asset) => asset.blockchain === 'BitcoinRegtest' && asset.name === 'BTC');
+  }
+
+  /**
+   * Sets buy and sell of regtest BTC through the API's admin endpoint, which also empties the API's asset cache
+   * (DFXswiss/backend#6890), so the next asset list shows the new flags at once.
+   */
+  async function setRegtestBtc(jwt: string, id: number, flags: { buyable: boolean; sellable: boolean }): Promise<void> {
+    await apiPut(`asset/${id}`, flags, { jwt });
   }
 
   test('the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
@@ -1830,6 +1873,59 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
     await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
     expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  test('the buy and sell pages say they are not available while the DFX API trades nothing on the wallet chain', async ({
+    page,
+  }) => {
+    test.setTimeout(300_000);
+    await setWalletApiReachable(true);
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E closed trade wallet');
+    await openReceiveAddress(page);
+
+    // Starting state: the API buys and sells no regtest BTC, the only asset of the wallet's chain.
+    const { jwt } = await loginAs('Admin');
+    const btc = await storedRegtestBtc();
+    await setRegtestBtc(jwt, btc.id, { buyable: false, sellable: false });
+    try {
+      expect(await reportedRegtestBtc()).toMatchObject({ buyable: false, sellable: false });
+      const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
+      const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
+
+      // Buy: the tile signs in and opens the page, which says so instead of an empty form.
+      await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+      const buy = walletPage(page, 'Buy');
+      await expect(buy.getByTestId('wallet-trade-unavailable')).toHaveText(
+        'Buying into this wallet is not available yet.',
+        { timeout: 60_000 },
+      );
+      await expect(buy.getByRole('heading', { name: 'You spend' })).toHaveCount(0);
+      await buy.getByRole('button', { name: 'Back' }).click();
+      await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+      await backToDesk(page, 'Receive');
+
+      // Sell: the same, and also after a reload.
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+      const notice = () => walletPage(page, 'Sell').getByTestId('wallet-trade-unavailable');
+      await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
+      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toHaveCount(0);
+      await page.reload();
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+      await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
+      await expect(notice()).toHaveText('Selling from this wallet is not available yet.', { timeout: 60_000 });
+
+      expect(buyQuotes).toEqual([]);
+      expect(sellQuotes).toEqual([]);
+      expect(await shownAddresses(page)).toEqual([]);
+    } finally {
+      await setRegtestBtc(jwt, btc.id, { buyable: btc.buyable, sellable: btc.sellable });
+    }
   });
 
   test("/wallet/sell offers the wallet account's IBAN when a DFX session of another account was open before", async ({
@@ -1977,7 +2073,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
     const deposit = await seedRegtestDeposit();
     const quotes = recordQuotes(page, '/v1/sell/paymentInfos');
-    await makeTradeReady(page, address);
+    await makeTradeReady(page, address, [], { sell: true });
 
     const sell = walletPage(page, 'Sell');
     const confirm = sell.getByRole('button', { name: 'Complete transaction in your wallet' });
@@ -1993,6 +2089,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
       timeout: 60_000,
     });
     await expect(confirm).toBeDisabled();
+    // One state: the quote's rate as information, but no payment text and no general error next to the message.
+    await expect(sell.locator('.dfx-wallet-rate-metric strong')).toHaveText(/\d.*\/BTC$/);
+    await expect(sell.getByTestId('wallet-sell-info')).toHaveCount(0);
+    await expect(sell.getByText('Something went wrong', { exact: false })).toHaveCount(0);
 
     // The whole balance: the page lets it through, and wallet-api refuses to prepare it because the fee does not fit.
     // Its sentence shows, the quote keeps its rate (no "Exchange rate —"), and nothing leaves the wallet.

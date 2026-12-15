@@ -426,8 +426,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   its own; `src/__tests__/passkey-ultra-fee.test.tsx` tests both positions, and the other send panel tests run with it
   off.
 - `walletBitcoinCancel` (Cancel payment of an unconfirmed outgoing payment, wallet-api `bitcoinCancel`): Cancel payment
-  is only on the payment's transaction page, which a tap on the payment in Outgoing payments or on its pending history
-  row opens; the home screen shows none in either position. When it is off, the transaction page shows no Cancel
+  is only on the payment's transaction page, which a tap on the payment's row in the history opens; the home screen
+  shows none in either position. When it is off, the transaction page shows no Cancel
   payment, also for a row wallet-api answers `cancellable`, and no request goes to
   `POST /v1/wallet/bitcoin/:blockchain/outgoing/:txid/cancel`; the state wallet-api reports for a cancellation made
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
@@ -450,6 +450,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx` tests
   both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
   keeps the balance chart of a build with the switch off; a production build ignores it.
+- `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
+  other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
+  "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
+  title of a history row of the wallet's own blockchain transactions (every row of the Bitcoin history, and the sent,
+  received and self-transfer rows of the merged history), and beside the network line of a Bitcoin transaction page.
+  When it is off, none shows, as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-onchain-icon.test.tsx`, `src/__tests__/passkey-asset-list.test.tsx`,
+  `src/__tests__/passkey-wallet-history.test.tsx` and `src/__tests__/passkey-tx-detail.test.tsx` test both positions.
 - `walletDataCentral` (wallet data off the device, owner decision of 2026-12-12): when it is on, the names of watch-only
   wallets come from wallet-api and go to it (`POST /v1/wallet/wallets/:id/name` right after the create and on a rename
   in the wallets sheet, `name` of the list; wallet-api's switch `walletNames`), and the display currency is read with
@@ -476,7 +484,12 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   the browser is offline or wallet-api cannot be reached it shows that state read-only with the time of the sync and
   sends nothing (a send page that shows a payment of the session, being submitted or with its outcome such as "The
   payment may have been sent." and its Try again, and a trade page whose form runs or keeps a payment stay as they
-  are); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
+  are; while a sell payment of the session whose submission got no answer is kept, also after its page was left, the
+  sell page stays too, and so do the send pages, which lead to it with "To bank", while the browser is online; a trade
+  page keeps showing the result
+  of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
+  unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
+  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
   reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
@@ -487,16 +500,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
-  history entry (`h-` and 22 base64url characters), from the history, the outgoing payments and the transaction page,
+  history entry (`h-` and 22 base64url characters), from the history (also the rows of payments wallet-api still sends
+  or could not send) and the transaction page,
   which then finds its row only by that id. A row or payment without a `historyId` is shown without a page link, so its
   transaction page with Cancel payment is not reachable from it and no URL holds its txid; the cancel request itself still names the
   txid to wallet-api, as its route asks. A `/wallet/tx/<txid>` link opens no transaction page: the wallet home
   replaces it in the browser history. The page still shows the txid and links it to the block explorer. When either
   switch is off, a transaction opens as `/wallet/tx/<txid>` as before. While the merged history is shown
   (`walletBusinessHistory` and wallet-api's `dfxHistory` on) a history row opens the merged entry under its opaque id,
-  while a tap on a payment of Outgoing payments, or on the pending history row of such a payment, opens the payment's
-  Bitcoin page (with Cancel payment) under the same id; the tab forgets that tap once the page is left, and a
-  history row of a payment that left Outgoing payments opens its merged entry. It has
+  while a tap on the row of a payment wallet-api still sends or could not send opens the payment's Bitcoin page (with
+  Cancel payment) under the same id; the tab forgets that tap once the page is left, and the history row of a payment
+  wallet-api no longer lists as such (confirmed or cancelled) opens its merged entry. It has
   no route, menu entry or backend request of its own (it reads the config the wallet reads anyway);
   `src/__tests__/passkey-bitcoin.test.ts`, `src/__tests__/passkey-desk.test.tsx`,
   `src/__tests__/passkey-tx-detail.test.tsx` and `src/__tests__/connect-passkey.test.tsx` test both positions. The full
@@ -578,12 +592,20 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
 - `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
   wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
-  `aria-expanded`), and a visible Support row above them opens the app's support page `/support`, the destination of
-  Support in the app's menu. When it is off, Security, Export and Help are open groups with plain headings and there is
+  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
+  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
   no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
+- `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
+  the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
+  icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
+  without case and outer spaces) is left out, and the expanded row of native BTC on a Bitcoin network shows the Bitcoin
+  icon in place of the label over the address, with that label as its accessible name. Every other row keeps the label
+  of its address family there (for example "Ethereum & EVM" for an EVM token, whose address all EVM chains share). When
+  it is off, the rows show as before. It has no route, menu entry or backend request of its own;
+  `src/__tests__/passkey-asset-list.test.tsx` tests both positions.
 
 Point 7 holds in the files themselves: `stg.json` equals `prd.json` in every switch, by the interpretation of [Staging
 and Production have identical feature switches](#staging-and-production-have-identical-feature-switches) at every
@@ -1762,9 +1784,9 @@ on a screen that would only show itself again), and the logo of the wallet card 
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
-`/wallet/buy` and `/wallet/sell`), and two other sites the check cannot read from a variable: the block explorer and
-the exit guide on docs.dfx.swiss of "Open your wallet outside DFX". A new exit into the main app needs the owner's
-decision.
+`/wallet/buy` and `/wallet/sell`), and other sites the check cannot read from a variable: the block explorer, the
+exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ on docs.dfx.swiss of the settings'
+Support row. A new exit into the main app needs the owner's decision.
 
 The buy and sell forms on `/wallet/buy` and `/wallet/sell` are the app's own forms (`src/screens/buy.screen.tsx`,
 `src/screens/sell.screen.tsx`, framed through `src/components/home/wallet-trade.tsx`), outside the wallet folder this
@@ -1843,7 +1865,9 @@ The switch `pwaAppShell` (see [Feature configuration](#feature-configuration)) t
   the app starts, and the wallet shows its data once wallet-api answers again). Only the main script and style are
   kept on install; the other scripts and styles of the build are kept when a page first loads them under the worker.
   An offline start therefore has every screen whose files a page loaded under the worker before, and a screen whose
-  split file no page loaded yet fails to open until the network is back. The next start
+  split file no page loaded yet fails to open until the network is back. Offline, the start page does not wait for
+  the languages of the DFX API, and the app's own loads of the start (languages, countries, info banner,
+  `src/hooks/retried-load.hook.ts`) run again by themselves once the browser is online, without a reload. The next start
   after a deploy runs the new version. A new worker waits until no
   page of the old one is open, then deletes the caches of earlier builds and the files under `/static/` its build no
   longer has. `public/_headers` serves `/service-worker.js` with `no-cache`, and `public/_routes.json` answers it 404
@@ -2898,8 +2922,8 @@ the app built with the API and public URL of STG and DEV and the test switch set
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
 also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`, `passkey-password-manager.spec.ts`,
-`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`;
-`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
+`passkey-custom-fee.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
+`passkey-cancel.spec.ts` and `passkey-tx-links.spec.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs
