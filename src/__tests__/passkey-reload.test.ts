@@ -138,6 +138,21 @@ async function openWith(record: SealedRecord, secret: Buffer): Promise<string> {
   return new TextDecoder().decode(plain);
 }
 
+// Seals words as keepOpenPasskey does: under the session's reload secret, then under a new non-extractable key.
+async function sealWords(words: string, secret: Buffer): Promise<SealedRecord['seed']> {
+  const inner = await webcrypto.subtle.importKey('raw', secret, 'AES-GCM', false, ['encrypt']);
+  const innerIv = webcrypto.getRandomValues(new Uint8Array(12));
+  const sealedWords = await webcrypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: innerIv },
+    inner,
+    new TextEncoder().encode(words),
+  );
+  const key = await webcrypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const data = await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, sealedWords);
+  return { key: key as unknown as CryptoKey, iv, innerIv, data };
+}
+
 function base64url(value: unknown): string {
   return Buffer.from(JSON.stringify(value))
     .toString('base64')
@@ -169,6 +184,20 @@ async function settle(done?: () => boolean): Promise<void> {
   while (!done?.() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 5));
 }
 
+// A store or wallet-api answer a case holds and releases itself. The queue of passkey-reload.ts waits for it, so an
+// answer that a failed assertion left held would block every later case: each one is released after its case at the
+// latest (`atEnd`, in afterEach), so such a case fails alone, within the normal timeout.
+const pendingAnswers: (() => void)[] = [];
+function pending<T = unknown>(
+  capture: (resolve: (value: T) => void, reject: (error: unknown) => void) => void,
+  atEnd: (resolve: (value: T) => void, reject: (error: unknown) => void) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    capture(resolve, reject);
+    pendingAnswers.push(() => atEnd(resolve, reject));
+  });
+}
+
 describe('passkey-reload', () => {
   beforeEach(async () => {
     resetStore();
@@ -193,6 +222,8 @@ describe('passkey-reload', () => {
   });
 
   afterEach(() => {
+    // The queue goes on with the released answers; the next case's beforeEach waits for it before it resets the store.
+    for (const release of pendingAnswers.splice(0)) release();
     jest.restoreAllMocks();
   });
 
@@ -377,7 +408,12 @@ describe('passkey-reload', () => {
       const session = prfSession();
       await keepOpenPasskey(session);
       let secretAnswer: (value: unknown) => void = () => undefined;
-      mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+      mockReloadSecret.mockReturnValue(
+        pending(
+          (resolve) => (secretAnswer = resolve),
+          (resolve) => resolve({ secret: SECRET }),
+        ),
+      );
       const next = prfSession(jwt({ exp: Date.now() / 1000 + 3600, n: 'next' }));
       void keepOpenPasskey(next);
       expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
@@ -414,7 +450,12 @@ describe('passkey-reload', () => {
       await keepOpenPasskey(first);
       const firstEnd = window.localStorage.getItem(RELOAD_MARKER);
       let secretAnswer: (value: unknown) => void = () => undefined;
-      mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+      mockReloadSecret.mockReturnValue(
+        pending(
+          (resolve) => (secretAnswer = resolve),
+          (resolve) => resolve({ secret: SECRET }),
+        ),
+      );
       const second = prfSession(jwt({ exp: Date.now() / 1000 + 600, n: 'second' }));
       void keepOpenPasskey(second);
       const forgotten = forgetOpenPasskey(second.token);
@@ -853,7 +894,12 @@ describe('passkey-reload', () => {
     it('opens nothing when a lock comes while wallet-api hands out the secret', async () => {
       await keepOpenPasskey(prfSession());
       let answer: (value: unknown) => void = () => undefined;
-      mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      mockReloadSecret.mockReturnValue(
+        pending(
+          (resolve) => (answer = resolve),
+          (resolve) => resolve({ secret: SECRET }),
+        ),
+      );
       const restoring = restoreOpenPasskey();
       await settle(() => mockReloadSecret.mock.calls.length > 1);
       void forgetOpenPasskey();
@@ -917,7 +963,12 @@ describe('passkey-reload', () => {
     it('opens nothing when a lock comes while wallet-api checks the token', async () => {
       await keepOpenPasskey(prfSession());
       let answer: (value: unknown) => void = () => undefined;
-      mockCredentials.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      mockCredentials.mockReturnValue(
+        pending(
+          (resolve) => (answer = resolve),
+          (resolve) => resolve([]),
+        ),
+      );
       const restoring = restoreOpenPasskey();
       await settle(() => mockCredentials.mock.calls.length > 0);
       void forgetOpenPasskey();
@@ -934,7 +985,12 @@ describe('passkey-reload', () => {
         password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
       });
       let answer: (value: unknown) => void = () => undefined;
-      mockCredentials.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      mockCredentials.mockReturnValue(
+        pending(
+          (resolve) => (answer = resolve),
+          (resolve) => resolve([]),
+        ),
+      );
       const restoring = restoreOpenPasskey();
       await settle(() => mockCredentials.mock.calls.length > 0);
       void forgetOpenPasskey();
@@ -1130,14 +1186,21 @@ describe('passkey-reload', () => {
 
   // Switch walletPasskeyOnOpen (owner order of 2026-12-15): every opening asks for the passkey; only the reload of the
   // tab that held the entry opens it. passkey-opening.ts decides what the load is; here it answers what each case needs.
-  describe('switch walletPasskeyOnOpen', () => {
+  // Every case runs twice: `plant` leaves the entry of a password wallet in one run and the entry of a PRF wallet (its
+  // words sealed under the test session's reload secret) in the other, so each removal and opening that reads a planted
+  // entry runs for both kinds.
+  describe.each(['password', 'PRF'] as const)('switch walletPasskeyOnOpen, planted entries of a %s wallet', (kind) => {
     const onOpen = opening as jest.Mocked<typeof opening>;
     const hide = (persisted: boolean) => window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
     const shownCopy = { v: DISPLAY_VERSION, accountId: 'account-1', syncedAt: 1, currency: 'chf', network: 'regtest' };
 
-    // What a closed tab left behind: a valid entry with its marker (a password wallet, so no secret is needed).
-    function plant(token: string, end = Date.now() + 3_600_000): number {
-      mockStoreData.set(ENTRY, { v: RELOAD_VERSION, token, accountId: 'account-1', expiresAt: end, password: true });
+    // The words of a PRF entry, sealed anew for each case (beforeEach) as keepOpenPasskey seals them.
+    let sealed: SealedRecord['seed'] | undefined;
+
+    // What a closed tab left behind: a valid entry of the run's kind with its marker.
+    function plant(token: string, end = Date.now() + 3_600_000, entryKind: typeof kind = kind): number {
+      const kept = entryKind === 'PRF' ? { seed: sealed } : { password: true };
+      mockStoreData.set(ENTRY, { v: RELOAD_VERSION, token, accountId: 'account-1', expiresAt: end, ...kept });
       window.localStorage.setItem(RELOAD_MARKER, String(end));
       // The user was active just now (SEC-260): the entry is not idle.
       window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now()));
@@ -1177,7 +1240,8 @@ describe('passkey-reload', () => {
       delay.end();
     }
 
-    beforeEach(() => {
+    beforeEach(async () => {
+      sealed = kind === 'PRF' ? await sealWords(WORDS, SECRET_BYTES) : undefined;
       onOpen.passkeyOnOpen.mockReturnValue(true);
       onOpen.reloadedEntry.mockReturnValue(undefined);
       onOpen.walletHeldByATab.mockResolvedValue(false);
@@ -1621,7 +1685,12 @@ describe('passkey-reload', () => {
 
         it('a sign-in whose store write fails after the lock of the page', async () => {
           let fail: (error: Error) => void = () => undefined;
-          mockStore.set.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+          mockStore.set.mockImplementationOnce(() =>
+            pending(
+              (_resolve, reject) => (fail = reject),
+              (_resolve, reject) => reject(new Error('released')),
+            ),
+          );
           const kept = keepOpenPasskey(prfSession()).catch(() => undefined);
           await settle(() => mockStore.set.mock.calls.length > 0);
           const locked = forgetOpenPasskey();
@@ -1638,7 +1707,12 @@ describe('passkey-reload', () => {
 
         it('a lock before the own entry was written clears the time at once', async () => {
           let answer: (value: unknown) => void = () => undefined;
-          mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+          mockReloadSecret.mockReturnValue(
+            pending(
+              (resolve) => (answer = resolve),
+              (resolve) => resolve({ secret: SECRET }),
+            ),
+          );
           const session = prfSession();
           const kept = keepOpenPasskey(session);
           const atSignIn = active();
@@ -1783,7 +1857,12 @@ describe('passkey-reload', () => {
 
         it('a removal that finds no entry keeps the marker and the time of the sign-in this page still writes', async () => {
           let answer: (value: unknown) => void = () => undefined;
-          mockReloadSecret.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+          mockReloadSecret.mockReturnValue(
+            pending(
+              (resolve) => (answer = resolve),
+              (resolve) => resolve({ secret: SECRET }),
+            ),
+          );
           const session = prfSession();
           // A removal of another session queued before this page's keep runs: it finds no entry.
           const removed = forgetOpenPasskey('other-session');
@@ -1795,6 +1874,39 @@ describe('passkey-reload', () => {
           expect(afterRemoval).not.toContain(null);
           expect(stored()?.token).toBe(session.token);
           expect(marker()).toBe(String(stored()?.expiresAt));
+        });
+
+        // lockOpenPasskey: the subscription locks this page's session by its token (which clears keptToken), then the
+        // lock without a token follows in the same task. Another tab's marker in the future stays with its entry and time.
+        it("the lock of the page leaves another tab's marker in the future, its entry and its time", async () => {
+          start();
+          const session = prfSession();
+          setOpenPasskey(session);
+          await settle(() => stored()?.token === session.token);
+          const end = plant('other-tab');
+          const time = String(Date.now() - 1_000);
+          window.localStorage.setItem(RELOAD_ACTIVE, time);
+          setOpenPasskey(undefined);
+          await forgetOpenPasskey();
+          await settle();
+          delay.end();
+          await settle();
+          expect(stored()?.token).toBe('other-tab');
+          expect(marker()).toBe(String(end));
+          expect(active()).toBe(time);
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        });
+
+        it('the lock of the page with its own entry leaves nothing', async () => {
+          start();
+          const session = prfSession();
+          setOpenPasskey(session);
+          await settle(() => stored()?.token === session.token);
+          setOpenPasskey(undefined);
+          await forgetOpenPasskey();
+          await settle();
+          expectNothingLeft();
+          expect(mockLogout.mock.calls).toEqual([[session.token]]);
         });
 
         // The switch off behaves as develop: a lock clears the marker at once and leaves the time to its queued removal,
@@ -1865,7 +1977,12 @@ describe('passkey-reload', () => {
       // while the secret is held (after the keep removed the display copy before it).
       async function signInAndOut(meanwhile: () => void = () => undefined): Promise<OpenPasskey> {
         let secretAnswer: (value: unknown) => void = () => undefined;
-        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        mockReloadSecret.mockReturnValue(
+          pending(
+            (resolve) => (secretAnswer = resolve),
+            (resolve) => resolve({ secret: SECRET }),
+          ),
+        );
         const session = prfSession();
         void keepOpenPasskey(session);
         const forgotten = forgetOpenPasskey(session.token);
@@ -2064,7 +2181,12 @@ describe('passkey-reload', () => {
       it("writes no time of activity for another tab's entry its keep left in the store", async () => {
         await openedBesideAHoldingTab('closed-tab-a');
         let secretAnswer: (value: unknown) => void = () => undefined;
-        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        mockReloadSecret.mockReturnValue(
+          pending(
+            (resolve) => (secretAnswer = resolve),
+            (resolve) => resolve({ secret: SECRET }),
+          ),
+        );
         const session = prfSession();
         setOpenPasskey(session);
         await settle(() => mockReloadSecret.mock.calls.length > 0);
@@ -2096,7 +2218,12 @@ describe('passkey-reload', () => {
       it("a lock without a token in a page with its own session leaves another tab's entry", async () => {
         await openedBesideAHoldingTab('closed-tab-a');
         let secretAnswer: (value: unknown) => void = () => undefined;
-        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        mockReloadSecret.mockReturnValue(
+          pending(
+            (resolve) => (secretAnswer = resolve),
+            (resolve) => resolve({ secret: SECRET }),
+          ),
+        );
         const session = prfSession();
         const keeping = keepOpenPasskey(session);
         await settle(() => mockReloadSecret.mock.calls.length > 0);
@@ -2117,7 +2244,12 @@ describe('passkey-reload', () => {
       it('writes nothing over an entry when another tab set its marker while the reload secret was fetched', async () => {
         await openedBesideAHoldingTab('closed-tab-a');
         let secretAnswer: (value: unknown) => void = () => undefined;
-        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        mockReloadSecret.mockReturnValue(
+          pending(
+            (resolve) => (secretAnswer = resolve),
+            (resolve) => resolve({ secret: SECRET }),
+          ),
+        );
         const keeping = keepOpenPasskey(prfSession());
         await settle(() => mockReloadSecret.mock.calls.length > 0);
         // The other tab's sign-in set its marker; its entry follows.
@@ -2133,7 +2265,12 @@ describe('passkey-reload', () => {
       it('leaves an entry another tab kept while the reload secret was fetched, and its marker', async () => {
         await openedBesideAHoldingTab('closed-tab-a');
         let secretAnswer: (value: unknown) => void = () => undefined;
-        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        mockReloadSecret.mockReturnValue(
+          pending(
+            (resolve) => (secretAnswer = resolve),
+            (resolve) => resolve({ secret: SECRET }),
+          ),
+        );
         const session = prfSession();
         const keeping = keepOpenPasskey(session);
         await settle(() => mockReloadSecret.mock.calls.length > 0);
@@ -2818,9 +2955,13 @@ describe('passkey-reload', () => {
     // 2 × RESTORE_CHECK_MS). A page that goes into the back/forward cache meanwhile comes back as an opening: the restore
     // opens nothing, the entry goes and its session ends, whatever step the restore was in.
     describe('a restore that still runs when the page goes into the back/forward cache', () => {
+      // An answer of wallet-api the case holds; one a failed assertion left held fails after the case (pending).
       function waiting<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
         let resolve: (value: T) => void = () => undefined;
-        const promise = new Promise<T>((next) => (resolve = next));
+        const promise = pending<T>(
+          (next) => (resolve = next),
+          (_next, fail) => fail(new Error('released')),
+        );
         return { promise, resolve };
       }
 
@@ -2831,7 +2972,7 @@ describe('passkey-reload', () => {
         let end: number;
         if (kind === 'password') {
           token = 'reloaded-password';
-          end = plant(token);
+          end = plant(token, undefined, 'password');
         } else {
           const session = prfSession();
           await keepOpenPasskey(session);
@@ -2952,7 +3093,12 @@ describe('passkey-reload', () => {
       function holdFirstStoreRead(): { release: () => void } {
         const record = mockStoreData.get(ENTRY);
         const hold = { release: () => undefined as void };
-        mockStore.get.mockImplementationOnce(() => new Promise((resolve) => (hold.release = () => resolve(record))));
+        mockStore.get.mockImplementationOnce(() =>
+          pending(
+            (resolve) => (hold.release = () => resolve(record)),
+            (resolve) => resolve(record),
+          ),
+        );
         held = hold;
         return hold;
       }

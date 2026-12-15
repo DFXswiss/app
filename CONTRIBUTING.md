@@ -2770,9 +2770,11 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   store, the reload marker and the tab mark together. The restore (`restoreOpenPasskey`) and the offline copy
   (`restoreWalletDisplay`) open an entry only when its stored end equals the end the marker and the reload proof name;
   any other stored entry at a reload is an opening, removed under A and B, and the sign-in shows. A sign-in whose keep
-  left the store alone or failed gives up its marker and its end, so its `pagehide` writes no mark for an entry it did
-  not write; it keeps its token, so the lock of its open wallet still ends that session at once. A lock without a token
-  in a page that keeps its own session clears only its own marker. This is a limit: the entry is identified by its end
+  left the store alone or failed gives up its marker; it keeps its token and its end, and every reader of that end
+  compares it with the marker, so its `pagehide` writes no mark for an entry it did not write; the token stays, so the
+  lock of its open wallet still ends that session at once. A lock without a token in a page that keeps its own session
+  clears only its own marker, and so does the lock without a token that `lockOpenPasskey` asks for right after the lock
+  of the page's own session: a marker in the future then stays with its entry and time. This is a limit: the entry is identified by its end
   alone, so an entry of another session with exactly the same end would pass the comparison. It cannot happen in
   practice: two entries share an end only when two sign-ins in one browser got tokens with the same expiry second (the
   end is the token's `exp`, in seconds); the later sign-in replaces the earlier entry and marker; a tab writes its mark
@@ -2786,8 +2788,11 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   marker clears the time in the same step, unless a marker in the future of another kept entry remains after it, or
   the store holds another tab's entry, whose time it is (a sign-in that gave its marker up while another session's
   entry is stored). A removal that finds no entry at all clears both the same
-  way. `setMarker` and `clearMarker` are the only writes of the marker, `clearMarker` applies the rule, and a unit test
-  fails when any other line writes or removes the marker key.
+  way. `setMarker` and `clearMarker` are the only writes of the marker, `clearMarker` applies the rule, and
+  `src/__tests__/passkey-reload-marker.test.ts` parses the sources with the TypeScript compiler and fails on any use of
+  web storage outside its accessor functions (each held to its own key and method; an element access, an assignment, a
+  `delete` or an alias counts), on a removal of the time outside `clearMarker` or a write outside `keepOpenPasskey`
+  and `noteActivity`, and on a `clearMarker('keep')` outside `keepOpenPasskey`.
 
 The reload proof holds for one restore of the document. When the restore of the reload ends and the page holds nothing
 of the entry (no open wallet, no password step, no offline view: wallet-api did not answer or answered 5xx, 408 or 429

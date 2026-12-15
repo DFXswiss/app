@@ -70,8 +70,10 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   the wallet's Web Lock is no proof that no payment runs: a tab whose lock Use here took keeps paying without it.
 // - C, what a reload opens: a reload opens only the entry this tab itself wrote, identified by its end in the store, the
 //   marker and the tab mark together (restoreOpenPasskey, restoreWalletDisplay). A keep that left the store alone or
-//   failed gives up its marker and its end (keepOpenPasskey), so its `pagehide` writes no mark for an entry it did not
-//   write; any other stored entry at a reload is an opening.
+//   failed gives up its marker (keepOpenPasskey); it keeps its token and its end (`keptEnd`), but every reader of the
+//   end compares it with the marker, so its `pagehide` writes no mark and its activity no time for an entry it did not
+//   write; any other stored entry at a reload is an opening. A lock without a token right after this page's own lock
+//   (lockOpenPasskey) leaves a marker in the future, which is not this page's (forget).
 // - The time of activity (RELOAD_ACTIVE) exists only together with a marker: every path that clears the marker clears
 //   the time in the same step, unless a marker in the future of another kept entry remains after it, or the store holds
 //   another tab's entry (a keep that gave its marker up): the time is then that entry's, which that tab wrote. A removal
@@ -215,7 +217,7 @@ function setMarker(expiresAt: number): void {
   }
 }
 
-// The one place that removes the reload marker (a unit test keeps it the only one). The rule of the time of activity
+// The one place that removes the reload marker (passkey-reload-marker.test.ts keeps it the only one). The rule of the time of activity
 // (header): the time exists only together with a marker, so while walletPasskeyOnOpen is on the time goes in the same
 // step (`time` 'rule'), as it does with `time` 'with' whatever the switch says. 'keep' leaves the time: the store holds
 // another tab's entry, and the time is that entry's (a keep that left the store alone). With the switch off, 'rule'
@@ -431,6 +433,9 @@ let keptToken: string | undefined;
 let keptEnd: number | undefined;
 // Counts the removals: a restore that a lock overtook while it waited opens nothing.
 let removals = 0;
+// This page locked its own session by its token in the current task (forget); the lock without a token that
+// lockOpenPasskey asks for right after it is then still this page's lock.
+let ownSessionLocked = false;
 let endTimer: ReturnType<typeof setTimeout> | undefined;
 
 // How many removals this page asked for so far. The screen compares it across the password part of a restore (seed
@@ -594,6 +599,15 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
 function forget(token: string | undefined, held: boolean): Promise<void> {
   removals += 1;
   const marker = readMarker();
+  // lockOpenPasskey locks this page's own session first (the subscription of installReloadPersistence forgets it by its
+  // token, which clears `keptToken`) and then asks, in the same task, for a lock without a token. That second lock is
+  // still this page's: while the switch is on, a marker in the future is then not this page's (its own went with its
+  // session), so it stays with that entry and its time of activity (Invariant A), also when this page's keep gave up.
+  if (token === undefined && ownSessionLocked && passkeyOnOpen() && (marker ?? 0) > Date.now()) return queue;
+  if (token !== undefined && token === keptToken) {
+    ownSessionLocked = true;
+    queueMicrotask(() => (ownSessionLocked = false));
+  }
   const own = token === undefined || token === keptToken;
   // The session this page kept: a lock ends it on wallet-api also when its write had not reached the store yet.
   const ownToken = token === undefined ? keptToken : undefined;
