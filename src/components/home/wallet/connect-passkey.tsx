@@ -223,7 +223,7 @@ const FLOW_COPY = 'text-center text-base leading-[1.5] text-dfxGray-800';
 
 // Register and log in on the page host, then keep the account in this tab so the rest of the
 // merged passkey routes can be tried. /wallet opens this screen without a flag. The tile on /login
-// stays behind ?feature=Passkey.
+// shows with the switch walletEntryPoints, otherwise with ?feature=Passkey, and never when embedded.
 // `invitation`: the page came through an invitation link that the passkey wallet still has to carry; `invite`: the
 // invitation the page came with, for a link to another browser (both read by the caller, outside the wallet folder).
 // `trade`: the DFX buy and sell form of /wallet/buy and /wallet/sell, handed on to the desk (see WalletTradeSlot).
