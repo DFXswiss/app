@@ -55,16 +55,17 @@ tests:
   "The provider is switched off in the test environment" is not a mock; a
   disabled provider leaves the function untested.
 
-  Owner decision of 2026-12-14, in the owner's words: "[...] Externe Anbieter
-  wie Banken und Mails müssen mittels Mocks abgedeckt werden, so dass man alles
-  vollständig simulieren kann." and "[...] Das sollte klar als Regel definiert
-  sein, dass es auf Staging und Develop mit Mocks abgedeckt wird. Alles, was
-  wir mit Tests abdecken können, wird mit Tests abgedeckt. Externe Anbieter wie
-  Banken, die werden mit Mocks abgedeckt." (external providers such as banks
-  and mail must be covered by mocks, so that everything can be simulated
-  completely; it should be defined clearly as a rule that it is covered with
-  mocks on Staging and Develop; whatever can be covered by tests is covered by
-  tests; external providers such as banks are covered with mocks). So on Staging and Develop,
+  Owner decision of 2026-12-14, in the owner's words, in two statements: "[...]
+  Externe Anbieter wie Banken und Mails müssen mittels Mocks abgedeckt werden,
+  so dass man alles vollständig simulieren kann." and "[...] Das sollte klar als
+  Regel definiert sein, dass es auf Staging und Develop mit Mocks abgedeckt
+  wird. Alles, was wir mit Tests abdecken können, wird mit Tests abgedeckt.
+  Externe Anbieter wie Banken, die werden mit Mocks abgedeckt." (first
+  statement: external providers such as banks and mail must be covered by
+  mocks, so that everything can be simulated completely; second statement: it
+  should be defined clearly as a rule that it is covered with mocks on Staging
+  and Develop; whatever can be covered by tests is covered by tests; external
+  providers such as banks are covered with mocks). So on Staging and Develop,
   too, external providers are covered by mocks, so that everything can be
   simulated completely, and whatever can be covered by tests is covered by
   tests.
@@ -92,12 +93,13 @@ tests:
     [The DFX feature configuration model](#the-dfx-feature-configuration-model)
     describes them, with the owner's decision still open there; this
     interpretation does not decide it.
-  - Once every external provider is mocked on Develop and Staging, no feature
-    switch needs to differ between `stg.json` and `prd.json` for want of a
-    provider (see
+  - A feature switch never differs between `stg.json` and `prd.json` for want
+    of a provider (see
     [Staging and Production have identical feature switches](#staging-and-production-have-identical-feature-switches)
-    and its test in `src/__tests__/feature-flags.test.ts`); Staging must reach
-    the mock where Production reaches the real provider.
+    and its test in `src/__tests__/feature-flags.test.ts`): a provider that is
+    absent on Develop or Staging is covered by its mock or simulator, never by
+    a switch that differs; Staging must reach the mock where Production reaches
+    the real provider.
 
 The Develop and Staging part of this rule is not met yet. The deviations below
 are open; each is fixed in a pull request of its own, and changing what a
