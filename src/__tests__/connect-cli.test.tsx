@@ -60,9 +60,12 @@ jest.mock('@dfx.swiss/react-components', () => {
     items,
     ...props
   }: { name: string; label: string; items?: string[] } & Record<string, unknown>) => {
-    const attributes = Object.fromEntries(
+    const attributes: Record<string, unknown> = Object.fromEntries(
       Object.entries(props).filter(([key]) => INPUT_ATTRIBUTES.includes(key) || key.startsWith('data-')),
     );
+    // jsdom drops -webkit-text-security from the style, so the stand-in shows the masking as an attribute.
+    const textSecurity = (props.style as { WebkitTextSecurity?: string } | undefined)?.WebkitTextSecurity;
+    if (textSecurity) attributes['data-text-security'] = textSecurity;
     const { control, rules } = React.useContext(FormControl) as {
       control: Control<FieldValues>;
       rules: Record<string, object | undefined>;
@@ -365,6 +368,12 @@ describe('ConnectCli content', () => {
     expect(mockGetSignMessage).not.toHaveBeenCalled();
     await change('Key', 'public-key');
     await waitFor(() => expect(mockGetSignMessage).toHaveBeenCalledWith(address));
+    // The key is no username or password of this origin either.
+    const key = screen.getByLabelText('Key');
+    expect(key).toHaveAttribute('autocomplete', 'off');
+    expect(key).toHaveAttribute('data-1p-ignore', 'true');
+    expect(key).toHaveAttribute('data-lpignore', 'true');
+    expect(key).toHaveAttribute('data-form-type', 'other');
   });
 
   it('switches wallets and updates params when the selected blockchain changes', async () => {
@@ -397,6 +406,10 @@ describe('ConnectCli content', () => {
     expect(document.querySelector('input[type="password"]')).toBeNull();
     const signature = screen.getByLabelText('Signature');
     expect(signature).toHaveAttribute('type', 'text');
+    // Masked by style instead: the signature field also takes a custody provider key.
+    expect(signature).toHaveAttribute('data-text-security', 'disc');
+    expect(signature).toHaveStyle({ paddingLeft: '12px', paddingRight: '12px' });
+    expect(screen.getByLabelText('Address')).not.toHaveAttribute('data-text-security');
     for (const field of [screen.getByLabelText('Address'), signature]) {
       expect(field).toHaveAttribute('autocomplete', 'off');
       expect(field).toHaveAttribute('data-1p-ignore', 'true');
