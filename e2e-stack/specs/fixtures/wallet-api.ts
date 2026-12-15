@@ -65,6 +65,25 @@ export async function walletApiGet(
   return { status: response.status, body };
 }
 
+/** A POST of a JSON body to wallet-api itself, past front-api, without a session; `path` starts with `/v1/wallet/`. */
+export async function walletApiPost(
+  path: string,
+  body: unknown,
+  env: WalletApiEnv = 'loc',
+): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(`${SERVICES[env].api}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  try {
+    return { status: response.status, body: JSON.parse(text) };
+  } catch {
+    return { status: response.status, body: text };
+  }
+}
+
 /** Runs one query against wallet-api's database as its schema owner. */
 export async function walletDb<T = Record<string, unknown>>(
   sql: string,
