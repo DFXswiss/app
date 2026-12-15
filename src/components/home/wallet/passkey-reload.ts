@@ -718,12 +718,7 @@ function removeQueued(
         await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         await deleteDisplay(device.store);
         removed = stored?.token;
-        // The marker goes when it names no time any more, or when it is the marker of the idle entry just removed.
-        const idleMarker = named.some((target) => target.idle === true && Object.is(readMarker(), target.end));
-        if (idleMarker || !((readMarker() ?? 0) > Date.now())) {
-          writeMarker(undefined);
-          writeActive(undefined);
-        }
+        clearAfterRemoval(stored?.expiresAt);
       } else if (!anotherTabKeeps()) {
         // The entry that stays keeps only a display copy of its account.
         await dropDisplayUnlessOf(device.store, stored?.token === undefined ? undefined : stored.accountId);
@@ -741,6 +736,19 @@ function removeQueued(
     const others = new Set([removed, ...named.map(({ token }) => token)]);
     for (const each of others) if (each !== undefined && each !== own) endLater(each);
   });
+}
+
+// After a removal of the switch walletPasskeyOnOpen deleted the entry that ended at `removedEnd`: the device keeps no
+// time of the user's last activity for it (SEC-260) and no marker of it. Both go unless a marker in the future names
+// another entry that is still kept, another tab's or the one this page keeps; the marker of this document's reload
+// proof names the entry the reload left, which is no other tab's.
+function clearAfterRemoval(removedEnd: unknown): void {
+  const marker = readMarker();
+  const keptElsewhere =
+    (marker ?? 0) > Date.now() && !Object.is(marker, removedEnd) && marker !== reloadedEntry();
+  if (keptElsewhere) return;
+  writeMarker(undefined);
+  writeActive(undefined);
 }
 
 // Switch walletPasskeyOnOpen: the removals whose device part failed (the wallet's files could not be loaded, as when the
@@ -775,6 +783,7 @@ function removeAgain(): void {
       }
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
+      clearAfterRemoval(stored?.expiresAt);
       // A token the failed removal named ends later already (removeQueued), one of this page's own is held in `unended`.
       const token = stored?.token;
       if (token !== undefined && !unended.has(token) && !targets.some((target) => target.token === token))

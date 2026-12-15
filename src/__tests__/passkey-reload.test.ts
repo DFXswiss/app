@@ -1437,6 +1437,97 @@ describe('passkey-reload', () => {
       expect(mockLogout).not.toHaveBeenCalled();
     });
 
+    // Review 2 on 3543ceb8, defect 1: a removal of the reload's entry leaves no time of activity (SEC-260) and no marker
+    // of it on the device, with the switch on as with it off.
+    describe('the device after the restore removed the entry of the reload', () => {
+      const active = () => window.localStorage.getItem(RELOAD_ACTIVE);
+
+      // What the page before the reload left: a PRF entry of a session this page did not keep, its marker, a time of
+      // activity `idleFor` ago, and the proof that this load is the reload of its tab.
+      async function leftByReload(idleFor = 0): Promise<{ token: string; end: number }> {
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        const record = stored();
+        const end = Number(window.localStorage.getItem(RELOAD_MARKER));
+        await forgetOpenPasskey(session.token);
+        await settle(() => stored() === undefined);
+        mockStoreData.set(ENTRY, record);
+        window.localStorage.setItem(RELOAD_MARKER, String(end));
+        window.localStorage.setItem(RELOAD_ACTIVE, String(Date.now() - idleFor));
+        onOpen.reloadedEntry.mockReturnValue(end);
+        mockLogout.mockClear();
+        return { token: session.token, end };
+      }
+
+      function expectNothingLeft(): void {
+        expect(stored()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        expect(active()).toBeNull();
+      }
+
+      for (const switchOn of [true, false]) {
+        describe(`with the switch ${switchOn ? 'on' : 'off'}`, () => {
+          beforeEach(() => onOpen.passkeyOnOpen.mockReturnValue(switchOn));
+
+          it('an idle entry', async () => {
+            await leftByReload(RELOAD_IDLE_MS);
+            expect(await restoreOpenPasskey()).toBeUndefined();
+            await settle(() => stored() === undefined);
+            expectNothingLeft();
+          });
+
+          it('a reload secret wallet-api refuses', async () => {
+            await leftByReload();
+            mockReloadSecret.mockRejectedValue(Object.assign(new Error('Unauthorized'), { statusCode: 401 }));
+            expect(await restoreOpenPasskey()).toBeUndefined();
+            await settle(() => stored() === undefined);
+            expectNothingLeft();
+          });
+
+          it('a reload secret that does not open the entry', async () => {
+            await leftByReload();
+            mockReloadSecret.mockResolvedValue({ secret: OTHER_SECRET });
+            expect(await restoreOpenPasskey()).toBeUndefined();
+            await settle(() => stored() === undefined);
+            expectNothingLeft();
+          });
+        });
+      }
+
+      it('the retry of a removal whose device part failed (switch on)', async () => {
+        const { end } = await leftByReload();
+        mockReloadSecret.mockImplementationOnce(async () => {
+          mockDeviceFails = true;
+          throw Object.assign(new Error('Unauthorized'), { statusCode: 401 });
+        });
+        expect(await restoreOpenPasskey()).toBeUndefined();
+        expect(stored()).toBeDefined();
+        mockDeviceFails = false;
+        // The page goes on; the entry is not idle, so its start follows it, and the browser is back online.
+        start();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(end));
+        window.dispatchEvent(new Event('online'));
+        await settle(() => stored() === undefined);
+        await settle();
+        expectNothingLeft();
+      });
+
+      it("leaves the time of activity of an entry another tab keeps when it removes another entry", async () => {
+        const { token } = await leftByReload();
+        // Another tab signed in meanwhile: its marker; the removal of the reload's entry by token leaves its time.
+        const other = String(Date.now() + 7_200_000);
+        mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+          window.localStorage.setItem(RELOAD_MARKER, other);
+          return mockStoreData.get(`${namespace}/${key}`);
+        });
+        const now = active();
+        await forgetOpenPasskey(token);
+        await settle();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(other);
+        expect(active()).toBe(now);
+      });
+    });
+
     // Invariant C for the offline copy: only the copy of the entry whose end the marker and the proof both name.
     it('shows the offline copy only of the entry whose end the marker and the reload proof both name', async () => {
       const x = plant('copied');
@@ -1843,6 +1934,19 @@ describe('passkey-reload', () => {
         await endsOnlyLater();
         await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['still-offline']]);
+      });
+
+      // Review 2 on 3543ceb8, defect 1: the retry removes the entry the failed removal named; the marker and the time of
+      // activity are those of the sign-in that triggered it, and they stay.
+      it('keeps the marker and the time of activity of the sign-in that triggered the retry', async () => {
+        await openingWithoutDevice('before-sign-in');
+        mockDeviceFails = false;
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => stored()?.token === session.token);
+        await settle();
+        expect(window.localStorage.getItem(RELOAD_ACTIVE)).not.toBeNull();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(stored()?.expiresAt));
       });
 
       it('a session that opens on this page replaces the entry and ends its session after the delay, as any sign-in', async () => {
