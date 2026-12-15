@@ -723,6 +723,11 @@ screen shows the paused message and no payment information`) adds `Sell` to the 
   insert a `kyc_step` named `AdditionalDocuments` or `ResidencePermit` in status `InProgress` by SQL,
   so that the real upload endpoint accepts the customer's file. A green run does **not** prove that
   the customer KYC flow creates that open step.
+- **The full-stack tax residence spec SQL-inserts an open TaxResidence step.**
+  `e2e-stack/specs/kyc-tax-residence.spec.ts` inserts a `kyc_step` named `TaxResidence` in status `InProgress` by
+  SQL on a synthetic account, so that the customer fills in the real form and the real API stores the
+  self-certification. A green run does **not** prove that the KYC flow or the invitation job of the API opens that
+  step, nor that the gate refuses a quote without it.
 - **The full-stack Freigabe test SQL-inserts an open DfxApproval step (SEC-073).**
   `e2e-stack/specs/compliance.spec.ts` (`… saves the Freigabe and shows the generated onboarding PDF …`)
   inserts a `kyc_step` named `DfxApproval` in status `InternalReview` by SQL on a synthetic account at
