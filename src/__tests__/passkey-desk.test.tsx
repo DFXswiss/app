@@ -5217,6 +5217,26 @@ describe('PasskeyDesk', () => {
       expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
     });
 
+    // A reload whose config answer fails starts no fiat load: the section shows the failure instead of loading forever.
+    it('shows the balances as failed when the config of a reload does not answer', async () => {
+      offerFiat(true);
+      mockGetFiatBalances.mockResolvedValue(fiat);
+      openSession();
+      await renderDesk();
+      await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+
+      mockGetConfig.mockRejectedValueOnce(new Error('config offline'));
+      await click('Settings');
+      await click('Reload data');
+
+      const section = screen.getByRole('region', { name: 'Cash balances' });
+      await waitFor(() =>
+        expect(within(section).getByRole('alert')).toHaveTextContent('Balances are not available right now.'),
+      );
+      expect(screen.queryByText('Loading balances…')).not.toBeInTheDocument();
+      expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+    });
+
     it('hides the section while wallet-api has the balances switched off', async () => {
       offerFiat(true);
       openSession();

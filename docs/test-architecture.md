@@ -1234,12 +1234,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `TRANSACTIONS_PAUSED` instead of passing on it. A green run does not prove the wallet's balance section (see the
   next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
   the fiat balance routes.
-- **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: no linked DFX account, skipped while wallet-api has it off.**
+- **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: no linked DFX account, skipped while wallet-api does not offer it.**
   The cases register a new passkey wallet through the screen and plant nothing. wallet-api links a DFX account with
-  `PUT /v1/wallet/dfx-link` (switch `dfxHistory`, off in its `loc` environment), and the app calls it only with the
-  merged business history (#1804, switch `walletBusinessHistory`), so the section can only show `notLinked`; each case skips itself, with that reason in the report,
-  while `GET /v1/wallet/config` of the harness's wallet-api does not report `features.fiatBalances` true (its `loc`
-  environment keeps it off today). The hand-off case ends at the DFX API's verification request for the new, unverified
+  `PUT /v1/wallet/dfx-link` (behind its switch `dfxHistory`), and the app calls it only with the merged business
+  history (#1804, switch `walletBusinessHistory`), so the section can only show `notLinked`; each case skips itself,
+  with that reason in the report, while `GET /v1/wallet/config` of the harness's wallet-api does not report
+  `features.fiatBalances` true. The hand-off case ends at the DFX API's verification request for the new, unverified
   account (`KYC_REQUIRED` on the order page); the deposit details of a verified customer are covered in
   `fiat-balance.spec.ts`. A green run does not prove synced balances (`ok`, `stale`), `notSynced`, the sync
   service reading the DFX API, a hand-off that ends at the deposit details, the app's handling of 403

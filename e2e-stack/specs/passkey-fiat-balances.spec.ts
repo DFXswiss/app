@@ -12,14 +12,13 @@
  * What the tests plant: nothing. The starting state is a wallet the test registers through the screen; the outcome is
  * read on the screen first, then where it lands (wallet-api's tables, the DFX API's answer the page received).
  *
- * Runs only while wallet-api offers the balances (GET /v1/wallet/config, features.fiatBalances). wallet-api switches
- * them per environment, and its loc environment, which the harness runs, keeps them off until its fiat balance pull
- * request turns them on there; until then each case is reported as skipped with that reason, never as passed. The
- * hand-off case also needs the DFX API order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
+ * Runs only while wallet-api in the harness offers the balances (GET /v1/wallet/config reports features.fiatBalances);
+ * otherwise each case is reported as skipped with that reason, never as passed. The hand-off case also needs the DFX API
+ * order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
  *
  * Not covered here (see docs/test-architecture.md, "passkey-fiat-balances.spec.ts"):
  * - Synced balances (ok, stale) and notSynced: they need a linked DFX account. wallet-api links one with
- *   PUT /v1/wallet/dfx-link (switch dfxHistory, off in its loc environment); the app calls it only with the merged
+ *   PUT /v1/wallet/dfx-link (behind its switch dfxHistory); the app calls it only with the merged
  *   business history (#1804, switch walletBusinessHistory), not with this section. A link row written by the test
  *   would plant the outcome of that link.
  * - The switch off (a config without it, and the 403 WalletFeatureDisabled answer): wallet-api's switch is fixed per
@@ -47,7 +46,7 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     await setWalletApiReachable(true);
     test.skip(
       !(await walletApiOffersFiatBalances()),
-      'wallet-api in the harness does not offer fiatBalances (its loc environment keeps the switch off)',
+      'wallet-api in the harness does not report features.fiatBalances',
     );
   });
 

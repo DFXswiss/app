@@ -50,7 +50,8 @@ export const FEATURE_FLAG_NAMES = [
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
-  'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon] as const;
+  'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon
+] as const;
 
 export type Feature = (typeof FEATURE_FLAG_NAMES)[number];
 

@@ -632,15 +632,24 @@ export default function PasskeyDesk({
   // one replaced ends quietly, also when it fails.
   // `withFiat`: a foreground load (a new session, a reload) also loads the EUR and CHF balances once its config answer
   // says whether wallet-api offers them; a live refresh and the retry while wallet-api syncs do not.
+  // A foreground load whose config answer never came shows the balances as failed: a reload keeps the section of a
+  // session whose wallet-api offered them, and it must not wait for a load that never starts.
   async function loadWallet(session: OpenPasskey, attempt = 0, withFiat = false): Promise<void> {
     clearAccountTimer();
     const load = ++accountLoad.current;
     const newest = () => load === accountLoad.current;
+    const fiat = { pending: withFiat };
     try {
-      await loadAccount(session, attempt, newest, withFiat);
+      await loadAccount(session, attempt, newest, fiat);
     } catch (caught) {
       if (!newest()) return;
-      if (isLive(session)) setUnreachable(unreachableError(caught));
+      if (isLive(session)) {
+        setUnreachable(unreachableError(caught));
+        if (fiat.pending) {
+          fiatGeneration.current += 1;
+          setFiat('failed');
+        }
+      }
       throw caught;
     }
     if (newest() && isLive(session)) {
@@ -654,7 +663,7 @@ export default function PasskeyDesk({
     session: OpenPasskey,
     attempt: number,
     newest: () => boolean,
-    withFiat: boolean,
+    fiat: { pending: boolean },
   ): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
@@ -662,7 +671,10 @@ export default function PasskeyDesk({
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
-    if (withFiat) void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
+    if (fiat.pending) {
+      fiat.pending = false;
+      void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
+    }
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
