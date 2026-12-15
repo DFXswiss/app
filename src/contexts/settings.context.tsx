@@ -46,7 +46,9 @@ interface LanguageChoice {
   userLanguage?: string;
 }
 
-const appLanguages = ['DE', 'EN', 'FR', 'IT'];
+// The languages of the app, in the order every language choice offers them (owner order of 2026-12-15): English,
+// Deutsch, Français, Italiano, whatever order the API answers.
+const appLanguages = ['EN', 'DE', 'FR', 'IT'];
 const stickerLanguages = ['DE', 'EN', 'FR', 'IT', 'SQ'];
 
 interface SettingsInterface {
@@ -103,7 +105,10 @@ export function SettingsContextProvider(props: PropsWithChildren): JSX.Element {
   const [choice, setChoice] = useState<LanguageChoice>();
 
   const availableLanguages = useMemo(
-    () => languages?.filter((l) => appLanguages.includes(l.symbol)) ?? [],
+    () =>
+      languages
+        ?.filter((l) => appLanguages.includes(l.symbol))
+        .sort((a, b) => appLanguages.indexOf(a.symbol) - appLanguages.indexOf(b.symbol)) ?? [],
     [languages],
   );
   const availableStickerLanguages = useMemo(
