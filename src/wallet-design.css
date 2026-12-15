@@ -353,6 +353,16 @@
   background-color: var(--wallet-accent-hover);
 }
 
+/* A disabled primary action looks disabled: the accent above would show it as the action to take. */
+.dfx-wallet-shell :where(.dfx-wallet-content, .dfx-wallet-navigation) .dfx-wallet-primary-action:disabled {
+  cursor: not-allowed;
+  border-color: #cbd4e1;
+  background-color: #e8edf4;
+  color: #748095 !important;
+  box-shadow: none;
+  opacity: 1;
+}
+
 .dfx-wallet-shell
   :where(.dfx-wallet-content, .dfx-wallet-navigation)
   .dfx-wallet-primary-action.dfx-wallet-danger {

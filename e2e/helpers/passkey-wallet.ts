@@ -339,7 +339,10 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
-const CANCEL_FEE = 392; // 4 sat/vB × 98 vB, at most 110 vB: one P2WPKH input, one P2WPKH output.
+// 392 sats for a reported 110 vB (one P2WPKH input, one P2WPKH output): 3.56 sat/vB, which wallet-api reports rounded
+// up to 0.1 sat/vB as 3.6. The SDK refuses a reported rate the fee does not pay (rate − 0.1 < fee / vsize ≤ rate).
+const CANCEL_FEE = 392;
+const CANCEL_FEE_RATE = 3.6;
 
 // A wallet-api cancellation (`POST outgoing/:txid/cancel`, feature bitcoinCancel) the SDK verifies: the input of the
 // payment, the account's balance on the wallet's first receive address (with its previous transaction), paid back to
@@ -367,7 +370,7 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
     refundAddress: own,
     refund,
     fee: CANCEL_FEE,
-    feeRate: 4,
+    feeRate: CANCEL_FEE_RATE,
     vsize: 110,
     originalFee: 282,
     originalAmount: SEND_AMOUNT,
@@ -407,12 +410,14 @@ export interface DeskRouteOptions {
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
-// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer.
+// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer. Each fee value is SEND_FEE sats at the
+// price its amount value names for SEND_AMOUNT sats, rounded to 2 decimals (282 × 108.77 ÷ 50 000 = 0.6135 → 0.61),
+// because the review keeps a currency's values only while they fit the verified sats (withPrepareFiat).
 export const SEND_FIAT_VALUE = '108.77';
 export const SEND_PREPARE_FIAT = {
-  chf: { amount: '108.77', fee: '0.32' },
-  eur: { amount: '116.68', fee: '0.34' },
-  usd: { amount: '135.35', fee: '0.40' },
+  chf: { amount: '108.77', fee: '0.61' },
+  eur: { amount: '116.68', fee: '0.66' },
+  usd: { amount: '135.35', fee: '0.76' },
   sourceTime: '2026-12-11T12:00:00.000Z',
   stale: false,
   // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
