@@ -109,6 +109,12 @@ seconds.**
 Unter **History** stehen die jüngsten Transaktionen. **Show more** erweitert die Liste. Ein ausstehender Vorgang
 zeigt seinen Status unter dem Datum.
 
+Mit dem Schalter `walletOnchainIcon` (sein Wert je Umgebung steht in `src/config/features/`) markiert ein kleines
+Kettensymbol, was direkt auf der Blockchain liegt (Tooltip **On-chain**): die Empfangsadresse einer aufgeklappten
+Vermögenswert-Zeile neben ihrem Netzwerk (nicht die Spark-Adresse), die eigenen Blockchain-Transaktionen im Verlauf
+neben ihrem Titel und die Zeile **Network** auf der Transaktionsseite. So lässt sich On-Chain später von anderen
+Ebenen wie Lightning (Spark) unterscheiden.
+
 ![Wallet-Verlauf mit eingehenden und ausgehenden Transaktionen sowie der Aktion Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-populated-chromium-darwin.png)
 
 ![Erweiterter Verlauf nach der Auswahl von Show more](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-history-expanded-chromium-darwin.png)
@@ -126,6 +132,21 @@ Lädt der zusammengeführte Verlauf noch oder konnte er nicht laden, stehen dies
 **Loading transactions…** bzw. **Could not load transactions.**
 
 ![Startseite mit zwei Zahlungen im Verlauf: eine wird gesendet, eine wurde vom Netzwerk abgelehnt](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-home-outgoing-chromium-linux.png)
+
+Mit dem Schalter `walletPullToRefresh` (sein Wert je Umgebung steht in `src/config/features/`) lädt die Startseite
+der installierten App (vom Home-Bildschirm, ohne Adressleiste und ohne Neuladen-Knopf des Browsers) Guthaben, Verlauf
+und die ausgehenden Zahlungen auch ohne die Einstellungen neu, auf demselben Weg wie **Reload data**: Neben **Settings**
+steht ein Knopf **Reload wallet**, dessen Pfeil sich dreht, solange das Laden läuft, und ein Zug nach unten lädt
+ebenfalls neu: Steht die Seite ganz oben, zeigt sie beim Ziehen **Pull down to reload**, ab der Schwelle **Release to
+reload**, und nach dem Loslassen **Reloading…**, bis die Daten da sind. Ein Zug, während schon geladen wird, ein
+Fenster wie die Einstellungen offen ist, das Gerät offline ist oder die Wallet ihren zuletzt synchronisierten Stand
+offline zeigt, lädt nichts. Im Browser-Tab, der sein eigenes
+Neuladen hat, gibt es weder Knopf noch Zug; ist der Schalter aus, auch in der installierten App nicht, und die Daten
+lädt **Reload data** in den Einstellungen neu.
+
+![Startseite der installierten App, während nach unten gezogen wird](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-armed-chromium-linux.png)
+
+![Startseite, während das Neuladen läuft](../screenshots/baseline/passkey-pull-refresh.spec.ts-passkey-pull-reloading-chromium-linux.png)
 
 ![Transaktionsseite einer Zahlung, die wallet-api noch sendet](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-sending-chromium-linux.png)
 
@@ -658,6 +679,9 @@ auf die KYC- bzw. Profilseite der App, ebenso die persönliche IBAN beim Kauf, e
 sowie /connect beim Hinzufügen einer IBAN.
 Inhaltlich sind es dieselben Formulare wie unter /buy und /sell der App (Betrag, Währung, Wechselkurs und Gebühren,
 beim Verkauf die IBAN), mit einem Unterschied: Die Seiten zeigen keine Blockchain-Adresse und fragen nach keiner.
+Bietet DFX für die Blockchain des Wallet-Netzes nichts zum Kaufen bzw. Verkaufen an (so auf DEV der Verkauf von
+Bitcoin Regtest), zeigt die Seite statt eines leeren Formulars **Buying into this wallet is not available yet.** bzw.
+**Selling from this wallet is not available yet.**
 
 - **Buy** bietet nur die Assets der Blockchain des Wallet-Netzes an (Bitcoin; auf einem Regtest-Host Bitcoin Regtest). Die
   Wallet meldet sich mit ihrer eigenen

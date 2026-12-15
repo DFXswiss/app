@@ -1,6 +1,7 @@
 let mockWebComponent = false;
 const mockParams: { headless?: string } = {};
 let mockIsEmbedded = true;
+let mockCanClose = false;
 let mockHasCustody = false;
 // The SDK's own user context; the menu's onboarding-fee entry does not read it.
 let mockUser: object | undefined;
@@ -68,7 +69,12 @@ jest.mock('src/hooks/guard.hook', () => ({ SUPPORT_DASHBOARD_ROLES: ['Admin', 'C
 
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ params: mockParams, isEmbedded: mockIsEmbedded, closeServices: mockCloseServices }),
+  useAppHandlingContext: () => ({
+    params: mockParams,
+    isEmbedded: mockIsEmbedded,
+    canClose: mockCanClose,
+    closeServices: mockCloseServices,
+  }),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -136,15 +142,16 @@ function Harness({ rootRef, ...props }: HarnessProps): JSX.Element {
 // session only, as in the app.
 function navigationTree({
   path = '/buy',
+  before = [],
   attachRoot = true,
   ...props
-}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}): JSX.Element {
+}: Omit<HarnessProps, 'rootRef'> & { path?: string; before?: string[]; attachRoot?: boolean } = {}): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const harnessRef: MutableRefObject<HTMLDivElement | null> = attachRoot ? rootRef : { current: null };
 
   return (
     <SessionUserProvider>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[...before, path]} initialIndex={before.length}>
         <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
           <Harness rootRef={harnessRef} {...props} />
         </LayoutContextProvider>
@@ -187,6 +194,7 @@ describe('Navigation', () => {
     mockWebComponent = false;
     mockParams.headless = undefined;
     mockIsEmbedded = true;
+    mockCanClose = false;
     mockHasCustody = false;
     mockUser = undefined;
     mockFetches.length = 0;
@@ -254,6 +262,24 @@ describe('Navigation', () => {
       expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
     });
 
+    it('hides the bar in headless mode for a partner redirect as well', () => {
+      mockIsEmbedded = false;
+      mockCanClose = true;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+      expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
+    });
+
+    // No partner frames or opened the app: headless would leave the page without a way out (CONTRIBUTING.md,
+    // "Navigation: the way back"), so the bar with its back arrow stays.
+    it('keeps the back arrow in headless mode in a tab of its own, with no partner to return to', () => {
+      mockIsEmbedded = false;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+      expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+      expect(screen.getByText('Login')).toBeInTheDocument();
+    });
+
     it('keeps the bar as positioning anchor in headless web component mode', () => {
       mockWebComponent = true;
       mockParams.headless = 'true';
@@ -281,11 +307,20 @@ describe('Navigation', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates back on a sub page', () => {
-      renderNavigation({ title: 'Login', path: '/buy' });
+    it('navigates back to the page before on a sub page', () => {
+      renderNavigation({ title: 'Login', path: '/buy', before: ['/account'] });
 
       fireEvent.click(screen.getByTestId('icon-back'));
       expect(mockNavigate).toHaveBeenCalledWith(-1);
+      expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('opens the parent page when the sub page was opened directly (no history)', () => {
+      renderNavigation({ title: 'Info', path: '/buy/info' });
+
+      fireEvent.click(screen.getByTestId('icon-back'));
+      expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+      expect(mockNavigate).not.toHaveBeenCalledWith(-1);
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 

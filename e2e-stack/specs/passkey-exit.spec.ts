@@ -7,8 +7,8 @@
  * Covered:
  * - PW-EX-002: the guide link opens the exit guide on docs.dfx.swiss in a new tab without access to the wallet's tab
  *   (no opener), and the sheet stays open in the wallet's tab;
- * - PW-EX-003: on a phone (390 pixels) and a desktop (1280 pixels) the sheet closes with Escape, with its Close button
- *   at the top and with its Close button at the bottom, and the wallet stays open;
+ * - PW-EX-003: on a phone (390 pixels) and a desktop (1280 pixels) the sheet closes with Escape, with its one Close
+ *   button at the top left and with a tap on the shade beside it, and the wallet stays open;
  * - PW-EX-004: a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its first address is the
  *   receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet watch-only from the
  *   descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV behind
@@ -129,7 +129,7 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
     ['a phone', { width: 390, height: 844 }],
     ['a desktop', { width: 1280, height: 800 }],
   ] as const) {
-    test(`on ${device} the sheet closes with Escape and with both Close buttons, and the wallet stays open`, async ({
+    test(`on ${device} the sheet closes with Escape, its Close at the top and a tap beside it, and the wallet stays open`, async ({
       page,
     }) => {
       test.setTimeout(180_000);
@@ -144,15 +144,18 @@ test.describe('Passkey wallet: Open your wallet outside DFX (M-04)', () => {
       await expectClosed(page, sheet);
 
       sheet = await openExitSheet(page);
-      // The Close button in the sheet's header.
-      await sheet.getByRole('button', { name: 'Close', exact: true }).first().click();
+      // The one Close of the sheet is at the top left (navigation rule: no close-only button at the bottom).
+      const close = sheet.getByRole('button', { name: 'Close', exact: true });
+      await expect(close).toHaveCount(1);
+      const [closeBox, sheetBox] = [await close.boundingBox(), await sheet.boundingBox()];
+      expect(closeBox!.y - sheetBox!.y).toBeLessThan(80);
+      expect(closeBox!.x - sheetBox!.x).toBeLessThan(80);
+      await close.click();
       await expectClosed(page, sheet);
 
       sheet = await openExitSheet(page);
-      // The Close button under the sheet's content.
-      const bottom = sheet.getByRole('button', { name: 'Close', exact: true }).last();
-      await bottom.scrollIntoViewIfNeeded();
-      await bottom.click();
+      // A tap on the shade beside the sheet (the top left corner of the page is always outside it).
+      await page.mouse.click(4, 4);
       await expectClosed(page, sheet);
       expect(new URL(page.url()).pathname).toBe('/wallet');
     });
