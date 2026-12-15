@@ -88,9 +88,10 @@ tests:
   - The external providers of this repository are the third-party services the
     browser reaches directly: wallet connectors and their relays (WalletConnect,
     browser, mobile and hardware wallets), the chain RPC endpoints the app
-    names, the KYC SDK (SumSub), the map and place service of the payment
-    pages, the geolocation lookup, and every other outbound integration of the
-    browser.
+    uses, the KYC SDK (SumSub), the place service of the payment pages, the
+    geolocation lookup, and every other outbound integration of the browser.
+    Whether a host that only serves static assets (the map style host of the
+    payment pages, the font host of the widget) counts as one is open (below).
   - The simulated bank payment and payout of the test hosts stay as
     [The DFX feature configuration model](#the-dfx-feature-configuration-model)
     describes them, with the owner's decision still open there; this
@@ -103,7 +104,7 @@ tests:
     a switch that differs; Staging must reach the mock where Production reaches
     the real provider.
 
-The Develop and Staging part of this rule is not met yet; the points below are
+The Develop and Staging part of this bullet is not met yet; the points below are
 open bugs, not granted deviations (none can be granted under this section).
 Each is fixed in a pull request of its own, and changing what a person can see
 needs the owner's order:
@@ -125,21 +126,23 @@ needs the owner's order:
   the real WalletConnect explorer API
   (`src/hooks/wallets/wallet-connect.hook.ts`); there is no mock of the relay
   for Develop and Staging.
-- Payment pages: the SPAR place list (`api.opencryptopay.io`) and the map style
-  (`tiles.openfreemap.org`) of `src/components/payment/spar-place-map.tsx` come
-  from the real services in the Develop and Staging builds too, whenever a
-  payment page shows the map.
+- Payment pages: the SPAR place list (`api.opencryptopay.io`) of
+  `src/components/payment/spar-place-map.tsx` comes from the real service in
+  the Develop and Staging builds too, whenever a payment page shows the map.
 - Geolocation: wherever the KYC screen uses `src/hooks/geo-location.hook.ts`,
   it asks the real geolocation service, in the Develop and Staging builds too.
 
 Open, not decided here: whether a host that only serves static assets counts as
-an external provider. Such a host is the font host of the widget build: the
-widget (`src/index-widget.tsx`, `src/Main.widget.tsx`), the Develop and Staging
-widget builds included (`npm run widget:dev`, `widget:stg`), loads its font
+an external provider. Such hosts are the map style host of the payment pages
+(`tiles.openfreemap.org`, in `src/components/payment/spar-place-map.tsx`,
+reached in the Develop and Staging builds too whenever a payment page shows
+the map) and the font host of the widget build: the widget
+(`src/index-widget.tsx`, `src/Main.widget.tsx`), the Develop and Staging widget
+builds included (`npm run widget:dev`, `widget:stg`), loads its font
 stylesheet from `fonts.googleapis.com` in the browser; the app build
 self-hosts its font (`src/index.tsx`), and `src/Main.lib.tsx` loads the same
-stylesheet in any app that bundles the npm package. If such a host counts,
-that is an open bug of this part.
+stylesheet in any app that bundles the npm package. If such hosts count, each
+of them is an open bug of this part.
 
 Open, not decided here: whether the KYC sessions of Develop and Staging are
 covered as this part asks. The SumSub WebSDK (`src/screens/kyc.screen.tsx`)
