@@ -701,7 +701,7 @@ test.describe('Passkey sheet states', () => {
 
   async function confirmWords(page: Page): Promise<void> {
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const boxes = page.getByRole('dialog', { name: 'Export recovery phrase' }).getByRole('checkbox');
     await expect(boxes).toHaveCount(6);
