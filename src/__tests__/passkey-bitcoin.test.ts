@@ -269,6 +269,7 @@ describe('passkey bitcoin helpers', () => {
       fiatValue: '',
       pending: false,
       pendingLabel: 'Unconfirmed',
+      onchain: true,
     });
     // No block time: no date, so a pending row reads "Unconfirmed" once (its pending label) and a confirmed row never.
     expect(items[1]).toMatchObject({

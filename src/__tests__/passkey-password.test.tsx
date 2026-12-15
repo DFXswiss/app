@@ -185,7 +185,10 @@ describe('PasskeyPassword', () => {
     fireEvent.keyDown(screen.getByLabelText('Password'), { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledWith('short', true);
 
-    press('Cancel');
+    // The way back of the step is at the top left; the form has no Cancel of its own.
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-flow-back')).toContainElement(screen.getByRole('button', { name: 'Back' }));
+    press('Back');
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
@@ -392,11 +395,12 @@ describe('PasskeyPasswordSheet', () => {
     await act(async () => press('Change password'));
     expect(onChange).toHaveBeenCalledTimes(1);
 
-    // Both Close buttons wait while the change runs, so the sheet shows which password is valid afterwards.
-    const [header, bottom] = screen.getAllByRole('button', { name: 'Close' });
-    expect(header).toBeDisabled();
-    expect(bottom).toBeDisabled();
-    fireEvent.click(bottom);
+    // The Close at the top left (the only one) waits while the change runs, so the sheet shows which password is valid
+    // afterwards; Escape does nothing either.
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect(close).toBeDisabled();
+    fireEvent.click(close);
+    fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
     unmount();
     await act(async () => finish());

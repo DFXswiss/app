@@ -10,7 +10,7 @@ import { queryOne } from '../e2e-stack/specs/fixtures/db';
  *     Partner, Admin and SuperAdmin)
  *
  * Runs against a real local API (see CONTRIBUTING.md, "Visual regression tests"). The screen loads
- * the suggested fee amounts and the capability from the API, so the fixture logs in a deterministic
+ * the capability from the API, so the fixture logs in a deterministic
  * Partner or Admin wallet and elevates its DB role. A Partner sees the referral-code sentence; an
  * Admin, whose assignments the API does not attribute to the caller, sees the intro without it.
  *
@@ -82,10 +82,10 @@ test.describe('Partner onboarding fee - Visual Regression Tests', () => {
     await expect(page.getByText('Assign onboarding fee', { exact: true })).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Remove onboarding fee', { exact: true })).toBeVisible();
 
-    // The suggested amounts appear as quick picks once they arrived; wait for them so the
-    // screenshot does not race the load.
+    // The form has only the free amount input; no quick-pick amounts are offered.
     const assign = page.locator('section').filter({ hasText: 'Assign onboarding fee' });
-    await expect(assign.getByRole('group', { name: 'Suggested amounts' })).toBeVisible({ timeout: 20000 });
+    await expect(assign.getByText('Onboarding fee (CHF)', { exact: true }).first()).toBeVisible({ timeout: 20000 });
+    await expect(assign.getByRole('group')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
     await page.waitForTimeout(1000);
 
@@ -134,7 +134,7 @@ test.describe('Partner onboarding fee - Visual Regression Tests', () => {
     await expect(page.getByText('The customer is attributed to your referral code.')).toHaveCount(0);
 
     const assign = page.locator('section').filter({ hasText: 'Assign onboarding fee' });
-    await expect(assign.getByRole('group', { name: 'Suggested amounts' })).toBeVisible({ timeout: 20000 });
+    await expect(assign.getByText('Onboarding fee (CHF)', { exact: true }).first()).toBeVisible({ timeout: 20000 });
     await expect(page.getByRole('button', { name: 'Assign', exact: true })).toBeDisabled();
     await page.waitForTimeout(1000);
 

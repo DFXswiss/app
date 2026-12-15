@@ -429,12 +429,14 @@ export interface DeskRouteOptions {
 }
 
 // Placeholder values in the display currency (CHF by default), not real prices: the amount step shows
-// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer.
+// SEND_FIAT_VALUE, review and confirmation the values of the prepare answer. Each fee value is SEND_FEE sats at the
+// price its amount value names for SEND_AMOUNT sats, rounded to 2 decimals (282 × 108.77 ÷ 50 000 = 0.6135 → 0.61),
+// because the review keeps a currency's values only while they fit the verified sats (withPrepareFiat).
 export const SEND_FIAT_VALUE = '108.77';
 export const SEND_PREPARE_FIAT = {
-  chf: { amount: '108.77', fee: '0.32' },
-  eur: { amount: '116.68', fee: '0.34' },
-  usd: { amount: '135.35', fee: '0.40' },
+  chf: { amount: '108.77', fee: '0.61' },
+  eur: { amount: '116.68', fee: '0.66' },
+  usd: { amount: '135.35', fee: '0.76' },
   sourceTime: '2026-12-11T12:00:00.000Z',
   stale: false,
   // The desk pays on BitcoinRegtest: wallet-api marks its values as test values.
