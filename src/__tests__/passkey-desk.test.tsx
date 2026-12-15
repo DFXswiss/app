@@ -3960,6 +3960,28 @@ describe('PasskeyDesk', () => {
     }
   });
 
+  // A password account gets the address like a PRF account: the reader takes the key ring the password opened.
+  it('reads the Lightning address of a password session with its own key ring', async () => {
+    const configured = FeatureFlags.walletLightningAddress;
+    try {
+      FeatureFlags.walletLightningAddress = true;
+      const passwordRing = ring();
+      open(passwordRing, {
+        token: 'password-token',
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+      await renderDesk();
+      await click('Receive');
+      const props = mockReceivePanel.mock.calls.at(-1)?.[0] as { readLightningAddress: () => Promise<unknown> };
+      mockClient.lightningAddress.mockResolvedValueOnce({ status: 'registered', address: 'own@example.org' });
+      await expect(props.readLightningAddress()).resolves.toEqual({ status: 'registered', address: 'own@example.org' });
+      expect(mockClient.lightningAddress).toHaveBeenCalledWith(getOpenPasskey(), passwordRing);
+      expect((getOpenPasskey() as OpenPasskey).token).toBe('password-token');
+    } finally {
+      FeatureFlags.walletLightningAddress = configured;
+    }
+  });
+
   it('reloads data, counts the passkeys, records a diagnostic and shows the words', async () => {
     // The desk works on the live session, which carries the discovered receive index after loading.
     const session = { ...open(), receiveIndex: 2 };

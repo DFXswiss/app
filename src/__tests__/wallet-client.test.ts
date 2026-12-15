@@ -586,6 +586,9 @@ describe('createWalletClient', () => {
   it('keeps the Lightning address off and requests nothing until the packages offer it', async () => {
     const client = createWalletClient();
     await expect(client.lightningAddress(session, keys)).resolves.toEqual({ status: 'off' });
+    // A password session takes the same path with the key ring its password opened.
+    const passwordSession: OpenPasskey = { ...session, password: mockPasswordWallet as never };
+    await expect(client.lightningAddress(passwordSession, keys)).resolves.toEqual({ status: 'off' });
     expect(mockHttpRequest).not.toHaveBeenCalled();
   });
 
