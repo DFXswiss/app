@@ -573,7 +573,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   is off, the step shows nothing, like a step this app does not know, and sends no request; the quote error is left
   alone, as before the switch existed; the tab and the row are not shown. The step only appears when the API hands
   it out, which the API's own switch `kycTaxResidence` decides. `src/__tests__/kyc-screen-steps-changes.test.tsx`,
-  `src/__tests__/quote-error-hint.test.tsx`, `src/__tests__/order.hook.test.ts`, the quote tests of the buy, sell and
+  `src/__tests__/quote-error-hint.test.tsx`, `src/__tests__/api-error.test.ts`, `src/__tests__/order.hook.test.ts`, the quote tests of the buy, sell and
   swap screens, `src/__tests__/compliance-review-screen.test.tsx`, `src/__tests__/compliance-review-configs.test.ts`
   and `src/__tests__/pending-reviews-section.test.tsx` test both positions.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to

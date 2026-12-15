@@ -231,13 +231,17 @@ const DE = country(2, 'DE', 'Germany', { tinRequired: true, tinFormat: '\\d{11}'
 const FR = country(3, 'FR', 'France', { tinRequired: true });
 const AT = country(4, 'AT', 'Austria', { tinRequired: true, tinFormat: '\\d{9}' });
 const XX = country(5, 'XX', 'Broken rule', { tinRequired: true, tinFormat: '[' });
+// a rule that would backtrack catastrophically if it were compiled
+const YY = country(6, 'YY', 'Unsafe rule', { tinRequired: true, tinFormat: '(a|a)*b' });
+// a country of an API before the tax residence fields: no tinRequired, tinFormat or tinFormatDescription at all
+const OLD = { id: 7, symbol: 'OL', name: 'Old API' };
 const EXTRA = Array.from({ length: 8 }, (_, i) => country(10 + i, `C${i}`, `Country ${i}`));
 
 const mockSettings = {
   translate: (_namespace: string, text: string, interpolation?: Record<string, string | number>) =>
     text.replace(/{{(\w+)}}/g, (_, key) => String(interpolation?.[key])),
   translateError: (key: string) => `error:${key}`,
-  countries: [CH, DE, FR, AT, XX, ...EXTRA],
+  countries: [CH, DE, FR, AT, XX, YY, OLD, ...EXTRA],
 };
 jest.mock('../contexts/settings.context', () => ({ useSettingsContext: () => mockSettings }));
 
@@ -534,6 +538,33 @@ describe('an individual', () => {
     expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
     await confirmAndSubmit();
     expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([{ country: { id: 5 }, tin: 'anything' }]);
+  });
+
+  it('neither crashes nor hangs on a rule of the API that could backtrack catastrophically: it checks no format', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:YY');
+    const started = Date.now();
+    await type('taxResidences.0.tin', 'a'.repeat(40) + 'c');
+
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(screen.queryByTestId('taxResidences.0.tin-error')).not.toBeInTheDocument();
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData.mock.calls[0][2].taxResidences).toEqual([
+      { country: { id: 6 }, tin: 'a'.repeat(40) + 'c' },
+    ]);
+  });
+
+  it('asks and sends no TIN for a country of an API without the tax residence fields', async () => {
+    await openForm();
+    await pick('taxResidences.0.country:OL');
+
+    expect(screen.queryByTestId('taxResidences.0.tin')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Format:/)).not.toBeInTheDocument();
+    await confirmAndSubmit();
+    expect(mockSetTaxResidenceData).toHaveBeenCalledWith('CODE', 'tax-url', {
+      taxResidences: [{ country: { id: 7 } }],
+      confirmed: true,
+    });
   });
 
   it('removes a row, checks the rows again that moved up, and offers at most 10 rows', async () => {

@@ -17,12 +17,103 @@ import {
 // that passes here is not refused for the same reason there. Which country takes a TIN, and its format, is data of
 // the country list (Country.tinRequired, tinFormat, tinFormatDescription); no country is special-cased here.
 
+// --- TIN FORMAT RULES --- //
+
+// The format rule of a country is data of the API, so the form compiles it as defensively as the API does
+// (DFXswiss/backend, src/subdomains/generic/kyc/utils/tin-format.ts and docs/country-enablement.md): only rules of
+// the small grammar below with at most MaxTinFormatPaths ways to match are used, matched as a whole and
+// case-insensitively; any other rule checks no format, so it can neither crash nor hang the form.
+//
+// The grammar of a rule of at most MaxTinFormatLength characters:
+// - a literal: any character except \ ^ $ . | ? * + ( ) [ ] { }
+// - an escape: \d \D \w \W \s \S, or one of \ ^ $ . | ? * + ( ) [ ] { } / - after a backslash
+// - . (any character)
+// - a bracket class [...] or [^...] of at least one item: a character except \ [ ], or an escape as above
+// - a quantifier after a literal, escape, . or class: ? * + {n} {n,} {n,m} (n, m up to 4 digits, n <= m), each
+//   optionally lazy (?)
+// - a group ( ... ) or (?: ... ), optionally followed by ? only
+// - alternation |
+// Everything else is refused: other (? forms (lookarounds, named groups), backreferences, every other escape,
+// anchors, a { that is no complete quantifier, a quantifier without an item, an unbalanced group, an open class.
+
 // The longest TIN format rule the API compiles; a longer one is not used.
 export const MaxTinFormatLength = 256;
 
-// Constructs that can backtrack catastrophically disable a rule, as in the API: backreferences, lookarounds and a
-// quantified group that itself contains a quantifier.
-const UnsafeTinFormatConstructs = [/\\[1-9]|\\k</, /\(\?<?[=!]/, /\([^()]*[+*}][^()]*\)[+*{]/];
+// The most ways to match a usable rule may have; without a repeated group this bounds the work of one check.
+export const MaxTinFormatPaths = 10_000;
+
+const ClassEscape = String.raw`\\[dDwWsS]`;
+const EscapedMeta = String.raw`\\[\\^$.|?*+()[\]{}/-]`;
+
+// One token of the grammar at the current position (sticky); every alternative consumes at least one character.
+const TinFormatToken = new RegExp(
+  String.raw`(\((?:\?:)?)|(\))|(\|)|${ClassEscape}|${EscapedMeta}|\[\^?(?:[^\\[\]]|${ClassEscape}|${EscapedMeta})+\]|\.|[^\\^$.|?*+()[\]{}]`,
+  'y',
+);
+const TinFormatQuantifier = /(?:[?*+]|\{(\d{1,4})(?:(,)(\d{1,4})?)?\})\??/y;
+
+function quantifierCounts([token, min, comma, max]: RegExpExecArray): number | undefined {
+  const unbounded = MaxTinLength + 1; // the counts a quantifier can take on a TIN of at most MaxTinLength characters
+  if (token.startsWith('?')) return 2;
+  if (token.startsWith('*') || token.startsWith('+') || (comma && !max)) return unbounded;
+  if (!comma) return 1;
+  if (+max < +min) return undefined;
+
+  return Math.min(+max - +min + 1, unbounded);
+}
+
+// The number of ways a rule of the grammar can match, or undefined for a rule outside it: a sequence multiplies the
+// ways of its items, alternatives add up, a quantifier multiplies its item by the counts it can take.
+export function tinFormatPaths(format: string): number | undefined {
+  if (format.length > MaxTinFormatLength) return undefined;
+
+  const frames = [{ sum: 0, product: 1 }];
+  let i = 0;
+
+  while (i < format.length) {
+    TinFormatToken.lastIndex = i;
+    const token = TinFormatToken.exec(format);
+    if (!token) return undefined;
+    i += token[0].length;
+
+    const [, open, close, bar] = token;
+    const frame = frames[frames.length - 1];
+
+    if (open) {
+      frames.push({ sum: 0, product: 1 });
+      continue;
+    }
+
+    if (bar) {
+      frame.sum += frame.product;
+      frame.product = 1;
+      continue;
+    }
+
+    let paths = 1;
+
+    if (close) {
+      if (frames.length === 1) return undefined;
+      const group = frames.pop() as { sum: number; product: number };
+      paths = group.sum + group.product;
+    }
+
+    TinFormatQuantifier.lastIndex = i;
+    const quantifier = TinFormatQuantifier.exec(format);
+    if (quantifier) {
+      const counts = quantifierCounts(quantifier);
+      // a group repeats at most once (?), so no group can backtrack catastrophically
+      if (counts === undefined || (close && !quantifier[0].startsWith('?'))) return undefined;
+
+      paths *= counts;
+      i += quantifier[0].length;
+    }
+
+    frames[frames.length - 1].product *= paths;
+  }
+
+  return frames.length === 1 ? frames[0].sum + frames[0].product : undefined;
+}
 
 export enum TinError {
   REQUIRED = 'Required',
@@ -38,19 +129,22 @@ export function normalizeTin(tin: string | undefined): string {
 // The format rule of a country as a whole-string, case-insensitive regular expression, or undefined when the country
 // has none or the rule cannot be used safely (then the TIN is not format-checked, as in the API).
 export function compileTinFormat(format: string | null | undefined): RegExp | undefined {
-  if (!format || format.length > MaxTinFormatLength || UnsafeTinFormatConstructs.some((c) => c.test(format))) {
-    return undefined;
-  }
+  if (typeof format !== 'string' || !format) return undefined;
+
+  const paths = tinFormatPaths(format);
+  if (paths === undefined || paths > MaxTinFormatPaths) return undefined;
 
   try {
-    new RegExp(format); // an unbalanced rule like 'a)|(b' would escape the anchors below
     return new RegExp(`^(?:${format})$`, 'i');
   } catch {
-    return undefined;
+    return undefined; // e.g. a class range out of order like [z-a]
   }
 }
 
-// Whether a tax residence in this country is declared with a TIN.
+// Whether a tax residence in this country is declared with a TIN. Only an explicit true asks one: a country list of an
+// API before the tax residence fields has no tinRequired, and that API also has no TaxResidence step; should the two
+// ever diverge, the API refuses a missing TIN with a finding the form shows, while a TIN the API does not take would
+// be refused for every such country.
 export function isTinRequired(country: Country | undefined): boolean {
   return country?.tinRequired === true;
 }

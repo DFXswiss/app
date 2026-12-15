@@ -8,6 +8,7 @@ jest.mock('@dfx.swiss/react', () => ({
 }));
 
 import { TransactionError } from '@dfx.swiss/react';
+import { FeatureFlags } from '../config/feature-flags';
 import { getKycErrorFromMessage } from '../util/api-error';
 
 describe('getKycErrorFromMessage', () => {
@@ -23,8 +24,22 @@ describe('getKycErrorFromMessage', () => {
     expect(getKycErrorFromMessage('KYC required')).toBe(TransactionError.KYC_REQUIRED);
   });
 
-  it('maps TaxResidenceRequired to TAX_RESIDENCE_REQUIRED', () => {
-    expect(getKycErrorFromMessage('TaxResidenceRequired')).toBe(TransactionError.TAX_RESIDENCE_REQUIRED);
+  describe('TaxResidenceRequired (switch kycTaxResidence)', () => {
+    const initial = FeatureFlags.kycTaxResidence;
+    afterEach(() => {
+      FeatureFlags.kycTaxResidence = initial;
+    });
+
+    it('maps TaxResidenceRequired to TAX_RESIDENCE_REQUIRED while the switch is on', () => {
+      FeatureFlags.kycTaxResidence = true;
+      expect(getKycErrorFromMessage('TaxResidenceRequired')).toBe(TransactionError.TAX_RESIDENCE_REQUIRED);
+    });
+
+    it('leaves TaxResidenceRequired unmapped while the switch is off, so the screen shows the message as before', () => {
+      FeatureFlags.kycTaxResidence = false;
+      expect(getKycErrorFromMessage('TaxResidenceRequired')).toBeUndefined();
+      expect(getKycErrorFromMessage('KycRequired')).toBe(TransactionError.KYC_REQUIRED);
+    });
   });
 
   it('returns undefined for undefined message', () => {

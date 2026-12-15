@@ -40,6 +40,7 @@ import {
   locateFinding,
   needsCriterion,
   normalizeTin,
+  tinFormatPaths,
   toTaxResidenceData,
 } from '../util/tax-residence';
 
@@ -108,16 +109,65 @@ describe('TIN rules', () => {
   });
 
   it.each([
+    ['digits', '\\d{11}', '12345678901', '1234567890'],
+    ['a class with an escape and a range', '[A-Z\\d]{2}\\-\\d', 'a1-2', 'a1_2'],
+    ['a negated class', '[^0]\\d', '10', '01'],
+    ['an optional group and alternation', '(?:CHE)?\\d{3}|[a-c]+', 'che123', 'chf123'],
+    ['a capturing optional group', '(DE)?\\d{2}', '12', 'D12'],
+    ['an open count, a lazy quantifier and any character', '\\d{2,}?.\\w*?\\s?\\S\\D\\W', '12x ab-', '1x'],
+    ['an escaped slash and dot', '\\d\\/\\d\\.', '1/2.', '1/2x'],
+  ])('uses a rule of the grammar of the API: %s', (_case, format, match, mismatch) => {
+    const rule = compileTinFormat(format) as RegExp;
+    expect(rule).toBeInstanceOf(RegExp);
+    expect(rule.test(match)).toBe(true);
+    expect(rule.test(mismatch)).toBe(false);
+  });
+
+  it('counts the ways a rule can match', () => {
+    expect(tinFormatPaths('\\d{11}')).toBe(1);
+    expect(tinFormatPaths('a?b|c')).toBe(3);
+    expect(tinFormatPaths('(a|b)?c{1,3}')).toBe(12);
+    expect(tinFormatPaths('a*')).toBe(65);
+    expect(tinFormatPaths('a{2,}')).toBe(65);
+    expect(tinFormatPaths('a{1,9999}')).toBe(65);
+  });
+
+  it.each([
     ['no rule', null],
     ['an empty rule', ''],
+    ['a rule that is no text', 42],
     ['a rule longer than the API takes', 'a'.repeat(257)],
     ['a backreference', '(a)\\1'],
     ['a lookahead', '(?=a)a'],
-    ['a nested quantifier', '(a+)+'],
+    ['a lookbehind', '(?<=a)a'],
+    ['a named group', '(?<x>a)'],
+    ['a repeated group', '(a+)+'],
+    ['a repeated group of alternatives', '(a|a)*'],
+    ['a repeated group nested deeper', '((a)b)+'],
+    ['a counted group', '(ab){2}'],
+    ['an anchor', '^\\d+$'],
+    ['a word boundary', '\\bA'],
+    ['a unicode escape', '\\u0041'],
+    ['a quantifier without an item', '*a'],
+    ['a quantifier after a quantifier', 'a**'],
+    ['an incomplete count', 'a{2'],
+    ['a count out of order', 'a{3,2}'],
+    ['a count with more than 4 digits', 'a{12345}'],
     ['an unbalanced rule', 'a)|(b'],
-    ['an invalid pattern', '['],
+    ['an open group', '(a'],
+    ['an open class', '['],
+    ['an empty class', '[]'],
+    ['a range out of order', '[z-a]'],
+    ['too many ways to match', '\\d*\\d*\\d*'],
   ])('does not use %s', (_case, format) => {
-    expect(compileTinFormat(format)).toBeUndefined();
+    expect(compileTinFormat(format as string)).toBeUndefined();
+  });
+
+  it('checks a long TIN against a usable rule at once', () => {
+    const started = Date.now();
+    const rule = compileTinFormat('a*a*b?') as RegExp;
+    expect(rule.test('a'.repeat(64) + 'c')).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('asks a TIN only where the country takes one', () => {

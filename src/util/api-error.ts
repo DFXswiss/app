@@ -1,4 +1,5 @@
 import { TransactionError } from '@dfx.swiss/react';
+import { FeatureFlags } from '../config/feature-flags';
 
 /**
  * Maps API error messages to TransactionError enum values.
@@ -22,7 +23,8 @@ export function getKycErrorFromMessage(message?: string): TransactionError | und
     VideoIdentRequired: TransactionError.VIDEO_IDENT_REQUIRED,
     NationalityNotAllowed: TransactionError.NATIONALITY_NOT_ALLOWED,
     PaymentMethodNotAllowed: TransactionError.PAYMENT_METHOD_NOT_ALLOWED,
-    TaxResidenceRequired: TransactionError.TAX_RESIDENCE_REQUIRED,
+    // switched off, the message is left alone and the screens show it as before the switch existed
+    ...(FeatureFlags.kycTaxResidence ? { TaxResidenceRequired: TransactionError.TAX_RESIDENCE_REQUIRED } : {}),
   };
 
   for (const [key, error] of Object.entries(errorMap)) {
