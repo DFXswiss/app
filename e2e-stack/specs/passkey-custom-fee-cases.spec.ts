@@ -43,6 +43,7 @@ import {
   followAppSwitch,
   fund,
   fundedWallet,
+  listValue,
   passwordWalletOn,
   preparedPayments,
   preselectedFee,
@@ -110,13 +111,16 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await field.fill(String(bounds.max));
     await apply.click();
     await expect(custom).toContainText(`${bounds.max} sat/vB`, { timeout: 30_000 });
-    const fee = await reviewFeeSats(review);
+    // Apply sets the rate at once but keeps the earlier review until wallet-api answers the new prepare: the case waits
+    // for wallet-api's prepared payment at the highest rate, then for the review to show its fee.
     const latest = await waitFor(
       `the payment to be prepared at ${bounds.max} sat/vB`,
       () => preparedPayments(accountId),
-      (rows) => rows.at(-1)?.fee_rate === String(bounds.max),
+      (rows) => Number(rows.at(-1)?.fee_rate) === bounds.max && rows.at(-1)?.live === true,
     );
-    expect(latest.at(-1)).toMatchObject({ fee: String(fee), live: true });
+    const fee = Number(latest.at(-1)!.fee);
+    await expect(listValue(review, 'Network fee')).toContainText(`${fee} sats`, { timeout: 30_000 });
+    expect(await reviewFeeSats(review)).toBe(fee);
     // Switch walletFiatValues: the value of the fee in the display currency, or none while it is off.
     const feeFiat = review.getByTestId('passkey-review-fee-fiat');
     const fiatValues = followAppSwitch('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
@@ -170,14 +174,20 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const notice = page.getByTestId('passkey-send-review-error');
 
     let seen = 0;
-    /** A new prepared payment at `rate`: the only live one, with the fee the review shows. */
+    /**
+     * A new prepared payment at `rate`: the only live one, with the fee the review shows. A new choice keeps the earlier
+     * review on the screen until wallet-api answers, so the case waits for wallet-api's row first, then for the review
+     * to show that row's fee.
+     */
     const expectPrepared = async (rate: number) => {
       const rows = await waitFor(
         `a new prepared payment at ${rate} sat/vB`,
         () => preparedPayments(accountId),
-        (found) => found.length > seen && found.at(-1)?.fee_rate === String(rate),
+        (found) => found.length > seen && Number(found.at(-1)?.fee_rate) === rate && found.at(-1)?.live === true,
       );
       seen = rows.length;
+      const fee = rows.at(-1)!.fee;
+      await expect(listValue(review, 'Network fee')).toContainText(`${fee} sats`, { timeout: 30_000 });
       await expect(confirm).toBeEnabled({ timeout: 30_000 });
       const now = await preparedPayments(accountId);
       expect(

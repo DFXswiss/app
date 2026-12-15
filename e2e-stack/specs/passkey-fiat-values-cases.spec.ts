@@ -101,11 +101,28 @@ async function fiatValuesOn(page: Page): Promise<boolean> {
     await expectWalletFeatureDisabled('GET', `/v1/wallet/prices/btc/value?sats=15000&currency=chf&blockchain=${REGTEST}`);
   }
   const step = await openSendAmount(page, await receiverAddress());
+  const amountFiat = step.getByTestId('passkey-amount-fiat');
+  if (appOn) {
+    // Only wallet-api's feature off: the page asks the value route (FIAT_VALUE_DEBOUNCE_MS after the last change) and
+    // gets wallet-api's refusal; only after that answer is the missing value a result.
+    const answer = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === '/v1/wallet/prices/btc/value',
+      { timeout: 30_000 },
+    );
+    await fillAmount(step, 15_000);
+    expect((await answer).status(), 'the value route of wallet-api with fiatValues off').toBe(403);
+    await expect(amountFiat).toHaveCount(0);
+    return false;
+  }
+  // The switch off: a negative check. The page would ask the value route 300 ms after the last change
+  // (FIAT_VALUE_DEBOUNCE_MS of src/components/home/wallet/passkey-fiat-value.ts); the case looks only after ten times
+  // that, so a value or a request the switch fails to stop would have come by then.
   const requests = recordRequests(page, ['/v1/wallet/prices/btc/value']);
   await fillAmount(step, 15_000);
   await expect(step.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
-  await expect(step.getByTestId('passkey-amount-fiat')).toHaveCount(0);
-  if (!appOn) expect(requests, 'requests to the value route').toEqual([]);
+  await page.waitForTimeout(3_000);
+  await expect(amountFiat).toHaveCount(0);
+  expect(requests, 'requests to the value route').toEqual([]);
   return false;
 }
 
