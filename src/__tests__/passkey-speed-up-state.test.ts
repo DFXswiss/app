@@ -13,9 +13,12 @@ import {
 } from '../components/home/wallet/passkey-error-text';
 import {
   childOf,
+  childOutcome,
+  childOwnText,
   childState,
   CHILD_OWN_TEXTS,
   CHILD_TEXTS,
+  SPEED_UP_TEXTS,
   followWalletConfig,
   isCancellationRow,
   isChildRow,
@@ -197,9 +200,21 @@ describe('the state of a speed-up', () => {
     expect(speedUpOf(row(), [waiting], P)?.state).toBe('confirmedFirst');
   });
 
-  it('failed when the node refused the newest faster version', () => {
+  it('failed when the node refused the newest faster version, not sent when wallet-api could not send it', () => {
     expect(speedUpOf(row(), [speedUp(S1, 'rejected', '2026-12-15T00:01:00.000Z')])?.state).toBe('failed');
-    expect(speedUpOf(row(), [speedUp(S1, 'failed', '2026-12-15T00:01:00.000Z')])?.state).toBe('failed');
+    expect(speedUpOf(row(), [speedUp(S1, 'failed', '2026-12-15T00:01:00.000Z')])?.state).toBe('notSent');
+    expect(SPEED_UP_TEXTS.failed).toContain('refused');
+    expect(SPEED_UP_TEXTS.notSent).toContain('could not be sent');
+  });
+
+  it('stays pending while an earlier faster version waits and a newer one was refused', () => {
+    const earlier = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
+    const refused = speedUp(S2, 'rejected', '2026-12-15T00:02:00.000Z');
+    expect(speedUpOf(row(), [row(), earlier, refused])).toMatchObject({ state: 'pending', replacement: { txid: S1 } });
+  });
+
+  it('says nothing of a faster version replaced by something neither on its way nor in a block', () => {
+    expect(speedUpOf(row(), [speedUp(S1, 'replaced', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
   });
 
   it('is none for a payment without one, for a replacement, or with the switch off', () => {
@@ -243,8 +258,16 @@ describe('the child of an incoming payment', () => {
     expect(childOf(P, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])?.state).toBe('pending');
     expect(childOf(P, [child(S1, 'queued', '2026-12-15T00:01:00.000Z')])?.state).toBe('pending');
     expect(childOf(P, [child(S1, 'confirmed', '2026-12-15T00:01:00.000Z')])?.state).toBe('confirmed');
-    expect(childOf(P, [child(S1, 'rejected', '2026-12-15T00:01:00.000Z')])?.state).toBe('failed');
-    expect(childOf(P, [child(S1, 'failed', '2026-12-15T00:01:00.000Z')])?.state).toBe('failed');
+    expect(childOf(P, [child(S1, 'rejected', '2026-12-15T00:01:00.000Z')])?.state).toBe('refused');
+    expect(childOf(P, [child(S1, 'failed', '2026-12-15T00:01:00.000Z')])?.state).toBe('notSent');
+    // A child that was itself replaced (cancelled) pays for nothing: the newest other one, or none.
+    expect(childOf(P, [child(S1, 'replaced', '2026-12-15T00:01:00.000Z')])).toBeUndefined();
+    expect(
+      childOf(P, [
+        child(S1, 'rejected', '2026-12-15T00:01:00.000Z'),
+        child(S2, 'replaced', '2026-12-15T00:02:00.000Z'),
+      ]),
+    ).toMatchObject({ state: 'refused', child: { txid: S1 } });
     const view = childOf(P, [
       child(S1, 'rejected', '2026-12-15T00:01:00.000Z'),
       child(S2, 'broadcast', '2026-12-15T00:02:00.000Z'),
@@ -256,14 +279,55 @@ describe('the child of an incoming payment', () => {
     expect(childState({ status: 'queued' })).toBe('pending');
     expect(childState({ status: 'broadcast' })).toBe('pending');
     expect(childState({ status: 'confirmed' })).toBe('confirmed');
-    expect(childState({ status: 'rejected' })).toBe('failed');
-    expect(childState({ status: 'failed' })).toBe('failed');
+    expect(childState({ status: 'rejected' })).toBe('refused');
+    expect(childState({ status: 'failed' })).toBe('notSent');
+    expect(childState({ status: 'replaced' })).toBeUndefined();
     // The child's own page never speaks of «this payment»: that is the incoming payment's page (CHILD_TEXTS).
-    for (const state of ['pending', 'confirmed', 'failed'] as const) {
-      expect(CHILD_OWN_TEXTS[state]).toMatch(/this transfer to your wallet/i);
-      expect(CHILD_OWN_TEXTS[state]).toContain('incoming payment');
-      expect(CHILD_OWN_TEXTS[state]).not.toBe(CHILD_TEXTS[state]);
+    for (const text of Object.values(CHILD_OWN_TEXTS)) {
+      expect(text).toMatch(/this transfer/i);
+      expect(text).toContain('incoming payment');
+      expect(text).not.toContain('this payment');
     }
+  });
+
+  // {incoming unconfirmed, confirmed at 120, unknown} x {child on its way, confirmed at 120, at 121, without a height,
+  // refused, not sent}: what both pages say. A missing height never says «together» or «after».
+  it('reads what a child and its incoming payment did together, for every combination', () => {
+    const unconfirmed = { confirmed: false, height: null };
+    const at120 = { confirmed: true, height: 120 };
+    const noHeight = { confirmed: true };
+    const cases: [Parameters<typeof childOutcome>[0], Parameters<typeof childOutcome>[1], number | null, string][] = [
+      [unconfirmed, 'pending', null, 'pending'],
+      [at120, 'pending', null, 'before'],
+      [undefined, 'pending', null, 'pending'],
+      [at120, 'confirmed', 120, 'together'],
+      [at120, 'confirmed', 121, 'after'],
+      [at120, 'confirmed', null, 'confirmed'],
+      [at120, 'confirmed', 119, 'confirmed'],
+      [noHeight, 'confirmed', 121, 'confirmed'],
+      [unconfirmed, 'confirmed', 121, 'confirmed'],
+      [undefined, 'confirmed', 121, 'confirmed'],
+      [unconfirmed, 'refused', null, 'refused'],
+      [unconfirmed, 'notSent', null, 'notSent'],
+      [undefined, 'refused', null, 'refused'],
+      [at120, 'refused', null, 'without'],
+      [at120, 'notSent', null, 'without'],
+    ];
+    for (const [incoming, state, height, outcome] of cases) {
+      expect(childOutcome(incoming, state, height)).toBe(outcome);
+    }
+    // The incoming payment's page: «together» only for one block, «before» whenever it was confirmed first.
+    expect(CHILD_TEXTS.together).toBe('This payment was confirmed together with the transaction that sped it up.');
+    expect(CHILD_TEXTS.before).toBe(CHILD_TEXTS.after);
+    expect(CHILD_TEXTS.before).toContain('confirmed without the speed-up');
+    expect(CHILD_TEXTS.confirmed).not.toMatch(/together|before|sped it up/);
+    expect(CHILD_TEXTS.without).toBe('This payment was confirmed without the speed-up.');
+    // The child's own page: a refused or unsent child says so whatever the incoming payment did.
+    expect(childOwnText('without', 'refused')).toBe(CHILD_OWN_TEXTS.refused);
+    expect(childOwnText('without', 'notSent')).toBe(CHILD_OWN_TEXTS.notSent);
+    expect(childOwnText('before', 'pending')).toBe(CHILD_OWN_TEXTS.before);
+    expect(CHILD_OWN_TEXTS.pending).not.toMatch(/speeds up an incoming/);
+    expect(CHILD_OWN_TEXTS.confirmed).not.toMatch(/sped up an incoming/);
   });
 
   it('is none without a child of that parent or with the switch off', () => {

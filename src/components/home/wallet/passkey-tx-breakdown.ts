@@ -159,6 +159,8 @@ export function cancelPair(
 // wallet-api's bitcoinSpeedUp: the two transactions of a payment with a speed-up (speedUpOf), or of an incoming payment
 // with the child that pays for it (childOf), as the page shows them, one card each.
 export const REPLACED_BY_FASTER = 'Replaced by the faster transaction';
+// A faster version the payment beat: it was sent (or refused), but it never will be in a block.
+export const NOT_CONFIRMED = 'Not confirmed';
 
 export interface TxPair {
   original: CancelTx;
@@ -170,13 +172,15 @@ const SPEED_UP_ORIGINAL_STATUS: Record<SpeedUpView['state'], string> = {
   spedUp: REPLACED_BY_FASTER,
   confirmedFirst: OUTGOING_TITLES.confirmed,
   failed: 'Unconfirmed',
+  notSent: 'Unconfirmed',
 };
 
 const SPEED_UP_REPLACEMENT_STATUS: Record<SpeedUpView['state'], string> = {
   pending: 'Unconfirmed',
   spedUp: OUTGOING_TITLES.confirmed,
-  confirmedFirst: OUTGOING_TITLES.failed,
+  confirmedFirst: NOT_CONFIRMED,
   failed: OUTGOING_TITLES.rejected,
+  notSent: OUTGOING_TITLES.failed,
 };
 
 export function speedUpPair(view: SpeedUpView): TxPair {
@@ -199,7 +203,8 @@ export function speedUpPair(view: SpeedUpView): TxPair {
 const CHILD_STATUS: Record<ChildState, string> = {
   pending: 'Unconfirmed',
   confirmed: OUTGOING_TITLES.confirmed,
-  failed: OUTGOING_TITLES.rejected,
+  refused: OUTGOING_TITLES.rejected,
+  notSent: OUTGOING_TITLES.failed,
 };
 
 // The incoming payment (the sender's fee is not this wallet's, so none is shown) and the child that pays for it.

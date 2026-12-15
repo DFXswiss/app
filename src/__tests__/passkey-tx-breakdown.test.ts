@@ -213,7 +213,8 @@ describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-
   it.each([
     ['pending', 'Unconfirmed', 'Unconfirmed'],
     ['spedUp', REPLACED_BY_FASTER, 'Confirmed'],
-    ['confirmedFirst', 'Confirmed', 'Could not be sent'],
+    ['confirmedFirst', 'Confirmed', 'Not confirmed'],
+    ['notSent', 'Unconfirmed', 'Could not be sent'],
     ['failed', 'Unconfirmed', 'Refused by the Bitcoin network'],
   ] as const)('names both transactions of a %s speed-up with their fees and dates', (state, first, second) => {
     expect(speedUpPair({ state, original, replacement: faster })).toEqual({
@@ -235,8 +236,9 @@ describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-
     });
     expect(confirmed.original).toEqual({ txid: ORIGINAL_TXID, status: 'Confirmed', sent: null });
     expect(confirmed.replacement.status).toBe('Confirmed');
-    expect(childPair(parent as never, { state: 'failed', child }).replacement.status).toBe(
+    expect(childPair(parent as never, { state: 'refused', child }).replacement.status).toBe(
       'Refused by the Bitcoin network',
     );
+    expect(childPair(parent as never, { state: 'notSent', child }).replacement.status).toBe('Could not be sent');
   });
 });

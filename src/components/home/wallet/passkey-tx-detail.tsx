@@ -21,9 +21,10 @@ import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitl
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeySpeedUp, { SPEED_UP_SENT } from './passkey-speed-up';
 import {
-  CHILD_OWN_TEXTS,
   CHILD_TEXTS,
   childOf,
+  childOutcome,
+  childOwnText,
   childState,
   CONFIRMED_WITHOUT_SPEED_UP,
   INCOMING_TX,
@@ -88,9 +89,9 @@ type View =
       payment?: WalletBitcoinOutgoing;
       // Every outbox row of the answer: the other transaction of a cancelled payment is found among them.
       payments: WalletBitcoinOutgoing[];
-      // wallet-api's bitcoinSpeedUp: on the page of a child of this wallet, the history row of the incoming payment it
-      // pays for (by its `parentTxid`), when the loaded history holds it.
-      parent?: ShownRow;
+      // The loaded history: wallet-api's bitcoinSpeedUp finds the incoming payment of a child (by its `parentTxid`) and
+      // the chain row of a child in it.
+      history: ShownRow[];
     };
 
 // wallet-api's state of the newest cancellation of a payment (`cancellation.state`), in the words of the wallet.
@@ -309,14 +310,19 @@ export default function PasskeyTxDetail({
                 candidate.currentTxid === row.txid,
             )
           : undefined);
-      const parent =
-        payment && isChildRow(payment) ? rows.find((candidate) => candidate.txid === payment.parentTxid) : undefined;
       if (row) {
-        setView({ status: 'found', row, payment, payments, parent });
+        setView({ status: 'found', row, payment, payments, history: rows });
         return;
       }
       if (payment) {
-        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment, payments, parent });
+        setView({
+          status: 'found',
+          row: outgoingRow(payment),
+          sending: payment.status,
+          payment,
+          payments,
+          history: rows,
+        });
         return;
       }
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
@@ -357,14 +363,27 @@ export default function PasskeyTxDetail({
   const cancelling = payment?.cancellation?.state === 'pending' || payment?.cancellation?.state === 'cancelled';
   const speedUp = cancelling ? undefined : speedUpOf(payment, payments, row?.confirmed ? row.txid : undefined);
   // The child that pays for an incoming transaction shown here (not for a payment of the account).
-  const child = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments) : undefined;
-  // The page of a child of this wallet: its own state, in a block once its chain row is (the outbox may lag behind it),
-  // and the incoming payment it pays for.
-  const ownChild =
-    row && payment && isChildRow(payment)
-      ? { state: row.confirmed ? ('confirmed' as const) : childState(payment), child: payment }
+  const history = view.status === 'found' ? view.history : [];
+  // A child is in a block once its chain row is (wallet-api's outbox may lag behind it); its height is the chain row's,
+  // else the outbox row's.
+  const foundChild = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments) : undefined;
+  const childChain = foundChild && history.find((candidate) => candidate.txid === foundChild.child.txid);
+  const child =
+    foundChild && childChain?.confirmed ? { state: 'confirmed' as const, child: foundChild.child } : foundChild;
+  const childText =
+    child && row
+      ? CHILD_TEXTS[childOutcome(row, child.state, childChain?.height ?? child.child.blockHeight)]
       : undefined;
-  const parent = view.status === 'found' ? view.parent : undefined;
+  // The page of a child of this wallet: its own state and the incoming payment it pays for (when the loaded history
+  // holds it). A child that was itself replaced pays for nothing any more and says nothing of it.
+  const ownState =
+    row && payment && isChildRow(payment) ? (row.confirmed ? 'confirmed' : childState(payment)) : undefined;
+  const ownChild = ownState && payment ? { state: ownState, child: payment } : undefined;
+  const parent = ownChild && history.find((candidate) => candidate.txid === ownChild.child.parentTxid);
+  const ownChildText =
+    ownChild && row
+      ? childOwnText(childOutcome(parent, ownChild.state, row.height ?? ownChild.child.blockHeight), ownChild.state)
+      : undefined;
   const entry =
     view.status === 'found'
       ? { row: view.row, ...entryStatus(view.row, view.payment, view.sending, speedUp?.state) }
@@ -557,7 +576,7 @@ export default function PasskeyTxDetail({
             className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
             data-testid="passkey-speed-up-state"
           >
-            {t(CHILD_TEXTS[child.state])}
+            {t(childText as string)}
           </p>
           <CancelTxs
             pair={childPair(row, child)}
@@ -578,7 +597,7 @@ export default function PasskeyTxDetail({
             className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
             data-testid="passkey-speed-up-state"
           >
-            {t(CHILD_OWN_TEXTS[ownChild.state])}
+            {t(ownChildText as string)}
           </p>
           {parent && (
             <CancelTxs

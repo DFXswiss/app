@@ -62,33 +62,89 @@ export const SPED_UP_TX = 'Faster transaction';
 export const INCOMING_TX = 'Incoming transaction';
 export const CONFIRMED_WITHOUT_SPEED_UP = 'Confirmed, without the speed-up';
 
-// The state of the newest speed-up of a payment, from its outbox rows: `pending` (a faster version is on its way),
+// The state of the speed-up of a payment, from its outbox rows: `pending` (a faster version is on its way),
 // `spedUp` (a faster version is in a block), `confirmedFirst` (the payment itself is in a block, so the faster one never
-// will be) and `failed` (the node refused the faster version; the payment still waits).
-export type SpeedUpState = 'pending' | 'spedUp' | 'confirmedFirst' | 'failed';
+// will be), `failed` (the node refused the faster version, wallet-api's `rejected`; the payment still waits) and
+// `notSent` (wallet-api could not send it, its `failed`; the payment still waits).
+export type SpeedUpState = 'pending' | 'spedUp' | 'confirmedFirst' | 'failed' | 'notSent';
 
 export const SPEED_UP_TEXTS: Record<SpeedUpState, string> = {
   pending: 'A faster version of this payment is being sent. It waits for confirmation.',
   spedUp: 'This payment was confirmed with the higher network fee.',
   confirmedFirst: 'This payment was confirmed before its faster version. It was confirmed without the speed-up.',
   failed: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
+  notSent: 'The faster transaction could not be sent. The original one is still waiting for confirmation.',
 };
 
-// The state of a child that pays for an incoming transaction (child pays for parent).
-export type ChildState = 'pending' | 'confirmed' | 'failed';
+// The state of a child that pays for an incoming transaction (child pays for parent), from its outbox status: on its
+// way, in a block, refused by the node (`rejected`) or not sent by wallet-api (`failed`).
+export type ChildState = 'pending' | 'confirmed' | 'refused' | 'notSent';
 
-export const CHILD_TEXTS: Record<ChildState, string> = {
+// What a child and its incoming payment did together, from both rows (childOutcome). The incoming payment may be
+// confirmed in a block before its child (its own fee was enough), and the child then stays valid and is mined later.
+// `pending`: the child waits, the incoming payment is not known to be confirmed; `before`: the incoming payment is
+// confirmed and the child still waits; `after`: the child was confirmed in a later block than the incoming payment;
+// `together`: both in the same block; `confirmed`: the child is confirmed and a height is missing (nothing more is
+// said); `refused`, `notSent`: the child will never be in a block and the incoming payment is not known to be
+// confirmed; `without`: the same with the incoming payment confirmed.
+export type ChildOutcome =
+  'pending' | 'before' | 'after' | 'together' | 'confirmed' | 'refused' | 'notSent' | 'without';
+
+const WITHOUT_SPEED_UP =
+  'This payment was confirmed before the transaction that was meant to speed it up. It was confirmed without the speed-up.';
+
+// The incoming payment's page.
+export const CHILD_TEXTS: Record<ChildOutcome, string> = {
   pending: 'A transaction that speeds up this payment is being sent. It waits for confirmation.',
-  confirmed: 'This payment was confirmed together with the transaction that sped it up.',
-  failed: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
+  before: WITHOUT_SPEED_UP,
+  after: WITHOUT_SPEED_UP,
+  together: 'This payment was confirmed together with the transaction that sped it up.',
+  confirmed: 'This payment and the transaction that was meant to speed it up are both confirmed.',
+  refused:
+    'The Bitcoin network refused the transaction that was meant to speed up this payment. This payment is still waiting for confirmation.',
+  notSent:
+    'The transaction that was meant to speed up this payment could not be sent. This payment is still waiting for confirmation.',
+  without: 'This payment was confirmed without the speed-up.',
 };
 
-// The same states on the child's own page: the transfer to the wallet itself says that it pays for an incoming payment.
-export const CHILD_OWN_TEXTS: Record<ChildState, string> = {
-  pending: 'This transfer to your wallet speeds up an incoming payment. It waits for confirmation.',
-  confirmed: 'This transfer to your wallet sped up an incoming payment. It was confirmed.',
-  failed: 'The Bitcoin network refused this transfer to your wallet. It does not speed up the incoming payment.',
+// The child's own page: the transfer to the wallet itself says what it did for the incoming payment. A refused or unsent
+// child says so whatever the incoming payment did (`without` takes the text of the child's state).
+export const CHILD_OWN_TEXTS: Record<Exclude<ChildOutcome, 'without'>, string> = {
+  pending: 'This transfer to your wallet was made to speed up an incoming payment. It waits for confirmation.',
+  before:
+    'The incoming payment was confirmed without this transfer. It now only moves the amount within your wallet and waits for confirmation.',
+  after:
+    'The incoming payment was confirmed without this transfer. It only moved the amount within your wallet and was confirmed later.',
+  together: 'This transfer to your wallet sped up an incoming payment. Both were confirmed in the same block.',
+  confirmed: 'This transfer to your wallet was made to speed up an incoming payment. It was confirmed.',
+  refused: 'The Bitcoin network refused this transfer to your wallet. It does not speed up the incoming payment.',
+  notSent: 'This transfer to your wallet could not be sent. It does not speed up the incoming payment.',
 };
+
+type InBlock = { confirmed: boolean; height?: number | null };
+
+// What a child (its state and block height) and its incoming payment (its row, unknown when the loaded history does not
+// hold it) did together. A height that is missing never decides «together» or «after».
+export function childOutcome(
+  incoming: InBlock | undefined,
+  state: ChildState,
+  childHeight: number | null | undefined,
+): ChildOutcome {
+  const incomingConfirmed = incoming?.confirmed === true;
+  if (state === 'refused' || state === 'notSent') return incomingConfirmed ? 'without' : state;
+  if (state === 'pending') return incomingConfirmed ? 'before' : 'pending';
+  const height = incoming?.height;
+  if (incomingConfirmed && typeof height === 'number' && typeof childHeight === 'number') {
+    if (childHeight === height) return 'together';
+    if (childHeight > height) return 'after';
+  }
+  return 'confirmed';
+}
+
+// The sentence of the child's own page for an outcome.
+export function childOwnText(outcome: ChildOutcome, state: ChildState): string {
+  return CHILD_OWN_TEXTS[outcome === 'without' ? (state as 'refused' | 'notSent') : outcome];
+}
 
 // Why wallet-api says a transaction cannot be sped up (`speedUp.reason` of an outgoing or a history row), as the
 // sentence the page shows instead of the button. The page asks for it only on an unconfirmed row that is no
@@ -144,7 +200,6 @@ export function speedUpReasonText(state: WalletBitcoinSpeedUpState | undefined):
 }
 
 const OPEN: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
-const REFUSED: WalletBitcoinOutgoing['status'][] = ['rejected', 'failed'];
 
 function newest(rows: WalletBitcoinOutgoing[]): WalletBitcoinOutgoing {
   return rows.reduce((latest, row) => (Date.parse(row.createdAt) > Date.parse(latest.createdAt) ? row : latest));
@@ -184,7 +239,13 @@ export function speedUpOf(
   if (payment.status === 'confirmed' || confirmedTxid === payment.txid) {
     return { state: 'confirmedFirst', original: payment, replacement: latest };
   }
-  return { state: OPEN.includes(latest.status) ? 'pending' : 'failed', original: payment, replacement: latest };
+  // An earlier faster version still waits when a newer one was refused: the payment is still being sped up.
+  const open = speedUps.filter((row) => OPEN.includes(row.status));
+  if (open.length > 0) return { state: 'pending', original: payment, replacement: newest(open) };
+  if (latest.status === 'rejected') return { state: 'failed', original: payment, replacement: latest };
+  if (latest.status === 'failed') return { state: 'notSent', original: payment, replacement: latest };
+  // A faster version replaced by something else that is neither on its way nor in a block: nothing true to say.
+  return undefined;
 }
 
 // The newest child that pays for the incoming transaction `parentTxid`, with its state; undefined without one.
@@ -192,15 +253,21 @@ export function childOf(
   parentTxid: string,
   payments: WalletBitcoinOutgoing[],
 ): { state: ChildState; child: WalletBitcoinOutgoing } | undefined {
-  const children = payments.filter((row) => isChildRow(row) && row.parentTxid === parentTxid);
+  const children = payments.filter(
+    (row) => isChildRow(row) && row.parentTxid === parentTxid && childState(row) !== undefined,
+  );
   if (children.length === 0) return undefined;
   const child = newest(children);
-  return { state: childState(child), child };
+  return { state: childState(child) as ChildState, child };
 }
 
-// The state of a child from its outbox status: in a block, refused by the network, or still on its way.
-export function childState(child: Pick<WalletBitcoinOutgoing, 'status'>): ChildState {
-  return child.status === 'confirmed' ? 'confirmed' : REFUSED.includes(child.status) ? 'failed' : 'pending';
+// The state of a child from its outbox status: in a block, refused by the network, not sent, or still on its way;
+// undefined for a child that was itself replaced (cancelled), which pays for nothing any more.
+export function childState(child: Pick<WalletBitcoinOutgoing, 'status'>): ChildState | undefined {
+  if (child.status === 'confirmed') return 'confirmed';
+  if (child.status === 'rejected') return 'refused';
+  if (child.status === 'failed') return 'notSent';
+  return OPEN.includes(child.status) ? 'pending' : undefined;
 }
 
 // Whether a payment wallet-api still sends has a faster version on its way: wallet-api names its live version

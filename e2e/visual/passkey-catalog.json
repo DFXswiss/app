@@ -2034,7 +2034,7 @@
       "id": "tx-speed-up-child-confirmed",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-confirmed",
-      "description": "An incoming payment confirmed together with the child that sped it up"
+      "description": "An incoming payment confirmed in the same block as the child that sped it up"
     },
     {
       "id": "tx-speed-up-child-failed",
@@ -2046,7 +2046,19 @@
       "id": "tx-speed-up-child-own",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own",
-      "description": "The child's own page: a transfer to the wallet itself that speeds up an incoming payment, with both transactions"
+      "description": "The child's own page: a transfer to the wallet itself made to speed up an incoming payment, with both transactions"
+    },
+    {
+      "id": "tx-speed-up-child-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-before",
+      "description": "An incoming payment confirmed in a block before its child, which still waits: confirmed without the speed-up"
+    },
+    {
+      "id": "tx-speed-up-child-own-before",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own-before",
+      "description": "The child's own page after its incoming payment was confirmed without it: it only moves the amount within the wallet"
     },
     {
       "id": "home-outgoing-speeding-up",

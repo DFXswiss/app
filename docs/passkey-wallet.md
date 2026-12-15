@@ -251,7 +251,14 @@ Danach zeigt die Transaktionsseite den Stand, den wallet-api meldet, mit beiden 
 gesendet (**Speeding up…**), sie ist bestätigt (**This payment was confirmed with the higher network fee.**), die
 ursprüngliche wurde zuerst bestätigt (**Confirmed, without the speed-up**), oder das Netzwerk hat die schnellere
 abgelehnt (**The Bitcoin network refused the faster transaction. The original one is still waiting for
-confirmation.**). Nach einer Beschleunigung bietet die Seite **Cancel payment** weiter an, solange wallet-api es erlaubt;
+confirmation.**) oder wallet-api konnte sie nicht senden (**The faster transaction could not be sent. The original one is
+still waiting for confirmation.**). Bei einer eingehenden Zahlung sagt die Seite, was beide Transaktionen getan haben:
+im selben Block (**This payment was confirmed together with the transaction that sped it up.**), oder die eingehende
+Zahlung war schon vorher in einem Block, weil ihre eigene Gebühr reichte (**This payment was confirmed before the
+transaction that was meant to speed it up. It was confirmed without the speed-up.**); fehlt eine Blockhöhe, sagt sie nur,
+dass beide bestätigt sind. Die Seite der Überweisung an dich selbst sagt dann **The incoming payment was confirmed
+without this transfer. It now only moves the amount within your wallet and waits for confirmation.** Nach einer
+Beschleunigung bietet die Seite **Cancel payment** weiter an, solange wallet-api es erlaubt;
 nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einmal: solange die schnellere Transaktion
 wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
 dich selbst, die nur ihre Gebühr kostet.

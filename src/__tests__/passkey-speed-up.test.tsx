@@ -1061,10 +1061,11 @@ describe('the states of a speed-up on the transaction page', () => {
     });
     const writeText = jest.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
+    // The incoming payment still waits: a confirmed child without the incoming payment's block says nothing more.
     for (const [status, state] of [
       ['broadcast', 'pending'],
       ['confirmed', 'confirmed'],
-      ['rejected', 'failed'],
+      ['rejected', 'refused'],
     ] as const) {
       mockReceiveAccount.mockResolvedValue(
         account([{ ...incoming, speedUp: { possible: false, reason: 'OutputAlreadySpent' } }], [{ ...child, status }]),
@@ -1114,8 +1115,8 @@ describe('the states of a speed-up on the transaction page', () => {
     Object.assign(navigator, { clipboard: { writeText } });
     for (const [status, state, parentStatus] of [
       ['broadcast', 'pending', 'Unconfirmed'],
-      ['confirmed', 'confirmed', 'Confirmed'],
-      ['rejected', 'failed', 'Unconfirmed'],
+      ['confirmed', 'together', 'Confirmed'],
+      ['rejected', 'refused', 'Unconfirmed'],
     ] as const) {
       const parentRow =
         status === 'confirmed' ? { ...incoming, confirmed: true, height: 120, time: 1_765_756_800 } : incoming;
@@ -1166,6 +1167,103 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
     expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
     expect(screen.getAllByText('-0.0006 BTC').length).toBeGreaterThan(0);
+  });
+
+  // {incoming unconfirmed, confirmed at 120, confirmed without a height} x {child queued, broadcast, confirmed at 120,
+  // at 121, without a height, refused, not sent}: the incoming payment may be confirmed before its child (its own fee
+  // was enough), and the child is then mined later. Both pages say only what is true; a missing height says neither
+  // «together» nor «after».
+  it.each([
+    [false, null, 'queued', null, 'pending', 'pending'],
+    [false, null, 'broadcast', null, 'pending', 'pending'],
+    [false, null, 'confirmed', 121, 'confirmed', 'confirmed'],
+    [false, null, 'rejected', null, 'refused', 'refused'],
+    [false, null, 'failed', null, 'notSent', 'notSent'],
+    [true, 120, 'queued', null, 'before', 'before'],
+    [true, 120, 'broadcast', null, 'before', 'before'],
+    [true, 120, 'confirmed', 120, 'together', 'together'],
+    [true, 120, 'confirmed', 121, 'after', 'after'],
+    [true, 120, 'confirmed', null, 'confirmed', 'confirmed'],
+    [true, null, 'confirmed', 121, 'confirmed', 'confirmed'],
+    [true, 120, 'rejected', null, 'without', 'refused'],
+    [true, 120, 'failed', null, 'without', 'notSent'],
+  ] as const)(
+    'says on both pages what is true: incoming confirmed %s at %s, child %s at %s',
+    async (confirmed, height, status, childHeight, incomingText, ownText) => {
+      const incoming = {
+        txid: PARENT,
+        confirmed,
+        height,
+        time: confirmed ? 1_765_756_800 : null,
+        netAmount: 60_000,
+        fee: null,
+        direction: 'incoming',
+        speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+      };
+      const child = payment({
+        txid: CHILD,
+        status,
+        parentTxid: PARENT,
+        destination: OWN,
+        amount: 58_336,
+        fee: 1_664,
+        currentTxid: CHILD,
+        cancellable: false,
+        blockHeight: childHeight,
+        speedUp: { possible: false, reason: 'PaymentNotFound' },
+      });
+      // The chain view lists the child while it waits or is in a block (with its height, where it has one).
+      const chain =
+        status === 'queued' || status === 'rejected' || status === 'failed'
+          ? []
+          : [
+              {
+                txid: CHILD,
+                confirmed: status === 'confirmed',
+                ...(childHeight === null ? {} : { height: childHeight }),
+                time: status === 'confirmed' ? 1_765_757_400 : null,
+                netAmount: -1_664,
+                fee: 1_664,
+                direction: 'self',
+              },
+            ];
+      mockReceiveAccount.mockResolvedValue(account([incoming, ...chain], [child]));
+      const incomingPage = await renderPage(PARENT);
+      expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_TEXTS[incomingText]);
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      incomingPage.unmount();
+      await renderPage(CHILD);
+      expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_OWN_TEXTS[ownText]);
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+    },
+  );
+
+  it('reads a child in a block from its chain row while the outbox still sends it, and drops a replaced child', async () => {
+    const incoming = {
+      txid: PARENT,
+      confirmed: true,
+      height: 120,
+      time: 1_765_756_800,
+      netAmount: 60_000,
+      fee: null,
+      direction: 'incoming',
+      speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+    };
+    const child = payment({ txid: CHILD, parentTxid: PARENT, currentTxid: CHILD, fee: 1_664, cancellable: false });
+    const chainRow = { ...outRow(CHILD, true, 1_664), height: 121, netAmount: -1_664, direction: 'self' };
+    mockReceiveAccount.mockResolvedValue(account([incoming, chainRow], [child]));
+    const lagging = await renderPage(PARENT);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_TEXTS.after);
+    expect(screen.getByTestId('passkey-tx-replacement-status')).toHaveTextContent('Confirmed');
+    lagging.unmount();
+
+    // A child that was itself replaced (cancelled) pays for nothing: neither page speaks of a speed-up.
+    mockReceiveAccount.mockResolvedValue(account([incoming], [{ ...child, status: 'replaced' }]));
+    const parentPage = await renderPage(PARENT);
+    expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+    parentPage.unmount();
+    await renderPage(CHILD);
+    expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
   });
 
   it("shows the recipient and amount the device proved, never wallet-api's figures of the prepare", async () => {
