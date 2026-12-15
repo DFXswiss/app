@@ -1638,7 +1638,9 @@ DFXswiss/packages (`packages/core/src/__tests__/wallet-api-base-url.test.ts`), a
 the review. It allows the wallet files only a fixed list of named imports from `@dfx.swiss/core`, `@dfx.swiss/react`,
 `@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
-wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
+wrap the DFX API; of `@dfx.swiss/core` every wallet file may use `ApiException` and `isWalletFeatureEnabled` (a pure
+read of `features` of wallet-api's own config answer, see [A feature switch exists only once](#a-feature-switch-exists-only-once));
+`wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`, and `ImportedWallets` for the imported seeds of M-03 part B on the same
 `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
