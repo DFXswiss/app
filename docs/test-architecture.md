@@ -1543,7 +1543,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   green run does not prove a pending invite that ran out by itself. The invitation of a password wallet (PW-IN-007) has
   no full-stack case: wallet-api's `loc` environment keeps `passwordWallet` off, and the DEV build signs its DFX login
   with the login text of `dev`, which the one DFX API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses
-  it and no sign-in goes out. Only the unit tests of the invitation and of the password wallet cover it.
+  it and no sign-in goes out. The gap is issue #2091; until it is closed, only the unit tests of the invitation and of
+  the password wallet cover it.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

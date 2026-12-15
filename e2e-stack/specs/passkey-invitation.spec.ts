@@ -34,8 +34,9 @@
  * run it: wallet-api's `loc` environment, which the loc build uses, keeps `passwordWallet` off, and the DEV build
  * (wallet-api in DEV, `passwordWallet` on) signs its DFX login with the login text of the `dev` environment
  * (`LoginAutoSigner` of `@dfx.swiss/wallet`, environment from `walletEnvForHost`), while the one DFX API of the harness
- * answers with the text of `loc`: the signer refuses it (`LoginMessageMismatchError`) and no sign-in is sent. The unit
- * tests of the invitation and the password wallet cover it (docs/test-architecture.md).
+ * answers with the text of `loc`: the signer refuses it (`LoginMessageMismatchError`) and no sign-in is sent. The gap of
+ * the harness is DFXswiss/app#2091; until it is closed, the unit tests of the invitation and the password wallet cover it
+ * (docs/test-architecture.md).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
