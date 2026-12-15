@@ -2443,7 +2443,7 @@ export function PasskeySendPanel({
               <div
                 role="alert"
                 data-testid="passkey-send-high-fee"
-                className="grid gap-2 rounded-[16px] bg-[#fdf3e1] p-3 text-left text-dfxBlue-800"
+                className="passkey-send-high-fee grid gap-2 rounded-[16px] bg-[#fdf3e1] p-3 text-left text-dfxBlue-800"
               >
                 <strong className="block text-base font-semibold leading-[24px]">{t(HIGH_FEE_TITLE)}</strong>
                 <p id={highFeeId} className="text-sm leading-[20px]">
