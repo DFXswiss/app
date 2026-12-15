@@ -156,6 +156,20 @@ async function sendUnconfirmed(page: Page, accountId: string): Promise<string> {
   return sent.txid;
 }
 
+/**
+ * The portfolio of the desk, followed (CONTRIBUTING.md, `walletPortfolio`): `portfolio` while the app switch
+ * walletPortfolio and wallet-api's portfolioHistory are on (the total from the portfolio and its chart; otherwise the
+ * earlier balance chart), `assetList` while the app switch and wallet-api's assetList are on (otherwise no asset list).
+ * The wallet-api features are read only while the app switch is on, since the app asks for neither otherwise.
+ */
+async function portfolioSwitches(): Promise<{ portfolio: boolean; assetList: boolean }> {
+  if (!switchOn('walletPortfolio')) return { portfolio: false, assetList: false };
+  return {
+    portfolio: await walletApiFeatureOn('portfolioHistory'),
+    assetList: await walletApiFeatureOn('assetList'),
+  };
+}
+
 /** The history region of the desk. */
 function history(page: Page): Locator {
   return page.getByRole('region', { name: 'History' });
@@ -230,7 +244,9 @@ test.describe('Every wallet function with a password account', () => {
     test.setTimeout(600_000);
     if (!(await passwordWalletOn(page))) return;
     const requests = recordWalletRequests(page);
-    const portfolio = switchOn('walletPortfolio');
+    // The portfolio follows the app switch walletPortfolio and, while it is on, wallet-api's portfolioHistory (the
+    // total and its chart) and assetList (the asset list).
+    const { portfolio, assetList } = await portfolioSwitches();
     const { accountId } = await registerPasswordWallet(page, 'E2E password receive');
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -250,7 +266,9 @@ test.describe('Every wallet function with a password account', () => {
     await waitForChainTip(await blockCount(), 60_000, ENV);
     await reloadUntilShown(page, received.filter({ hasNotText: NOT_CONFIRMED }), 180_000);
     const assets = page.getByRole('region', { name: 'Your assets' });
-    const chart = page.getByRole('img', { name: /^Total balance over / });
+    const portfolioChart = page.getByRole('img', { name: /^Total balance over / });
+    const balanceChart = page.getByRole('img', { name: /^Balance over / });
+    const assetRow = assets.getByTestId('passkey-asset-row').filter({ hasText: '0.001 BTC' });
     if (portfolio) {
       // 100 000 sats at 72 514.31 CHF/BTC, marked as the test value of a regtest coin. With the portfolio the desk
       // values the total from wallet-api's portfolio, which its sync service computes for confirmed coins.
@@ -259,19 +277,30 @@ test.describe('Every wallet function with a password account', () => {
         page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
         180_000,
       );
-      // The portfolio (switch walletPortfolio): the asset with its value, and the chart that ends at the total.
+      // The chart of the portfolio ends at the total; the earlier balance chart is gone.
       await waitForSyncJobSuccess('portfolio', undefined, ENV);
-      const row = assets.getByTestId('passkey-asset-row').filter({ hasText: '0.001 BTC' });
-      await reloadUntilShown(page, row.filter({ hasText: /CHF\s?72\.51/ }), 180_000);
       await expect(page.getByRole('img', { name: /^Total balance over 1W: from .+ to CHF 72\.51\.$/ })).toBeVisible({
         timeout: 30_000,
       });
+      await expect(balanceChart).toHaveCount(0);
     } else {
-      // walletPortfolio off: the total shows, with no asset list, no chart and no request for the portfolio.
+      // No portfolio (the app switch off, or wallet-api's portfolioHistory off): the total and the earlier balance
+      // chart show, without the chart of the portfolio.
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
+      await reloadUntilShown(page, balanceChart, 180_000);
+      await expect(portfolioChart).toHaveCount(0);
+    }
+    if (assetList) {
+      // The asset list (wallet-api's assetList) with the asset, valued while the portfolio is there.
+      await reloadUntilShown(page, portfolio ? assetRow.filter({ hasText: /CHF\s?72\.51/ }) : assetRow, 180_000);
+    } else {
       await expect(assets).toHaveCount(0);
-      await expect(chart).toHaveCount(0);
-      expect(requests.filter((request) => request.includes('/v1/wallet/portfolio'))).toEqual([]);
+    }
+    if (!switchOn('walletPortfolio')) {
+      // The app switch off: no request for the portfolio or the asset registry.
+      expect(
+        requests.filter((request) => /\/v1\/wallet\/(portfolio|assets)(\/|$)/.test(request.replace(/^\w+ /, ''))),
+      ).toEqual([]);
     }
 
     // Another currency: the setting takes EUR, and with the portfolio wallet-api values the same balance in EUR
@@ -308,14 +337,15 @@ test.describe('Every wallet function with a password account', () => {
     // rate (walletCustomFee, with wallet-api's customFeeRate for its bounds).
     const btc = switchOn('walletBtcAmount');
     const fiat = switchOn('walletFiatValues') && (await walletApiFeatureOn('fiatValues'));
-    const custom = switchOn('walletCustomFee') && (await walletApiFeatureOn('customFeeRate'));
+    // Custom follows the app switch walletCustomFee; its hint with the bounds follows wallet-api's customFeeRate.
+    const custom = switchOn('walletCustomFee');
+    const customBounds = custom && (await walletApiFeatureOn('customFeeRate'));
     const shownAmount = btc ? '0.00015 BTC' : '15000 sats';
+    const { portfolio } = await portfolioSwitches();
     const { accountId } = await fundedPasswordWallet(page, 'E2E password send', 200_000);
     await reloadUntilShown(
       page,
-      page.getByRole('button', {
-        name: switchOn('walletPortfolio') ? /^Total balance 145 \.03 CHF/ : /^Total balance /,
-      }),
+      page.getByRole('button', { name: portfolio ? /^Total balance 145 \.03 CHF/ : /^Total balance / }),
       180_000,
     );
     if (fiat) await waitForSyncJobSuccess('price-quotes', 120_000, ENV);
@@ -354,18 +384,28 @@ test.describe('Every wallet function with a password account', () => {
 
     let rate: number | undefined;
     if (custom) {
-      // A custom rate inside wallet-api's bounds that none of the choices has: Apply prepares the payment at that rate.
-      // wallet-api's rates are sat/vB in steps of 0.1 (DFXswiss/wallet-api#168); the choices other than Custom are
-      // followed as passkey-custom-fee.spec.ts follows them (walletUltraFee).
+      // A custom rate that none of the choices has: Apply prepares the payment at that rate. wallet-api's rates are
+      // sat/vB in steps of 0.1 (DFXswiss/wallet-api#168); the choices other than Custom are followed as
+      // passkey-custom-fee.spec.ts follows them (walletUltraFee).
       const options = review.getByRole('group', { name: 'Network fee' }).getByRole('button');
       const rates = (await options.allTextContents())
         .filter((text) => !/^Custom/.test(text))
         .map((text) => Number(/(\d+(?:\.\d)?) sat\/vB/.exec(text)?.[1]));
       expect(rates.length > 0 && rates.every((value) => value >= 0.1), `rates ${rates.join(', ')}`).toBe(true);
       await review.getByRole('button', { name: 'Custom', exact: true }).click();
+      await expect(review.getByLabel('Fee rate (sat/vB)')).toBeVisible();
       const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
-      await expect(bounds).toBeVisible({ timeout: 10_000 });
-      const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+      let min = 1;
+      let max = 1000;
+      if (customBounds) {
+        // wallet-api's customFeeRate on: the hint shows its bounds, and the rate is taken inside them.
+        await expect(bounds).toBeVisible({ timeout: 10_000 });
+        [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
+      } else {
+        // wallet-api's customFeeRate off (CONTRIBUTING.md, walletCustomFee): Custom shows no hint, and wallet-api takes
+        // any rate from 1 to 1000.
+        await expect(bounds).toHaveCount(0);
+      }
       rate = Array.from({ length: Math.floor(max) }, (_, index) => index + 1).find(
         (candidate) => candidate > 1 && candidate >= min && !rates.includes(candidate),
       );
@@ -373,7 +413,7 @@ test.describe('Every wallet function with a password account', () => {
       await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByRole('button', { name: /Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
-    } else if (!switchOn('walletCustomFee')) {
+    } else {
       // walletCustomFee off: the fee choice has no Custom option and no field; the payment goes at the preselected rate.
       await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveCount(0);
       await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);

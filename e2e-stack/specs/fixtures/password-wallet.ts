@@ -135,13 +135,16 @@ export async function expectWalletApiRefuses(
 /**
  * The registration of a passkey without PRF while the password wallet is off on one side of `url`'s pair (the app switch
  * passwordWallet, or wallet-api's feature of the same name): the passkey holds no wallet. The registration ends with the
- * sentence of such a passkey, shows no password step and asks for no seed; where wallet-api's feature is off, wallet-api
- * refuses the seed route itself. The page must show the login of the build.
+ * sentence of such a passkey, shows no password step and asks for no seed; wallet-api keeps no account for any passkey
+ * the device holds (its database of `env`); where wallet-api's feature is off, wallet-api refuses the seed route itself.
+ * The page must show the login of the build.
  */
 export async function expectNoPasswordWallet(
   page: Page,
+  device: VirtualPasskeyDevice,
   walletName: string,
   walletApiOn: boolean,
+  env: WalletApiEnv = PASSWORD_ENV,
   url = PASSWORD_WALLET_API_URL,
 ): Promise<void> {
   const requests = recordWalletRequests(page);
@@ -154,6 +157,12 @@ export async function expectNoPasswordWallet(
   await expect(page.getByRole('heading', { name: SET_HEADING })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   expect(requests.filter((request) => request.includes('/v1/wallet/seed'))).toEqual([]);
+  // No account kept: wallet-api stored no passkey of this device.
+  for (const { credentialId } of await device.passkeys()) {
+    expect(await walletAccountOfCredential(credentialId, env), `wallet-api (${env}) account of ${credentialId}`).toBe(
+      undefined,
+    );
+  }
   if (!walletApiOn) await expectWalletApiRefuses('GET', '/v1/wallet/seed', url);
 }
 
@@ -168,9 +177,9 @@ export async function passwordWalletOn(page: Page, walletName = 'E2E password sw
   const walletApi = await walletApiFeatureOn('passwordWallet');
   if (app && walletApi) return true;
   await allowHostedNames(page);
-  await installPrfAuthenticator(page, { prf: false });
+  const device = await installPrfAuthenticator(page, { prf: false });
   await openWalletAt(page, await ensureLocalBuildPage(PASSWORD_ENV));
-  await expectNoPasswordWallet(page, walletName, walletApi);
+  await expectNoPasswordWallet(page, device, walletName, walletApi);
   return false;
 }
 

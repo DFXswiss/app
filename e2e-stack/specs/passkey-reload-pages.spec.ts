@@ -176,27 +176,30 @@ const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
       ).toBeVisible({ timeout: 30_000 });
     },
   },
-  {
-    // The wallet's own buy and sell pages keep the open wallet (no "unlock the wallet" notice); their DFX sign-in is not
-    // judged here (the DEV build cannot sign in to the harness's loc API, passkey-password-functions.spec.ts).
-    path: '/wallet/buy',
-    shows: async (page) => {
-      await expect(walletPage(page, 'Buy').getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(page.getByTestId('passkey-trade-locked')).toHaveCount(0);
-    },
-  },
-  {
-    path: '/wallet/sell',
-    shows: async (page) => {
-      await expect(walletPage(page, 'Sell').getByRole('heading', { level: 1, name: 'Sell' })).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(page.getByTestId('passkey-trade-locked')).toHaveCount(0);
-    },
-  },
+  { path: '/wallet/buy', shows: (page) => tradePageShows(page, 'Buy') },
+  { path: '/wallet/sell', shows: (page) => tradePageShows(page, 'Sell') },
 ];
+
+/**
+ * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
+ * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here: the STG and DEV builds
+ * cannot sign in to the harness's loc API (passkey-password-functions.spec.ts), so the page stays at its sign-in in
+ * either position. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
+ * /sell only after that sign-in, which therefore does not come here; the case proves that no form and no trade screen
+ * of the wallet's own shows.
+ */
+async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> {
+  const region = walletPage(page, title);
+  await expect(region.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('passkey-trade-locked')).toHaveCount(0);
+  if (!switchOn('walletTradePages')) {
+    // The page waits for its sign-in or says DFX could not be reached; it shows no form.
+    await expect(page.getByTestId('passkey-trade-pending').or(page.getByTestId('passkey-trade-dfx'))).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(region.locator('form')).toHaveCount(0);
+  }
+}
 
 /** The page shows the open wallet: no login, no password step, and `shows` of the page. */
 async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
@@ -209,6 +212,58 @@ async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Pro
 }
 
 /** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
+/**
+ * Every row of the wallet's IndexedDB store (database `dfx-wallet`): its key as text (`<namespace>/<name>`) and its
+ * value's fields, with what a structured clone cannot carry out of the page (a `CryptoKey`, bytes) named by its type.
+ */
+async function walletStore(page: Page): Promise<{ key: string; fields: Record<string, unknown> }[]> {
+  return page.evaluate(
+    () =>
+      new Promise<{ key: string; fields: Record<string, unknown> }[]>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          const rows: { key: string; fields: Record<string, unknown> }[] = [];
+          if (names.length === 0) return resolve(rows);
+          let pending = names.length;
+          for (const name of names) {
+            const store = db.transaction(name, 'readonly').objectStore(name);
+            const request = store.openCursor();
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) {
+                pending -= 1;
+                if (pending === 0) resolve(rows);
+                return;
+              }
+              const raw = cursor.value as unknown;
+              const value = ((raw as { value?: unknown })?.value ?? raw) as unknown;
+              const fields: Record<string, unknown> = {};
+              if (value !== null && typeof value === 'object') {
+                for (const [field, item] of Object.entries(value as Record<string, unknown>)) {
+                  fields[field] =
+                    item instanceof CryptoKey
+                      ? 'CryptoKey'
+                      : item instanceof ArrayBuffer || ArrayBuffer.isView(item)
+                        ? 'bytes'
+                        : item !== null && typeof item === 'object'
+                          ? 'object'
+                          : item;
+                }
+              }
+              const key = Array.isArray(cursor.key) ? cursor.key.join('/') : String(cursor.key);
+              rows.push({ key, fields });
+              cursor.continue();
+            };
+          }
+        };
+      }),
+  );
+}
+
 async function keptEntry(page: Page): Promise<string | undefined> {
   return page.evaluate(
     () =>
@@ -351,11 +406,25 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     // Within the open page (a load of its own would ask for the password, as the reload below does).
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
-    // The entry holds the session, not the seed and no data key.
+    // The entry holds the session, not the seed and no data key (CONTRIBUTING.md, "Reload of the passkey wallet": for a
+    // password wallet nothing of its seed), and the device keeps no data key of the account without "Keep the wallet
+    // unlocked".
     const token = await keptEntry(page);
     expect(token).toBeDefined();
+    const store = await walletStore(page);
+    const entry = store.find((row) => typeof row.fields.token === 'string');
+    expect(entry, 'the reload entry in the IndexedDB store dfx-wallet').toBeDefined();
+    expect(entry!.fields.password, 'the entry is the one of a password wallet').toBeTruthy();
+    for (const name of ['seed', 'words', 'keys', 'dataKey', 'key', 'secret', 'iv', 'innerIv', 'data']) {
+      expect(entry!.fields[name], `the reload entry holds no ${name}`).toBeUndefined();
+    }
+    expect(
+      store.filter((row) => row.key.startsWith('password-device-unlock')).map((row) => row.key),
+      'data keys of the device unlock',
+    ).toEqual([]);
     const stored = await page.evaluate(() => JSON.stringify({ ...window.localStorage, ...window.sessionStorage }));
     expect(stored).not.toContain(PASSWORD);
+    expect(JSON.stringify(store.map((row) => row.fields))).not.toContain(PASSWORD);
 
     const signIns = countPasskeySignIns(page);
     await page.reload();

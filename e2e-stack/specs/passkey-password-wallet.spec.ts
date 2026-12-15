@@ -92,7 +92,7 @@ import {
   walletApiFeatureOn,
   WRONG_PASSWORD,
 } from './fixtures/password-wallet';
-import { setPriceMockMode, setWalletApiReachable, walletDb } from './fixtures/wallet-api';
+import { setPriceMockMode, setWalletApiReachable, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -550,15 +550,17 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     // The app switch passwordWallet and the feature of the loc app's wallet-api (its GET /v1/wallet/config), followed.
     const appOn = switchOn('passwordWallet');
     const walletApiOn = await walletApiFeatureOn('passwordWallet', LOC_WALLET_API_URL);
-    await installPrfAuthenticator(page, { prf: false });
+    const device = await installPrfAuthenticator(page, { prf: false });
     const answers = recordCeremonies(page);
     await openWallet(page);
     if (appOn && walletApiOn) {
-      // Both on: the same registration reaches the password step.
+      // Both on: the same registration reaches the password step, and wallet-api keeps the account of the passkey.
       await startPasswordRegistration(page, 'E2E password loc app');
+      expect(await walletAccountOfCredential(await device.onlyCredentialId(), 'loc')).toBeDefined();
       return;
     }
-    await expectNoPasswordWallet(page, 'E2E password switched off', walletApiOn, LOC_WALLET_API_URL);
+    // One off: refused, and the database of the loc app's wallet-api holds no account of the passkey.
+    await expectNoPasswordWallet(page, device, 'E2E password switched off', walletApiOn, 'loc', LOC_WALLET_API_URL);
     if (!walletApiOn) {
       // wallet-api refused the registration of the passkey without PRF with its feature's own code.
       const [finish] = await ceremonyAnswers(answers, 'register/finish');
@@ -567,18 +569,32 @@ test.describe('Password wallet on its own (passkey without PRF)', () => {
     }
   });
 
-  test('the error card of a failed login creates a password wallet once wallet-api is back', async ({ page }) => {
+  test('the error card of a failed login creates a password wallet once wallet-api is back, as the switch walletCreateOnError says', async ({
+    page,
+  }) => {
     test.setTimeout(240_000);
     if (!(await passwordWalletOn(page))) return;
+    // walletCreateOnError: "Create a new wallet" under "Try again" on the error card of a failed login.
+    const createOnError = switchOn('walletCreateOnError');
     const { device } = await openPasswordDevice(page);
+    const create = page.getByRole('button', { name: 'Create a new wallet' });
+    const tryAgain = page.getByRole('button', { name: 'Try again' });
     await setWalletApiReachable(false, PASSWORD_ENV);
     try {
       await page.getByRole('button', { name: 'Log in' }).click();
-      await expect(page.getByRole('button', { name: 'Create a new wallet' })).toBeVisible({ timeout: 60_000 });
+      await expect(tryAgain).toBeVisible({ timeout: 60_000 });
+      if (!createOnError) {
+        // Off: the card shows only Try again, and nothing on it opens the welcome step.
+        await expect(create).toHaveCount(0);
+        await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toHaveCount(0);
+        expect(await device.passkeys()).toEqual([]);
+        return;
+      }
+      await expect(create).toBeVisible();
     } finally {
       await setWalletApiReachable(true, PASSWORD_ENV);
     }
-    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await create.click();
     await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
     await page.getByLabel('Wallet name').fill('E2E password error card');
     await page.getByRole('button', { name: 'Create wallet' }).click();
