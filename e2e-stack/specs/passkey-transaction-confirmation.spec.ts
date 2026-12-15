@@ -53,7 +53,6 @@ import {
   backToDesk,
   expectDesk,
   installPrfAuthenticator,
-  loginWallet,
   openReceiveAddress,
   openSendAmount,
   registerPasswordWallet,
@@ -84,8 +83,9 @@ const ENV = 'dev';
 const PASSWORD = 'correct horse battery staple 42';
 
 const CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
-const REFUSED = 'The passkey confirmation of this payment is not valid. Nothing was sent.';
-const REQUIRED = 'Please confirm this payment with your passkey. Nothing was sent.';
+// wallet-api's own sentences of its refusals at submit (`userMessage`, DFXswiss/wallet-api#176), which the page shows.
+const REFUSED = 'The confirmation of this payment is not valid. Nothing was sent.';
+const REQUIRED = 'Please confirm this payment. Nothing was sent.';
 
 type Kind = 'prf' | 'password';
 const KINDS: Kind[] = ['prf', 'password'];
@@ -186,6 +186,20 @@ async function reviewPayment(wallet: Wallet, destination: string): Promise<void>
 const confirmButton = (page: Page) =>
   page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
 
+/**
+ * From a payment that was not sent back to the desk, as a person goes back: Back of the review leads to the amount, the
+ * page's Back there to the start of Send, and its Back to the desk.
+ */
+async function leaveFailedSend(page: Page): Promise<void> {
+  await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(page.getByTestId('passkey-send-amount')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Back', exact: true }).first().click();
+  await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await backToDesk(page, 'Send');
+}
+
 /** A sent payment of the desk: Payment sent, then back to the desk. */
 async function expectSent(page: Page): Promise<void> {
   const done = page.getByTestId('passkey-send-done');
@@ -283,7 +297,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
 
       // Failed on wallet-api's side: the passkey answers without user verification. wallet-api queues nothing, the
       // prepared payment is released and the page shows wallet-api's sentence.
-      await page.getByRole('button', { name: 'Back' }).first().click();
+      await leaveFailedSend(page);
       await reviewPayment(wallet, destination);
       await wallet.device.setBadUserVerification(true);
       await confirmButton(page).click();
@@ -314,7 +328,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(await outbox(wallet.accountId)).toEqual([]);
 
       // A first payment goes through; its confirmation is kept to be replayed.
-      await page.getByRole('button', { name: 'Back' }).first().click();
+      await leaveFailedSend(page);
       await reviewPayment(wallet, destination);
       const first = await changeNextSubmit(page, (body) => body);
       await confirmButton(page).click();
@@ -335,7 +349,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(await outbox(wallet.accountId)).toHaveLength(1);
 
       // Its own confirmation, made stale in wallet-api's database before the submit arrives.
-      await page.getByRole('button', { name: 'Back' }).first().click();
+      await leaveFailedSend(page);
       await reviewPayment(wallet, destination);
       await changeNextSubmit(page, async (body) => {
         const { challengeId } = body.confirmation as { challengeId: string };
@@ -531,9 +545,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
         (n) => n === 0,
       );
 
-      await page.reload();
-      await loginWallet(page).catch(() => undefined);
-      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+      await reloadSell(page);
       await wallet.device.setBadUserVerification(true);
       await walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' }).click();
       await expect(page.getByText(/Nothing was sent/).first()).toBeVisible({ timeout: 90_000 });
@@ -546,9 +558,7 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       );
 
       // Confirmed: the wallet pays the deposit address.
-      await page.reload();
-      await loginWallet(page).catch(() => undefined);
-      await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
+      await reloadSell(page);
       await walletPage(page, 'Sell').getByRole('button', { name: 'Complete transaction in your wallet' }).click();
       await expect(page.getByText(/Nice! You are all set!/)).toBeVisible({ timeout: 90_000 });
       await expectNoPasswordPrompt(page);
@@ -674,7 +684,19 @@ async function makeTradeReady(page: Page, address: string): Promise<void> {
   const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
   expect(jwt).toBeTruthy();
   await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet confirm BA' });
+  await reloadSell(page);
+}
+
+/**
+ * Reloads the wallet's sell page and waits for its form. wallet-api in DEV has `sessionReloadSecret` on, so the reload
+ * opens the wallet again by itself (CONTRIBUTING.md, "Reload of the passkey wallet"); where the page asks for the passkey
+ * instead, the person signs in with it.
+ */
+async function reloadSell(page: Page): Promise<void> {
   await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-  await page.getByRole('button', { name: 'Log in' }).click();
+  const login = page.getByRole('button', { name: 'Log in' });
+  const form = walletPage(page, 'Sell').getByTestId('wallet-sell-info');
+  await expect(login.or(form).first()).toBeVisible({ timeout: 60_000 });
+  if (await login.isVisible()) await login.click();
+  await expect(form).toBeVisible({ timeout: 60_000 });
 }
