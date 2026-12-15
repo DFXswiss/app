@@ -1,4 +1,5 @@
 import { jwtDecode } from 'jwt-decode';
+import { normalizeRoute } from './deleted-address';
 
 // The roles whose tokens count only after a hardware-key proof. SuperAdmin is not a session role of this app, but
 // the API issues it, so its tokens are recognised here as well. Debug is tier 2 and signs in without the proof.
@@ -6,6 +7,42 @@ export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Compliance', 'Support
 
 // Shown again this long before the proven token runs out, so the person renews it while the token still works.
 export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
+
+// The staff sign-in (switch staffHardwareKey), where a pending session proves its key.
+export const HARDWARE_KEY_ROUTE = '/hardware-key';
+
+// The location state with which the app sends a pending session to the staff sign-in: the page it wanted to open.
+export interface HardwareKeyProofState {
+  hardwareKeyTarget: string;
+}
+
+// A page of the staff sign-in: /hardware-key itself and every path below it (for example a page that adds a key with
+// the first factor alone), with or without a query, in any case and with a trailing slash. A pending session belongs
+// there, and none of them is a page to return to after the proof.
+export function isHardwareKeyPath(path: string): boolean {
+  const route = normalizeRoute(path.split('?')[0]);
+  return route === HARDWARE_KEY_ROUTE || route.startsWith(`${HARDWARE_KEY_ROUTE}/`);
+}
+
+// A page to return to after the proof: a path of this app (with its query), never a page of the staff sign-in. A path
+// that starts with `//` or `/\` is none: the browser and relativeUrl read it as an address on another host
+// (protocol-relative), which would leave the app or fail.
+export function isProofTarget(target: unknown): target is string {
+  return (
+    typeof target === 'string' &&
+    target.startsWith('/') &&
+    !target.startsWith('//') &&
+    !target.startsWith('/\\') &&
+    !isHardwareKeyPath(target)
+  );
+}
+
+// The page the staff sign-in opens after the proof, from its location state (isProofTarget); undefined: the staff home
+// of the role.
+export function hardwareKeyTarget(state: unknown): string | undefined {
+  const target = (state as Partial<HardwareKeyProofState> | null | undefined)?.hardwareKeyTarget;
+  return isProofTarget(target) ? target : undefined;
+}
 
 interface HardwareKeyClaims {
   role?: string;

@@ -14,6 +14,7 @@ import {
   useAsset,
   useAssetContext,
   useAuthContext,
+  useBankAccount,
   useBankAccountContext,
   useFiat,
   useSell,
@@ -55,7 +56,7 @@ import { SellAddressCheckHint } from '../components/sell-address-check-hint';
 import { CloseType, useAppHandlingContext } from '../contexts/app-handling.context';
 import { AssetBalance } from '../contexts/balance.context';
 import { useSettingsContext } from '../contexts/settings.context';
-import { useWalletContext } from '../contexts/wallet.context';
+import { WalletType, useWalletContext } from '../contexts/wallet.context';
 import { TradeForm } from '../components/trade-form';
 import type { WalletTradeMode } from '../components/home/wallet-trade';
 import { useWalletDesign } from '../contexts/wallet-design.context';
@@ -71,7 +72,13 @@ import {
   keepSellPayment,
   keptSellPayment,
 } from '../components/home/wallet/passkey-session';
-import { PAYMENT_RESUBMIT_HINT, paymentFailure, submitFailureCode } from '../components/home/wallet/passkey-submit';
+import { passkeyErrorText } from '../components/home/wallet/passkey-error-text';
+import {
+  PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  paymentRefusal,
+  submitFailureCode,
+} from '../components/home/wallet/passkey-submit';
 import { getKycErrorFromMessage } from '../util/api-error';
 import { displayWalletAddress } from '../util/lnurl';
 
@@ -118,6 +125,15 @@ interface KeptSellPayment {
 }
 const SELL_FAILED_MANUAL = 'Transaction failed. Click Retry to see the deposit address for manual transfer.';
 
+// Shown instead of the form when its bank accounts or currencies could not be loaded, with Try again.
+export const SELL_FORM_LOAD_FAILED = 'The sell form could not be loaded. Please try again.';
+
+// The bank accounts the screen loaded itself, with the DFX account they belong to (see ownAccounts below).
+interface OwnBankAccounts {
+  account: number | undefined;
+  list: BankAccount[];
+}
+
 // `wallet`: the form on the passkey wallet's own page /wallet/sell. The open wallet pays the sell itself after the
 // customer confirms (useTxHelper, paid through wallet-api), so the page shows no deposit address, no QR code and no
 // manual transfer, and leaves the layout and the session guard to the wallet around it.
@@ -130,7 +146,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const { session, isLoggedIn } = useAuthContext();
   const { user, isUserLoading } = useUserContext();
   const { width } = useWindowContext();
-  const { bankAccounts, updateAccount } = useBankAccountContext();
+  const { bankAccounts: contextBankAccounts, error: contextBankAccountsError, updateAccount } = useBankAccountContext();
+  const { getAccounts } = useBankAccount();
   const { blockchain: walletBlockchain, activeWallet, switchBlockchain } = useWalletContext();
   const { getBalances, sendTransaction, resubmitTransaction, canSendTransaction } = useTxHelper();
   const { assets, getAssets } = useAssetContext();
@@ -149,9 +166,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     hideTargetSelection,
     availableBlockchains,
   } = useAppParams();
-  const { toDescription, getCurrency, getDefaultCurrency } = useFiat();
-  const { currencies, receiveFor } = useSell();
-  const sellableCurrencies = useMemo(() => currencies?.filter((c) => c.sellable), [currencies]);
+  const { toDescription, getCurrency, getDefaultCurrency, getCurrencies } = useFiat();
+  const { currencies: contextCurrencies, receiveFor } = useSell();
   const { toString } = useBlockchain();
   const { rootRef } = useLayoutContext();
   const walletDesign = useWalletDesign();
@@ -159,6 +175,63 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   const hasAuthenticatedCustomer = customerIdentity !== undefined && isLoggedIn;
   const activeUser = user !== undefined && user.accountId === customerIdentity ? user : undefined;
   const isActiveUserLoading = isUserLoading || (hasAuthenticatedCustomer && activeUser === undefined);
+
+  // The app-wide bank accounts (BankAccountContext) load only when a DFX session starts, keep a failed load silent and
+  // stay as they are when a sign-in replaces an open session of another DFX account, as the passkey wallet's own DFX
+  // sign-in does. The app-wide currencies (FiatContext) load once when the app starts and keep a failure silent too.
+  // So the wallet's page, and every page after Try again, loads the bank accounts of the signed-in DFX account itself,
+  // and the screen loads the currencies itself when the app has none. While a list is missing the page shows a
+  // spinner, and when a load failed it says so with Try again, instead of a page without its form.
+  const [loadRound, setLoadRound] = useState(0);
+  const [ownAccounts, setOwnAccounts] = useState<OwnBankAccounts>();
+  const [ownCurrencies, setOwnCurrencies] = useState<Fiat[]>();
+  const [accountsLoadFailed, setAccountsLoadFailed] = useState(false);
+  const [currenciesLoadFailed, setCurrenciesLoadFailed] = useState(false);
+  const usesOwnAccounts = wallet !== undefined || loadRound > 0;
+  const bankAccounts = usesOwnAccounts
+    ? ownAccounts?.account === customerIdentity
+      ? ownAccounts?.list
+      : undefined
+    : contextBankAccounts;
+  const currencies = contextCurrencies ?? ownCurrencies;
+  const sellableCurrencies = useMemo(() => currencies?.filter((c) => c.sellable), [currencies]);
+  const formLoadFailed =
+    (currenciesLoadFailed && currencies === undefined) ||
+    (bankAccounts === undefined &&
+      (accountsLoadFailed || (!usesOwnAccounts && contextBankAccountsError !== undefined)));
+
+  useEffect(() => {
+    if (!usesOwnAccounts || !isLoggedIn) return;
+    let isCurrent = true;
+    const account = customerIdentity;
+    setAccountsLoadFailed(false);
+    getAccounts()
+      .then((list) => {
+        if (isCurrent) setOwnAccounts({ account, list: list.filter((a) => a.active) });
+      })
+      .catch(() => {
+        if (isCurrent) setAccountsLoadFailed(true);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [usesOwnAccounts, isLoggedIn, customerIdentity, loadRound]);
+
+  useEffect(() => {
+    if (contextCurrencies || ownCurrencies) return;
+    let isCurrent = true;
+    setCurrenciesLoadFailed(false);
+    getCurrencies()
+      .then((list) => {
+        if (isCurrent) setOwnCurrencies(list);
+      })
+      .catch(() => {
+        if (isCurrent) setCurrenciesLoadFailed(true);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [loadRound]);
 
   const [availableAssets, setAvailableAssets] = useState<Asset[]>();
   const [customAmountError, setCustomAmountError] = useState<CustomAmountError>();
@@ -190,6 +263,9 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   }
   // A resubmit of the kept payment that failed without a submit code; the payment stays kept.
   const [keptError, setKeptError] = useState<string>();
+  // On the wallet's page: why the wallet sent nothing, when the cause is known (wallet-api's sentence or the text of
+  // its code). It shows under the form without the general error headline; the quote and its rate stay.
+  const [walletError, setWalletError] = useState<string>();
   const resubmitting = useRef(false);
 
   // On the wallet's page the wallet holds its Back while the form runs a payment, from the click on, and while a
@@ -225,6 +301,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   if (!selectedTargetAmount && previousTargetAmountRef.current) targetClearedByUserRef.current = true;
 
   const availableBalance = selectedAsset && findBalance(selectedAsset);
+  // On the wallet's page the wallet pays the amount itself, so an amount above its balance is not sent. The check leaves
+  // out the network fee, which only wallet-api knows when it prepares the payment: an amount that fits the balance but
+  // not with the fee is refused by wallet-api (InsufficientFunds, shown as walletError). Declared deviation from
+  // "Where the logic lives" (owner's order for app#2017), until wallet-api answers the amount a payment can send.
+  const walletAmountBlocked = wallet !== undefined && customAmountError !== undefined;
 
   useEffect(() => {
     availableAssets && getBalances(availableAssets, selectedAddress?.address, selectedAddress?.chain).then(setBalances);
@@ -438,6 +519,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     let isRunning = true;
 
     setErrorMessage(undefined);
+    setWalletError(undefined);
     setKycError(undefined);
     setPaymentInfo(undefined);
     setIsQuoteFinal(false);
@@ -506,6 +588,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       isRunning = false;
     };
   }, [useDebounce(validatedData, 500), retryToken]);
+
+  // The balances can arrive after the quote (the passkey wallet asks wallet-api for its own): check the shown quote
+  // against them again, so an amount above the balance is caught whichever answer came first.
+  useEffect(() => {
+    if (paymentInfo) validateSell(paymentInfo);
+  }, [balances]);
 
   function validateSell(sell: Sell): void {
     setCustomAmountError(undefined);
@@ -597,6 +685,15 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
     return balance != null ? Utils.formatAmountCrypto(balance) : '';
   }
 
+  // The chosen account becomes the form's. An account added on this page (or confirmed from a link) joins the list the
+  // screen loaded itself, which the app-wide add does not update.
+  function selectBankAccount(account: BankAccount): void {
+    setVal('bankAccount', account);
+    setOwnAccounts((own) =>
+      own && !own.list.some((a) => a.id === account.id) ? { ...own, list: [...own.list, account] } : own,
+    );
+  }
+
   async function updateBankAccount(): Promise<BankAccount> {
     return updateAccount(selectedBankAccount.id, { preferredCurrency: selectedCurrency as Fiat });
   }
@@ -647,6 +744,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       kycError ||
       errorMessage ||
       customAmountError?.hideInfos ||
+      walletAmountBlocked ||
       isProcessing ||
       isHandingOff
     )
@@ -677,11 +775,21 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   // be on its way. It is dropped once it went through, or when wallet-api refused it for good: then nothing was sent and
   // the form comes back with wallet-api's sentence. One run at a time; a second click before the first renders busy
   // does nothing.
-  // A payment wallet-api refused for good: its sentence on the wallet's page, the manual transfer on the app's /sell.
-  function finalFailureText(error: unknown): string {
-    return wallet
-      ? translate('screens/home', paymentFailure(error).text)
-      : translate('screens/sell', SELL_FAILED_MANUAL);
+  // A payment wallet-api refused for good: its sentence on the wallet's page (walletError), the manual transfer on the
+  // app's /sell.
+  function showFinalFailure(error: unknown): void {
+    if (wallet) setWalletError(translate('screens/home', paymentFailure(error).text));
+    else setErrorMessage(translate('screens/sell', SELL_FAILED_MANUAL));
+  }
+
+  // A payment that failed before signing (wallet-api refused the prepare, for example for too little balance, or the
+  // wallet refused it itself): nothing was sent. The wallet's page names the cause, wallet-api's sentence or else the
+  // text of the error's code; only an error without a known cause shows the general failure, which offers to try the
+  // payment again. The app's /sell offers the manual transfer.
+  function showPaymentFailure(error: unknown): void {
+    const cause = wallet ? (paymentRefusal(error)?.userMessage ?? passkeyErrorText(error)) : undefined;
+    if (cause) setWalletError(translate('screens/home', cause));
+    else setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
   }
 
   async function resubmitKept(kept: KeptSellPayment): Promise<void> {
@@ -704,7 +812,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
       } else {
         // wallet-api refused it for good: nothing was sent, so the form comes back with wallet-api's sentence.
         setKeptPayment(undefined);
-        setErrorMessage(finalFailureText(error));
+        showFinalFailure(error);
       }
     } finally {
       resubmitting.current = false;
@@ -715,6 +823,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
   async function handleNext(paymentInfo: Sell): Promise<void> {
     setIsProcessing(true);
     setErrorMessage(undefined);
+    setWalletError(undefined);
 
     try {
       await updateBankAccount();
@@ -745,13 +854,11 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
         if (paymentFailure(error).retry) {
           setKeptPayment({ failure: error, paymentInfo, iban: selectedBankAccount?.iban });
         } else {
-          setErrorMessage(finalFailureText(error));
+          showFinalFailure(error);
         }
         return;
       }
-      // Other errors - show message, user can click Retry to see deposit address for manual transfer (on the
-      // wallet's page: to try the payment again)
-      setErrorMessage(translate('screens/sell', wallet ? WALLET_SELL_FAILED : SELL_FAILED_MANUAL));
+      showPaymentFailure(error);
     } finally {
       setIsProcessing(false);
     }
@@ -844,9 +951,31 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
             color={walletDesign ? StyledButtonColor.BLUE : undefined}
           />
         </div>
+      ) : !(sellableCurrencies && bankAccounts) ? (
+        formLoadFailed ? (
+          <div className="flex w-full flex-col gap-4" data-testid="sell-form-load-failed">
+            <p role="alert" className="w-full text-left text-dfxRed-150">
+              {translate('screens/sell', SELL_FORM_LOAD_FAILED)}
+            </p>
+            <StyledButton
+              width={StyledButtonWidth.FULL}
+              label={translate('screens/home', 'Try again')}
+              onClick={() => setLoadRound((round) => round + 1)}
+              caps={false}
+              className="dfx-wallet-primary-action"
+              color={walletDesign ? StyledButtonColor.BLUE : undefined}
+            />
+          </div>
+        ) : (
+          <StyledVerticalStack center>
+            <div role="status" data-testid="sell-form-loading">
+              <StyledLoadingSpinner size={SpinnerSize.LG} />
+            </div>
+          </StyledVerticalStack>
+        )
       ) : (
         <TradeForm control={control} rules={rules} onSubmit={handleFormSubmit} translate={translateError}>
-          {availableAssets && sellableCurrencies && bankAccounts && (
+          {availableAssets && (
             <StyledVerticalStack gap={8} full center className="dfx-wallet-trade-stack relative">
               <SellAddressCheckHint blockchain={selectedAsset?.blockchain} />
               <div className="dfx-wallet-amount-card">
@@ -859,7 +988,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                         placeholder="0.00"
                         prefix={selectedAsset && selectedAsset.name}
                         name="amount"
-                        buttonLabel={availableBalance ? 'MAX' : undefined}
+                        // No MAX while the passkey wallet pays (its page, or the app's /sell with it active): a sell
+                        // pays exactly the quoted amount with the network fee on top, so the whole balance can never
+                        // be paid, and no fee-aware maximum exists yet.
+                        buttonLabel={
+                          availableBalance && !wallet && activeWallet !== WalletType.PASSKEY ? 'MAX' : undefined
+                        }
                         buttonClick={() => availableBalance && setVal('amount', `${availableBalance}`)}
                         forceError={
                           (kycError &&
@@ -946,7 +1080,8 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                   </StyledHorizontalStack>
                   <BankAccountSelector
                     value={selectedBankAccount}
-                    onChange={(account) => setVal('bankAccount', account)}
+                    onChange={selectBankAccount}
+                    accounts={usesOwnAccounts ? bankAccounts : undefined}
                     placeholder={translate('screens/sell', 'Add or select your IBAN')}
                     isModalOpen={bankAccountSelection}
                     onModalToggle={setBankAccountSelection}
@@ -986,6 +1121,12 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
 
                   {errorMessage && (
                     <QuoteRequestError message={errorMessage} onRetry={() => setRetryToken((token) => token + 1)} />
+                  )}
+
+                  {walletError && (
+                    <p role="alert" className="w-full text-left text-dfxRed-150" data-testid="wallet-sell-error">
+                      {walletError}
+                    </p>
                   )}
 
                   {paymentInfo &&
@@ -1030,7 +1171,7 @@ export default function SellScreen({ wallet }: { wallet?: WalletTradeMode }): JS
                                 : 'Click here once you have issued the transaction',
                             )}
                             onClick={() => onSubmit()}
-                            disabled={!isQuoteFinal}
+                            disabled={!isQuoteFinal || walletAmountBlocked}
                             caps={false}
                             className="mt-4 dfx-wallet-primary-action"
                             isLoading={isProcessing || isHandingOff}

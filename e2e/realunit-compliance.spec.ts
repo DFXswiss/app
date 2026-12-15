@@ -484,8 +484,8 @@ test.describe('RealUnit Compliance dashboards - Visual Regression Tests', () => 
     await expect(page).toHaveScreenshot('realunit-compliance-16-export-period.png', { fullPage: true });
   });
 
-  // the screen of a build with the switch realunitCustomerExport off: the visual gate builds with loc.json, so this shot
-  // switches the panel off with the handbook flag of the screen, which exists only outside production builds and can
+  // the screen of a build with the switch realunitCustomerExport off: the visual gate builds with test.json, so this
+  // shot switches the panel off with the handbook flag of the screen, which exists only outside production builds and can
   // only switch off
   test('search screen without the customer export, as with the switch off', async ({ page }) => {
     await page.addInitScript(() => {

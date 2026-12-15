@@ -1,6 +1,7 @@
 import {
   browserStorage,
   credentialCacheStorageKey,
+  dropLegacyArchives,
   dropLegacyCredentialEntries,
   isCurrentCredentialEntry,
   moveCredentialEntries,
@@ -202,6 +203,91 @@ describe('dropLegacyCredentialEntries', () => {
 
     expect(dropLegacyCredentialEntries(full, KEY, now)).toBe('cleared');
     expect(removeItem).toHaveBeenCalledWith(KEY);
+  });
+
+  // Switch walletDataCentral on: the entries that break registration still go, but no copy is written.
+  describe('without a copy', () => {
+    it('clears the exact old-app entry and unparseable JSON', () => {
+      window.localStorage.setItem(KEY, JSON.stringify([oldAppEntry]));
+      expect(dropLegacyCredentialEntries(window.localStorage, KEY, now, false)).toBe('cleared');
+      expect(snapshot()).toEqual({});
+
+      window.localStorage.setItem(KEY, '[{"credentialId":');
+      expect(dropLegacyCredentialEntries(window.localStorage, KEY, now, false)).toBe('cleared');
+      expect(snapshot()).toEqual({});
+    });
+
+    it('keeps the current entry next to an old-app one', () => {
+      window.localStorage.setItem(KEY, JSON.stringify([oldAppEntry, currentEntry]));
+      expect(dropLegacyCredentialEntries(window.localStorage, KEY, now, false)).toBe('filtered');
+      expect(snapshot()).toEqual({ [KEY]: JSON.stringify([currentEntry]) });
+    });
+
+    it('leaves a current entry alone', () => {
+      window.localStorage.setItem(KEY, JSON.stringify([currentEntry]));
+      expect(dropLegacyCredentialEntries(window.localStorage, KEY, now, false)).toBe('clean');
+      expect(snapshot()).toEqual({ [KEY]: JSON.stringify([currentEntry]) });
+    });
+  });
+});
+
+describe('dropLegacyArchives', () => {
+  const PREFIX = 'dfx.wallet.credentials.v1';
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('removes every archived copy under the prefix and keeps everything else', () => {
+    window.localStorage.setItem(LEGACY_KEY, '[]');
+    window.localStorage.setItem(`${PREFIX}.stg.localhost.legacy-1`, 'not json');
+    window.localStorage.setItem(`${PREFIX}.app.dfx.swiss.legacy-1800000000000`, '[]');
+    window.localStorage.setItem(KEY, JSON.stringify([currentEntry]));
+    window.localStorage.setItem(`${KEY}.legacy-`, 'no timestamp');
+    window.localStorage.setItem(`${KEY}.legacy-1.bak`, 'not a copy');
+    window.localStorage.setItem('other.app.legacy-1700000000000', 'another prefix');
+    window.localStorage.setItem(`${PREFIX}legacy-1`, 'no separator');
+
+    expect(dropLegacyArchives(window.localStorage, PREFIX)).toBe(3);
+    expect(snapshot()).toEqual({
+      [KEY]: JSON.stringify([currentEntry]),
+      [`${KEY}.legacy-`]: 'no timestamp',
+      [`${KEY}.legacy-1.bak`]: 'not a copy',
+      'other.app.legacy-1700000000000': 'another prefix',
+      [`${PREFIX}legacy-1`]: 'no separator',
+    });
+    // A second run finds nothing.
+    expect(dropLegacyArchives(window.localStorage, PREFIX)).toBe(0);
+  });
+
+  it('reports an unavailable storage and never throws when the storage fails', () => {
+    expect(dropLegacyArchives(undefined, PREFIX)).toBe('unavailable');
+    const unreadable = storageStub({
+      length: 1,
+      key: jest.fn(() => {
+        throw new Error('SecurityError');
+      }),
+    });
+    expect(dropLegacyArchives(unreadable, PREFIX)).toBe('unavailable');
+    const undeletable = storageStub({
+      length: 1,
+      key: jest.fn(() => LEGACY_KEY),
+      removeItem: jest.fn(() => {
+        throw new Error('SecurityError');
+      }),
+    });
+    expect(dropLegacyArchives(undeletable, PREFIX)).toBe('unavailable');
+  });
+
+  it('skips a slot the storage answers with null', () => {
+    const removeItem = jest.fn();
+    const sparse = storageStub({
+      length: 2,
+      key: jest.fn((index: number) => (index === 0 ? null : LEGACY_KEY)),
+      removeItem,
+    });
+    expect(dropLegacyArchives(sparse, PREFIX)).toBe(1);
+    expect(removeItem).toHaveBeenCalledWith(LEGACY_KEY);
   });
 });
 

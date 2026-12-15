@@ -251,7 +251,7 @@ test.describe('Cross-cutting', () => {
       );
       expect(dbLang?.symbol, 'user_data language should persist as DE after switch').toBe('DE');
 
-      // Survives reload — UI still German, not only DB. With languageFromAccount (on in loc.json) the account is the
+      // Survives reload — UI still German, not only DB. With languageFromAccount (on in test.json) the account is the
       // only source: the device keeps no language.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
@@ -274,7 +274,7 @@ test.describe('Cross-cutting', () => {
       expect(dbLangEn?.symbol).toBe('EN');
     });
 
-    // languageFromAccount (on in loc.json): the link's lang for its visit, else the account's language, else the
+    // languageFromAccount (on in test.json): the link's lang for its visit, else the account's language, else the
     // browser's (en-US here); nothing of it is kept on the device. The home tiles show the language in their image.
     test.describe('from the account', () => {
       test.use({ locale: 'en-US' });
