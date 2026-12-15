@@ -4884,6 +4884,9 @@ for (const [label, file, body, rules] of NEW_WORKFLOWS) {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The rules that check job contents, on small workflows.
+// A light part job; each carries its timeout-minutes, because a pull request run must stay within 9 minutes (i).
+const lightJob = (id) =>
+  `  ${id}:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    timeout-minutes: 7\n    steps:\n${STALE_YAML}      - run: npm test\n`;
 const lightGood = [
   'on:',
   '  pull_request:',
@@ -4906,7 +4909,7 @@ const lightGood = [
   `  group: ${lightGroup('light-pr-ci')}`,
   '  cancel-in-progress: true',
   'jobs:',
-  `  lint:\n    if: ${LIGHT_GATE}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: npm test\n`,
+  lightJob('lint'),
 ].join('\n');
 const light = (body) => problems('pr.yml', body);
 
@@ -5040,7 +5043,7 @@ test('(c) a later light step with a plain if: success() passes; one that can run
 
 test('(c) the light gate, and for the summary exactly !cancelled() && (gate), on every light job', () => {
   const withSummary = (condition) =>
-    `${lightGood}  build:\n    needs: [test, build-app, build-widget, release-gate]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    steps:\n${STALE_YAML}      - run: echo\n`;
+    `${lightGood}${['test', 'build-app', 'build-widget', 'release-gate'].map(lightJob).join('')}  build:\n    needs: [test, build-app, build-widget, release-gate]\n    if: ${condition}\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n${STALE_YAML}      - run: echo\n`;
   assert.deepEqual(light(withSummary(`\${{ !cancelled() && (${LIGHT_GATE}) }}`)), []);
   assert.match(
     light(withSummary(`\${{ always() && (${LIGHT_GATE}) }}`)).join('\n'),
@@ -5160,7 +5163,7 @@ test('(g) deploy and serialized control workflows keep their pinned concurrency'
 
 test('(h) control jobs run no build or test tool and only their pinned actions', () => {
   const signal = (step) =>
-    `on:\n  pull_request:\n    branches: [staging, main]\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    if: ${RELEASE_PR}\n    runs-on: ubuntu-latest\n    steps:\n${step}`;
+    `on:\n  pull_request:\n    branches: [staging, main]\n    types: [opened]\nconcurrency:\n  group: ${GROUP}\n  cancel-in-progress: true\njobs:\n  event:\n    if: ${RELEASE_PR}\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n${step}`;
   // The small signal has fewer pull_request types than the allowlist, is not the pinned file and lacks the
   // case-sensitive first step, so only (h), (t) and (z) fail on it.
   assert.deepEqual(rulesOf(problems('a38-pr-event.yml', signal('      - run: echo "pull request"\n'))), [
