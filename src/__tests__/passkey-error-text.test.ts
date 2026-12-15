@@ -121,6 +121,56 @@ describe('wallet-api codes', () => {
   });
 });
 
+// The codes this change and its package bump added, each with the text the screen shows, written out: a change of the
+// table fails here (the loops above only read the table back). `null`: the general sentence, and the code is kept for
+// the diagnostic.
+describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wallet 1.0.0-beta.36', () => {
+  const FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
+  const RATE = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+  it.each<[string, string | null]>([
+    ['confirmation-required', FAILED],
+    ['confirmation-mismatch', FAILED],
+    ['confirmation-unavailable', FAILED],
+    [
+      'credential-required',
+      'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
+    ],
+    ['wallet-name-not-supported', null],
+    ['invalid-addresses', null],
+    ['speed-up-mismatch', null],
+  ])('wallet code %s', (code, text) => {
+    expect(passkeyErrorText(new WalletError(code, `internal detail of ${code}`))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  it.each<[string, string | null]>([
+    ['TransactionConfirmationRequired', 'Please confirm this payment with your passkey. Nothing was sent.'],
+    ['TransactionConfirmationInvalid', FAILED],
+    ['WalletNameInvalid', 'This wallet name cannot be used. Please choose another name.'],
+    ['WalletNameNotSupported', null],
+    ['WalletSettingsRateLimited', RATE],
+    ['AncestryUnknown', null],
+    ['FeeRateTooLow', null],
+    ['OutputAlreadySpent', null],
+    ['OutputBelowCost', null],
+    ['OutputNotSpendable', null],
+    ['ParentConfirmed', null],
+    ['ParentFeeSufficient', null],
+    ['ParentIsOutgoingPayment', null],
+    ['ParentNotFound', null],
+    ['ParentReplaced', null],
+    ['PaymentAlreadyConfirmed', null],
+    ['PaymentNotReplaceable', null],
+    ['PaymentSpedUp', null],
+    ['PaymentSpentOnward', null],
+    ['SpeedUpNotPossible', null],
+    ['SpeedUpSendsEverything', null],
+  ])('wallet-api code %s', (code, text) => {
+    expect(passkeyErrorText(apiError(code))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+});
+
 describe('wallet package codes', () => {
   it.each(Object.entries(WALLET_PACKAGE_ERROR_TEXTS))('%s', (code, text) => {
     const error = /^[A-Z]/.test(code)
