@@ -155,9 +155,34 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
       return;
     }
 
+    // wallet-api marks the last active passkey (lastActive) only while its lastPasskeyConfirmation is on.
+    const statuses: number[] = [];
+    if (!confirmation) {
+      await page.route(REVOKE_FINISH, async (route) => {
+        const response = await route.fetch();
+        statuses.push(response.status());
+        await route.fulfill({ response });
+      });
+    }
     const rows = await openBlockSheet(page);
-    expect(rows.map((row) => [row.id, row.revokedAt, row.lastActive])).toEqual([[credentialId, null, true]]);
     const warning = page.getByTestId('passkey-revoke-last');
+    if (!confirmation) {
+      // Off: no passkey is marked as the last active one, the sheet shows no warning, and the block revokes the last
+      // passkey at once, without a refusal.
+      expect(rows.map((row) => [row.id, row.revokedAt])).toEqual([[credentialId, null]]);
+      expect(rows.some((row) => row.lastActive === true)).toBe(false);
+      await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(warning).toHaveCount(0);
+      await page.getByLabel(CONFIRM).check();
+      await page.getByRole('button', { name: 'Block', exact: true }).click();
+      await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+      expect(statuses).toEqual([200]);
+      expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
+      return;
+    }
+    expect(rows.map((row) => [row.id, row.revokedAt, row.lastActive])).toEqual([[credentialId, null, true]]);
     await expect(warning).toContainText(ONLY_ONE, { timeout: 30_000 });
     await expect(warning.getByRole('button', { name: 'Show recovery words now' })).toBeEnabled();
 
