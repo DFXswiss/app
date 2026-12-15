@@ -1679,7 +1679,10 @@ test.describe('Passkey wallet design', () => {
     await openDesk(page, 'unlocked', true);
     // Registered after the desk routes, so it answers GET /v1/wallet/config first.
     await page.route('**/v1/wallet/config', (route) =>
-      fulfillJson(route, { families: { bitcoin: true, evm: true, spark: false }, features: { portfolioHistory: true } }),
+      fulfillJson(route, {
+        families: { bitcoin: true, evm: true, spark: false },
+        features: { portfolioHistory: true },
+      }),
     );
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();

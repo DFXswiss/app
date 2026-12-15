@@ -40,7 +40,10 @@ async function installRoutes(page: Page, holdUser?: Promise<void>): Promise<void
     if (request.method() === 'GET' && path === '/v1/language') return fulfillJson(route, LANGUAGES);
     // wallet-api launch configuration behind front-api: Bitcoin on-chain only, with its feature portfolioHistory on.
     if (request.method() === 'GET' && path === '/v1/wallet/config') {
-      return fulfillJson(route, { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } });
+      return fulfillJson(route, {
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { portfolioHistory: true },
+      });
     }
     // The pre-computed portfolio of the desk (wallet-api feature portfolioHistory): an account without a wallet.
     const portfolio = portfolioRoute(new URL(request.url()), request.method(), 'none');

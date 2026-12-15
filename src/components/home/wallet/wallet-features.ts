@@ -20,10 +20,9 @@ interface ConfigWithFeatures {
 export function walletFeatures(config: object): WalletFeatures {
   const features = (config as ConfigWithFeatures).features;
   const record = typeof features === 'object' && features !== null ? (features as Record<string, unknown>) : {};
-  return Object.fromEntries(WALLET_FEATURE_NAMES.map((name) => [name, record[name] === true])) as Record<
-    WalletFeatureName,
-    boolean
-  >;
+  const switches = {} as Record<WalletFeatureName, boolean>;
+  for (const name of WALLET_FEATURE_NAMES) switches[name] = record[name] === true;
+  return switches;
 }
 
 /** Whether wallet-api has the feature `name` on, by its GET /v1/wallet/config answer `config`. */

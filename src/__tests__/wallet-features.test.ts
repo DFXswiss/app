@@ -1,17 +1,14 @@
-import {
-  WALLET_FEATURE_NAMES,
-  walletFeatureOn,
-  walletFeatures,
-} from '../components/home/wallet/wallet-features';
+import { WALLET_FEATURE_NAMES, walletFeatureOn, walletFeatures } from '../components/home/wallet/wallet-features';
+
+const ALL_OFF = { liveUpdates: false, opaqueHistoryIds: false, portfolioHistory: false };
 
 describe('walletFeatures', () => {
   it('reads every feature the app knows, on only where wallet-api answers true', () => {
-    expect(
-      walletFeatures({
-        families: { bitcoin: true },
-        features: { liveUpdates: true, opaqueHistoryIds: false, portfolioHistory: true, assetList: true },
-      }),
-    ).toStrictEqual({ liveUpdates: true, opaqueHistoryIds: false, portfolioHistory: true });
+    const config = {
+      families: { bitcoin: true },
+      features: { liveUpdates: true, opaqueHistoryIds: false, portfolioHistory: true, assetList: true },
+    };
+    expect(walletFeatures(config)).toStrictEqual({ liveUpdates: true, opaqueHistoryIds: false, portfolioHistory: true });
   });
 
   it.each([
@@ -20,9 +17,7 @@ describe('walletFeatures', () => {
     ['features that are no object', { features: 'portfolioHistory' }],
     ['values other than true', { features: { liveUpdates: 'true', opaqueHistoryIds: 1, portfolioHistory: null } }],
   ])('counts every feature as off for %s', (_case, config) => {
-    expect(walletFeatures(config)).toStrictEqual(
-      Object.fromEntries(WALLET_FEATURE_NAMES.map((name) => [name, false])),
-    );
+    expect(walletFeatures(config)).toStrictEqual(ALL_OFF);
   });
 });
 
