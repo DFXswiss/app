@@ -23,6 +23,7 @@
  * shows the value without a mark), the values on mainnet (no `testValue`), and the loc app.
  */
 
+import type { Page, Response } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
@@ -39,9 +40,17 @@ import {
   preparedReview,
   reviewFeeSats,
 } from './fixtures/passkey-send-flow';
-import { openSendAmount } from './fixtures/passkey-wallet';
-import { mempoolTxids, receiverAddress } from './fixtures/regtest';
-import { setWalletApiReachable, waitFor, walletApiGet, walletDb, whilePriceSource } from './fixtures/wallet-api';
+import { openSendAmount, reloadUntilShown } from './fixtures/passkey-wallet';
+import { blockCount, mempoolTxids, mineBlocks, receiverAddress } from './fixtures/regtest';
+import {
+  setWalletApiReachable,
+  waitFor,
+  waitForAccountSynced,
+  waitForChainTip,
+  walletApiGet,
+  walletDb,
+  whilePriceSource,
+} from './fixtures/wallet-api';
 
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60_000 });
@@ -51,6 +60,16 @@ const chfOf = (sats: number) => fiatOf(sats, 'chf');
 /** wallet-api's public value route in DEV for regtest coins. */
 function valueRoute(sats: number) {
   return walletApiGet(`/v1/wallet/prices/btc/value?sats=${sats}&currency=chf&blockchain=BitcoinRegtest`, ENV);
+}
+
+/** The answer to the page's own request of the value route for `sats` (start it before the amount is typed). */
+function valueAnswer(page: Page, sats: string): Promise<Response> {
+  return page.waitForResponse(
+    (response) =>
+      response.url().includes('/v1/wallet/prices/btc/value') &&
+      new URL(response.url()).searchParams.get('sats') === sats,
+    { timeout: 30_000 },
+  );
 }
 
 test.describe('Passkey wallet: further cases of the fiat values with wallet-api', () => {
@@ -76,9 +95,12 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       await field.fill('7');
       await expect(amountFiat).toContainText(`CHF ${chfOf(7)}`, { timeout: 30_000 });
       expect(chfOf(7)).toBe('0.01');
-      // More than 21 million BTC has no value: wallet-api refuses it, and the line goes.
+      // More than 21 million BTC has no value: wallet-api refuses it, and the line stays gone. The line goes the moment
+      // the amount changes, so the case waits for wallet-api's refusal of that amount before it looks.
+      const refused = valueAnswer(page, '2100000000000001');
       await field.fill('2100000000000001');
-      await expect(amountFiat).toHaveCount(0, { timeout: 30_000 });
+      expect((await refused).ok(), 'wallet-api refuses a value above 21 million BTC').toBe(false);
+      await expect(amountFiat).toHaveCount(0);
       // A large amount with thousands: 123 456 789 sats are CHF 89 523.80.
       await field.fill('123456789');
       await expect(amountFiat).toContainText(`CHF ${englishMoney(chfOf(123_456_789))}`, { timeout: 30_000 });
@@ -107,8 +129,11 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
     test('the display currency EUR, then USD: every value of the send flow is in that currency', async ({ page }) => {
       test.setTimeout(600_000);
       const { accountId } = await createWallet(page, 'E2E EUR USD wallet');
-      // Two coins, so the second payment needs no confirmation of the first one's change.
+      // Two coins, so the second payment would need no confirmation of the first one's change.
       await fund(page, accountId, [200_000, 200_000], /^Total balance 290 \.06 CHF/);
+      // The wallet's balance in sats: wallet-api values the total at the price mock's price (CENTS_PER_BTC), and each
+      // payment takes its amount and its fee from it.
+      let balance = 400_000;
 
       for (const [currency, symbol, key] of [
         ['EUR', '€', 'eur'],
@@ -121,13 +146,15 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
         await expect(choice).toHaveAttribute('aria-pressed', 'true');
         await page.keyboard.press('Escape');
         await expect(page.getByRole('button', { name: 'Reload data' })).toHaveCount(0);
-        // The desk's balance follows: 400 000 sats.
-        const [whole, cents] = fiatOf(400_000, key).split('.');
-        await expect(
+        // The desk's balance follows: the sats left (400 000 at first, less the EUR payment and its fee for USD), valued
+        // in the chosen currency.
+        const [whole, cents] = fiatOf(balance, key).split('.');
+        await reloadUntilShown(
+          page,
           page.getByRole('button', {
             name: new RegExp(`^Total balance ${whole} \\.${cents} (${currency}|\\${symbol})`),
           }),
-        ).toBeVisible({ timeout: 30_000 });
+        );
 
         const destination = await receiverAddress();
         const step = await openSendAmount(page, destination);
@@ -152,6 +179,11 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
           fee: String(fee),
         });
         await doneToDesk(page, done);
+        // The payment is confirmed, so the balance is the sats left whether or not wallet-api counts unconfirmed change.
+        balance -= 15_000 + fee;
+        await mineBlocks(1);
+        await waitForChainTip(await blockCount(), 60_000, ENV);
+        await waitForAccountSynced(accountId, 90_000, ENV);
       }
     });
   });
@@ -177,10 +209,10 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       await walletDb(`DELETE FROM price_quote`, [], ENV);
       // The value route answers 503 PricesNotSynced: the amount step shows no value for a new amount.
       await expect.poll(async () => (await valueRoute(16_000)).status, { timeout: 30_000 }).toBe(503);
+      const unvalued = valueAnswer(page, '16000');
       await field.fill('0.00016');
-      await expect(amountFiat).toHaveCount(0);
-      // Past the debounce and the answer: still none.
-      await page.waitForTimeout(3_000);
+      // After the app's own request was answered with 503: still none.
+      expect((await unvalued).status()).toBe(503);
       await expect(amountFiat).toHaveCount(0);
       // prepare answers without `fiat`: no value on the review, and the payment goes out.
       await step.getByRole('button', { name: 'Continue', exact: true }).click();

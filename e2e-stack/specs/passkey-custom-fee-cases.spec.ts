@@ -257,9 +257,23 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     await expect(field).toHaveValue(String(refusedAt));
     expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain(String(refusedAt));
 
-    // After the window: Try again prepares the same rate.
-    await page.waitForTimeout(61_000);
-    await page.getByRole('button', { name: 'Try again' }).click();
+    // After the window: Try again prepares the same rate. wallet-api's window slides and does not count a refused prepare
+    // (its SlidingWindowLimiter), so the visitor taps Try again until wallet-api answers the prepare with no 429.
+    await expect
+      .poll(
+        async () => {
+          const answer = page.waitForResponse(
+            (response) =>
+              response.request().method() === 'POST' &&
+              /\/v1\/wallet\/bitcoin\/[^/]+\/prepare$/.test(new URL(response.url()).pathname),
+            { timeout: 30_000 },
+          );
+          await page.getByRole('button', { name: 'Try again' }).click();
+          return (await answer).status();
+        },
+        { message: 'wallet-api prepares again once the minute has passed', timeout: 120_000, intervals: [5_000] },
+      )
+      .not.toBe(429);
     await expect(custom).toContainText(`${refusedAt} sat/vB`, { timeout: 30_000 });
     await waitFor(
       `the payment to be prepared at ${refusedAt} sat/vB`,

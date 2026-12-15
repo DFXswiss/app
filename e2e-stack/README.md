@@ -203,7 +203,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-custom-fee.spec.ts`, `specs/passkey-fiat-values.spec.ts`,
-`specs/passkey-cancel.spec.ts` and `specs/passkey-tx-links.spec.ts`):
+`specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-btc-amount.spec.ts`,
+`specs/passkey-fiat-values-cases.spec.ts`, `specs/passkey-custom-fee-cases.spec.ts` and
+`specs/passkey-cancel-cases.spec.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -258,11 +260,14 @@ refuses it with 409 `AccountSyncPending`; a test that is not about that state wa
 `waitForAccountSynced` before it sends.
 
 A test starts from the screen. It may pay the wallet from the funding wallet and mine blocks as its
-starting state; it does not write wallet-api's tables. Two exceptions: the case with a failing price source deletes
-points of the EUR price series so that the sync service asks for the series again, and then puts them back; the
-case of a failure without a sentence of its own (`passkey-wallet.spec.ts`) adds a constraint to `passkey_diagnostic`
-for a moment and drops it again, so wallet-api's write fails with 500 (see the reality declaration "wallet-api in
-the harness" in `docs/test-architecture.md`).
+starting state; it does not write wallet-api's tables. Three exceptions: the case with a failing price source
+(`passkey-wallet.spec.ts`) deletes points of the EUR price series so that the sync service asks for the series again,
+and then puts them back; the case without a stored price (`passkey-fiat-values-cases.spec.ts`) deletes every row of
+`price_quote` of wallet-api in DEV while the price source fails (`whilePriceSource('error', …)`), puts nothing back
+itself, and waits until the sync service's job `price-quotes` has stored the prices again once the source answers
+(the value route answers 200 again); the case of a failure without a sentence of its own (`passkey-wallet.spec.ts`)
+adds a constraint to `passkey_diagnostic` for a moment and drops it again, so wallet-api's write fails with 500 (see
+the reality declaration "wallet-api in the harness" in `docs/test-architecture.md`).
 
 ## Frontend widget service
 

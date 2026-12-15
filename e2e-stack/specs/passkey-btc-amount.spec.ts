@@ -22,11 +22,13 @@
  * chain.
  */
 
+import type { Page, Response } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   broadcastPayments,
   confirmAndSend,
+  ENGLISH_REVIEW,
   ENV,
   fundedWallet,
   GERMAN_REVIEW,
@@ -38,7 +40,17 @@ import {
 } from './fixtures/passkey-send-flow';
 import { openSendAmount } from './fixtures/passkey-wallet';
 import { bitcoinRpc, mempoolTxids, receivedSats, receiverAddress } from './fixtures/regtest';
-import { setWalletApiReachable, waitFor } from './fixtures/wallet-api';
+import { setWalletApiReachable, waitFor, waitForAccountSynced } from './fixtures/wallet-api';
+
+/** wallet-api's answer to the page's next prepare (start it before the tap that prepares). */
+function prepareAnswer(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      /\/v1\/wallet\/bitcoin\/[^/]+\/prepare$/.test(new URL(response.url()).pathname),
+    { timeout: 60_000 },
+  );
+}
 
 // A step that cannot happen fails within a minute instead of at the end of the case.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, locale: 'en-US', actionTimeout: 60_000 });
@@ -141,12 +153,22 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     await expect(field).not.toHaveAttribute('aria-invalid', 'true');
     await expect(proceed).toBeEnabled();
 
-    // The whole balance is not enough with the fee: wallet-api says so, without Try again.
+    // The whole balance is not enough with the fee: wallet-api says so, without Try again. While the sync service has
+    // not read an address Send asked about, prepare answers 409 AccountSyncPending first (with Try again): the case
+    // waits until the account is synced and tries again, as preparedReview does.
     await field.fill('0.002');
+    let answer = prepareAnswer(page);
     await proceed.click();
-    await expect(error).toContainText('Your balance is not enough for this amount and the network fee.', {
-      timeout: 30_000,
-    });
+    for (let attempt = 0; ; attempt += 1) {
+      const status = (await answer).status();
+      await expect(error).toBeVisible({ timeout: 30_000 });
+      if (status !== 409 || !(await error.textContent())?.includes(ENGLISH_REVIEW.syncing)) break;
+      expect(attempt, 'prepare still refused as syncing after the account was synced').toBeLessThan(5);
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      answer = prepareAnswer(page);
+      await page.getByRole('button', { name: ENGLISH_REVIEW.tryAgain }).click();
+    }
+    await expect(error).toContainText('Your balance is not enough for this amount and the network fee.');
     await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
 
     // Send everything pays the balance less the fee, shown in BTC.
