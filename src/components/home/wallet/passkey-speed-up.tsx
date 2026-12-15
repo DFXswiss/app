@@ -487,7 +487,8 @@ function SpeedUpFigures({
   const applied = applicableCustomFeeRate(entry, bounds, separator) === rate;
   const highFee = highFeeReasons({ amount: p.amount, fee: p.fee }, rate, context.fees);
   const blocked = !online || !applied || (highFee.length > 0 && !highFeeChecked);
-  const rows: { label: string; value: string; extra?: string }[] = [
+  // `address`: the value is an address that may break anywhere; an amount or a rate never breaks inside.
+  const rows: { label: string; value: string; extra?: string; address?: boolean }[] = [
     { label: SPEED_UP_CURRENT_RATE, value: rateText(p.currentFeeRate) },
     { label: SPEED_UP_NEW_RATE, value: rateText(p.feeRate) },
     { label: SPEED_UP_ADDITIONAL_FEE, value: formatBtc(p.additionalFee) },
@@ -495,7 +496,7 @@ function SpeedUpFigures({
   ];
   if (recipient) {
     rows.push(
-      { label: SPEED_UP_RECIPIENT, value: recipient.address as string },
+      { label: SPEED_UP_RECIPIENT, value: recipient.address as string, address: true },
       {
         label: SPEED_UP_AMOUNT,
         value: formatBtc(recipient.amount.toString()),
@@ -520,7 +521,7 @@ function SpeedUpFigures({
             className="flex min-h-[52px] items-center justify-between gap-3 border-b border-white px-4 py-3 last:border-b-0"
           >
             <dt className="text-dfxGray-800">{t(row.label)}</dt>
-            <dd className="min-w-0 break-all text-right font-semibold">
+            <dd className={`min-w-0 text-right font-semibold ${row.address ? 'break-all' : 'whitespace-nowrap'}`}>
               {row.value}
               {row.extra && <span className="block text-sm font-normal text-dfxGray-800">{row.extra}</span>}
             </dd>

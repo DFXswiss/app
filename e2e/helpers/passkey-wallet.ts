@@ -147,6 +147,8 @@ export interface DeskHistoryRow {
   netAmount: number;
   fee?: number;
   direction: 'incoming' | 'outgoing' | 'self';
+  // wallet-api's word on a speed-up of the row (feature bitcoinSpeedUp).
+  speedUp?: { possible: boolean; reason?: string };
 }
 
 // The one confirmed transaction the account holds: 0.0015 BTC received.
@@ -377,7 +379,139 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
   };
 }
 
+// Speed up (switch walletBitcoinSpeedUp, wallet-api feature bitcoinSpeedUp): fixtures the SDK of DFXswiss/packages#350
+// verifies. A fixture: no wallet-api decided it and no node will see it.
+const SPEED_UP_VSIZE = 141; // one P2WPKH input, two P2WPKH outputs, as wallet-api prices a replacement
+const CHILD_VSIZE = 110; // one P2WPKH input, one P2WPKH output
+const PARENT_FEE = 110; // the incoming parent pays 1 sat/vB
+export const SPEED_UP_INCOMING_SATS = 60_000;
+
+// The fee at `rate` sat/vB for `vsize` that the SDK accepts as reported at that rate: floor(rate × vsize) in 0.1 steps.
+function feeAtRate(rate: number, vsize: number): number {
+  return Math.floor((Math.round(rate * 10) * vsize) / 10);
+}
+
+// The payment the speed-up replaces as wallet-api stores it (`originalTransactionHex`): the account's balance on `own`
+// pays SEND_AMOUNT to SEND_DESTINATION at 2 sat/vB, the change back to `own`.
+function speedUpOriginal(own: string): bitcoin.Transaction {
+  const funding = fundingTransaction(own);
+  const original = new bitcoin.Transaction();
+  original.version = 2;
+  original.addInput(funding.getHash(), 0, 0xfffffffd);
+  original.addOutput(bitcoin.address.toOutputScript(SEND_DESTINATION, REGTEST), BigInt(SEND_AMOUNT));
+  original.addOutput(bitcoin.address.toOutputScript(own, REGTEST), BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE));
+  return original;
+}
+
+// A wallet-api speed-up of the payment `txid` (`POST outgoing/:txid/speed-up`) at `rate`: the same input, the same
+// recipient and amount, the change back to `own`, a higher fee.
+export function preparedSpeedUp(txid: string, own: string, rate: number): Record<string, unknown> {
+  const funding = fundingTransaction(own);
+  const original = speedUpOriginal(own);
+  const fee = feeAtRate(rate, SPEED_UP_VSIZE);
+  const change = DESK_BALANCE_SATS - SEND_AMOUNT - fee;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: funding.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: funding.toBuffer(),
+  });
+  psbt.addOutput({ address: SEND_DESTINATION, value: BigInt(SEND_AMOUNT) });
+  psbt.addOutput({ address: own, value: BigInt(change) });
+  return {
+    prepareId: '44444444-4444-4444-8444-444444444444',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    kind: 'speedUp',
+    psbt: psbt.toBase64(),
+    txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
+    replacesTxid: txid,
+    currentTxid: original.getId(),
+    originalTransactionHex: original.toHex(),
+    destination: SEND_DESTINATION,
+    amount: SEND_AMOUNT,
+    currentFee: SEND_FEE,
+    currentFeeRate: 2,
+    fee,
+    feeRate: rate,
+    additionalFee: fee - SEND_FEE,
+    remaining: change,
+    change,
+    changeAddress: own,
+    changeAddedToFee: 0,
+    addedInputs: 0,
+    vsize: SPEED_UP_VSIZE,
+    totalInput: DESK_BALANCE_SATS,
+    inputs: [{ txid: funding.getId(), vout: 0, value: DESK_BALANCE_SATS, address: own }],
+    outputs: [
+      { address: SEND_DESTINATION, value: SEND_AMOUNT, kind: 'destination' },
+      { address: own, value: change, kind: 'change' },
+    ],
+    feeRateLimits: { min: 0.1, max: 100 },
+  };
+}
+
+// An unconfirmed incoming payment of SPEED_UP_INCOMING_SATS to `own` at 1 sat/vB from a fixed outpoint, so its txid is
+// the same from run to run for the same address.
+export function incomingParent(own: string): bitcoin.Transaction {
+  const parent = new bitcoin.Transaction();
+  parent.version = 2;
+  parent.addInput(new Uint8Array(32).fill(0xf1), 0, 0xfffffffd);
+  parent.addOutput(bitcoin.address.toOutputScript(own, REGTEST), BigInt(SPEED_UP_INCOMING_SATS));
+  return parent;
+}
+
+// A wallet-api child of that incoming payment (`POST incoming/:txid/speed-up`) at `rate`: it spends the parent's output
+// back to `own` and carries what the parent lacks for the rate (`packageFee`).
+export function preparedChildPaysForParent(own: string, rate: number): Record<string, unknown> {
+  const parent = incomingParent(own);
+  const packageFee = feeAtRate(rate, CHILD_VSIZE) - PARENT_FEE;
+  const fee = feeAtRate(rate, CHILD_VSIZE) + packageFee;
+  const amount = SPEED_UP_INCOMING_SATS - fee;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: parent.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(SPEED_UP_INCOMING_SATS) },
+    nonWitnessUtxo: parent.toBuffer(),
+  });
+  psbt.addOutput({ address: own, value: BigInt(amount) });
+  return {
+    prepareId: '55555555-5555-4555-8555-555555555555',
+    expiresAt: '2099-01-01T00:00:00.000Z',
+    blockchain: 'BitcoinRegtest',
+    kind: 'childPaysForParent',
+    psbt: psbt.toBase64(),
+    txid: bitcoin.Transaction.fromBuffer(psbt.data.globalMap.unsignedTx.toBuffer()).getId(),
+    parentTxid: parent.getId(),
+    originalTransactionHex: parent.toHex(),
+    destination: own,
+    amount,
+    currentFee: PARENT_FEE,
+    currentFeeRate: 1,
+    fee,
+    feeRate: rate,
+    additionalFee: fee,
+    remaining: amount,
+    vsize: CHILD_VSIZE,
+    totalInput: SPEED_UP_INCOMING_SATS,
+    inputs: [{ txid: parent.getId(), vout: 0, value: SPEED_UP_INCOMING_SATS, address: own }],
+    outputs: [{ address: own, value: amount, kind: 'destination' }],
+    feeRateLimits: { min: 0.1, max: 100 },
+    packageFee: { fee: packageFee, ancestorCount: 1, ancestorVsize: CHILD_VSIZE },
+  };
+}
+
 export interface DeskRouteOptions {
+  // How the speed-up routes (`POST outgoing/:txid/speed-up`, `POST incoming/:txid/speed-up`) answer: a speed-up the SDK
+  // accepts, no answer at all (the review stays at "Preparing the speed-up…"), or a refusal of wallet-api.
+  speedUp?: 'ok' | 'hold' | Record<string, unknown>;
+  // The account answer holds an unconfirmed incoming payment to the wallet's first receive address (incomingParent)
+  // that wallet-api says can be sped up (`speedUp`; default possible).
+  incomingSpeedUp?: { possible: boolean; reason?: string };
   // How `POST outgoing/:txid/cancel` answers: a cancellation the SDK accepts, no answer at all (the review stays at
   // "Preparing the cancellation…"), or a refusal of wallet-api.
   cancel?: 'ok' | 'hold' | Record<string, unknown>;
@@ -431,7 +565,69 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
   // The prepared cancellation, and the same once its submit was answered.
   let cancelPrepared: { txid: string; replaces: string; refund: number } | undefined;
   let cancelled: { txid: string; replaces: string; refund: number } | undefined;
+  // The prepared speed-up, and the same once its submit was answered.
+  type SpeedUpFixture = {
+    direction: 'outgoing' | 'incoming';
+    txid: string;
+    target: string;
+    fee: number;
+    amount: number;
+  };
+  let speedUpPrepared: SpeedUpFixture | undefined;
+  let spedUp: SpeedUpFixture | undefined;
   const session = options.slotKey ? { ...DESK_SESSION, accountId: DESK_ACCOUNT_ID } : DESK_SESSION;
+  // The account answer with the incoming payment of `incomingSpeedUp` and, after a submitted speed-up, what wallet-api
+  // reports then: the faster version of the payment, or the child of the incoming payment.
+  function withSpeedUp(account: DeskAccountOptions | undefined): DeskAccountOptions | undefined {
+    if (!options.incomingSpeedUp && !spedUp) return account;
+    const done = spedUp;
+    const parentTxid = firstReceive ? incomingParent(firstReceive).getId() : '';
+    const history = [
+      ...(options.incomingSpeedUp && parentTxid
+        ? [
+            {
+              txid: parentTxid,
+              confirmed: false,
+              netAmount: SPEED_UP_INCOMING_SATS,
+              direction: 'incoming',
+              speedUp:
+                done?.direction === 'incoming'
+                  ? { possible: false, reason: 'OutputAlreadySpent' }
+                  : options.incomingSpeedUp,
+            } satisfies DeskHistoryRow,
+          ]
+        : []),
+      ...(account?.history ?? [DESK_RECEIVED]),
+    ];
+    const outgoing = (account?.outgoing ?? []).map((row) =>
+      done?.direction === 'outgoing' && row.txid === done.target ? { ...row, currentTxid: done.txid } : row,
+    );
+    if (done) {
+      outgoing.push({
+        ...deskOutgoing(done.txid, 'broadcast'),
+        createdAt: '2026-11-28T10:05:00.000Z',
+        broadcastAt: '2026-11-28T10:05:01.000Z',
+        fee: done.fee,
+        cancellable: false,
+        cancellation: null,
+        currentTxid: done.txid,
+        ...(done.direction === 'outgoing'
+          ? {
+              replacesTxid: done.target,
+              replacementKind: 'speedUp',
+              speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+            }
+          : {
+              replacesTxid: null,
+              parentTxid: done.target,
+              destination: firstReceive,
+              amount: done.amount,
+              speedUp: { possible: false, reason: 'PaymentNotFound' },
+            }),
+      });
+    }
+    return { ...account, history, outgoing };
+  }
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -490,7 +686,34 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
               ),
             }
           : options.account;
-      return fulfillJson(route, deskAccountAnswer(request.postData(), account));
+      return fulfillJson(route, deskAccountAnswer(request.postData(), withSpeedUp(account)));
+    }
+    const speedUp = /\/bitcoin\/BitcoinRegtest\/(outgoing|incoming)\/([0-9a-f]{64})\/speed-up$/.exec(path);
+    if (method === 'POST' && speedUp && options.speedUp) {
+      if (options.speedUp === 'hold') return;
+      if (options.speedUp !== 'ok') return fulfillJson(route, options.speedUp, Number(options.speedUp.statusCode));
+      const rate = Number(parseBody(request.postData()).feeRateSatPerVb);
+      const prepared =
+        speedUp[1] === 'outgoing'
+          ? preparedSpeedUp(speedUp[2], firstReceive, rate)
+          : preparedChildPaysForParent(firstReceive, rate);
+      preparedTxid = String(prepared.txid);
+      speedUpPrepared = {
+        direction: speedUp[1] as 'outgoing' | 'incoming',
+        txid: preparedTxid,
+        target: speedUp[2],
+        fee: Number(prepared.fee),
+        amount: Number(prepared.amount),
+      };
+      return fulfillJson(route, prepared, 201);
+    }
+    if (
+      method === 'POST' &&
+      path.endsWith('/bitcoin/BitcoinRegtest/submit') &&
+      speedUpPrepared &&
+      options.submit === 'ok'
+    ) {
+      spedUp = speedUpPrepared;
     }
     const cancel = /\/bitcoin\/BitcoinRegtest\/outgoing\/([0-9a-f]{64})\/cancel$/.exec(path);
     if (method === 'POST' && cancel && options.cancel) {
