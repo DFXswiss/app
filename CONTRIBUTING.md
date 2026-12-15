@@ -603,6 +603,23 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `walletPullToRefresh` (reload of the passkey wallet home in the installed app, which has no browser bar and no reload
+  of its own): when it is on and the wallet runs as an installed app (display mode `standalone`, or
+  `navigator.standalone` of Safari on iOS; followed when the display mode changes), the header of the wallet home has a
+  button "Reload wallet" beside Settings, and a pull down at the top of the home reloads as well, with an indicator
+  while it pulls and while it reloads (`passkey-pull-refresh.ts`, `passkey-pull-indicator.tsx`). A browser tab shows
+  neither in either position. Both run the reload of "Reload data" in the settings (`run` and `reloadWallet` of
+  `passkey-desk.tsx`): config, account with its outgoing payments and history, portfolio and registry, and the merged
+  history. A pull only starts while the layout's scroll box (`.dfx-wallet-scroll`) and every box under the finger are
+  at their top, ends when its first move goes more sideways or up than down, stops the scroll only while it pulls, and
+  is ignored while a run or a payment of the desk holds it, a sheet is open, the browser is offline or the desk shows
+  its offline view (`walletOfflineView` with a kept copy; without a copy an unreachable wallet-api leaves the normal
+  home, where a pull reloads like the button); while pulling is possible, that scroll box keeps its overscroll to itself
+  (`overscroll-behavior-y: contain`), and its earlier value comes back after. When it is off, the header has no such
+  button, no touch is followed and the overscroll stays as it was. It has no route and no request of its own;
+  `src/__tests__/passkey-pull-refresh.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both positions,
+  `src/__tests__/passkey-offline.test.tsx` the offline view, and `e2e/passkey-pull-refresh.spec.ts` tests the button
+  and a pull in the installed app and their absence in a tab.
 - `walletAssetIcons` (icons in "Your assets" of the passkey wallet): when it is on, each asset row starts with the icon
   the app's asset selectors show for the asset's symbol (`DfxAssetIcon` of `@dfx.swiss/react-components`; a fiat balance the
   icon of its currency, an asset without an icon a neutral circle), a subtitle that only repeats the name (compared
