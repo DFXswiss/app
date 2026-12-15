@@ -57,6 +57,8 @@ import {
 import {
   PASSKEY_ERROR_CANCEL_CONFIRMED,
   PASSKEY_ERROR_CANCEL_MISMATCH,
+  PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+  PASSKEY_ERROR_CONFIRMATION_FAILED,
   PASSKEY_ERROR_FALLBACK,
   PASSKEY_ERROR_NOT_SENT,
   WALLET_API_ERROR_TEXTS,
@@ -352,6 +354,35 @@ describe('Cancel payment on the transaction page', () => {
     expect(mockPrepare).toHaveBeenCalledTimes(1);
     expect(screen.getByText(CANCEL_SENT)).toBeInTheDocument();
   });
+
+  it('submits a kept cancellation again with the passkey confirmation it was signed after (no second ceremony)', async () => {
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+    mockSend.mockRejectedValueOnce(Object.assign(submitError('submit-unknown'), { confirmation }));
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_RETRY }));
+    await settle();
+    expect(mockSubmit).toHaveBeenLastCalledWith(PREPARED, SIGNED, { outcomeUnknown: true, confirmation });
+    expect(mockPrepare).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([PASSKEY_ERROR_CONFIRMATION_CANCELLED, PASSKEY_ERROR_CONFIRMATION_FAILED])(
+    'shows "%s" when the passkey gate stops the cancellation, and offers no Try again',
+    async (text) => {
+      // The gate of BitcoinSend (switch walletPasskeyPerTransaction) failed after the review: nothing was signed and the
+      // SDK released the prepared cancellation.
+      mockSend.mockRejectedValueOnce(new Error(text));
+      await renderPage();
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: CANCEL_CONFIRM }));
+      await settle();
+      expect(screen.getByRole('alert')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: CANCEL_RETRY })).not.toBeInTheDocument();
+      expect(mockSubmit).not.toHaveBeenCalled();
+    },
+  );
 
   it.each<[string, Record<string, unknown>, string]>([
     ['PrepareExpired', { statusCode: 410, code: 'PrepareExpired', retryable: false }, CANCEL_EXPIRED],
@@ -900,6 +931,11 @@ describe('the texts of Cancel payment', () => {
       ...Object.values(CANCELLATION_TEXTS),
       ...CODES.map((code) => WALLET_API_ERROR_TEXTS[code] as string),
       PASSKEY_ERROR_CANCEL_MISMATCH,
+      // The passkey gate of a transaction (switch walletPasskeyPerTransaction) and wallet-api's refusals of a submit
+      // without a valid confirmation.
+      PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+      PASSKEY_ERROR_CONFIRMATION_FAILED,
+      WALLET_API_ERROR_TEXTS.TransactionConfirmationRequired as string,
     ];
     for (const translation of [de, fr, italian]) {
       const home = translation['screens/home'] as Record<string, string>;

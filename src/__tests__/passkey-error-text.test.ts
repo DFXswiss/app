@@ -410,6 +410,13 @@ describe('texts', () => {
         'Too many attempts. Please wait a while and try again.',
       ],
     ],
+    [
+      'passkey-transaction-gate.ts',
+      [
+        'Not confirmed with your passkey. Nothing was sent.',
+        'Your passkey could not confirm this. Nothing was sent. Please try again.',
+      ],
+    ],
   ];
 
   it.each(SOURCES)('repeats the texts of %s exactly', (file, texts) => {

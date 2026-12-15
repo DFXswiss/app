@@ -1,4 +1,9 @@
-import { DfxHttpClient, WalletApi, type WalletSessionReloadSecret } from '@dfx.swiss/core';
+import {
+  DfxHttpClient,
+  WalletApi,
+  type WalletSessionReloadSecret,
+  type WalletTransactionConfirmation,
+} from '@dfx.swiss/core';
 import {
   BitcoinSend,
   createDefaultKeyValueStore,
@@ -15,6 +20,7 @@ import {
   WalletManagement,
   type KeyValueStore,
   type OpenedImportedWallet,
+  type TransactionConfirmer,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -28,6 +34,7 @@ import {
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
+import { confirmTransactionWithPasskey, type TransactionGateAuth } from './passkey-transaction-gate';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
 // What WalletApiAuth.login() and register() hand back (WalletApiAuthResult). Taking the session fields
@@ -87,6 +94,8 @@ export interface BitcoinSubmitFailure {
   signed: Parameters<BitcoinSend['submit']>[1];
   /** wallet-api's refusal, when it sent one: show `userMessage`; submit again only when `retryable`. */
   refusal?: { userMessage: string; retryable: boolean };
+  /** The passkey confirmation the payment was signed after (switch walletPasskeyPerTransaction); a retry sends it again. */
+  confirmation?: WalletTransactionConfirmation;
 }
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
@@ -175,6 +184,19 @@ export function createWalletClient() {
       { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
       { token, walletAccountId, slotKey },
     );
+  }
+
+  // The passkey gate of every transaction (switch walletPasskeyPerTransaction, passkey-transaction-gate.ts): BitcoinSend
+  // runs it after the final review and before it signs. The ceremony is the session's passkey, for a PRF wallet and a
+  // password wallet alike; no PRF output is asked and no password. Off, BitcoinSend gets no gate and sends nothing more.
+  function transactionGate(session: OpenPasskey): { confirmTransaction?: TransactionConfirmer } {
+    if (!FeatureFlags.walletPasskeyPerTransaction) return {};
+    const credentialId = credentialBytesOf(session);
+    const gateAuth: TransactionGateAuth = {
+      confirmTransaction: (payment) => auth.transactionConfirmation(session.token, payment, credentialId),
+      confirmOnDevice: () => auth.deviceConfirmation(credentialId),
+    };
+    return { confirmTransaction: (payment) => confirmTransactionWithPasskey(gateAuth, payment) };
   }
 
   // A password session opened with the key this device kept holds no password key: neither its imported seeds nor the
@@ -431,12 +453,20 @@ export function createWalletClient() {
     reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
-    // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
-    bitcoinSend: (session: OpenPasskey, keys: KeyRing) => new BitcoinSend({ api, keys, token: session.token }),
+    // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring. While the switch
+    // walletPasskeyPerTransaction is on, every payment it signs passes the passkey gate first (transactionGate).
+    bitcoinSend: (session: OpenPasskey, keys: KeyRing) =>
+      new BitcoinSend({ api, keys, token: session.token, ...transactionGate(session) }),
     // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them), and the
-    // wider key search an existing wallet may need.
+    // wider key search an existing wallet may need. The gate is the session's passkey, as for the wallet's own seed.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
-      new BitcoinSend({ api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
+      new BitcoinSend({
+        api,
+        keys: opened.keys,
+        token: session.token,
+        scan: IMPORT_SEND_SCAN,
+        ...transactionGate(session),
+      }),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // The balance of one further wallet of the list, as wallet-api answers it for that wallet (`importId`).

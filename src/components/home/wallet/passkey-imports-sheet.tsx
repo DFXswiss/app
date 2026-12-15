@@ -930,8 +930,12 @@ function ImportDetail(props: {
       const release = holdWalletLock();
       const settle = sending(kept.review);
       try {
-        const { prepared, signed, code } = kept.failure;
-        const result = await kept.sender.submit(prepared, signed, { outcomeUnknown: code === 'submit-unknown' });
+        const { prepared, signed, code, confirmation } = kept.failure;
+        // The passkey confirmation the payment was signed after goes with it: no second ceremony for the same payment.
+        const result = await kept.sender.submit(prepared, signed, {
+          outcomeUnknown: code === 'submit-unknown',
+          ...(confirmation ? { confirmation } : {}),
+        });
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
         if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);

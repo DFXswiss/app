@@ -90,6 +90,12 @@ export const PASSKEY_ERROR_CANCEL_TOO_SMALL =
 export const PASSKEY_ERROR_PAYMENT_CANCELLED = 'This payment was cancelled. The amount is back in your wallet.';
 export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The prepared cancellation does not pay back to this wallet. Nothing was signed.';
+// The passkey confirmation of a transaction (switch walletPasskeyPerTransaction): the texts the gate throws
+// (passkey-transaction-gate.ts, repeated here as above, a test pins them) and wallet-api's refusals at submit.
+export const PASSKEY_ERROR_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
+export const PASSKEY_ERROR_CONFIRMATION_FAILED =
+  'Your passkey could not confirm this. Nothing was sent. Please try again.';
+export const PASSKEY_ERROR_CONFIRMATION_REQUIRED = 'Please confirm this payment with your passkey. Nothing was sent.';
 
 // Texts the wallet modules throw as `new Error(text)` themselves. Only these messages reach the screen as they are.
 export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
@@ -105,6 +111,8 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_PASSWORD_WRONG,
   PASSKEY_ERROR_PASSWORD_TOO_SHORT,
   PASSKEY_ERROR_PASSWORD_RATE_LIMITED,
+  PASSKEY_ERROR_CONFIRMATION_CANCELLED,
+  PASSKEY_ERROR_CONFIRMATION_FAILED,
   // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device
   // does not accept.
   'The receive address is not known yet. Please try again in a few seconds.',
@@ -294,6 +302,10 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // wallet-api feature transactionPasskeyConfirmation: a signed submit without a confirmation (an app with its switch
+  // walletPasskeyPerTransaction off) and one whose confirmation wallet-api refused. Nothing was queued either way.
+  TransactionConfirmationRequired: PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  TransactionConfirmationInvalid: PASSKEY_ERROR_CONFIRMATION_FAILED,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its

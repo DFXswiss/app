@@ -24,6 +24,7 @@
   "walletOfflineView": true,
   "walletOpaqueTxIds": false,
   "lastPasskeyWarning": true,
+  "walletPasskeyPerTransaction": false,
   "walletPendingInvite": false,
   "walletSeedImport": false,
   "staffHardwareKey": true,

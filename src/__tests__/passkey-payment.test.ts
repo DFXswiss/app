@@ -448,6 +448,15 @@ describe('passkey payment', () => {
       expect(mockSend).not.toHaveBeenCalled();
     });
 
+    it('sends the passkey confirmation the payment was signed after again: no second ceremony for a retry', async () => {
+      setOpenPasskey(session);
+      const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+      mockSubmit.mockResolvedValue({ txid: keptSigned.txid, alreadySubmitted: true });
+      await passkeyResubmit(Object.assign(failure('submit-unknown'), { confirmation }));
+      expect(mockSubmit).toHaveBeenCalledWith(keptPrepared, keptSigned, { outcomeUnknown: true, confirmation });
+      expect(mockSend).not.toHaveBeenCalled();
+    });
+
     it('submits a refused payment again without an unknown outcome', async () => {
       setOpenPasskey(session);
       const refused = Object.assign(new Error('refused again'), { code: 'submit-refused' });

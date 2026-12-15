@@ -6,6 +6,8 @@ const mockAuth = {
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
   seedPasswordAssertion: jest.fn(),
+  transactionConfirmation: jest.fn(),
+  deviceConfirmation: jest.fn(),
 };
 const mockPasswordWallet = {
   state: jest.fn(),
@@ -115,6 +117,7 @@ import { FeatureFlags } from '../config/feature-flags';
 
 const switchedOn = FeatureFlags.walletManagement;
 const configuredSeedImport = FeatureFlags.walletSeedImport;
+const configuredPerTransaction = FeatureFlags.walletPasskeyPerTransaction;
 const apiConfig = Api as { url: string };
 const originalApiUrl = apiConfig.url;
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
@@ -140,12 +143,15 @@ describe('createWalletClient', () => {
     // They open the imported wallets (switch walletSeedImport on, whatever src/config/features/ holds); the case of the
     // switch off sets it itself.
     FeatureFlags.walletSeedImport = true;
+    // The sends below are the ones without the passkey gate; the switch's own cases set it themselves.
+    FeatureFlags.walletPasskeyPerTransaction = false;
   });
 
   afterAll(() => {
     apiConfig.url = originalApiUrl;
     FeatureFlags.walletManagement = switchedOn;
     FeatureFlags.walletSeedImport = configuredSeedImport;
+    FeatureFlags.walletPasskeyPerTransaction = configuredPerTransaction;
   });
 
   it('builds the wallet-api client on <api>/<version> without a customer token', () => {
@@ -790,6 +796,55 @@ describe('createWalletClient', () => {
       api: mockWalletApiCreated.mock.calls[0][1],
       keys,
       token: 'wallet-token',
+    });
+  });
+
+  describe('the passkey gate of every transaction (switch walletPasskeyPerTransaction)', () => {
+    const payment = {
+      blockchain: 'BitcoinRegtest',
+      prepare: { prepareId: 'p-1', expiresAt: 'x', psbt: 'y', txid: 't' },
+    } as never;
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+    const gateOf = (call: number) =>
+      (mockSendCreated.mock.calls[call][0] as { confirmTransaction?: (payment: unknown) => Promise<unknown> })
+        .confirmTransaction;
+
+    it('gives the wallet send and the imported-wallet send no gate while the switch is off', () => {
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      client.importSend(session, { keys: { opened: true } } as never);
+      expect(gateOf(0)).toBeUndefined();
+      expect(gateOf(1)).toBeUndefined();
+      expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('gates every BitcoinSend with the session passkey bound to the prepared payment while the switch is on', async () => {
+      FeatureFlags.walletPasskeyPerTransaction = true;
+      mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      client.importSend(session, { keys: { opened: true } } as never);
+      for (const call of [0, 1]) {
+        await expect(gateOf(call)?.(payment)).resolves.toBe(confirmation);
+      }
+      expect(mockAuth.transactionConfirmation).toHaveBeenCalledWith(
+        'wallet-token',
+        { blockchain: 'BitcoinRegtest', prepareId: 'p-1' },
+        credentialBytes('AQID'),
+      );
+      expect(mockAuth.deviceConfirmation).not.toHaveBeenCalled();
+      // A password session confirms with the same passkey ceremony: no password is asked.
+      expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
+    });
+
+    it('confirms on this device alone while wallet-api answers its switch off, and sends no confirmation', async () => {
+      FeatureFlags.walletPasskeyPerTransaction = true;
+      mockAuth.transactionConfirmation.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
+      mockAuth.deviceConfirmation.mockResolvedValue(undefined);
+      const client = createWalletClient();
+      client.bitcoinSend({ ...session, credentialId: undefined }, keys);
+      await expect(gateOf(0)?.(payment)).resolves.toBeUndefined();
+      expect(mockAuth.deviceConfirmation).toHaveBeenCalledWith(undefined);
     });
   });
 

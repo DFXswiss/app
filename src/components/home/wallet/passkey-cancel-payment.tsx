@@ -1,3 +1,4 @@
+import type { WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
@@ -28,6 +29,9 @@ type SubmitFailure = {
   prepared: PreparedBitcoinCancel;
   signed: Parameters<BitcoinSend['submit']>[1];
   refusal?: { retryable?: boolean };
+  // The passkey confirmation the replacement was signed after (switch walletPasskeyPerTransaction): Try again sends
+  // the same one, so the same signed replacement needs no second ceremony.
+  confirmation?: WalletTransactionConfirmation;
 };
 
 // The codes of wallet-api whose text already speaks of the cancellation (or of the payment's state); every other refusal
@@ -171,6 +175,7 @@ export default function PasskeyCancelPayment({
     try {
       await sendRef.current.submit(failure.prepared, failure.signed, {
         outcomeUnknown: failure.code === 'submit-unknown',
+        ...(failure.confirmation ? { confirmation: failure.confirmation } : {}),
       });
       onSentRef.current();
     } catch (error) {
