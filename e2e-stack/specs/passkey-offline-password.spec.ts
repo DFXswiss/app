@@ -34,7 +34,12 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { expectDesk, installPrfAuthenticator, openSettingsGroup, registerPasswordWallet } from './fixtures/passkey-wallet';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  openSettingsGroup,
+  registerPasswordWallet,
+} from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy } from './fixtures/wallet-device';

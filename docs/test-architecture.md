@@ -1559,8 +1559,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   referrer by SQL, as in `auth.spec.ts`. Every case follows `walletInvitation` and `walletPendingInvite` of the switch
   set the harness builds with and checks the position it finds: `walletInvitation` off (no invite is read), on without
   `walletPendingInvite` (the device keeps the invite itself and the sign-in sends it as `wallet`), or both on (the DFX
-  API keeps the invite and the sign-in sends its key). A green run does not prove a pending invite that ran out by
-  itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: a password wallet needs wallet-api's
+  API keeps the invite and the sign-in sends its key). While both are on, the cases also follow the DFX API's switch
+  `pendingInvite`, recorded as `dfx-api:pendingInvite=on|off`: the DFX API names its switches in no route, so the test
+  reads the switch from the invite route itself, with an invite that names no invitation wallet (404 while the switch
+  is off, 400 `INVITE_INVALID` and nothing created while it is on). While it is off, each case proves that both invite
+  routes answer 404, the device keeps no key and no invite, and the new wallet does not sign in on its own. A green run
+  does not prove a pending invite that ran out by itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: a password wallet needs wallet-api's
   feature `passwordWallet` (its value is in wallet-api's configuration), so the case would run on the DEV build against
   wallet-api behind front-api-dev, and that build signs its DFX login with the login text of `dev`, which the one DFX
   API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses it and no sign-in goes out. The gap is issue
