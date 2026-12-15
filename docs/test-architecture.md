@@ -1362,7 +1362,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   or keep a payment out of a block, the sender's `bumpfee`, a long unconfirmed chain) and the shared steps of
   `fixtures/speed-up.ts`. Bitcoin Core 31.3 of the harness has a cluster limit (64 transactions, 101 000 vB) and no
   25-ancestor limit, and full replace-by-fee is on; wallet-api and the device bound a spend by 24 unconfirmed
-  ancestors, so the chain case meets their bound, not the node's. Limits: the race of a payment mined while its
+  ancestors, so the chain case meets their bound, not the node's. wallet-api's code decides the chain case: its chain
+  sync stores only transactions of watched addresses, so every link of the chain pays the wallet a little (`each` of
+  `buildUnconfirmedChain`) and wallet-api knows the incoming transaction and its 24 ancestors (`mempoolAncestors`);
+  `packageFeeDeficit` then refuses 25 + 1 > `MAX_ANCESTOR_COUNT` (25) with TooManyUnconfirmedAncestors. A chain whose
+  earlier links do not pay the wallet is answered 422 AncestryUnknown before any plan (its own case and sentence).
+  The node answers `getrawtransaction` only for a transaction in its mempool (no `-txindex`, no wallet named), so the
+  cases read the inputs of a payment before it is replaced (`spentOutpoints`). Limits: the race of a payment mined while its
   speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
   (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
   replacement reaches the same state); the off position of wallet-api's switch (and an absent switch, a config not
@@ -1385,8 +1391,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   covers it); the speed-up specs have never run (the harness needs the DFX API image), so only their first run
   confirms: the fast rate wallet-api uses on regtest (its fallback of 3/2/1 sat/vB or the node's estimates, which the
   cases are written to hold for); that `prioritisetransaction` makes Bitcoin Core 31.3 refuse a replacement and keep a
-  transaction out of a block and that `getmempoolentry` reports the fee with that delta; that the chain of 25
-  unconfirmed transactions is refused by wallet-api with TooManyUnconfirmedAncestors; that front-api's 503 for a
+  transaction out of a block and that `getmempoolentry` reports the fee with that delta; that front-api's 503 for a
   submit is classed `submit-unknown` by the SDK; that a cancellation after a speed-up by `currentTxid` is accepted with
   the fee proof of the cancelled payment; and that the merged-history entries and the CoinTracking export rows are the
   ones asserted. A reload that keeps the wallet (switch

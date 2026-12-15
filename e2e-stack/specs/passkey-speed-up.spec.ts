@@ -242,10 +242,17 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await expect(button).toBeVisible({ timeout: 60_000 });
       await expect(page.getByTestId('passkey-speed-up-reason')).toHaveCount(0);
       await button.click();
-      await expect(page.getByTestId('passkey-speed-up').getByRole('alert')).toHaveText(TEXT.noFunds, {
+      // The refusal depends on the rate (wallet-api leaves out coins worth less than their own fee at it): the review
+      // keeps the rate field and names the rate it asked for.
+      const allReview = page.getByTestId('passkey-speed-up');
+      const asked = allReview.getByLabel('Fee rate (sat/vB)');
+      await expect(
+        allReview.getByText(/^At .* sat\/vB this payment cannot be sped up: it sent everything/),
+      ).toBeVisible({
         timeout: 30_000,
       });
-      await page.getByTestId('passkey-speed-up').getByRole('button', { name: 'Close' }).click();
+      await expect(allReview.getByText(TEXT.noFunds(await asked.inputValue()))).toBeVisible();
+      await allReview.getByRole('button', { name: TEXT.keep }).click();
       expect((await outbox(accountId)).filter((row) => row.replaces_txid === txid)).toHaveLength(0);
 
       // A new coin arrives and is confirmed while the payment still waits (kept out of the block): the speed-up adds
@@ -263,10 +270,12 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await waitForStored(coin, ['confirmed']);
       await waitForAccountSynced(accountId, 90_000, ENV);
       const [payment] = await outbox(accountId);
+      // Read before the speed-up: the node evicts the payment then and answers it no more (spentOutpoints).
+      const paymentInputs = await spentOutpoints(txid);
       const replacement = await speedUpAt(page, accountId, txid, FASTER);
       expect(replacement.amount).toBe(payment.amount);
       expect(replacement.destination).toBe(destination);
-      expect((await spentOutpoints(replacement.txid)).length).toBeGreaterThan((await spentOutpoints(txid)).length);
+      expect((await spentOutpoints(replacement.txid)).length).toBeGreaterThan(paymentInputs.length);
     });
 
     test(`${kindName(kind)} wallet: further inputs pay a fee the change cannot, and insufficient funds are named`, async ({
@@ -289,9 +298,13 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       let review = await openSpeedUpReview(page, reopenOutgoing);
       const { max } = await reviewBounds(review);
       expect(unpayable).toBeLessThanOrEqual(max);
-      await applyReviewRate(review, unpayable);
-      await expect(review.getByRole('alert')).toHaveText(TEXT.insufficient, { timeout: 30_000 });
-      await review.getByRole('button', { name: 'Close' }).click();
+      // The refusal depends on the rate: the review keeps the rate field with it, for the rate asked.
+      const field = review.getByLabel('Fee rate (sat/vB)');
+      await field.fill(String(unpayable));
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(review.getByText(TEXT.insufficient(String(unpayable)))).toBeVisible({ timeout: 30_000 });
+      await expect(field).toHaveValue(String(unpayable));
+      await review.getByRole('button', { name: TEXT.keep }).click();
       expect((await outbox(accountId)).filter((row) => row.replaces_txid === txid)).toHaveLength(0);
       expect(await livePrepares(accountId, txid)).toBe(0);
 
@@ -306,6 +319,8 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       }
       await waitForStored(coin, ['confirmed']);
       await waitForAccountSynced(accountId, 90_000, ENV);
+      // Read before the speed-up: the node evicts the payment then and answers it no more (spentOutpoints).
+      const original = await spentOutpoints(txid);
       review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 20);
       await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
@@ -316,7 +331,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
         'the speed-up to be broadcast',
         (row) => !known.has(row.txid) && row.status === 'broadcast',
       );
-      const [original, faster] = await Promise.all([spentOutpoints(txid), spentOutpoints(replacement.txid)]);
+      const faster = await spentOutpoints(replacement.txid);
       // It spends every input of the payment and the new coin.
       for (const input of original) expect(faster).toContainEqual(input);
       expect(faster.length).toBe(original.length + 1);

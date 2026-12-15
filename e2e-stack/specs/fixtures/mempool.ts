@@ -249,7 +249,11 @@ export async function chunkRate(txid: string): Promise<number> {
   return entry.chunkFee / (entry.chunkWeight / 4);
 }
 
-/** The outpoints `txid` spends; the node finds `txid` in its mempool or in its wallets. */
+/**
+ * The outpoints `txid` spends. The node answers `getrawtransaction` only for a transaction in its mempool: the call
+ * names no wallet and the harness starts the node without `-txindex`, so a transaction that was replaced (evicted) or
+ * mined is answered with -5. Read the outpoints of a transaction before it is replaced or mined.
+ */
 export async function spentOutpoints(txid: string): Promise<{ txid: string; vout: number }[]> {
   const raw = await bitcoinRpc<{ vin: { txid?: string; vout?: number }[] }>('getrawtransaction', [txid, true]);
   return raw.vin.filter((input) => input.txid !== undefined).map((input) => ({ txid: input.txid!, vout: input.vout! }));
@@ -376,10 +380,13 @@ export class ChainRefusedError extends Error {
 }
 
 /**
- * Builds a chain of `length` unconfirmed transactions of the funding wallet, each spending the only output of the one
- * before it (the first spends a confirmed coin), each signalling BIP-125 and paying `feeRate` sat/vB on its largest
+ * Builds a chain of `length` unconfirmed transactions of the funding wallet, each spending the change output (0) of the
+ * one before it (the first spends a confirmed coin), each signalling BIP-125 and paying `feeRate` sat/vB on its largest
  * vsize. With `to` the last one also pays `to.sats` to `to.address`, so that output has `length - 1` unconfirmed
- * ancestors besides its own transaction: a wallet that receives it holds an output deep in an unconfirmed chain. The
+ * ancestors besides its own transaction: a wallet that receives it holds an output deep in an unconfirmed chain. With
+ * `each` every other link pays `each.sats` to `each.address` as well (output 1): a wallet that watches that address
+ * stores every link (wallet-api's chain sync stores only transactions of watched addresses), so it knows the whole
+ * chain; without it, the links before the last are foreign to the wallet. The
  * node refuses a transaction beyond its cluster limits (`too-large-cluster`, see the header); the builder then throws
  * a {@link ChainRefusedError} with the transactions sent so far. It signs raw transactions, because the node's own
  * wallet stops at its deprecated limit of 25 in its coin selection.
@@ -388,14 +395,15 @@ export async function buildUnconfirmedChain(options: {
   length: number;
   feeRate: number;
   to?: { address: string; sats: number };
+  each?: { address: string; sats: number };
 }): Promise<UnconfirmedChain> {
-  const { length, feeRate, to } = options;
+  const { length, feeRate, to, each } = options;
   if (!Number.isInteger(length) || length < 1) throw new Error(`length must be a whole number from 1: ${length}`);
   await loadWallet(FUNDING_WALLET);
-  const stepFee = Math.ceil(feeRate * VSIZE_1IN_1OUT);
+  const stepFee = Math.ceil(feeRate * (each ? VSIZE_1IN_2OUT : VSIZE_1IN_1OUT));
   const lastFee = Math.ceil(feeRate * (to ? VSIZE_1IN_2OUT : VSIZE_1IN_1OUT));
   // What the chain spends, and room for the last change output above the dust limit.
-  const needed = (length - 1) * stepFee + lastFee + (to?.sats ?? 0) + 10_000;
+  const needed = (length - 1) * (stepFee + (each?.sats ?? 0)) + lastFee + (to?.sats ?? 0) + 10_000;
   const [coin] = await confirmedCoins(needed);
   if (!coin) {
     throw new Error(`the funding wallet has no confirmed coin of ${needed} sats or more (ensureConfirmedCoins first)`);
@@ -407,10 +415,13 @@ export async function buildUnconfirmedChain(options: {
   for (let index = 0; index < length; index += 1) {
     const last = index === length - 1;
     const change = await bitcoinRpc<string>('getnewaddress', ['', 'bech32'], FUNDING_WALLET);
-    const changeSats = previous.sats - (last ? lastFee : stepFee) - (last && to ? to.sats : 0);
-    // Output 0 is the change the next link spends; output 1 pays `to`.
+    const paysEach = !last && each !== undefined;
+    const changeSats =
+      previous.sats - (last ? lastFee : stepFee) - (last && to ? to.sats : 0) - (paysEach ? each.sats : 0);
+    // Output 0 is the change the next link spends; output 1 pays `to` (the last link) or `each` (every other one).
     const outputs: Record<string, string>[] = [{ [change]: btcOfSats(changeSats) }];
     if (last && to) outputs.push({ [to.address]: btcOfSats(to.sats) });
+    if (paysEach) outputs.push({ [each.address]: btcOfSats(each.sats) });
     // createrawtransaction: inputs, outputs, locktime, replaceable.
     const hex = await bitcoinRpc<string>('createrawtransaction', [
       [{ txid: previous.txid, vout: previous.vout }],

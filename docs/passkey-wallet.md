@@ -266,7 +266,14 @@ signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr 
 wallet-api inzwischen andere Zahlen vor (auch eine höhere Gebühr), zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
 them and confirm again.**). **Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
-submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht.
+submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht,
+und **Keep as it is**. Lehnt wallet-api die Beschleunigung bei der gewählten Rate ab und kann eine andere Rate helfen
+(zu wenig bestätigte Coins, zu viele Coins für eine Transaktion, ein zu kleiner eingehender Betrag, eine Rate unter dem
+Minimum oder ausserhalb der Grenzen, eine Rate, die schon bezahlt ist), bleibt die Prüfung mit dem Feld der Rate offen und
+nennt die Ablehnung für diese Rate, zum Beispiel **At 3 sat/vB the higher network fee cannot be paid from the confirmed
+coins of this wallet. A lower fee rate, still above the current one, may be payable.** Jede andere Ablehnung beendet die
+Prüfung, und die Seite zeigt den Satz an ihrer Stelle; einen Button «Close» unten gibt es nicht, der Weg zurück ist oben
+links.
 
 ![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
 
@@ -276,7 +283,7 @@ submits this same speed-up again.** mit **Try again**, das dieselbe signierte Be
 
 ![Hohe Gebühr: Speed up erst nach der Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee-chromium-linux.png)
 
-![Von wallet-api abgelehnte Beschleunigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-error-chromium-linux.png)
+![Von wallet-api bei dieser Rate abgelehnte Beschleunigung, mit dem Feld der Rate](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-error-chromium-linux.png)
 
 ![Grund statt Speed up](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-reason-chromium-linux.png)
 

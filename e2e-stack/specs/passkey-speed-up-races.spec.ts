@@ -75,9 +75,10 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
         (row) => row.txid === txid && row.status === 'confirmed',
       );
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      await expect(review.getByRole('alert')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
+      // The refusal does not depend on the rate: the review ends and the page shows it in its place (no Close).
+      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
+      await expect(review).toHaveCount(0);
       await expect(fact(page, 'Status')).toContainText(/^Confirmed/, { timeout: 60_000 });
-      await review.getByRole('button', { name: 'Close' }).click();
       await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
       expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
     });

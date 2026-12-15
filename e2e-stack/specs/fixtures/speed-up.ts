@@ -62,8 +62,14 @@ export const TEXT = {
   refused: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
   childPending: 'A transaction that speeds up this payment is being sent. It waits for confirmation.',
   childConfirmed: 'This payment was confirmed together with the transaction that sped it up.',
-  noFunds: 'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
-  insufficient: 'The higher network fee cannot be paid from the confirmed coins of this wallet.',
+  // The refusals that depend on the rate: the review keeps the rate field and names the rate asked.
+  noFunds: (rate: string) =>
+    `At ${rate} sat/vB this payment cannot be sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.`,
+  insufficient: (rate: string) =>
+    `At ${rate} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.`,
+  tooSmallAt: /^At \d+(?:\.\d)? sat\/vB the network fee would use up this incoming amount\. /,
+  ancestry:
+    'This transaction depends on unconfirmed transactions of the sender that this wallet cannot pay for. It can be sped up once they are confirmed.',
   lowestRate: (rate: string) =>
     `This speed-up needs at least ${rate} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.`,
   applyHint: 'Apply the fee rate to update the payment.',

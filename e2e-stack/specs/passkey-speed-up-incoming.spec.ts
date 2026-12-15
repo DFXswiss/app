@@ -27,7 +27,7 @@ import {
   payAtRate,
   replaceFundingPayment,
 } from './fixtures/mempool';
-import { expectDesk } from './fixtures/passkey-wallet';
+import { expectDesk, reloadUntilShown } from './fixtures/passkey-wallet';
 import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   anyOf,
@@ -73,8 +73,12 @@ async function walletWithSlowIncoming(
   return { accountId, parent, address };
 }
 
-/** The sentence the page shows instead of Speed up, or the refusal the review names on the click. */
-async function expectNotPossible(page: Page, text: string, rate?: number): Promise<void> {
+/**
+ * The sentence the page shows instead of Speed up, or the refusal on the click: a refusal that depends on the rate stays
+ * in the review above its rate field (at `rate` when the fast rate prepared), every other one ends the review and the
+ * page shows it in its place (`passkey-speed-up-end`).
+ */
+async function expectNotPossible(page: Page, text: string | RegExp, rate?: number): Promise<void> {
   const reason = page.getByTestId('passkey-speed-up-reason');
   const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
   await expect(reason.or(button)).toBeVisible({ timeout: 60_000 });
@@ -84,13 +88,30 @@ async function expectNotPossible(page: Page, text: string, rate?: number): Promi
   }
   await button.click();
   const review = page.getByTestId('passkey-speed-up');
+  const end = page.getByTestId('passkey-speed-up-end');
+  const refusal = review.getByText(text);
+  const figures = review.getByText('New fee rate', { exact: true });
   if (rate !== undefined) {
-    await expect(review.getByText('New fee rate', { exact: true }).or(review.getByRole('alert'))).toBeVisible({
-      timeout: 30_000,
-    });
-    if (!(await review.getByRole('alert').isVisible())) await applyReviewRate(review, rate);
+    await expect(figures.or(end).or(refusal)).toBeVisible({ timeout: 30_000 });
+    if (await figures.isVisible()) {
+      await review.getByLabel('Fee rate (sat/vB)').fill(String(rate));
+      await review.getByRole('button', { name: 'Apply' }).click();
+    }
   }
-  await expect(review.getByRole('alert')).toHaveText(text, { timeout: 30_000 });
+  await expect(end.or(refusal)).toHaveText(text, { timeout: 30_000 });
+}
+
+/** Opens the page of the unconfirmed incoming payment whose row shows `amount` (BTC) in the history of the desk. */
+async function openIncomingOf(page: Page, amount: string): Promise<void> {
+  const row = page
+    .getByRole('region', { name: 'History' })
+    .getByRole('button')
+    .filter({ hasText: 'Received' })
+    .filter({ hasText: amount })
+    .filter({ hasText: /Unconfirmed|Pending/ });
+  await reloadUntilShown(page, row.first(), 180_000);
+  await row.first().click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
 }
 
 test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
@@ -158,7 +179,8 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await waitForStored(parent, ['confirmed']);
       expect(await inMempool(parent)).toBe(false);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      await expect(review.getByRole('alert')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
+      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
+      await expect(review).toHaveCount(0);
       expect(await outbox(accountId)).toEqual([]);
     });
 
@@ -178,7 +200,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
         sats: 1_000,
       });
       await openIncoming(page);
-      await expectNotPossible(page, TEXT.tooSmall, 20);
+      await expectNotPossible(page, TEXT.tooSmallAt, 20);
       expect(await livePrepares(accountId, parent)).toBe(0);
     });
 
@@ -221,12 +243,39 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await ensureConfirmedCoins(3, 1_000_000);
       const accountId = await createWallet(page, kind, `E2E child chain ${kind}`);
       const address = await receiveAddress(page);
-      // 25 unconfirmed transactions: the output has 24 unconfirmed ancestors besides its own transaction, the bound of
-      // wallet-api and @dfx.swiss/wallet; the child would be the 26th (the node itself would take it, see mempool.ts).
-      await buildUnconfirmedChain({ length: 25, feeRate: 1, to: { address, sats: INCOMING } });
+      // 25 unconfirmed transactions: the output has 24 unconfirmed ancestors besides its own transaction. Every link pays
+      // the wallet a little as well, so wallet-api's chain sync stores all 25 (it stores only transactions of watched
+      // addresses) and knows the chain: mempoolAncestors finds the incoming transaction and its 24 ancestors, and
+      // packageFeeDeficit refuses 25 + 1 > MAX_ANCESTOR_COUNT (25) with TooManyUnconfirmedAncestors (the first link spends
+      // a confirmed coin: Electrum's height 0, unconfirmed_parents false, so no ancestry is unknown). The node itself
+      // would take the child (see mempool.ts).
+      await buildUnconfirmedChain({
+        length: 25,
+        feeRate: 1,
+        to: { address, sats: INCOMING },
+        each: { address, sats: 1_000 },
+      });
+      await waitForAccountSynced(accountId, 90_000, ENV);
+      await openIncomingOf(page, '0.002');
+      await expectNotPossible(page, TEXT.chain, 6);
+      expect(await outbox(accountId)).toEqual([]);
+    });
+
+    test(`${kindName(kind)} wallet: an incoming payment whose sender's unconfirmed transactions the wallet does not know is refused with the ancestry sentence`, async ({
+      page,
+    }) => {
+      test.setTimeout(480_000);
+      await ensureConfirmedCoins(3, 1_000_000);
+      const accountId = await createWallet(page, kind, `E2E child ancestry ${kind}`);
+      const address = await receiveAddress(page);
+      // Two unconfirmed transactions of the sender; only the second pays the wallet. wallet-api stores only that one
+      // (its chain sync stores transactions of watched addresses), and Electrum's height -1 says it spends an unconfirmed
+      // output: mempoolAncestors cannot read the first (unknownParents), and the route answers 422 AncestryUnknown
+      // before any plan. wallet-api offers Speed up on the row (historyWithSpeedUp knows nothing of the ancestry).
+      await buildUnconfirmedChain({ length: 2, feeRate: 1, to: { address, sats: INCOMING } });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncoming(page);
-      await expectNotPossible(page, TEXT.chain, 6);
+      await expectNotPossible(page, TEXT.ancestry, 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 
@@ -243,7 +292,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // without a stored row it would answer ParentNotFound («This transaction cannot be sped up.»).
       await waitForStored(parent, ['dropped', 'missing']);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      await expect(review.getByRole('alert')).toHaveText(anyOf(TEXT.senderReplaced, TEXT.notPossible), {
+      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(anyOf(TEXT.senderReplaced, TEXT.notPossible), {
         timeout: 60_000,
       });
       expect(await outbox(accountId)).toEqual([]);

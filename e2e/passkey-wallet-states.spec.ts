@@ -1614,7 +1614,9 @@ test.describe('Passkey speed up', () => {
   test('asks for the confirmation of a high fee before the speed-up can be sent', async ({ page }) => {
     await openPayment(page, { speedUp: 'ok' });
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
-    await review(page).getByLabel('Fee rate (sat/vB)').fill('100');
+    // wallet-api's highest rate for this config and these fees (feeRateLimits: 5 × fast 3, at least 10, so 15): far
+    // above the fast rate.
+    await review(page).getByLabel('Fee rate (sat/vB)').fill('15');
     await review(page).getByRole('button', { name: 'Apply' }).click();
     await expect(review(page).getByTestId('passkey-speed-up-high-fee')).toBeVisible();
     await expect(review(page).getByRole('button', { name: 'Speed up', exact: true })).toBeDisabled();
@@ -1622,14 +1624,24 @@ test.describe('Passkey speed up', () => {
     await shot(page, 'passkey-tx-speed-up-high-fee.png');
   });
 
+  // A submit without an outcome keeps the review with Try again and Keep as it is (the two choices of a decision).
+  test('shows a speed-up whose submit may have gone out', async ({ page }) => {
+    await openPayment(page, { speedUp: 'ok', submit: 'other-txid' });
+    await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+    await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+    await expect(review(page).getByRole('alert')).toHaveText(
+      'The speed-up may have been sent. Try again submits this same speed-up again.',
+    );
+    await expect(review(page).getByRole('button', { name: 'Try again' })).toBeVisible();
+    await showSpeedUpButtons(page);
+    await shot(page, 'passkey-tx-speed-up-may-be-sent.png');
+  });
+
+  // A final refusal of the submit ends the review: the page shows the sentence in its place, and no Close at the bottom
+  // (CONTRIBUTING.md, "Navigation: the way back"). The node's refusal is wallet-api's BroadcastRejected (422).
   for (const [submit, name, text] of [
     [
-      'other-txid',
-      'passkey-tx-speed-up-may-be-sent.png',
-      'The speed-up may have been sent. Try again submits this same speed-up again.',
-    ],
-    [
-      'refused',
+      'broadcast-rejected',
       'passkey-tx-speed-up-submit-refused.png',
       'The speed-up was not sent. Nothing changed for this transaction.',
     ],
@@ -1643,26 +1655,31 @@ test.describe('Passkey speed up', () => {
       await openPayment(page, { speedUp: 'ok', submit });
       await page.getByRole('button', { name: 'Speed up', exact: true }).click();
       await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
-      await expect(review(page).getByRole('alert')).toHaveText(text);
-      await expect(review(page).getByRole('button', { name: 'Try again' })).toHaveCount(
-        submit === 'other-txid' ? 1 : 0,
-      );
-      await showSpeedUpCard(page);
+      const end = page.getByTestId('passkey-speed-up-end');
+      await expect(end).toHaveText(text);
+      await expect(review(page)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+      await end.scrollIntoViewIfNeeded();
+      await expect(end).toBeInViewport();
       await shot(page, name);
     });
   }
 
   // The fixture payment has change: wallet-api's refusal for a fee neither the change nor further coins pay is
-  // InsufficientFunds (SpeedUpSendsEverything only comes for a payment without change).
+  // InsufficientFunds (SpeedUpSendsEverything only comes for a payment without change). It depends on the rate: the
+  // review keeps the rate field with the refusal for the rate asked (the fast rate, 3 sat/vB).
   test('shows the refusal of wallet-api in the review', async ({ page }) => {
     await openPayment(page, {
       speedUp: { statusCode: 422, code: 'InsufficientFunds', message: 'InsufficientFunds', retryable: false },
     });
     await page.getByRole('button', { name: 'Speed up', exact: true }).click();
-    await expect(review(page).getByRole('alert')).toHaveText(
-      'The higher network fee cannot be paid from the confirmed coins of this wallet.',
-    );
-    await showSpeedUpCard(page);
+    await expect(
+      review(page).getByText(
+        'At 3 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.',
+      ),
+    ).toBeVisible();
+    await expect(review(page).getByLabel('Fee rate (sat/vB)')).toHaveValue('3');
+    await showSpeedUpButtons(page);
     await shot(page, 'passkey-tx-speed-up-error.png');
   });
 

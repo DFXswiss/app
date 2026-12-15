@@ -395,7 +395,9 @@ export function preparedCancel(txid: string, own: string): Record<string, unknow
 // verifies. A fixture: no wallet-api decided it and no node will see it.
 const SPEED_UP_VSIZE = 141; // one P2WPKH input, two P2WPKH outputs, as wallet-api prices a replacement
 const CHILD_VSIZE = 110; // one P2WPKH input, one P2WPKH output
-const PARENT_FEE = 110; // the incoming parent pays 1 sat/vB
+// The bounds of a speed-up's rate wallet-api answers (`feeRateLimits`, customFeeRateLimits) for the routes' DESK_CONFIG
+// (nextBlockFee off) and DESK_FEES (fast 3 sat/vB): from the relay minimum to 5 × fast, at least 10.
+const SPEED_UP_RATE_LIMITS = { min: 0.1, max: 15 };
 export const SPEED_UP_INCOMING_SATS = 60_000;
 
 // The fee at `rate` sat/vB for `vsize` that the SDK accepts as reported at that rate: floor(rate × vsize) in 0.1 steps.
@@ -499,7 +501,7 @@ export function preparedSpeedUp(txid: string, own: string, rate: number): Record
       { address: SEND_DESTINATION, value: SEND_AMOUNT, kind: 'destination' },
       { address: own, value: change, kind: 'change' },
     ],
-    feeRateLimits: { min: 0.1, max: 100 },
+    feeRateLimits: SPEED_UP_RATE_LIMITS,
   };
 }
 
@@ -514,10 +516,13 @@ export function incomingParent(own: string): bitcoin.Transaction {
 }
 
 // A wallet-api child of that incoming payment (`POST incoming/:txid/speed-up`) at `rate`: it spends the parent's output
-// back to `own` and carries what the parent lacks for the rate (`packageFee`).
+// back to `own` and carries what the parent lacks for the rate (`packageFee`, wallet-api's packageFeeDeficit: the
+// parent's own vsize at the rate less what it pays, 1 sat/vB).
 export function preparedChildPaysForParent(own: string, rate: number): Record<string, unknown> {
   const parent = incomingParent(own);
-  const packageFee = feeAtRate(rate, CHILD_VSIZE) - PARENT_FEE;
+  const parentVsize = parent.virtualSize();
+  const parentFee = parentVsize;
+  const packageFee = feeAtRate(rate, parentVsize) - parentFee;
   const fee = feeAtRate(rate, CHILD_VSIZE) + packageFee;
   const amount = SPEED_UP_INCOMING_SATS - fee;
   const psbt = new bitcoin.Psbt({ network: REGTEST });
@@ -540,7 +545,7 @@ export function preparedChildPaysForParent(own: string, rate: number): Record<st
     originalTransactionHex: parent.toHex(),
     destination: own,
     amount,
-    currentFee: PARENT_FEE,
+    currentFee: parentFee,
     currentFeeRate: 1,
     fee,
     feeRate: rate,
@@ -550,8 +555,8 @@ export function preparedChildPaysForParent(own: string, rate: number): Record<st
     totalInput: SPEED_UP_INCOMING_SATS,
     inputs: [{ txid: parent.getId(), vout: 0, value: SPEED_UP_INCOMING_SATS, address: own }],
     outputs: [{ address: own, value: amount, kind: 'destination' }],
-    feeRateLimits: { min: 0.1, max: 100 },
-    packageFee: { fee: packageFee, ancestorCount: 1, ancestorVsize: CHILD_VSIZE },
+    feeRateLimits: SPEED_UP_RATE_LIMITS,
+    packageFee: { fee: packageFee, ancestorCount: 1, ancestorVsize: parentVsize },
   };
 }
 
@@ -572,7 +577,7 @@ export interface DeskRouteOptions {
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
   // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
-  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired';
+  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired' | 'broadcast-rejected';
   config?: WalletConfigFixture;
   account?: DeskAccountOptions;
   // Fee estimates fail.
@@ -819,6 +824,13 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
           { ...body, userMessage: 'Another payment is still being sent.', retryable: true },
           409,
         );
+      }
+      if (options.submit === 'broadcast-rejected') {
+        // wallet-api's answer when the node refuses the signed transaction (bitcoin-send.service.ts, 422).
+        const body = { statusCode: 422, code: 'BroadcastRejected', message: 'BroadcastRejected' };
+        const userMessage =
+          'The Bitcoin network refused this payment. Nothing left your wallet. Please start a new payment.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 422);
       }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
