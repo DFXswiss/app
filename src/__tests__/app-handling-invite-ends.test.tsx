@@ -24,7 +24,8 @@ jest.mock('@dfx.swiss/react', () => ({
     getAuthToken: () => mockHeldToken,
     setAuthToken: (token?: string) => {
       mockSetAuthToken(token);
-      if (!token) localStorage.removeItem('dfx.authenticationToken');
+      // globalThis: a jest.mock factory may reference no outer variable, and Node before 25 has no global localStorage
+      if (!token) globalThis.localStorage.removeItem('dfx.authenticationToken');
       mockHeldToken = token;
     },
   }),
