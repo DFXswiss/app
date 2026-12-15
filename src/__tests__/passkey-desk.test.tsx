@@ -195,6 +195,10 @@ import {
   settleSellPayment,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
@@ -987,6 +991,24 @@ describe('PasskeyDesk', () => {
     mockNavigate.mockClear();
     fireEvent.click(within(list).getByRole('button'));
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1', { state: { payment: true } });
+  });
+
+  // The passkey gate follows wallet-api's transactionPasskeyConfirmation of the config the desk loads anyway, so a
+  // payment from the desk asks wallet-api for no config of its own (passkey-transaction-gate.ts).
+  it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
+    forgetTransactionConfirmationState('wallet-token');
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { transactionPasskeyConfirmation: on },
+    });
+    open();
+    await renderDesk();
+    const load = jest.fn(async () => {
+      throw new Error('the gate asked for a config of its own');
+    });
+    await expect(transactionConfirmationOn('wallet-token', load)).resolves.toBe(on);
+    expect(load).not.toHaveBeenCalled();
+    forgetTransactionConfirmationState('wallet-token');
   });
 
   // Opaque links: the app's walletOpaqueTxIds and wallet-api's opaqueHistoryIds both on. A transaction opens with

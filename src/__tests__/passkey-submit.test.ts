@@ -94,12 +94,10 @@ describe('passkey submit failure', () => {
       });
     }
     // Another refusal with a code keeps its sentence; a refusal whose code is no text is read as none.
-    expect(
-      paymentFailure(submitError('submit-unknown', { code: 'SpendLockBusy', userMessage: 'Busy.', retryable: true })),
-    ).toEqual({ text: 'Busy.', retry: true });
-    expect(
-      paymentFailure(submitError('submit-unknown', { code: 403, userMessage: 'Busy.', retryable: true })),
-    ).toEqual({ text: 'Busy.', retry: true });
+    const busy = { code: 'SpendLockBusy', userMessage: 'Busy.', retryable: true };
+    expect(paymentFailure(submitError('submit-unknown', busy))).toEqual({ text: 'Busy.', retry: true });
+    const numbered = { code: 403, userMessage: 'Busy.', retryable: true };
+    expect(paymentFailure(submitError('submit-unknown', numbered))).toEqual({ text: 'Busy.', retry: true });
   });
 
   it("shows wallet-api's sentence for a refused submit and retries only where wallet-api allows it", () => {

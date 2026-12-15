@@ -901,7 +901,8 @@ describe('createWalletClient', () => {
     const payment = { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) };
     const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
     const families = { bitcoin: true, spark: false, evm: false };
-    const configOf = (on?: boolean) => ({ families, ...(on === undefined ? {} : { features: { transactionPasskeyConfirmation: on } }) });
+    const configOf = (on?: boolean) =>
+      on === undefined ? { families } : { families, features: { transactionPasskeyConfirmation: on } };
     const gateOf = (call: number) =>
       (mockSendCreated.mock.calls[call][0] as { confirmTransaction: (payment: unknown) => Promise<unknown> })
         .confirmTransaction;

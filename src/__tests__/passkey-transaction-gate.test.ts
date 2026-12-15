@@ -94,7 +94,8 @@ describe('confirmTransactionWithPasskey', () => {
     ['no answer', new Error('network'), PASSKEY_CONFIRMATION_FAILED, false],
     ['nothing at all', undefined, PASSKEY_CONFIRMATION_FAILED, false],
   ])('fails with its own text for %s of wallet-api’s ceremony', async (_case, error, text, forgets) => {
-    const auth = gateAuth(true, jest.fn(async () => Promise.reject(error)));
+    const refuse = jest.fn(async () => Promise.reject(error));
+    const auth = gateAuth(true, refuse);
     await expect(confirmTransactionWithPasskey(auth, payment)).rejects.toThrow(text);
     expect(auth.forgetFeature).toHaveBeenCalledTimes(forgets ? 1 : 0);
   });
