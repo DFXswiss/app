@@ -10,6 +10,7 @@ src/__tests__/connect-wrapper.test.tsx
 src/__tests__/css-layer-order.test.ts
 src/__tests__/feature-flags.test.ts
 src/__tests__/maplibre-url.test.ts
+src/__tests__/navigation-rule.test.ts
 src/__tests__/overlay-contract.test.ts
 src/__tests__/passkey-error-text.test.ts
 src/__tests__/passkey-exit-translations.test.ts
