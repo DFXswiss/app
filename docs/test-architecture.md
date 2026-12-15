@@ -1369,16 +1369,26 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
   (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
   `walletReload`) runs in
-  `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
-  harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
-  passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
+  `e2e-stack/specs/passkey-reload.spec.ts` on the build and wallet-api pair of the switch set of the run
+  (`featurePair()`: DEV for the set test, STG for the set prd), whose `sessionReloadSecret` the spec reads at runtime;
+  the loc cases check that without a reload secret a reload asks for the
+  passkey and nothing of the words is kept. The pair's case of a session wallet-api ended sets `expires_at` of that
   session's row to now instead of waiting 12 hours; it does not prove the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a
   real browser profile on disk holds; that the browser's key alone does not open the words is a unit test of
-  `passkey-reload.ts` with real WebCrypto. Both DEV cases keep wallet-api reachable: a reload while wallet-api cannot
+  `passkey-reload.ts` with real WebCrypto. Both pair cases keep wallet-api reachable: a reload while wallet-api cannot
   answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
-  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet (only its token is kept).
-  The DEV case also opens a new tab while the first one holds the wallet and checks the other-tab view (one tab,
+  `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet that opens (only its token
+  is kept). The idle limit of a reload (SEC-260) runs there in four cases of that pair, each skipped with the switch
+  named while `walletReload`, `sessionReloadSecret` or, for the password wallet, `passwordWallet` is off: the app alone
+  jumps the page clock 15
+  minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
+  waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
+  `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
+  minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
+  15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
+  tests of `passkey-reload.ts` cover those).
+  The pair's reload case also opens a new tab while the first one holds the wallet and checks the other-tab view (one tab,
   M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
   real browser takes for that is not proven; Jest covers the retries with shortened waits.
