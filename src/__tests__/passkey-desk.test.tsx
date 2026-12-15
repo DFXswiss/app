@@ -49,6 +49,10 @@ jest.mock('@dfx.swiss/react-components', () => ({
   ),
   SpinnerSize: { LG: 'LG' },
   SpinnerVariant: { LIGHT_MODE: 'LIGHT_MODE' },
+  // The asset icons of the asset list (switch walletAssetIcons).
+  AssetIconVariant: { BTC: 'BTC', ETH: 'ETH', EUR: 'EUR', CHF: 'CHF' },
+  AssetIconSize: { MD: 'MEDIUM' },
+  DfxAssetIcon: ({ asset }: { asset: string }) => <svg data-asset={asset} />,
 }));
 jest.mock('@dfx.swiss/wallet', () => ({
   RP_IDS: { prd: 'app.dfx.swiss', dev: 'dev-app.dfx.swiss', stg: 'stg-app.dfx.swiss', loc: 'localhost' },
@@ -207,9 +211,11 @@ const onRevoked = jest.fn();
 // turns it off. The switch walletOfflineView is off: a failed load keeps the desk as it was; passkey-offline.test.tsx
 // covers the switch on. The merged business history (walletBusinessHistory), the wallet's own trade pages
 // (walletTradePages) and the imported wallets (walletSeedImport) are on. The display currency stays on the device
-// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on.
+// (walletDataCentral off); the block "PasskeyDesk with the display currency on wallet-api" switches it on. The asset
+// list shows its icons (walletAssetIcons); passkey-asset-list.test.tsx covers both positions.
 const configuredFlags = { ...FeatureFlags };
 beforeEach(() => {
+  FeatureFlags.walletAssetIcons = true;
   FeatureFlags.walletExit = true;
   FeatureFlags.walletDataCentral = false;
   FeatureFlags.walletOfflineView = false;
@@ -5373,7 +5379,9 @@ describe('PasskeyDesk with the portfolio', () => {
     const row = within(screen.getByRole('region', { name: 'Your assets' })).getByTestId('passkey-asset-row');
     await click(/^Bitcoin/, row);
     const panel = within(row).getByTestId('passkey-asset-address');
-    expect(panel).toHaveTextContent('Bitcoin Regtest');
+    // The icon of the asset stands in for the label (walletAssetIcons) and carries it as its name.
+    expect(within(panel).getByRole('img', { name: 'Bitcoin Regtest' })).toBeInTheDocument();
+    expect(panel).toHaveTextContent('Something went wrong');
     expect(within(panel).queryByRole('button')).not.toBeInTheDocument();
   });
 

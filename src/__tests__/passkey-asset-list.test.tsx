@@ -1,8 +1,9 @@
 import type { WalletRegistryAsset } from '@dfx.swiss/react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import PasskeyAssetList from '../components/home/wallet/passkey-asset-list';
+import PasskeyAssetList, { knownAssetIcon, repeatsTitle } from '../components/home/wallet/passkey-asset-list';
 import type { AssetRow, FiatHoldingRow } from '../components/home/wallet/passkey-portfolio';
 import { formatMoney } from '../components/home/wallet/passkey-price';
+import { FeatureFlags } from '../config/feature-flags';
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -48,6 +49,16 @@ const rows: AssetRow[] = [
 function list(): HTMLElement {
   return screen.getByRole('region', { name: 'Your assets' });
 }
+
+// The cases set the switch walletAssetIcons themselves: off for the rendering without icons, on in the block that
+// tests the icons.
+const configuredIcons = FeatureFlags.walletAssetIcons;
+beforeEach(() => {
+  FeatureFlags.walletAssetIcons = false;
+});
+afterAll(() => {
+  FeatureFlags.walletAssetIcons = configuredIcons;
+});
 
 describe('PasskeyAssetList', () => {
   it('shows each registry asset with its network, balance and value', () => {
@@ -228,6 +239,145 @@ describe('PasskeyAssetList', () => {
       const [bitcoin, ether] = within(list()).getAllByTestId('passkey-asset-row');
       expect(within(bitcoin).getByRole('button', { name: /^Bitcoin/ })).toBeInTheDocument();
       expect(within(ether).queryByRole('button')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('icons (switch walletAssetIcons)', () => {
+    const mainnetRow: AssetRow = {
+      asset: BTC,
+      network: { id: 'Bitcoin', name: 'Bitcoin', family: 'bitcoin', testnet: false },
+      holding: {
+        assetId: BTC.id,
+        source: 'chain',
+        balance: '150000',
+        value: 1200.5,
+        state: 'synced',
+        testValue: false,
+      },
+    };
+    const testnetRow: AssetRow = {
+      asset: { ...BTC, id: 'BitcoinTestnet4:BTC', network: 'BitcoinTestnet4' },
+      network: { id: 'BitcoinTestnet4', name: 'Testnet4', family: 'bitcoin', testnet: true },
+      holding: {
+        assetId: 'BitcoinTestnet4:BTC',
+        source: 'chain',
+        balance: '0',
+        value: 0,
+        state: 'synced',
+        testValue: false,
+      },
+    };
+    const unknownRow: AssetRow = {
+      asset: { ...BTC, id: 'Bitcoin:XYZ', symbol: 'XYZ', name: 'Unknown token' },
+      network: { id: 'Bitcoin', name: 'Bitcoin', family: 'bitcoin', testnet: false },
+      holding: { assetId: 'Bitcoin:XYZ', source: 'chain', balance: '1', value: 0, state: 'synced', testValue: false },
+    };
+    const euroRow: FiatHoldingRow = {
+      fiat: 'EUR',
+      holding: { assetId: 'fiat:EUR', source: 'fiat', balance: '1250', value: 12.5, state: 'synced', testValue: false },
+    };
+
+    function addresses(label: string) {
+      return {
+        offers: jest.fn(() => true),
+        read: jest.fn(() => ({ label, address: 'bc1qexampleaddress0000000000000000000wallet' })),
+        onCopy: jest.fn(),
+      };
+    }
+
+    beforeEach(() => {
+      FeatureFlags.walletAssetIcons = true;
+    });
+
+    it('shows the icon of each asset left of its name and no subtitle that repeats the name', () => {
+      render(<PasskeyAssetList rows={[mainnetRow, rows[1], euroRow]} currency="EUR" />);
+      const [bitcoin, ether, euro] = within(list()).getAllByTestId('passkey-asset-row');
+
+      const icon = within(bitcoin).getByTestId('passkey-asset-icon');
+      expect(icon).toHaveAttribute('data-icon', 'BTC');
+      // Decorative next to the visible name: no second announcement of it.
+      expect(icon).toHaveAttribute('aria-hidden', 'true');
+      expect(icon.querySelector('svg')).toBeInTheDocument();
+      expect(icon.nextElementSibling).toHaveTextContent('Bitcoin');
+      expect(within(bitcoin).getAllByText('Bitcoin')).toHaveLength(1);
+      expect(bitcoin).toHaveTextContent('0.0015 BTC');
+
+      // A network that differs from the name stays as the subtitle.
+      expect(within(ether).getByTestId('passkey-asset-icon')).toHaveAttribute('data-icon', 'ETH');
+      expect(ether).toHaveTextContent('Ethereum');
+
+      // A fiat balance shows the icon of its currency and keeps its subtitle.
+      expect(within(euro).getByTestId('passkey-asset-icon')).toHaveAttribute('data-icon', 'EUR');
+      expect(euro).toHaveTextContent('Cash balance');
+    });
+
+    it('keeps a subtitle that differs, such as another network of the same asset', () => {
+      render(<PasskeyAssetList rows={[testnetRow]} currency="EUR" />);
+      const row = within(list()).getByTestId('passkey-asset-row');
+      expect(within(row).getByText('Bitcoin')).toBeInTheDocument();
+      expect(within(row).getByText('Testnet4')).toBeInTheDocument();
+    });
+
+    it('shows a neutral placeholder for an asset without an icon', () => {
+      render(<PasskeyAssetList rows={[unknownRow]} currency="EUR" />);
+      const row = within(list()).getByTestId('passkey-asset-row');
+      expect(within(row).queryByTestId('passkey-asset-icon')).not.toBeInTheDocument();
+      expect(within(row).getByTestId('passkey-asset-icon-placeholder')).toHaveAttribute('aria-hidden', 'true');
+      expect(row).toHaveTextContent('Unknown token');
+      expect(row).toHaveTextContent('Bitcoin');
+    });
+
+    it('shows the icon instead of the label over the address, with the label as its accessible name', () => {
+      const shown = addresses('Bitcoin');
+      render(<PasskeyAssetList rows={[mainnetRow]} currency="EUR" addresses={shown} />);
+      const row = within(list()).getByTestId('passkey-asset-row');
+      const toggle = within(row).getByRole('button', { name: /^Bitcoin/ });
+      fireEvent.click(toggle);
+
+      const panel = within(row).getByTestId('passkey-asset-address');
+      const icon = within(panel).getByRole('img', { name: 'Bitcoin' });
+      expect(icon).toHaveAttribute('data-icon', 'BTC');
+      expect(icon).not.toHaveAttribute('aria-hidden');
+      expect(panel).not.toHaveTextContent('Bitcoin');
+      expect(within(panel).getByTitle('bc1qexampleaddress0000000000000000000wallet')).toHaveTextContent(
+        'bc1qexampl…00wallet',
+      );
+      fireEvent.click(within(panel).getByRole('button', { name: 'Copy address Bitcoin' }));
+      expect(shown.onCopy).toHaveBeenCalledWith('bc1qexampleaddress0000000000000000000wallet');
+    });
+
+    it('keeps the label over the address of an asset without an icon', () => {
+      render(<PasskeyAssetList rows={[unknownRow]} currency="EUR" addresses={addresses('Bitcoin')} />);
+      const row = within(list()).getByTestId('passkey-asset-row');
+      fireEvent.click(within(row).getByRole('button', { name: /^Unknown token/ }));
+      const panel = within(row).getByTestId('passkey-asset-address');
+      expect(within(panel).queryByRole('img')).not.toBeInTheDocument();
+      expect(panel).toHaveTextContent('Bitcoin');
+      expect(within(panel).getByRole('button', { name: 'Copy address Bitcoin' })).toBeInTheDocument();
+    });
+
+    it('shows no icon and every subtitle while the switch is off', () => {
+      FeatureFlags.walletAssetIcons = false;
+      render(<PasskeyAssetList rows={[mainnetRow, euroRow]} currency="EUR" addresses={addresses('Bitcoin')} />);
+      const [bitcoin] = within(list()).getAllByTestId('passkey-asset-row');
+      expect(screen.queryByTestId('passkey-asset-icon')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-asset-icon-placeholder')).not.toBeInTheDocument();
+      expect(within(bitcoin).getAllByText('Bitcoin')).toHaveLength(2);
+      fireEvent.click(within(bitcoin).getByRole('button', { name: /^Bitcoin/ }));
+      const panel = within(bitcoin).getByTestId('passkey-asset-address');
+      expect(within(panel).queryByRole('img')).not.toBeInTheDocument();
+      expect(panel).toHaveTextContent('Bitcoin');
+    });
+
+    it('maps a symbol to the icon of the asset selectors, or to none', () => {
+      expect(knownAssetIcon('BTC')).toBe('BTC');
+      expect(knownAssetIcon('CHF')).toBe('CHF');
+      expect(knownAssetIcon('XYZ')).toBeUndefined();
+    });
+
+    it('compares title and subtitle without case and outer spaces', () => {
+      expect(repeatsTitle('Bitcoin', ' bitcoin ')).toBe(true);
+      expect(repeatsTitle('Bitcoin', 'Bitcoin Testnet4')).toBe(false);
     });
   });
 

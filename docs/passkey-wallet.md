@@ -82,6 +82,10 @@ Transaktionsverlauf. Einen eigenen Adressbereich gibt es nicht: Nur ein Vermöge
 die Wallet eine Adresse hat, lässt sich aufklappen. Tippst du auf ihn, erscheint darunter diese Adresse mit dem
 Kopiersymbol (**Copy address**); ein zweiter Tipp klappt sie wieder zu. Guthaben in Euro oder Franken und
 Vermögenswerte auf anderen Netzwerken klappen nicht auf.
+Mit dem Schalter `walletAssetIcons` (Werte je Umgebung in `src/config/features/`) zeigt jede Zeile links das Symbol
+des Vermögenswerts, etwa das Bitcoin-Symbol. Das Netzwerk steht nur noch darunter, wenn es etwas anderes sagt als der
+Name (zum Beispiel **Testnet4**), und in der aufgeklappten Zeile steht das Symbol statt des Netzwerknamens über der
+Adresse.
 Ohne Liste der Vermögenswerte (wenn wallet-api sie abgeschaltet hat) öffnest du über **Show wallet** die
 Wallet-Zeilen mit den Adressen. In den Einstellungen kannst du die Anzeige zwischen CHF, EUR und USD umstellen.
 
