@@ -219,6 +219,12 @@ const addedHomeKeys = [
   'Copy transaction ID',
   'Transaction ID copied',
   'View in block explorer',
+  // The transaction page: payment amount, fee and total, the recipient, and both transactions of a cancelled payment.
+  'Recipient',
+  'Total',
+  'Original transaction',
+  'Cancellation transaction',
+  'Refund to your wallet',
   'Display',
   'Language',
   'Test value at the Bitcoin price',
@@ -425,6 +431,7 @@ const unchangedTranslations: Record<string, string[]> = {
     'Wallets',
     '{{count}} transactions',
     'Taproot (bc1p…)',
+    'Total',
     ...sameEverywhere,
   ],
   it: [
