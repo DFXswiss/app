@@ -75,11 +75,12 @@ export default function PasskeyWelcome({
   return (
     <PasskeyFlowFrame
       variant="signup"
+      back={{ label: t('Back'), onClick: onBack }}
       actions={
         <>
           <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
+          {/* Only while wallet-api offers the e-mail account: an alternative path, not a way back. */}
           {onEmail ? <PasskeyFlowButton tone="secondary" label={t(PASSKEY_WELCOME_EMAIL)} onClick={onEmail} /> : null}
-          <PasskeyFlowButton tone="secondary" label={t('Back')} onClick={onBack} />
         </>
       }
     >

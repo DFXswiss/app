@@ -213,6 +213,9 @@ export default function PasskeyEmailStep({
   return (
     <PasskeyFlowFrame
       variant={create ? 'signup' : 'start'}
+      // The way back to the passkey login, at the top left (CONTRIBUTING.md, "Navigation: the way back"); while a step
+      // runs it gives it up.
+      back={{ label: t(PASSKEY_EMAIL_TO_PASSKEY), onClick: onBack }}
       actions={
         <>
           <PasskeyFlowButton
@@ -227,7 +230,6 @@ export default function PasskeyEmailStep({
             onClick={() => onSwitch(normalizePasskeyEmail(address))}
             disabled={busy}
           />
-          <PasskeyFlowButton tone="secondary" label={t(PASSKEY_EMAIL_TO_PASSKEY)} onClick={onBack} />
         </>
       }
     >

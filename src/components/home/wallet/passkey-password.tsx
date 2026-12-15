@@ -218,11 +218,8 @@ export interface PasskeyPasswordFormProps {
   done?: string;
   // Called inside the click or Enter key of the user; `current` only in the mode `change`.
   onSubmit: (password: string, current?: string) => void;
-  onCancel: () => void;
-  cancelLabel?: string;
-  // The cancel button does nothing while busy (the settings sheet: a running change must show its outcome). The login
-  // step leaves it on, because Cancel there gives the running step up.
-  cancelDisabled?: boolean;
+  // The way to the view before inside a sheet (see the buttons below).
+  back?: { label: string; onClick: () => void; disabled?: boolean };
   // wallet-api account of the wallet, the username the password manager saves the password under.
   accountId?: string;
   // Translation key of the sentence how the change is confirmed (mode `change`): the passkey, or for an e-mail account
@@ -241,9 +238,7 @@ export function PasskeyPasswordForm({
   error,
   done,
   onSubmit,
-  onCancel,
-  cancelLabel,
-  cancelDisabled = false,
+  back,
   accountId,
   stepUp = PASSKEY_PASSWORD_CHANGE_STEP_UP,
   username,
@@ -343,14 +338,14 @@ export function PasskeyPasswordForm({
           {t(done)}
         </p>
       ) : null}
+      {/* The way back is the control at the top left of the sheet or the step (CONTRIBUTING.md, "Navigation: the way
+          back"), so the form has no Close of its own. Only a form inside a view of a sheet offers `back`: it returns to
+          the sheet's view before, which the X at the top left (it closes the whole sheet) does not. */}
       <div className="grid gap-3">
         <PasskeyFlowButton tone="primary" label={t(submitLabel)} onClick={submit} />
-        <PasskeyFlowButton
-          tone="secondary"
-          label={cancelLabel ?? translate('general/actions', 'Cancel')}
-          onClick={onCancel}
-          disabled={cancelDisabled}
-        />
+        {back ? (
+          <PasskeyFlowButton tone="secondary" label={back.label} onClick={back.onClick} disabled={back.disabled} />
+        ) : null}
       </div>
     </div>
   );
@@ -456,8 +451,8 @@ export function PasskeyPasswordSheet({
       });
   }
 
-  // While a change runs, Escape and a click beside the sheet do nothing either, like both Close buttons: the sheet
-  // stays open until it can show which password is valid.
+  // While a change runs, Escape and a click beside the sheet do nothing either, like the disabled Close at the top left:
+  // the sheet stays open until it can show which password is valid.
   function closeUnlessChanging(): void {
     if (!changing.current) onClose();
   }
@@ -514,9 +509,6 @@ export function PasskeyPasswordSheet({
         error={error}
         done={done}
         onSubmit={submit}
-        onCancel={onClose}
-        cancelLabel={translate('screens/home', 'Close')}
-        cancelDisabled={busy}
         accountId={accountId}
         stepUp={email === undefined ? undefined : PASSKEY_EMAIL_CHANGE_STEP_UP}
         username={email === undefined ? undefined : askAddress ? null : email.address}
@@ -561,7 +553,12 @@ export default function PasskeyPassword({
     mode === 'set' ? PASSKEY_PASSWORD_SET_INTRO : email ? PASSKEY_EMAIL_UNLOCK_INTRO : PASSKEY_PASSWORD_UNLOCK_INTRO;
 
   return (
-    <PasskeyFlowFrame variant={mode === 'set' ? 'signup' : 'start'} actions={null}>
+    <PasskeyFlowFrame
+      variant={mode === 'set' ? 'signup' : 'start'}
+      actions={null}
+      // Back gives the running password step up (also while busy), as Cancel did at the bottom before.
+      back={{ label: t('Back'), onClick: onCancel }}
+    >
       <PasskeyMiniCard testId="passkey-password-card" idPrefix="dfxpassword" walletLabel={t('Wallet')} name="" />
       <h2 className="text-center text-lg font-bold leading-[1.3] text-dfxBlue-800">
         {t(mode === 'set' ? PASSKEY_PASSWORD_SET_HEADING : PASSKEY_PASSWORD_UNLOCK_HEADING)}
@@ -592,7 +589,6 @@ export default function PasskeyPassword({
         busy={busy}
         error={error}
         onSubmit={(password) => onSubmit(password)}
-        onCancel={onCancel}
         accountId={accountId}
       />
     </PasskeyFlowFrame>
