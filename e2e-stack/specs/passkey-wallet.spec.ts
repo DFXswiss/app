@@ -8,8 +8,10 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts), which checks
  * that each of them opens the unlock form. This file covers what happens after the unlock.
  *
- * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive (unconfirmed and confirmed, valued at the price
- * source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
+ * Covered: registration and login with the passkey, no way into the main app before and after the unlock, Receive
+ * (unconfirmed and confirmed in the history and on the transaction page; the total, the chart and the asset row of
+ * wallet-api's portfolio, which its `loc` environment switches on with `assetList` and `portfolioHistory`, valued at
+ * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
  * confirmation, the outgoing list with wallet-api's status and the transaction page unconfirmed and confirmed; a
@@ -254,42 +256,100 @@ test.describe('Passkey wallet with wallet-api', () => {
     // run of this case on the same stack for one more before it; the three failures of the current price each wait
     // for a run of its price job (every 30 seconds).
     test.setTimeout(2_200_000);
-    await installPrfAuthenticator(page);
+    const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
+    const account = await waitFor(
+      'wallet-api to store the passkey',
+      async () => walletAccountOfCredential(await device.onlyCredentialId()),
+      (row) => row !== undefined,
+    );
+    const accountId = account!.wallet_account_id;
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
-    const txid = await payTo(address, 100_000);
+    // What the desk of this build shows: wallet-api's `loc` environment has the switches `assetList` and
+    // `portfolioHistory` on, so the card's total, its chart and the asset list come from the portfolio the sync
+    // service pre-computes (job `portfolio`, at most every 30 seconds); the history list and the transaction page
+    // come from the account. The desk reads the portfolio when the wallet opens and on Reload data only.
     const history = page.getByRole('region', { name: 'History' });
     const received = history
       .getByRole('button')
       .filter({ hasText: 'Received Bitcoin' })
       .filter({ hasText: '+0.001 BTC' });
-    await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
+    const assets = page.getByRole('region', { name: 'Your assets' });
+    const assetRows = assets.getByTestId('passkey-asset-row');
+    const btcRow = assetRows.filter({ hasText: '0.001 BTC' });
+    const chart = (period: string, end: RegExp) =>
+      page.getByRole('img', { name: new RegExp(`^Total balance over ${period}: from .+ to ${end.source}\\.$`) });
     // The total is valued at the price mock's BTC price: 100 000 sats at 72 514.31 CHF/BTC = 72.51 CHF, marked as
     // the test value of a regtest coin.
-    await expect(
-      page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ }),
-    ).toBeVisible();
+    const totalChf = page.getByRole('button', { name: /^Total balance 72 \.51 CHF Test value at the Bitcoin price$/ });
+    const holdings = () =>
+      walletDb(
+        `SELECT asset_id, state, balance::text AS balance, value_chf FROM portfolio_holding WHERE wallet_account_id = $1`,
+        [accountId],
+      );
 
+    // Unconfirmed: the history row says so, and the portfolio counts the unconfirmed coins in the total, the chart
+    // and the asset row.
+    const txid = await payTo(address, 100_000);
+    await reloadUntilShown(page, received.filter({ hasText: 'Unconfirmed' }));
+    // Until the next run of the job the portfolio of the new account says "Syncing…"; the visitor reloads the data.
+    await reloadUntilShown(page, totalChf);
+    await expect(received.filter({ hasText: 'Unconfirmed' })).toBeVisible();
+    await expect(chart('1W', /CHF 72\.51/)).toBeVisible({ timeout: 30_000 });
+    await expect(chart('1W', /CHF 72\.51/)).toHaveAttribute('data-state', 'synced');
+    await expect(assetRows).toHaveCount(1);
+    await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
+    await expect(btcRow).toHaveAttribute('data-state', 'synced');
+    await expect(page.getByTestId('passkey-portfolio-note')).toHaveCount(0);
+    expect(await holdings()).toEqual([
+      { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
+    ]);
+
+    // Its transaction page while it is unconfirmed: not yet in a block.
+    await received.click();
+    await expect(page).toHaveURL(/\/wallet\/tx\/[^/]+$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    const facts = page.locator('dl');
+    await expect(facts.getByText('Unconfirmed', { exact: true })).toBeVisible();
+    await expect(facts.getByText('Not yet in a block', { exact: true })).toBeVisible();
+    await expect(facts.getByText(txid, { exact: true })).toBeVisible();
+    const txPage = page.url();
+    await page.getByRole('button', { name: 'Back' }).click();
+    await expectDesk(page);
+
+    // Confirmed: one block later the history row, the portfolio and the transaction page say so.
+    // Tests run one at a time (playwright.config.ts) and nothing else mines meanwhile: the payment's block is the tip.
     await mineBlocks(1);
-    await waitForChainTip(await blockCount());
+    const height = await blockCount();
+    await waitForChainTip(height);
     await reloadUntilShown(page, received.filter({ hasNotText: 'Unconfirmed' }));
-    await expect(page.getByRole('button', { name: /^Total balance 72 \.51 CHF/ })).toBeVisible();
+    await expect(totalChf).toBeVisible();
+    await expect(chart('1W', /CHF 72\.51/)).toBeVisible({ timeout: 30_000 });
+    await expect(assetRows).toHaveCount(1);
+    await expect(btcRow.filter({ hasText: /CHF\s?72\.51/ })).toBeVisible();
+    expect(await holdings()).toEqual([
+      { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
+    ]);
 
-    // The visitor switches the currency; wallet-api values the same balance in EUR: 77 810.20 EUR/BTC.
+    // The visitor switches the currency; wallet-api values the same balance in EUR: 77 810.20 EUR/BTC, in the card,
+    // the chart and the asset row.
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('group', { name: 'Currency' }).getByRole('button', { name: 'EUR', exact: true }).click();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+    await expect(btcRow.filter({ hasText: /€\s?77\.81/ })).toBeVisible({ timeout: 30_000 });
+    await expect(chart('1W', /€\s?77\.81/)).toBeVisible({ timeout: 30_000 });
 
-    // The total is the last point of wallet-api's balance history of the chart period, valued with the price
-    // series the sync service keeps per period. The visitor shows the chart and picks 1D.
-    await page.getByRole('button', { name: 'Show wallet' }).click();
-    await page.getByRole('button', { name: '1D', exact: true }).click();
-    await expect(page.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible({ timeout: 30_000 });
+    // The chart is the account's value history of the chosen period, valued with the price series the sync service
+    // keeps per period, and ends at the total. The visitor picks 1D.
+    const periods = page.getByRole('group', { name: 'Period' });
+    await periods.getByRole('button', { name: '1D', exact: true }).click();
+    await expect(periods.getByRole('button', { name: '1D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(chart('1D', /€\s?77\.81/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible();
 
     // The price source fails in each known way (HTTP 500, a malformed answer, CoinGecko's rate limit) for the price
     // series: the sync service stores nothing and keeps the points it has, so a reload still values the wallet. It
@@ -334,7 +394,9 @@ test.describe('Passkey wallet with wallet-api', () => {
           expect(await eurPoints(period, gap)).toEqual([]);
           expect(await eurPoints(period, kept)).toEqual(keptBefore[index]);
         }
-        await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+        // The portfolio's chart of the period is valued with the kept points; a reload still draws it and the total.
+        await reloadUntilShown(page, chart('1D', /€\s?77\.81/));
+        await expect(page.getByRole('button', { name: /^Total balance 77 \.81 €/ })).toBeVisible();
       });
     } finally {
       // The next run of the jobs, up to 10 minutes away, would fill the gaps; another run of this case needs the
@@ -354,17 +416,22 @@ test.describe('Passkey wallet with wallet-api', () => {
         await setPriceMockMode(mode);
         quoteError = await waitForSyncJobError('price-quotes', quoteError);
         await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance 77 \.81 €/ }));
+        await expect(btcRow.filter({ hasText: /€\s?77\.81/ })).toBeVisible();
         const prices = await walletApiGet('/v1/wallet/prices');
         expect(prices.status).toBe(200);
         expect((prices.body as { bitcoin: { eur: number } }).bitcoin.eur).toBe(77810.2);
       }
     });
 
-    // The transaction page of the payment, opened from the history.
+    // The transaction page of the payment, opened from the history again: the same page, now confirmed in its block.
     await received.click();
-    await expect(page).toHaveURL(new RegExp(`/wallet/tx/${txid}`));
-    await expect(page.getByRole('heading', { level: 1, name: 'Transaction' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/^Confirmed/).first()).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL(txPage);
+    await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+    await expect(facts.getByText(/^Confirmed \(1 confirmation\)$/)).toBeVisible();
+    await expect(facts.getByText('Not yet in a block', { exact: true })).toHaveCount(0);
+    await expect(facts.getByText('+0.001 BTC', { exact: true })).toBeVisible();
+    await expect(facts.getByText(String(height), { exact: true })).toBeVisible();
+    await expect(facts.getByText(txid, { exact: true })).toBeVisible();
   });
 
   test('a payment is prepared by wallet-api, signed on the device, sent by the sync service and confirmed', async ({

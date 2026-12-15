@@ -7,10 +7,10 @@
  *
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps the switches
- * `portfolioHistory` and `assetList` off (they are deployed off until they are released) and has no way to switch
- * them on, while its `dev` environment has them on, as Develop runs them. The first case checks that before any
- * screen.
+ * relying parties"), whose wallet-api runs its `dev` environment with the switches `portfolioHistory` and `assetList`
+ * on, as Develop runs them. The first case checks that before any screen. wallet-api's `loc` environment, which the
+ * loc app of this harness uses, has them on as well since DFXswiss/wallet-api#141; what the loc desk shows of the
+ * portfolio for a received payment is passkey-wallet.spec.ts ("a payment to the receive address shows up").
  *
  * It uses the fixtures of the wallet-api harness (fixtures/passkey-wallet.ts, fixtures/regtest.ts,
  * fixtures/wallet-api.ts with the environment `dev`, fixtures/hosted-wallet.ts) and its services (wallet-api-dev,
