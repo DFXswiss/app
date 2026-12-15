@@ -5,6 +5,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { ConnectProps } from '../connect-shared';
+import { useBackNavigation } from '../../../hooks/back-navigation.hook';
 import { useNavigation } from '../../../hooks/navigation.hook';
 import PasskeyDesk, { PasskeyOfflineDesk, type WalletTradeSlot } from './passkey-desk';
 import {
@@ -90,7 +91,7 @@ import {
   subscribeWalletLockReason,
   type WalletLockReason,
 } from './passkey-lock';
-import { WALLET_ROOT } from './passkey-wallet-routes';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
@@ -236,6 +237,8 @@ export default function ConnectPasskey(
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
+  const onWalletPage = isWalletArea(location.pathname);
+  const leave = useBackNavigation();
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -886,6 +889,15 @@ export default function ConnectPasskey(
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
+  // The way back at the top left of a sign-in screen after its first step (CONTRIBUTING.md, "Navigation: the way back").
+  // Only on a wallet page: it shows no app header, while elsewhere (/login) the arrow of the header is the way back. A
+  // failed or refused step returns to the wallet's login card (the wallet starts over); a platform the wallet cannot
+  // use would only show the same screen again there, so it leaves to the page before, or the parent page.
+  function signInBack(to: 'start' | 'leave'): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('general/actions', 'Back'), onClick: to === 'start' ? cancel : leave };
+  }
+
   function preparing(ceremony = true): JSX.Element {
     return (
       <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)}>
@@ -1005,6 +1017,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack('leave')}
         actions={
           <>
             <PasskeyFlowButton
@@ -1032,7 +1045,7 @@ export default function ConnectPasskey(
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={signInBack('leave')}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -1046,7 +1059,7 @@ export default function ConnectPasskey(
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={signInBack('leave')}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
@@ -1055,12 +1068,14 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; the way back of the header (outside the wallet pages) leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
-  // view as well: Use here then signs in with the passkey, so each tab holds a session of its own.
+  // ceremony that was asked for; the way back (of the header, or on a wallet page at the top left of the screen) leaves
+  // it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this view as
+  // well: Use here then signs in with the passkey, so each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack('start')}
         actions={
           <>
             <PasskeyFlowButton
@@ -1129,6 +1144,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack('start')}
         actions={
           <>
             <PasskeyFlowButton
@@ -1159,6 +1175,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack('start')}
         actions={
           <>
             <PasskeyFlowButton

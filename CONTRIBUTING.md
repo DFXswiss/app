@@ -2731,14 +2731,21 @@ content:
 - **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
   subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
-  sign-in take their way back as `back` and show it at the top left.
+  sign-in take their way back as `back` and show it at the top left. On a
+  wallet page (no app header) every screen after the login card has it: the
+  welcome and password steps return to the step before, the error,
+  unknown-passkey and open-elsewhere cards to the login card (the wallet
+  starts over), and the platform screens (system too old, wrong host, blocked,
+  in-app browser) leave to the page before or the parent page, because the
+  login card would show them again. On `/login` the arrow of the app header is
+  their way back.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
 | Where                                                                                     | What                       | Why                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
-| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/wallet` (wallet home and the login card, the first step of its sign-in; not the screens after it) | no way back | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
 | `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
 | `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
 | `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |

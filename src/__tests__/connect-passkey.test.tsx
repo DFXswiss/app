@@ -26,7 +26,8 @@ let mockState: unknown = null;
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
   useParams: () => mockParams,
-  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState }),
+  // opened directly (the first page of the tab): the way back leads to the parent page
+  useLocation: () => ({ pathname: mockPathname, search: '', state: mockState, key: 'default' }),
 }));
 
 jest.mock('../components/home/wallet/passkey-tx-detail', () => ({
@@ -231,7 +232,7 @@ jest.mock('@dfx.swiss/react-components', () => ({
 }));
 
 import { RP_IDS } from '@dfx.swiss/wallet';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createRef, StrictMode, useLayoutEffect, useState, type JSX } from 'react';
 import ConnectPasskey, { RESTORE_CLAIM_TRIES, RESTORE_CLAIM_WAIT_MS } from '../components/home/wallet/connect-passkey';
 import { FeatureFlags } from '../config/feature-flags';
@@ -700,6 +701,63 @@ describe('ConnectPasskey', () => {
       await renderReady({ available: false, prf: 'unknown' });
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      // the arrow of the app header is the way back there, so the screen has none of its own
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+    });
+
+    // The wallet pages show no app header: a sign-in screen after the first step has its way back at the top left
+    // (CONTRIBUTING.md, "Navigation: the way back").
+    function pressBack(): void {
+      const back = screen.getByTestId('passkey-flow-back');
+      // the first row of the screen, before its content
+      expect(screen.getByTestId('passkey-flow').firstElementChild).toBe(back);
+      fireEvent.click(within(back).getByRole('button', { name: 'Back' }));
+    }
+
+    it.each([
+      ['an old OS', { available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' }],
+      ['a blocked platform', { available: false, prf: 'unknown' }],
+      ['a wrong host', { available: false, reason: 'wrong-origin', prf: 'unknown' }],
+      ['an in-app browser', { available: false, reason: 'in-app-browser', prf: 'unknown' }],
+    ])('leaves the screen for %s to the parent page when the wallet was opened directly', async (_name, report) => {
+      await renderReady(report);
+      pressBack();
+      expect(mockNavigate).toHaveBeenCalledWith('/', { replace: true });
+      expect(mockOnCancel).not.toHaveBeenCalled();
+    });
+
+    it('returns from the error card of a failed login to the login card (the wallet starts over)', async () => {
+      mockLogin.mockRejectedValueOnce(new Error(SEED_MISMATCH));
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('alert')).toHaveTextContent(SEED_MISMATCH);
+      pressBack();
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns from the unknown-passkey card to the login card', async () => {
+      mockLogin.mockRejectedValueOnce(UNKNOWN_PASSKEY_REFUSAL);
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByText('This passkey does not belong to a DFX wallet')).toBeInTheDocument();
+      pressBack();
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns from the open-elsewhere card to the login card and leaves the wallet to the other tab', async () => {
+      mockClaim.mockResolvedValueOnce('busy');
+      await renderReady();
+      await click('Log in');
+      expect(screen.getByRole('button', { name: 'Use here' })).toBeInTheDocument();
+      pressBack();
+      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+      expect(mockTakeOver).not.toHaveBeenCalled();
+    });
+
+    it('shows no way back on the login card, the start of the wallet', async () => {
+      await renderReady();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
     });
   });
 
