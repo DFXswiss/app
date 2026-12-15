@@ -814,10 +814,10 @@
       "description": "Danger zone opened: Block passkey"
     },
     {
-      "id": "settings-advanced",
+      "id": "settings-export",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
-      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-advanced",
-      "description": "Advanced opened: Open your wallet outside DFX"
+      "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings-export",
+      "description": "Export opened: Export recovery phrase and Open your wallet outside DFX"
     },
     {
       "id": "settings-reload",
