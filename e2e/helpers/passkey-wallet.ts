@@ -339,8 +339,8 @@ export function preparedPayment(raw: string | null): Record<string, unknown> {
   };
 }
 
-// 392 sats over 110 vB (one P2WPKH input, one P2WPKH output), reported as 3.6 sat/vB: wallet-api rounds fee ÷ vsize up
-// to 0.1 sat/vB, and @dfx.swiss/wallet refuses a reported rate that the fee does not pay (`cancel-mismatch`).
+// 392 sats for a reported 110 vB (one P2WPKH input, one P2WPKH output): 3.56 sat/vB, which wallet-api reports rounded
+// up to 0.1 sat/vB as 3.6. The SDK refuses a reported rate the fee does not pay (rate − 0.1 < fee / vsize ≤ rate).
 const CANCEL_FEE = 392;
 const CANCEL_FEE_RATE = 3.6;
 
