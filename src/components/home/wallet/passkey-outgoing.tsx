@@ -40,6 +40,14 @@ export function offersCancel(row: WalletBitcoinOutgoing): boolean {
   return FeatureFlags.walletBitcoinCancel && row.cancellable === true;
 }
 
+// The txid Cancel payment asks wallet-api to cancel. With wallet-api's bitcoinSpeedUp on, a payment that was sped up is
+// cancelled by its live version (`currentTxid` of its row, wallet-api#172): the cancellation spends every input of that
+// version and its proof binds `replacesTxid` to the requested txid. Otherwise (switch off or absent, or no other live
+// version) the payment's own txid, as before.
+export function cancelTxid(row: WalletBitcoinOutgoing): string {
+  return speedUpEnabled() && typeof row.currentTxid === 'string' && row.currentTxid !== '' ? row.currentTxid : row.txid;
+}
+
 // A payment whose cancelling replacement is in a block (wallet-api's status `replaced`, or its cancellation `cancelled`):
 // it never reaches the chain, and the history shows only the replacement with its fee.
 function cancelled(row: WalletBitcoinOutgoing): boolean {

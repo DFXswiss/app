@@ -17,7 +17,7 @@ import PasskeyCancelPayment, { CANCEL_SENT } from './passkey-cancel-payment';
 import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
-import { CANCEL_PAYMENT, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
+import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitle } from './passkey-outgoing';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeySpeedUp, { SPEED_UP_SENT } from './passkey-speed-up';
 import {
@@ -562,7 +562,8 @@ export default function PasskeyTxDetail({
           className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
           onClick={() => {
             setCancelNote(undefined);
-            setReviewTxid(cancellable.txid);
+            // A sped-up payment is cancelled by its live version (wallet-api's bitcoinSpeedUp, cancelTxid).
+            setReviewTxid(cancelTxid(cancellable));
           }}
         >
           {t(CANCEL_PAYMENT)}

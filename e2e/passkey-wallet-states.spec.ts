@@ -14,6 +14,7 @@ import {
   registerThroughGuidance,
   type DeskHistoryRow,
   type DeskRouteOptions,
+  deskSpeedUpPaymentTxid,
 } from './helpers/passkey-wallet';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
@@ -1494,11 +1495,13 @@ test.describe('Passkey cancel payment', () => {
   }
 });
 
-// Speed up (wallet-api's switch bitcoinSpeedUp, on in the routes' DESK_CONFIG): wallet-api's `speedUp` of a payment or an incoming
-// transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK verifies and signs
-// them. These shots prove no wallet-api answer and no broadcast (e2e-stack/specs/passkey-speed-up*.spec.ts do).
+// Speed up (wallet-api's switch bitcoinSpeedUp, on in the routes' DESK_CONFIG): wallet-api's `speedUp` of a payment or
+// an incoming transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK
+// verifies and signs them. These shots prove no wallet-api answer and no broadcast
+// (e2e-stack/specs/passkey-speed-up*.spec.ts do). The payment is the one the desk wallet signed in the fixture: the device
+// accepts a speed-up only of a version the wallet signed, starting at the txid the page names.
 test.describe('Passkey speed up', () => {
-  const TXID = '7'.repeat(64);
+  const TXID = deskSpeedUpPaymentTxid();
   const FASTER = '6'.repeat(64);
   const PARENT = '9'.repeat(64);
   const CHILD = '8'.repeat(64);

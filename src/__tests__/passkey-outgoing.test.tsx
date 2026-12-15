@@ -6,6 +6,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import {
   CANCEL_PAYMENT,
   CANCELLING_TITLE,
+  cancelTxid,
   OUTGOING_TITLES,
   historyWithPayments,
   offersCancel,
@@ -283,6 +284,18 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
         cancellation: { txid: 'r'.repeat(64), state: 'pending', fee: 392, refund: 1, reason: null },
       }),
     ).toBe(CANCELLING_TITLE);
+  });
+
+  it('cancels a sped-up payment by its live version only while the switch is on', () => {
+    setSpeedUp(true);
+    expect(cancelTxid(original)).toBe('s');
+    expect(cancelTxid({ ...original, currentTxid: 'b' })).toBe('b');
+    expect(cancelTxid({ ...original, currentTxid: undefined } as never)).toBe('b');
+    expect(cancelTxid({ ...original, currentTxid: '' })).toBe('b');
+    setSpeedUp(false);
+    expect(cancelTxid(original)).toBe('b');
+    followWalletConfig(undefined);
+    expect(cancelTxid(original)).toBe('b');
   });
 
   it('changes no title with the switch off, absent or before a config was read', () => {

@@ -1,7 +1,9 @@
 import { expect, type Page, type Route } from '@playwright/test';
+import { KeyRing, mnemonicFromPrfV1, signBitcoinPsbt } from '@dfx.swiss/wallet';
 import * as bitcoin from 'bitcoinjs-lib';
 import {
   DESK_CREDENTIAL_BYTES,
+  DESK_PRF_BYTES,
   DESK_PRF_SECOND_BYTES,
   deskBase64Url,
   installDeskAuthenticator,
@@ -401,16 +403,52 @@ function feeAtRate(rate: number, vsize: number): number {
   return Math.floor((Math.round(rate * 10) * vsize) / 10);
 }
 
-// The payment the speed-up replaces as wallet-api stores it (`originalTransactionHex`): the account's balance on `own`
-// pays SEND_AMOUNT to SEND_DESTINATION at 2 sat/vB, the change back to `own`.
+// The key ring of the desk wallet: the PRF output of the visual authenticator (DESK_PRF_BYTES) through derivation v1,
+// as the app derives it. The device of DFXswiss/packages#350 accepts a speed-up only of a version this wallet signed.
+function deskKeys(): KeyRing {
+  return KeyRing.fromMnemonic(mnemonicFromPrfV1(new Uint8Array(DESK_PRF_BYTES)), {
+    bitcoinNetwork: 'regtest',
+    env: 'loc',
+  });
+}
+
+// The desk wallet's first receive address (BIP-84 receive index 0), which the app posts first.
+export function deskReceiveAddress(): string {
+  const keys = deskKeys();
+  try {
+    return keys.bitcoinAddress(0, 0).address;
+  } finally {
+    keys.wipe();
+  }
+}
+
+// The payment the speed-up replaces as wallet-api stores it (`originalTransactionHex`, the one element of
+// `versionTransactionsHex` of a first speed-up): the account's balance on `own` pays SEND_AMOUNT to SEND_DESTINATION at
+// 2 sat/vB, the change back to `own`, signed by the desk wallet (the device proves recipient and amount from it).
 function speedUpOriginal(own: string): bitcoin.Transaction {
   const funding = fundingTransaction(own);
-  const original = new bitcoin.Transaction();
-  original.version = 2;
-  original.addInput(funding.getHash(), 0, 0xfffffffd);
-  original.addOutput(bitcoin.address.toOutputScript(SEND_DESTINATION, REGTEST), BigInt(SEND_AMOUNT));
-  original.addOutput(bitcoin.address.toOutputScript(own, REGTEST), BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE));
-  return original;
+  const psbt = new bitcoin.Psbt({ network: REGTEST });
+  psbt.addInput({
+    hash: funding.getId(),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: bitcoin.address.toOutputScript(own, REGTEST), value: BigInt(DESK_BALANCE_SATS) },
+    nonWitnessUtxo: funding.toBuffer(),
+  });
+  psbt.addOutput({ address: SEND_DESTINATION, value: BigInt(SEND_AMOUNT) });
+  psbt.addOutput({ address: own, value: BigInt(DESK_BALANCE_SATS - SEND_AMOUNT - SEND_FEE) });
+  const keys = deskKeys();
+  try {
+    return bitcoin.Transaction.fromHex(signBitcoinPsbt(keys, psbt.toBase64()).hex);
+  } finally {
+    keys.wipe();
+  }
+}
+
+// The txid of the payment a first speed-up of the desk wallet replaces: the account answer of the speed-up states names
+// it, as the device demands the payment the app names to be the first of `versionTransactionsHex`.
+export function deskSpeedUpPaymentTxid(): string {
+  return speedUpOriginal(deskReceiveAddress()).getId();
 }
 
 // A wallet-api speed-up of the payment `txid` (`POST outgoing/:txid/speed-up`) at `rate`: the same input, the same
@@ -440,6 +478,8 @@ export function preparedSpeedUp(txid: string, own: string, rate: number): Record
     replacesTxid: txid,
     currentTxid: original.getId(),
     originalTransactionHex: original.toHex(),
+    // The chain of versions of the payment: a first speed-up replaces the payment itself.
+    versionTransactionsHex: [original.toHex()],
     destination: SEND_DESTINATION,
     amount: SEND_AMOUNT,
     currentFee: SEND_FEE,
