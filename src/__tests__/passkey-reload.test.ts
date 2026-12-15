@@ -1271,6 +1271,64 @@ describe('passkey-reload', () => {
       expect(mockCredentials).not.toHaveBeenCalled();
     });
 
+    // A sign-in here and its sign-out before its entry was written: the entry it was about to replace gets no marker
+    // back (it would outlive an opening that is still loading), it goes, and its session ends after the payment delay.
+    describe('a sign-out before the own entry was written', () => {
+      const copy = () => mockStoreData.get(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`);
+
+      // Keeps a session whose reload secret is held, signs it out at once, then lets the secret answer; `meanwhile` runs
+      // while the secret is held (after the keep removed the display copy before it).
+      async function signInAndOut(meanwhile: () => void = () => undefined): Promise<OpenPasskey> {
+        let secretAnswer: (value: unknown) => void = () => undefined;
+        mockReloadSecret.mockReturnValue(new Promise((resolve) => (secretAnswer = resolve)));
+        const session = prfSession();
+        void keepOpenPasskey(session);
+        const forgotten = forgetOpenPasskey(session.token);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        await settle(() => mockReloadSecret.mock.calls.length > 0);
+        meanwhile();
+        secretAnswer({ secret: SECRET });
+        await forgotten;
+        return session;
+      }
+
+      it('removes the entry it was to replace, without its marker, and ends that session after the delay', async () => {
+        plant('closed-tab');
+        const delay = holdReplacedEnd();
+        // A display copy written meanwhile (the closed tab's account) goes with the entry.
+        const session = await signInAndOut(() => mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy));
+        expect(stored()).toBeUndefined();
+        expect(copy()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+        expect(delay.pending()).toBe(1);
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 1);
+        expect(mockLogout.mock.calls).toEqual([[session.token], ['closed-tab']]);
+      });
+
+      it('ends nothing later when no entry was kept before', async () => {
+        const delay = holdReplacedEnd();
+        const session = await signInAndOut();
+        await settle();
+        expect(stored()).toBeUndefined();
+        expect(delay.pending()).toBe(0);
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      it('leaves an entry another tab kept after this sign-in, with its marker', async () => {
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        const end = plant('other-tab');
+        const delay = holdReplacedEnd();
+        await forgetOpenPasskey(session.token);
+        expect(stored()?.token).toBe('other-tab');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(end));
+        expect(delay.pending()).toBe(0);
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+    });
+
     // Tab A held the wallet; tab B opened ("open in another tab"), A was closed, and Use here in B is a passkey sign-in,
     // not a restore: the new session replaces A's entry, and A's session ends.
     describe('a sign-in that replaces the entry of another session', () => {
@@ -1416,16 +1474,100 @@ describe('passkey-reload', () => {
         expect(mockLogout.mock.calls).toEqual([['still-offline']]);
       });
 
-      it('runs again when a session opens on this page, before that session is kept, and keeps that session', async () => {
+      it('a session that opens on this page replaces the entry and ends its session after the delay, as any sign-in', async () => {
         await openingWithoutDevice('before-sign-in');
         mockDeviceFails = false;
+        const delay = holdReplacedEnd();
         const session = prfSession();
         setOpenPasskey(session);
-        await settle(() => stored()?.token === session.token && mockLogout.mock.calls.length > 0);
+        await settle(() => stored()?.token === session.token && delay.pending() > 0);
         await settle();
+        // The retry left the store to the sign-in: nothing ended at once.
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(copy()).toBeUndefined();
+        expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
         expect(mockLogout.mock.calls).toEqual([['before-sign-in']]);
         expect(stored()?.token).toBe(session.token);
-        expect(window.localStorage.getItem(RELOAD_MARKER)).not.toBeNull();
+        // The failed removal is done: the next online runs nothing again.
+        const loads = mockDeviceLoads;
+        online();
+        await settle();
+        expect(mockDeviceLoads).toBe(loads);
+      });
+
+      // Review 2 on a9949e97, defect 1: the retry runs in the queue before this page's sign-in is kept, but after it set
+      // its marker; an entry another tab kept since the failed removal (a tab that may still be in a payment) must not
+      // be removed and ended at once, only replaced by the sign-in and ended REPLACED_SESSION_DELAY_MS later.
+      it('a sign-in here after another tab kept its entry ends that session only after the delay', async () => {
+        await openingWithoutDevice('failed-removal');
+        mockDeviceFails = false;
+        plant('other-tab-paying');
+        const delay = holdReplacedEnd();
+        const session = prfSession();
+        setOpenPasskey(session);
+        await settle(() => stored()?.token === session.token && delay.pending() > 0);
+        await settle();
+        expect(mockLogout).not.toHaveBeenCalled();
+        expect(delay.pending()).toBe(1);
+        delay.end();
+        await settle(() => mockLogout.mock.calls.length > 0);
+        expect(mockLogout.mock.calls).toEqual([['other-tab-paying']]);
+        expect(stored()?.token).toBe(session.token);
+      });
+
+      describe('with a localStorage that cannot be read (every marker reads 0)', () => {
+        let denied: jest.SpyInstance[] = [];
+        const deny = () => {
+          throw new Error('denied');
+        };
+
+        // An opening whose device part fails while localStorage cannot be read; the entry stays.
+        async function unreadableOpeningWithoutDevice(token: string): Promise<void> {
+          plant(token);
+          mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
+          denied = (['getItem', 'setItem', 'removeItem'] as const).map((name) =>
+            jest.spyOn(Storage.prototype, name).mockImplementation(deny),
+          );
+          mockDeviceFails = true;
+          const loads = mockDeviceLoads;
+          start();
+          await settle(() => mockDeviceLoads > loads);
+          await settle();
+          expect(stored()?.token).toBe(token);
+          mockDeviceFails = false;
+        }
+
+        afterEach(() => {
+          denied.forEach((spy) => spy.mockRestore());
+          denied = [];
+          window.localStorage.removeItem(RELOAD_MARKER);
+        });
+
+        it('removes the entry and ends its session once online: a marker of 0 names no kept entry', async () => {
+          await unreadableOpeningWithoutDevice('unreadable-offline');
+          online();
+          await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+          expect(copy()).toBeUndefined();
+          expect(mockLogout.mock.calls).toEqual([['unreadable-offline']]);
+        });
+
+        it('leaves the store to a sign-in here, which ends the entry it replaces only after the delay', async () => {
+          await unreadableOpeningWithoutDevice('unreadable-failed');
+          mockStoreData.set(ENTRY, { ...stored(), token: 'other-tab-paying' });
+          const delay = holdReplacedEnd();
+          const session = prfSession();
+          setOpenPasskey(session);
+          await settle(() => stored()?.token === session.token && delay.pending() > 0);
+          await settle();
+          expect(mockLogout).not.toHaveBeenCalled();
+          delay.end();
+          await settle(() => mockLogout.mock.calls.length > 0);
+          expect(mockLogout.mock.calls).toEqual([['other-tab-paying']]);
+          setOpenPasskey(undefined);
+          await settle();
+        });
       });
 
       it('leaves the session this page kept since', async () => {
@@ -2104,6 +2246,114 @@ describe('passkey-reload', () => {
       it('waits LOCK_RECHECK_MS between the checks', () => {
         expect(LOCK_RECHECK_MS).toBeGreaterThan(0);
         expect(LOCK_RECHECKS * LOCK_RECHECK_MS).toBeLessThan(1000);
+      });
+    });
+
+    // Review 2 on a9949e97, defect 2: a marker that cannot be read (0) or is no number (NaN) names no end, so an opening
+    // removes the stored entry whatever its end and ends its session, at the start and in the restore, as the start
+    // does with the switch off.
+    describe('a reload marker that is no time in the future', () => {
+      const copy = () => mockStoreData.get(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`);
+      let denied: jest.SpyInstance[] = [];
+
+      // localStorage readable again for the next case.
+      function allowStorage(): void {
+        denied.forEach((spy) => spy.mockRestore());
+        denied = [];
+      }
+
+      afterEach(allowStorage);
+
+      // The marker of `form`: 'garbled' (a value that is no number) or 'unreadable' (localStorage throws).
+      function plantWith(form: 'garbled' | 'unreadable', token: string): void {
+        plant(token);
+        mockStoreData.set(`${DISPLAY_NAMESPACE}/${DISPLAY_ENTRY}`, shownCopy);
+        if (form === 'garbled') {
+          window.localStorage.setItem(RELOAD_MARKER, 'garbage');
+          return;
+        }
+        const deny = () => {
+          throw new Error('denied');
+        };
+        denied = (['getItem', 'setItem', 'removeItem'] as const).map((name) =>
+          jest.spyOn(Storage.prototype, name).mockImplementation(deny),
+        );
+      }
+
+      // The marker as the next start finds it: gone (a garbled one), or still there for a storage that cannot be read.
+      function expectMarkerGone(form: 'garbled' | 'unreadable'): void {
+        allowStorage();
+        if (form === 'garbled') expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+        window.localStorage.removeItem(RELOAD_MARKER);
+      }
+
+      for (const form of ['garbled', 'unreadable'] as const) {
+        it(`${form}: an opening removes the entry and its copy at the start and ends its session`, async () => {
+          plantWith(form, `start-${form}`);
+          start();
+          await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+          expect(stored()).toBeUndefined();
+          expect(copy()).toBeUndefined();
+          expect(mockLogout.mock.calls).toEqual([[`start-${form}`]]);
+          expectMarkerGone(form);
+        });
+
+        it(`${form}: the restore of an opening removes the entry, ends its session and opens nothing`, async () => {
+          plantWith(form, `restore-${form}`);
+          expect(await restoreOpenPasskey()).toBeUndefined();
+          await settle(() => mockLogout.mock.calls.length > 0);
+          expect(stored()).toBeUndefined();
+          expect(copy()).toBeUndefined();
+          expect(mockLogout.mock.calls).toEqual([[`restore-${form}`]]);
+          expect(mockCredentials).not.toHaveBeenCalled();
+          expectMarkerGone(form);
+        });
+      }
+
+      it('an end that passed removes the entry whatever its end', async () => {
+        plant('ended', Date.now() + 3_600_000);
+        window.localStorage.setItem(RELOAD_MARKER, String(Date.now() - 1));
+        start();
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(mockLogout.mock.calls).toEqual([['ended']]);
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      });
+
+      it('a sign-in another tab finished while the store was read keeps its entry and its session', async () => {
+        plantWith('garbled', 'garbled-before');
+        const newer = Date.now() + 7_200_000;
+        mockStore.get.mockImplementationOnce(async () => {
+          window.localStorage.setItem(RELOAD_MARKER, String(newer));
+          mockStoreData.set(ENTRY, { v: RELOAD_VERSION, token: 'new-tab', accountId: 'account-1', expiresAt: newer });
+          return mockStoreData.get(ENTRY);
+        });
+        start();
+        await settle(() => mockStore.get.mock.calls.length > 0);
+        await settle();
+        expect(stored()?.token).toBe('new-tab');
+        expect(window.localStorage.getItem(RELOAD_MARKER)).toBe(String(newer));
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it('a lock that lingers is asked for again for a marker that is no number', async () => {
+        onOpen.walletHeldByATab.mockResolvedValueOnce(true).mockResolvedValue(false);
+        plantWith('garbled', 'lingering');
+        start();
+        await settle(() => stored() === undefined && mockLogout.mock.calls.length > 0);
+        expect(onOpen.walletHeldByATab).toHaveBeenCalledTimes(2);
+        expect(mockLogout.mock.calls).toEqual([['lingering']]);
+      });
+
+      it('without an entry nothing fails and nothing runs again', async () => {
+        window.localStorage.setItem(RELOAD_MARKER, 'garbage');
+        start();
+        await settle(() => window.localStorage.getItem(RELOAD_MARKER) === null);
+        await settle();
+        const loads = mockDeviceLoads;
+        window.dispatchEvent(new Event('online'));
+        await settle();
+        expect(mockDeviceLoads).toBe(loads);
+        expect(mockLogout).not.toHaveBeenCalled();
       });
     });
 

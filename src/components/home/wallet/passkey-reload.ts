@@ -387,6 +387,14 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
         await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         await deleteDisplay(device.store);
         writeMarker(undefined);
+      } else if (cleared && storedToken !== undefined && passkeyOnOpen()) {
+        // Switch walletPasskeyOnOpen: the entry this page's sign-in was about to replace (keepOpenPasskey) stays without
+        // its marker, so nothing opens it; it goes now, and its session ends as that sign-in would have ended it,
+        // REPLACED_SESSION_DELAY_MS later (a tab may still hold it in a payment). Giving it its marker back would leave it
+        // to the next opening, also past an opening that is still loading the wallet's files (forgetEntryAt).
+        await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
+        await deleteDisplay(device.store);
+        endReplacedLater(device, storedToken);
       } else {
         if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
           // The marker cleared above belonged to this page's session, but the store still holds another session's entry
@@ -418,8 +426,9 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
 // until the device part runs again the entry with its live token and its display copy stay in IndexedDB and the session
 // stays live on wallet-api; nothing of them opens, because a restore refuses an entry without its marker. Held in this
 // page's memory only; the device part runs again when the browser is back online and when a session opens on this page,
-// without the shortcut of a missing marker. The sessions the failed removal knew without the store (its token, the
-// session this page kept) are held in `unended` and end at the same triggers. A page that ends before either leaves the
+// without the shortcut of a missing marker (a session that opens here replaces the entry itself, keepOpenPasskey). The
+// sessions the failed removal knew without the store (its token, the session this page kept) are held in `unended` and
+// end at the same triggers. A page that ends before either leaves the
 // session live until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), and the entry and its display copy
 // in IndexedDB until a later load of the wallet removes them (restoreOpenPasskey removes an entry without its marker,
 // keepOpenPasskey replaces it, the wallet entry's sweepDisplay removes the copy), however long that takes: without the
@@ -427,12 +436,12 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
 // the switch is off nothing is held, as before.
 let removalFailed = false;
 
-// Another tab kept an entry since (the marker is set and is not of the session this page kept): it replaced the entry
-// and ended its session (keepOpenPasskey), so the retry leaves the store alone.
-function keptElsewhere(marker: number | undefined): boolean {
-  return marker !== undefined && (keptToken === undefined || marker !== keptEnd);
-}
-
+// The retry leaves the store alone in two cases. This page keeps a session (keptToken, set by its sign-in before the
+// retry runs, or by a restore): its own entry stays, and an entry of another session in the store is replaced by that
+// sign-in, which ends that session only REPLACED_SESSION_DELAY_MS later (keepOpenPasskey), so a tab that still holds it
+// in a payment keeps it until its deferred lock; removing it here would end it at once. Or another tab kept an entry
+// since (a marker in the future is set): that sign-in replaced the entry and ended its session. A marker that is no time
+// in the future (an unreadable localStorage reads 0) names no kept entry, so the retry removes the entry then.
 function removeAgain(): void {
   if (!removalFailed) return;
   removalFailed = false;
@@ -442,9 +451,7 @@ function removeAgain(): void {
       const token = await storedToken(device.store);
       // The marker is read after the store: a sign-in another tab finished before or while the store was read has set
       // it, and the entry read may be gone already.
-      if (keptElsewhere(readMarker())) return;
-      // The session this page kept since stays.
-      if (token !== undefined && token === keptToken) return;
+      if (keptToken !== undefined || (readMarker() ?? 0) > Date.now()) return;
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
       if (token !== undefined) endSession(device, token);
@@ -761,7 +768,8 @@ async function forgetAtOpening(end: number): Promise<void> {
       return;
     }
     await new Promise((resolve) => setTimeout(resolve, LOCK_RECHECK_MS));
-    if (readMarker() !== end) return;
+    // Object.is: a marker that is no number (NaN) is the same marker when read again.
+    if (!Object.is(readMarker(), end)) return;
   }
   if (keptToken === undefined) await forgetEntryAt(end);
 }
@@ -771,17 +779,21 @@ async function forgetAtOpening(end: number): Promise<void> {
 // when the queued step never runs. The queued step reads the store after loading the device part (which can take a
 // while) and then the marker: when a marker is set again (another tab signed in meanwhile), that sign-in replaced the
 // entry and ended its session (keepOpenPasskey), so the store is left alone; otherwise only an entry whose end is `end`
-// is removed, with its display copy, and its session ended. The session this page kept for that entry (a
-// restored session) ends as well. A device part that fails is run again later (removeAgain), as for forgetOpenPasskey.
+// is removed, with its display copy, and its session ended. A marker that is no time in the future (an unreadable
+// localStorage reads 0, a value that is no number NaN, or an end that passed) names no entry: then the stored entry goes
+// whatever its end, as the start does with the switch off (followEnd), and its session ends, unless a marker in the
+// future was set meanwhile. The session this page kept for that entry (a restored session) ends as well. A device part
+// that fails is run again later (removeAgain), as for forgetOpenPasskey.
 function forgetEntryAt(end: number): Promise<void> {
   removals += 1;
+  const stale = !(end > Date.now());
   const ownToken = keptEnd === end ? keptToken : undefined;
   if (ownToken !== undefined) {
     keptToken = undefined;
     keptEnd = undefined;
     clearTimeout(endTimer);
   }
-  if (readMarker() === end) writeMarker(undefined);
+  if (Object.is(readMarker(), end)) writeMarker(undefined);
   return enqueue(async () => {
     let device: ReloadDevice;
     let removed: string | undefined;
@@ -789,8 +801,10 @@ function forgetEntryAt(end: number): Promise<void> {
       device = await loadDevice();
       const stored = (await device.store.get(RELOAD_NAMESPACE, RELOAD_ENTRY)) as
         { token: string; expiresAt?: unknown } | undefined;
-      // Read after the store: a sign-in that another tab finished meanwhile has set its marker.
-      if (readMarker() === undefined && stored?.expiresAt === end) {
+      // Read after the store: a sign-in that another tab finished meanwhile has set its marker, a time in the future.
+      const marker = readMarker();
+      const left = stale ? !((marker ?? 0) > Date.now()) : marker === undefined;
+      if (stored !== undefined && left && (stale || stored.expiresAt === end)) {
         await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         await deleteDisplay(device.store);
         removed = stored.token;
