@@ -2,6 +2,7 @@ import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
+import { SALE_CANCEL, SALE_CANCEL_KEEP, SALE_CANCEL_REVIEW_BODY, SALE_CANCEL_REVIEW_TITLE } from './passkey-sale';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
@@ -76,6 +77,7 @@ type Step =
 export default function PasskeyCancelPayment({
   txid,
   send,
+  sale = false,
   t,
   onClose,
   onSent,
@@ -83,6 +85,8 @@ export default function PasskeyCancelPayment({
 }: {
   txid: string;
   send: BitcoinSend;
+  // The payment pays a DFX sale (passkey-sale.ts): the review speaks of the sale, not of a payment.
+  sale?: boolean;
   t: Translate;
   onClose: () => void;
   onSent: () => void;
@@ -189,7 +193,7 @@ export default function PasskeyCancelPayment({
       data-testid="passkey-cancel-payment"
     >
       <h2 id="passkey-cancel-title" ref={heading} tabIndex={-1} className="text-[20px] font-bold focus:outline-none">
-        {t(CANCEL_REVIEW_TITLE)}
+        {t(sale ? SALE_CANCEL_REVIEW_TITLE : CANCEL_REVIEW_TITLE)}
       </h2>
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
@@ -219,7 +223,7 @@ export default function PasskeyCancelPayment({
       )}
       {prepared && (
         <>
-          <p className="py-3 text-dfxGray-800">{t(CANCEL_REVIEW_BODY)}</p>
+          <p className="py-3 text-dfxGray-800">{t(sale ? SALE_CANCEL_REVIEW_BODY : CANCEL_REVIEW_BODY)}</p>
           <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
             {[
               [CANCEL_REFUND_LABEL, formatBtc(prepared.prepare.refund)],
@@ -242,10 +246,10 @@ export default function PasskeyCancelPayment({
           ) : (
             <div className="mt-4 grid gap-2">
               <button type="button" className={`${button} bg-dfxBlue-800 text-white`} onClick={() => confirm(prepared)}>
-                {t(CANCEL_CONFIRM)}
+                {t(sale ? SALE_CANCEL : CANCEL_CONFIRM)}
               </button>
               <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
-                {t(CANCEL_KEEP)}
+                {t(sale ? SALE_CANCEL_KEEP : CANCEL_KEEP)}
               </button>
             </div>
           )}

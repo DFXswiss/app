@@ -1,6 +1,7 @@
 import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { FeatureFlags } from '../../../config/feature-flags';
+import { SALE_ROW_TITLE, SALE_UNCONFIRMED, saleProceedsText, type PasskeySale } from './passkey-sale';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // Display and request helpers for the passkey Bitcoin account. Balances, fees, input selection,
@@ -195,6 +196,8 @@ export interface PasskeyBitcoinHistoryRow {
   direction: 'incoming' | 'outgoing' | 'self';
   // wallet-api's opaque id of the entry while its feature `opaqueHistoryIds` is on; absent while it is off.
   historyId?: string;
+  // Only on a transaction the wallet sent for a DFX sale (wallet-api README "Sales"): the sale it pays.
+  sale?: PasskeySale;
 }
 
 // Public explorers know mainnet and testnet4. A regtest chain is local, so it gets no link.
@@ -271,24 +274,30 @@ export const HISTORY_TITLES: Record<PasskeyBitcoinHistoryRow['direction'], strin
 export type ShownHistoryRow = Pick<PasskeyBitcoinHistoryRow, 'confirmed' | 'time' | 'netAmount' | 'direction'> & {
   txid?: string;
   historyId?: string;
+  // The sale of a transaction the wallet sent for a DFX sale: its currency and quoted proceeds, as the row shows them.
+  sale?: Pick<PasskeySale, 'currency' | 'amount'>;
 };
 
 // wallet-api returns the history already merged and capped; this only maps rows to the list layout.
-// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself.
+// wallet-api names no fiat value per row, so the app shows none rather than pricing the row itself. A transaction of a
+// sale is a row of a sale (passkey-sale.ts): «Sold», with the proceeds DFX quoted, waiting for its confirmation.
 export function historyItems(rows: ShownHistoryRow[], translate: (key: string) => string, locale: string): PasskeyTx[] {
-  return rows.map((row) => ({
-    txid: row.txid,
-    historyId: row.historyId,
-    type: row.direction === 'incoming' ? 'receive' : 'send',
-    title: translate(HISTORY_TITLES[row.direction]),
-    // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
-    date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
-    amount: formatSignedBtc(row.netAmount),
-    direction: row.direction === 'incoming' ? 'in' : 'out',
-    fiatValue: '',
-    pending: !row.confirmed,
-    pendingLabel: 'Unconfirmed',
-    // Every row of the Bitcoin history is a transaction of the wallet on the blockchain.
-    onchain: true,
-  }));
+  return rows.map((row) => {
+    const sale = row.direction === 'outgoing' ? row.sale : undefined;
+    return {
+      txid: row.txid,
+      historyId: row.historyId,
+      type: sale ? 'sell' : row.direction === 'incoming' ? 'receive' : 'send',
+      title: translate(sale ? SALE_ROW_TITLE : HISTORY_TITLES[row.direction]),
+      // Without a block time there is no date to show; a pending row says "Unconfirmed" through its pending label.
+      date: typeof row.time === 'number' ? new Date(row.time * 1000).toLocaleDateString(locale) : '',
+      amount: formatSignedBtc(row.netAmount),
+      direction: row.direction === 'incoming' ? 'in' : 'out',
+      fiatValue: sale ? saleProceedsText(sale) : '',
+      pending: !row.confirmed,
+      pendingLabel: sale ? SALE_UNCONFIRMED : 'Unconfirmed',
+      // Every row of the Bitcoin history is a transaction of the wallet on the blockchain.
+      onchain: true,
+    };
+  });
 }
