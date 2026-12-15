@@ -2635,7 +2635,8 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       [CHILD, 'Cancelled', C_FEE],
       0,
       null,
-      'cancelled',
+      // Never sped up: the child's own page shows the cancellation as before the speed-up (the outbox decides).
+      'pending',
       [0, 0],
       null,
     ],
@@ -2760,7 +2761,9 @@ describe('the incoming side: an incoming payment and its child, every reachable 
 describe('the outgoing side: a payment or a child, its faster versions and its cancellation, every reachable combination', () => {
   const S_FEE = '0.0000141 BTC';
   const T_FEE = '0.0000282 BTC';
+  // A refused cancellation's first card: «Unconfirmed» next to the cards of a speed-up, wallet-api's status without one.
   const SENT_WAITING = 'Unconfirmed';
+  const PLAIN_WAITING = 'Sent, waiting for confirmation';
   const DONE = api('PaymentAlreadyConfirmed', false);
   const CANCEL_WAITS = api('CancelPending', false);
   const CANCELLED = api('PaymentCancelled', false);
@@ -2879,14 +2882,15 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         own('confirmed'),
       ],
+      // Without a faster version the cancellation shows as before the speed-up: wallet-api's outbox decides.
       [
         'broadcast, cancellation waits, the cancellation in a block (outbox behind)',
         [pay({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }), cancelRow('broadcast')],
         [chainX(121)],
         null,
         null,
-        'cancelled',
-        [P, 'Cancelled'],
+        'pending',
+        [P, CANCELLING_TITLE],
         [0, 0],
         null,
         null,
@@ -2925,7 +2929,7 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         null,
         'failed',
-        [P, SENT_WAITING],
+        [P, PLAIN_WAITING],
         [1, 1],
         null,
         own('pending'),
@@ -2936,8 +2940,8 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         [chainP(120)],
         null,
         null,
-        'confirmedFirst',
-        [P, 'Confirmed'],
+        'failed',
+        [P, PLAIN_WAITING],
         [0, 0],
         null,
         own('confirmed'),
@@ -3352,7 +3356,7 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
     },
   );
 
-  it('titles the page after the cancellation in a block while the outbox still says it waits, and keeps reading', async () => {
+  it('titles the page of a sped-up payment after the cancellation in a block while the outbox still says it waits, and keeps reading', async () => {
     jest.useFakeTimers();
     jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
     try {
@@ -3361,6 +3365,8 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
           [chainOf(X, 2_000, 121)],
           [
             payment({ cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
+            // A faster version the network refused: the payment was sped up, so the chain view decides.
+            faster({ status: 'rejected' }),
             payment({ txid: X, replacesTxid: P, replacementKind: 'cancel', status: 'broadcast', fee: 2_000 }),
           ],
         ),

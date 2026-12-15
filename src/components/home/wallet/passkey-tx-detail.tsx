@@ -32,6 +32,7 @@ import {
   isCancellationRow,
   followWalletConfig,
   isChildRow,
+  isSpeedUpRow,
   offersSpeedUp,
   paymentOfRow,
   SPED_UP_TX,
@@ -379,14 +380,22 @@ export default function PasskeyTxDetail({
   // behind it (the two are updated by separate jobs), as for a child (liveChild). The cancellation in a block is
   // `cancelled`; a version of the payment in a block (the payment or a faster version) beats a cancellation that waits
   // or was refused: `confirmedFirst`, as wallet-api answers once its outbox follows (cancellationState).
+  // These rules apply only to a payment with a faster version (a speed-up row of it, read from the rows' own fields): a
+  // cancellation of a payment never sped up shows exactly as before the speed-up, also while wallet-api's switch is off:
+  // only the payment's own chain row in a block while the cancellation waits says `confirmedFirst`.
+  const hasFaster = payment !== undefined && payments.some((r) => isSpeedUpRow(r) && r.replacesTxid === payment.txid);
   const cancelTxidOf = payment?.cancellation?.txid;
   const cancelInBlock = cancelTxidOf !== undefined && history.some((r) => r.confirmed && r.txid === cancelTxidOf);
   const answeredCancel = payment?.cancellation?.state;
-  const shownCancel: WalletBitcoinCancellationState | undefined = cancelInBlock
-    ? 'cancelled'
-    : versionInBlock !== undefined && (answeredCancel === 'pending' || answeredCancel === 'failed')
+  const shownCancel: WalletBitcoinCancellationState | undefined = !hasFaster
+    ? row?.confirmed === true && answeredCancel === 'pending'
       ? 'confirmedFirst'
-      : answeredCancel;
+      : answeredCancel
+    : cancelInBlock
+      ? 'cancelled'
+      : versionInBlock !== undefined && (answeredCancel === 'pending' || answeredCancel === 'failed')
+        ? 'confirmedFirst'
+        : answeredCancel;
   const cancelling = shownCancel === 'pending' || shownCancel === 'cancelled';
   const speedUp = cancelling ? undefined : speedUpOf(payment, payments, versionInBlock);
   // Nothing is offered once a version is in a block, whatever the outbox still says (while a cancellation waits or is
@@ -434,7 +443,7 @@ export default function PasskeyTxDetail({
           // The payment with the shown state of its cancellation (shownCancel), so the title follows it too.
           ...entryStatus(
             view.row,
-            view.payment && shownCancel && view.payment.cancellation
+            hasFaster && view.payment && shownCancel && view.payment.cancellation
               ? { ...view.payment, cancellation: { ...view.payment.cancellation, state: shownCancel } }
               : view.payment,
             view.sending,
@@ -492,7 +501,13 @@ export default function PasskeyTxDetail({
     payment?.cancellation && shownCancel ? { ...payment.cancellation, state: shownCancel } : undefined;
   const pair =
     view.status === 'found'
-      ? cancelPair(view.payment, view.payments, shownCancel !== answeredCancel ? shownCancel : undefined, liveVersion)
+      ? cancelPair(
+          view.payment,
+          view.payments,
+          shownCancel !== answeredCancel ? shownCancel : undefined,
+          liveVersion,
+          hasFaster,
+        )
       : undefined;
   // The send of the open wallet that prepares, signs and submits the cancellation (only while the review is open).
   const cancelSend = useMemo(

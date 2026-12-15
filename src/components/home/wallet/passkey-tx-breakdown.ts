@@ -117,6 +117,9 @@ export function cancelPair(
   // A faster version of the payment that waits or is in a block (speedUpOf): the first card shows it instead of the
   // payment, with its own fee and status, so the page never calls the replaced payment confirmed.
   faster?: WalletBitcoinOutgoing,
+  // The payment has a faster version (any speed-up row of it): only then a refused cancellation's first card reads
+  // «Unconfirmed», as the speed-up cards call it; without one it reads wallet-api's status, as before the speed-up.
+  spedUp = false,
 ): CancelPair | undefined {
   if (!payment) return undefined;
   let original: WalletBitcoinOutgoing | undefined;
@@ -146,11 +149,13 @@ export function cancelPair(
     original: {
       txid: faster ? faster.txid : originalTxid,
       fee: first?.fee,
-      // A refused cancellation leaves the first transaction as it is: «Unconfirmed» while it is broadcast, as the cards
-      // of a speed-up call it, so one transaction never shows two states on one page; else wallet-api's status.
+      // A refused cancellation leaves the first transaction as it is: wallet-api's status; next to the cards of a speed-up
+      // «Unconfirmed» while it is broadcast, as they call it, so one transaction never shows two states on one page.
       status:
         ORIGINAL_STATUS[state] ??
-        (first === undefined || first.status === 'broadcast' ? 'Unconfirmed' : OUTGOING_TITLES[first.status]),
+        (spedUp && (first === undefined || first.status === 'broadcast')
+          ? 'Unconfirmed'
+          : OUTGOING_TITLES[first?.status ?? 'broadcast']),
       sent: sentAt(first),
     },
     replacement: {

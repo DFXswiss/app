@@ -1,5 +1,6 @@
 import { expect, imagesLoaded, test, type Locator, type Page, type Route } from './visual/fixtures';
 import {
+  DESK_CONFIG,
   DESK_RECEIVED,
   DESK_SENT,
   DESK_UNCONFIRMED,
@@ -1502,7 +1503,8 @@ test.describe('Passkey cancel payment', () => {
   }
 });
 
-// Speed up (wallet-api's switch bitcoinSpeedUp, on in the routes' DESK_CONFIG): wallet-api's `speedUp` of a payment or
+// Speed up (wallet-api's switch bitcoinSpeedUp, on in DESK_CONFIG, which every state of this block asks for; every other
+// state keeps the routes' default config without it, as on develop): wallet-api's `speedUp` of a payment or
 // an incoming transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK
 // verifies and signs them. Every row carries the values wallet-api `develop` answers in that state (`outgoingView`:
 // `cancellable` from `cancelRefusal`, `speedUp` from `speedUpRefusal`, `currentTxid` the live version; `historyWithSpeedUp`
@@ -1564,12 +1566,12 @@ test.describe('Passkey speed up', () => {
 
   // The wallet with a second incoming payment in its history (two «Received Bitcoin» rows).
   async function openWalletWithIncoming(page: Page, options: DeskRouteOptions): Promise<void> {
-    await openWallet(page, options);
+    await openWallet(page, { config: DESK_CONFIG, ...options });
     await expect(page.getByRole('button', { name: /Received Bitcoin/ })).toHaveCount(2);
   }
 
   async function openPayment(page: Page, options: DeskRouteOptions): Promise<void> {
-    await openLoadedWallet(page, { account: { outgoing: [sent()] }, ...options });
+    await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [sent()] }, ...options });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toBeVisible();
   }
@@ -1687,7 +1689,7 @@ test.describe('Passkey speed up', () => {
     // Another payment spends an output of it: wallet-api answers PaymentSpentOnward and, for cancel,
     // PaymentHasDescendants, so it is not cancellable either.
     const row = sent({ cancellable: false, speedUp: { possible: false, reason: 'PaymentSpentOnward' } });
-    await openLoadedWallet(page, { account: { outgoing: [row] } });
+    await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [row] } });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await expect(page.getByTestId('passkey-speed-up-reason')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(0);
@@ -1740,7 +1742,7 @@ test.describe('Passkey speed up', () => {
     ['failed', [sent(), faster('rejected', { reason: 'insufficient fee' })], 'passkey-tx-speed-up-failed.png'],
   ] as const) {
     test(`shows the speed-up state ${state} on the transaction page`, async ({ page }) => {
-      await openLoadedWallet(page, { account: { outgoing: [...rows] } });
+      await openLoadedWallet(page, { config: DESK_CONFIG, account: { outgoing: [...rows] } });
       await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
       await expect(page.getByTestId('passkey-speed-up-state')).toBeVisible();
       // In a block: neither Speed up nor Cancel payment; a refused faster version leaves both to the waiting payment.
@@ -1835,7 +1837,10 @@ test.describe('Passkey speed up', () => {
   });
 
   test('shows a payment being sped up once in the history on the home page', async ({ page }) => {
-    await openLoadedWallet(page, { account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] } });
+    await openLoadedWallet(page, {
+      config: DESK_CONFIG,
+      account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] },
+    });
     const history = page.getByRole('region', { name: 'History' });
     const row = history.getByRole('button', { name: /Speeding up…/ });
     await expect(row).toHaveCount(1);
