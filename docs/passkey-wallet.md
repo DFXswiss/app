@@ -202,7 +202,11 @@ Seite **Cancel payment** erneut an. Solange die Stornierung wartet, liest die Se
 ### Transaktion beschleunigen
 
 Diese Funktion folgt dem Schalter `bitcoinSpeedUp` von wallet-api (`features` von `GET /v1/wallet/config`); die App hat
-keinen eigenen Schalter dafür. Ist er aus, fehlt er oder ist die Konfiguration nicht gelesen, zeigt die App nichts davon.
+keinen eigenen Schalter dafür. Ist er aus, fehlt er, ist die Konfiguration nicht gelesen oder schlug das Lesen fehl,
+bietet die App nichts davon an. Was wallet-api zu einer Zahlung schon gemeldet hat (eine schnellere Version, eine
+Transaktion, die eine eingehende Zahlung beschleunigt), liest sie aus der Zahlung selbst: ein späteres Lesen der
+Konfiguration ändert nicht, wie eine angezeigte Zahlung heisst. Ist der Schalter bei wallet-api aus, meldet wallet-api
+davon nichts, und alles sieht aus wie ohne diese Funktion.
 Eine Transaktion, die noch in keinem Block ist, kannst du
 beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
 
@@ -217,8 +221,12 @@ beschleunigen, für eine Passkey-Wallet und eine Passwort-Wallet gleich:
 Ob eine Transaktion beschleunigt werden kann, entscheidet wallet-api: nur dann steht auf ihrer Transaktionsseite
 **Speed up**, neben **Cancel payment**, nie auf der Startseite. Kann eine unbestätigte Transaktion nicht beschleunigt
 werden, steht der Grund statt des Knopfs (ausser die Seite sagt ihn schon selbst: bestätigt, storniert, eine Stornierung
-oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.** für eine Zahlung, die alles gesendet hat, oder
-**The amount of this transaction is already used by another payment, so it cannot be sped up now.** Nur der Klick öffnet die Prüfung;
+oder die Zahlung selbst ist unterwegs), zum Beispiel **This transaction cannot be sped up.**, **Another payment from
+this wallet uses part of this transaction, so it cannot be sped up now.** für eine Zahlung, deren Betrag eine andere
+Zahlung schon weitersendet, oder **The amount of this transaction is already used by another payment, so it cannot be
+sped up now.** Andere Gründe nennt wallet-api erst, wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel **This
+payment sent everything, and the wallet has no further confirmed coins for the higher network fee.** für eine Zahlung,
+die alles gesendet hat. Nur der Klick öffnet die Prüfung;
 kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon bleibt auf dem Gerät.
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
