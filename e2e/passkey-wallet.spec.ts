@@ -750,7 +750,8 @@ test.describe('Passkey wallet', () => {
     });
 
     // Switch walletCustomFee (on in test.json): the fourth fee option, its field with wallet-api's bounds, the applied
-    // rate, and wallet-api's refusal of a rate above the bounds, which keeps the fee choice to correct it.
+    // rate, a rate above the shown bounds refused at the field, and wallet-api's refusal of a rate inside them, both
+    // with the payment summary of the last valid rate kept and Confirm and send disabled.
     test(`shows a custom fee rate on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       await openCameraFixture(page);
@@ -800,6 +801,28 @@ test.describe('Passkey wallet', () => {
       await expect(confirm).toBeDisabled();
       await field.blur();
       await shootFitted(page, sendShot(viewport.tag, 'send-review-custom-refused'), review);
+
+      // Inside the shown bounds, but wallet-api refuses it (installHandbookSend refuses 14 and more): its sentence at
+      // the field, the payment at 12 sat/vB stays and cannot be confirmed, its review being declined.
+      await field.fill('14');
+      await review.getByRole('button', { name: 'Apply' }).click();
+      await expect(inline).toHaveText(
+        'This fee rate is not possible right now. Please enter a fee rate within the limits shown.',
+      );
+      await expect(review.getByTestId('passkey-send-review-error')).toHaveCount(0);
+      await expect(review.getByText('1692 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /Custom/ })).toContainText('12 sat/vB');
+      await expect(confirm).toBeDisabled();
+      // 12 in the field again: the line asks for Apply, which describes the disabled Confirm and send.
+      await field.fill('12');
+      await expect(inline).toHaveCount(0);
+      await expect(confirm).toBeDisabled();
+      await expect(confirm).toHaveAccessibleDescription('Apply the fee rate to update the payment.');
+      // Normal prepares that payment again, and it can be confirmed.
+      await review.getByRole('button', { name: /^Normal/ }).click();
+      await expect(review.getByText('141 sats', { exact: true })).toBeVisible();
+      await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(confirm).toBeEnabled();
     });
 
     test(`shows a prepare failure on send review at ${viewport.width}×${viewport.height}`, async ({ page }) => {

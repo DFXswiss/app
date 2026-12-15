@@ -1601,12 +1601,14 @@ export function PasskeySendPanel({
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
-    // confirmed until Apply prepares it with the rate in the field.
+    // confirmed until Apply prepares it with the rate in the field. After wallet-api refused a rate (reviewStale) the
+    // shown payment's review is declined, so even its own rate in the field needs Apply again.
     const customPending =
       customFeeOn &&
       stage === 'review' &&
       customOpen &&
-      !(isCustomFeeRate(feeRate) && hasCustomFeeEntry(customEntry) && feeRate.custom === customFeeRate(customEntry));
+      (reviewStale ||
+        !(isCustomFeeRate(feeRate) && hasCustomFeeEntry(customEntry) && feeRate.custom === customFeeRate(customEntry)));
     const checkMessage = sendError !== undefined && sendError !== PASSKEY_ERROR_FALLBACK ? t(sendError) : undefined;
     // Try again submits the kept signed payment again, where wallet-api says the same request can succeed (or the
     // outcome is not known); a final refusal offers none.

@@ -613,10 +613,11 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
         throw new Error('The network fee rate of this payment is above the current fast rate.');
       }
       // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
-      // preset fees imply (about 71 vB); one above the bounds of DESK_FEES (max 15) is refused with wallet-api's
-      // FeeRateOutOfRange, as @dfx.swiss/core hands it over.
+      // preset fees imply (about 71 vB). The app refuses a rate above the bounds of DESK_FEES (max 15) at the field
+      // before this callback; from 14 on this callback refuses it with wallet-api's FeeRateOutOfRange, as
+      // @dfx.swiss/core hands it over, as if wallet-api's bounds had narrowed after the fees were read.
       const custom = typeof input.feeRate === 'object' ? input.feeRate.custom : undefined;
-      if (custom !== undefined && custom > 15) {
+      if (custom !== undefined && custom >= 14) {
         throw Object.assign(new Error('FeeRateOutOfRange'), {
           statusCode: 422,
           code: 'FeeRateOutOfRange',
