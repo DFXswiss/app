@@ -20,6 +20,8 @@ interface BankAccountSelectorProps {
   // 'dialog' on the passkey wallet's sell page: the wallet has no app header with a Back for a full-screen list, so
   // the list opens as a dialog with its own title and close control that a click beside it or Escape closes too.
   modalVariant?: 'fullscreen' | 'dialog';
+  // The accounts to offer when the page loaded them itself (the sell screen, see there); otherwise the app-wide ones.
+  accounts?: BankAccount[];
 }
 
 export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
@@ -30,10 +32,12 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
   onModalToggle,
   className = '',
   modalVariant = 'fullscreen',
+  accounts,
 }) => {
   const { translate } = useSettingsContext();
   const { allowedCountries } = useSettingsContext();
-  const { bankAccounts } = useBankAccountContext();
+  const { bankAccounts: contextAccounts } = useBankAccountContext();
+  const bankAccounts = accounts ?? contextAccounts;
   const { getAccount } = useBankAccount();
   const { bankAccount } = useAppParams();
   const { width } = useWindowContext();
@@ -48,8 +52,7 @@ export const BankAccountSelector: React.FC<BankAccountSelectorProps> = ({
     if (!bankAccounts || value) return;
 
     const fromParam = bankAccount ? getAccount(bankAccounts, bankAccount) : undefined;
-    const fallback =
-      bankAccounts.find((a) => a.default) ?? (bankAccounts.length === 1 ? bankAccounts[0] : undefined);
+    const fallback = bankAccounts.find((a) => a.default) ?? (bankAccounts.length === 1 ? bankAccounts[0] : undefined);
     const account = fromParam ?? fallback;
 
     if (account) onChange(account);
