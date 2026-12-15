@@ -25,7 +25,9 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   words as a reload does (CONTRIBUTING.md, "What remains"). Without the secret (wallet-api's switch off, wallet-api
 //   unreachable) the words are not kept, and the next load asks for the passkey;
 // - for a password wallet: nothing of the seed. Its reload follows the password wallet's own rules (the data key the
-//   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt.
+//   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt. The data key
+//   opens only the ciphertext wallet-api hands out (`GET wallet/seed`), which wallet-api refuses once the session was
+//   idle for its limit (SEC-260); the screen then removes the entry (connect-passkey.tsx).
 // Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output.
 //
 // The entry ends with the wallet-api session (at most RELOAD_MAX_MS after the sign-in: a timer of the open page and the

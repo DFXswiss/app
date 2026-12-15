@@ -2536,7 +2536,17 @@ signal erase it for good; until wallet-api has that limit, the signal answers 40
 refuses the secret (a 4xx other than 408 and 429), or the
 secret it hands out does not open the entry, the restore removes the entry and also ends the session, whose token may
 still be valid for other routes. The token itself stays valid on wallet-api for its other routes until it is ended or
-its 12 hours pass; wallet-api has no idle expiry of the whole session. A change that keeps the
+its 12 hours pass; wallet-api has no idle expiry of the whole session.
+
+A password wallet kept with "Keep the wallet unlocked" has no reload secret: the device keeps a data key, and the
+ciphertext it opens comes from wallet-api (`GET wallet/seed`). The app's own idle check of the entry rests on the
+browser's clock and storage only, so wallet-api holds the limit there too: once a request finds the session idle for 15
+minutes, that route refuses the session for good (401), also after later activity, and the restore removes the entry,
+ends the session and shows Log in. Such a wallet therefore never reopens over a reload after the idle limit without a
+new passkey sign-in, whatever the browser's clock or storage say, and it never opens while wallet-api cannot be reached
+(the restore keeps the entry, shows at most the read-only offline view, and asks for the passkey). Until the wallet-api
+of DFXswiss/wallet-api#182 is deployed, only the browser's clock and storage hold the 15 minutes for such a wallet. A
+change that keeps the
 words in plaintext or under the browser's key alone, stores the reload secret, makes a key extractable, lets the entry
 outlive the wallet-api session or its idle limit, or keeps it after a lock breaks this rule.
 
