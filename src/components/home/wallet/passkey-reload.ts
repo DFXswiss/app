@@ -312,7 +312,9 @@ function removeAt(expiresAt: number, token?: string): void {
 // reload secret for the words, a store that fails) leaves no entry: the next load asks for the passkey, as before.
 // Switch walletPasskeyOnOpen: the entry of another session that this one replaces (a tab that held the wallet and was
 // closed while this tab showed "open in another tab", then Use here here) has its session ended; this tab holds the
-// wallet's Web Lock now, so no other tab uses that session any more. While the switch is off it is replaced as before.
+// wallet's Web Lock now, so no other tab uses that session any more. A browser without Web Locks counts no tab as
+// holding the wallet: the opening already removed such an entry, and one found here is ended as well, also while a tab
+// may still use it (the stricter rule wins). While the switch is off it is replaced as before.
 export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   keptToken = session.token;
   // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
@@ -393,8 +395,13 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
         await dropDisplayUnlessOf(device.store, storedToken === undefined ? undefined : stored?.accountId);
       }
     } catch (error) {
-      // Switch walletPasskeyOnOpen: the device part runs again later (removeAgain).
-      if (passkeyOnOpen()) removalFailed = true;
+      // Switch walletPasskeyOnOpen: the device part runs again later (removeAgain), and the sessions this removal knows
+      // without the store (the token it was asked for, the session this page kept and had maybe not written yet) are
+      // held like a sign-out wallet-api did not take, so they end at the same triggers.
+      if (passkeyOnOpen()) {
+        removalFailed = true;
+        for (const each of [token, ownToken]) if (each !== undefined) unended.add(each);
+      }
       throw error;
     }
     // The sign-out on wallet-api is sent, not awaited: the HTTP client has no timeout, and a wallet-api that hangs must
@@ -409,10 +416,20 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
 // until the device part runs again the entry with its live token and its display copy stay in IndexedDB and the session
 // stays live on wallet-api; nothing of them opens, because a restore refuses an entry without its marker. Held in this
 // page's memory only; the device part runs again when the browser is back online and when a session opens on this page,
-// without the shortcut of a missing marker. A page that ends before either leaves them until a later load of the wallet
-// removes them (restoreOpenPasskey removes an entry without its marker, keepOpenPasskey replaces it), or until the
-// session ends on wallet-api. While the switch is off nothing is held, as before.
+// without the shortcut of a missing marker. The sessions the failed removal knew without the store (its token, the
+// session this page kept) are held in `unended` and end at the same triggers. A page that ends before either leaves the
+// session live until it ends on wallet-api (at most RELOAD_MAX_MS after its sign-in), and the entry and its display copy
+// in IndexedDB until a later load of the wallet removes them (restoreOpenPasskey removes an entry without its marker,
+// keepOpenPasskey replaces it, the wallet entry's sweepDisplay removes the copy), however long that takes: without the
+// marker no start of the app and no timer touches them, and a start without a marker loads nothing of the wallet. While
+// the switch is off nothing is held, as before.
 let removalFailed = false;
+
+// Another tab kept an entry since (the marker is set and is not of the session this page kept): it replaced the entry
+// and ended its session (keepOpenPasskey), so the retry leaves the store alone.
+function keptElsewhere(marker: number | undefined): boolean {
+  return marker !== undefined && (keptToken === undefined || marker !== keptEnd);
+}
 
 function removeAgain(): void {
   if (!removalFailed) return;
@@ -420,10 +437,10 @@ function removeAgain(): void {
   void enqueue(async () => {
     try {
       const device = await loadDevice();
-      const marker = readMarker();
-      // Another tab kept an entry since: it replaced this one and ended its session (keepOpenPasskey).
-      if (marker !== undefined && (keptToken === undefined || marker !== keptEnd)) return;
+      if (keptElsewhere(readMarker())) return;
       const token = await storedToken(device.store);
+      // A sign-in in another tab may have finished while the store was read: the entry read may be gone already.
+      if (keptElsewhere(readMarker())) return;
       // The session this page kept since stays.
       if (token !== undefined && token === keptToken) return;
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);

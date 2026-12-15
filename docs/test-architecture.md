@@ -2747,7 +2747,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   again at the next `online` event, a late answer of that attempt holds nothing again and leaves a newer session alone,
   and with the switch off the sign-out is not bounded. An offline opening before the worker kept the wallet's files:
   the removal's device part fails, only the marker goes, and the removal runs again at `online` and when a session
-  opens on the page, leaving an entry another tab or this page kept since. A page closed before it is back online: the
+  opens on the page, leaving an entry another tab or this page kept since (also one another tab kept while the
+  retry read the store), and the sessions the failed removal knew without the store end at the same triggers. A page closed before it is back online: the
   session stays live on wallet-api until it ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case
   waits for.
 - **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab

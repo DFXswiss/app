@@ -2590,8 +2590,11 @@ wallet is open in another tab." while the other tab holds it, and its Use here i
 restore of an opening never opens the entry. That entry goes, with its session ended on wallet-api, when the new tab's
 restore finds the wallet free (it claims the tab first), when a sign-in replaces it (`keepOpenPasskey` reads the stored
 entry first and ends the session of another token, for example after the tab that held the wallet was closed and Use
-here signed in: the signing-in tab holds the Web Lock then, so no tab uses that session any more), at the next opening,
-with any lock, or when it ends. With the switch off a sign-in replaces the entry without ending its session, as before.
+here signed in: where the browser has Web Locks the signing-in tab holds the wallet's lock then, so no tab uses that
+session any more; a browser without Web Locks counts no tab as holding the wallet, so the new tab's start already
+removed that entry and ended its session, and a sign-in that still finds another session's entry ends it as well,
+also while a tab may still use it, whose requests wallet-api then refuses), at the next opening, with any lock, or
+when it ends. With the switch off a sign-in replaces the entry without ending its session, as before.
 A second reload made while the restore of the first reload is still running asks for the passkey: until the restore
 opened the entry the tab does not hold it, so its `pagehide` writes no mark (the first reload's start took the one
 before), and the second reload is an opening that removes the entry and ends its session. A page that goes into the back/forward cache locks the open wallet, the
@@ -2631,10 +2634,16 @@ nothing of them opens, because a restore never opens an entry without its marker
 switch is on the page remembers that failure in its memory only and runs the removal again, without the shortcut of a
 missing marker, when the browser fires its online event and when a session opens on the page: it removes the entry and
 its copy and ends the session, unless another tab kept an entry since (that tab's sign-in replaced the entry and ended
-its session) or the entry is of the session this page kept since. A page closed before either leaves the entry, its
-copy and the live session until a later load of the wallet whose files load removes them (its restore removes an entry
-without its marker and ends its session, and a sign-in replaces it and ends its session), or until the session ends on
-wallet-api (at most 12 hours after its sign-in). With the switch off nothing is retried, as before.
+its session) or the entry is of the session this page kept since; it reads the marker again after reading the store,
+so a sign-in another tab finished meanwhile keeps its entry. The sessions the failed removal knew without the store
+(the token it was asked for, and the session this page kept, also one a lock ended before its entry was written) are
+held like a sign-out wallet-api did not take and end at the same triggers. A page closed before either leaves the
+session live on wallet-api until it ends there (at most 12 hours after its sign-in), and the entry (its token dead once
+the session ended) and its display copy (wallet data of the offline view) in IndexedDB until a later load of the wallet
+whose files load removes them, however long that takes: its restore removes an entry without its marker and ends its
+session, a sign-in replaces it and ends its session, and the wallet entry's sweep removes a copy without a valid
+entry. Without the marker no start of the app and no timer touches them, because a start without a marker loads
+nothing of the wallet. With the switch off nothing is retried, as before.
 
 A password wallet (a passkey without PRF) follows the same rule (see
 [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets)): an opening asks for the passkey

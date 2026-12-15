@@ -1413,6 +1413,56 @@ describe('passkey-reload', () => {
         expect(mockLogout).not.toHaveBeenCalled();
       });
 
+      it('leaves an entry another tab kept while the retry read the store', async () => {
+        await openingWithoutDevice('read-then-replaced');
+        mockDeviceFails = false;
+        // The retry reads the old entry; meanwhile another tab finishes its sign-in and keeps its own.
+        mockStore.get.mockImplementationOnce(async (namespace: string, key: string) => {
+          const before = mockStoreData.get(`${namespace}/${key}`);
+          plant('other-tab-meanwhile');
+          return before;
+        });
+        online();
+        await settle(() => mockStore.get.mock.calls.length > 0);
+        await settle();
+        expect(stored()?.token).toBe('other-tab-meanwhile');
+        expect(copy()).toEqual(shownCopy);
+        expect(mockLogout).not.toHaveBeenCalled();
+      });
+
+      it("ends the session of a lock whose own entry was never written, once the device part loads", async () => {
+        start();
+        mockDeviceFails = true;
+        const session = prfSession();
+        await keepOpenPasskey(session);
+        // The lock (a DFX logout) while the device part still fails: nothing could be written or removed.
+        await forgetOpenPasskey();
+        expect(stored()).toBeUndefined();
+        expect(mockLogout).not.toHaveBeenCalled();
+        mockDeviceFails = false;
+        online();
+        await settle(() => mockLogout.mock.calls.length > 0);
+        await settle();
+        expect(mockLogout.mock.calls).toEqual([[session.token]]);
+      });
+
+      it('ends the session a removal of one token was asked for, once the device part loads', async () => {
+        // Another tab holds the wallet at this start, so its entry stays; then this page removes that one session.
+        plant('asked-for');
+        onOpen.walletHeldByATab.mockResolvedValue(true);
+        start();
+        await settle();
+        expect(stored()?.token).toBe('asked-for');
+        mockDeviceFails = true;
+        await forgetOpenPasskey('asked-for');
+        expect(mockLogout).not.toHaveBeenCalled();
+        mockDeviceFails = false;
+        online();
+        await settle(() => mockLogout.mock.calls.length > 0);
+        await settle();
+        expect(mockLogout.mock.calls).toEqual([['asked-for']]);
+      });
+
       it('removes a copy left without an entry, and ends no session', async () => {
         await openingWithoutDevice();
         mockDeviceFails = false;
