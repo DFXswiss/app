@@ -47,7 +47,7 @@ import {
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
-import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
+import { expectWalletApiSideOff, recordRequests, WALLET_API_FEATURES_OF } from './fixtures/switch-off';
 import {
   backToDesk,
   expectDesk,
@@ -65,6 +65,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiAsk,
   walletApiFeatures,
   walletDb,
   whileWalletApiUnreachable,
@@ -168,7 +169,7 @@ const outbox = (accountId: string) =>
     ENV,
   );
 
-/** A funded wallet on the DEV build that sent 15 000 sats, unconfirmed: its account and the payment's txid. */
+/** A funded wallet on the build of the pair that sent 15 000 sats, unconfirmed: its account and the payment's txid. */
 async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{ accountId: string; txid: string }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page);
@@ -181,7 +182,7 @@ async function walletWithUnconfirmedPayment(page: Page, name: string): Promise<{
   await waitForChainTip(await blockCount(), 60_000, ENV);
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
-    'wallet-api in DEV to store the passkey',
+    `wallet-api ${ENV} to store the passkey`,
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
@@ -270,8 +271,15 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
   });
 
   test('wallet-api of the pair answers bitcoinCancel in the position it runs', async () => {
+    // The cancel route checks its feature before the session (403 WalletFeatureDisabled when off), so without a session
+    // it answers 401 SessionRequired only while the feature is on.
     const on = followWalletApiFeature(await walletApiFeatures(ENV), 'bitcoinCancel');
-    if (!on) await expectWalletApiSideOff('walletBitcoinCancel', ENV);
+    if (!on) {
+      await expectWalletApiSideOff('walletBitcoinCancel', ENV);
+      return;
+    }
+    const [route] = WALLET_API_FEATURES_OF.walletBitcoinCancel.bitcoinCancel;
+    expect(await walletApiAsk(route.method, route.path, ENV)).toEqual({ status: 401, code: 'SessionRequired' });
   });
 
   test('an unconfirmed payment is cancelled on its transaction page: replaced in the mempool, then gone for good', async ({

@@ -58,7 +58,8 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**

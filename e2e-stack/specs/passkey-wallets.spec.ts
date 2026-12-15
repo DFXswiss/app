@@ -76,8 +76,8 @@ import {
   walletDb,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge
-// (fixtures/further-wallets.ts).
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
+// arguments resolves, to tls-edge (fixtures/further-wallets.ts).
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /**

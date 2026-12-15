@@ -40,7 +40,8 @@ import {
   walletApiFeatures,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
+// arguments resolves, to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 /** The username field of the password step: what the password manager saves the password under. */
@@ -112,7 +113,7 @@ test.describe('Passkey wallet: the password belongs to this wallet in the passwo
 
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );

@@ -49,7 +49,8 @@ import {
   walletApiGet,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only a browser with these arguments resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only a browser with these
+// arguments resolves, to tls-edge.
 test.use({ launchOptions: { args: [...FURTHER_WALLETS_BROWSER_ARGS] } });
 
 const IMPORTS_PASSWORD_STEP = 'Enter your password to open your imported wallets.';

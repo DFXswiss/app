@@ -57,7 +57,8 @@ import {
   walletApiFeatures,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
@@ -82,7 +83,7 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     await registerWallet(page, 'E2E custom fee wallet');
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );
@@ -177,10 +178,11 @@ test.describe('Passkey wallet: custom fee rate with wallet-api', () => {
     ).toBeVisible({ timeout: 10_000 });
     const [min, max] = ((await bounds.textContent()) ?? '').match(/\d+(?:\.\d)?/g)!.map(Number);
     // wallet-api's rule: the relay minimum of 0.1, and five times the fast rate in steps of 0.1, at least 10 and at
-    // most 1000 sat/vB; with its feature nextBlockFee on (the Ultra option shows its rate) 1000 whatever Fast is.
+    // most 1000 sat/vB; with its feature nextBlockFee on 1000 whatever Fast is. The upper bound depends only on
+    // wallet-api's feature, read here, not on what the app shows (the Ultra option also follows walletUltraFee).
     expect(min).toBe(0.1);
-    const ultraShown = (await options.getByRole('button', { name: /^Ultra/ }).count()) > 0;
-    expect(max).toBe(ultraShown ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
+    const nextBlockFee = followWalletApiFeature(await walletApiFeatures(ENV), 'nextBlockFee');
+    expect(max).toBe(nextBlockFee ? 1000 : Math.round(Math.min(1000, Math.max(10, 5 * rates[0])) * 10) / 10);
 
     // Above the shown bounds: refused at the field with those bounds, before wallet-api is asked; the payment at
     // Fast stays on the review and cannot be confirmed until a rate is applied. The rate typed is whole: the next

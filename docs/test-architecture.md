@@ -1379,8 +1379,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-reload.ts` with real WebCrypto. Both pair cases keep wallet-api reachable: a reload while wallet-api cannot
   answer or hangs (the entry stays, Log in shows after `RESTORE_CHECK_MS`) is covered only by the unit tests of
   `passkey-reload.ts` and `connect-passkey.tsx`, and so is the reload of a password wallet that opens (only its token
-  is kept). The idle limit of a reload (SEC-260) runs there in four cases of that pair, each skipped with the switch
-  named while `walletReload`, `sessionReloadSecret` or, for the password wallet, `passwordWallet` is off: the app alone
+  is kept). The idle limit of a reload (SEC-260) runs there in four cases of that pair; while `walletReload`,
+  `sessionReloadSecret` or, for the password wallet, `passwordWallet` (of the app or of wallet-api) is off, each proves
+  that position instead (no reload entry, the login form after a reload, wallet-api's refusal): the app alone
   jumps the page clock 15
   minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
   waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's

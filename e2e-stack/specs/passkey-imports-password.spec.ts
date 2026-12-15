@@ -63,7 +63,8 @@ const ENV = featurePair();
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** Settings › Imported wallets; returns the sheet, whatever it shows first. */
@@ -122,7 +123,7 @@ async function slotsOfImport(importId: string): Promise<{ kind: string; credenti
 /** Waits until the sync service watches the addresses of the import's descriptors and has read each of them. */
 async function waitForImportSynced(importId: string, timeoutMs = 300_000): Promise<void> {
   await waitFor(
-    'the sync service in DEV to read the addresses of the import',
+    `the sync service ${ENV} to read the addresses of the import`,
     async () => {
       const [row] = await walletDb<{ watched: number; unread: number }>(
         `SELECT count(*)::int AS watched, count(*) FILTER (WHERE w.synced_at IS NULL)::int AS unread
@@ -148,7 +149,7 @@ test.describe('Imported wallets of a password account', () => {
   });
 
   // Each import gives the sync service 160 addresses to read; they are deleted with the import after the test, so the
-  // later specs on wallet-api in DEV do not wait for them. Deleting an import deletes its slots, descriptors and
+  // later specs on the pair's wallet-api do not wait for them. Deleting an import deletes its slots, descriptors and
   // watched addresses.
   test.afterEach(async () => {
     const accounts = [...accountsOfTest];
@@ -215,7 +216,7 @@ test.describe('Imported wallets of a password account', () => {
     await expectDesk(page);
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );

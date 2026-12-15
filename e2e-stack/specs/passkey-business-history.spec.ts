@@ -39,7 +39,12 @@ import { readFile } from 'fs/promises';
 import type { Download, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
-import { expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
+import {
+  expectWalletApiSideOff,
+  expectWalletFeatureDisabled,
+  recordRequests,
+  WALLET_API_FEATURES_OF,
+} from './fixtures/switch-off';
 import {
   backToDesk,
   installPrfAuthenticator,
@@ -130,6 +135,17 @@ async function businessHistoryOn(page: Page): Promise<boolean> {
   return false;
 }
 
+/**
+ * wallet-api's feature businessReceipts (DFXswiss/wallet-api#97) in the loc app's wallet-api, read at runtime apart
+ * from dfxHistory: the receipt and the CoinTracking exports need it. While it is off wallet-api refuses its route (403
+ * WalletFeatureDisabled) and the case ends there. Returns whether the case goes on.
+ */
+async function businessReceiptsOn(): Promise<boolean> {
+  if (followWalletApiFeature(await walletApiFeatures(), 'businessReceipts')) return true;
+  await expectWalletFeatureDisabled(WALLET_API_FEATURES_OF.walletBusinessHistory.businessReceipts, 'loc');
+  return false;
+}
+
 /** Opens the history entry of the payment and waits for its page. */
 async function openEntry(page: Page, received: Locator, txid: string): Promise<void> {
   await received.click();
@@ -200,7 +216,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('the entry page downloads the PDF receipt wallet-api renders for the payment', async ({ page }) => {
     test.setTimeout(360_000);
-    if (!(await businessHistoryOn(page))) return;
+    if (!(await businessHistoryOn(page)) || !(await businessReceiptsOn())) return;
     test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid, received } = await walletWithPayment(page, 'E2E business receipt wallet');
     // The receipt values the payment at a price wallet-api stored; the sync service stores one per run of this job.
@@ -215,7 +231,7 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
 
   test('both CoinTracking exports of the history hold the payment', async ({ page }) => {
     test.setTimeout(360_000);
-    if (!(await businessHistoryOn(page))) return;
+    if (!(await businessHistoryOn(page)) || !(await businessReceiptsOn())) return;
     test.fixme(true, WAITS_FOR_RECEIPTS);
     const { txid } = await walletWithPayment(page, 'E2E business export wallet');
     // The exports are in the wallet settings, not on the home page.

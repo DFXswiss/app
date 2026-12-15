@@ -53,7 +53,8 @@ import {
   walletApiGet,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
@@ -71,7 +72,7 @@ function chfOf(sats: number): string {
   return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
 }
 
-/** wallet-api's public value route in DEV for regtest coins. */
+/** wallet-api's public value route in the pair for regtest coins. */
 function valueRoute(sats: number) {
   return walletApiGet(`/v1/wallet/prices/btc/value?sats=${sats}&currency=chf&blockchain=BitcoinRegtest`, ENV);
 }
@@ -111,7 +112,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
     await registerWallet(page, 'E2E fiat value wallet');
     const credentialId = await device.onlyCredentialId();
     const account = await waitFor(
-      'wallet-api in DEV to store the passkey',
+      `wallet-api ${ENV} to store the passkey`,
       () => walletAccountOfCredential(credentialId, ENV),
       (row) => row !== undefined,
     );

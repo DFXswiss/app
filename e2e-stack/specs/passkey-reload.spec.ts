@@ -25,9 +25,9 @@
  * password wallet kept with "Keep the wallet unlocked" (no seed), and the reload shows Log in without an alert; the
  * activity signal of a key within the limit keeps the wallet over a reload. Each case follows the switches it needs
  * (the app's `walletReload` and `passwordWallet` in the switch set of the run, the pair's wallet-api features
- * `sessionReloadSecret` and `passwordWallet` read at runtime from its `GET /v1/wallet/config`) and is skipped, with the
- * switch named, while one is off: the off positions are proven by newWallet (walletReload, sessionReloadSecret) and by
- * the password wallet cases of passkey-password-manager.spec.ts (passwordWallet).
+ * `sessionReloadSecret` and `passwordWallet` read at runtime from its `GET /v1/wallet/config`); while one is off the
+ * case proves that position and ends there: newWallet for walletReload and sessionReloadSecret, newPasswordWallet for
+ * the password wallet's walletReload and passwordWallet of the app and of wallet-api. No case is skipped.
  *
  * What the tests plant: in the pair's wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
@@ -53,7 +53,8 @@ import {
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
-import { expectWalletApiSideOff } from './fixtures/switch-off';
+import { expectPasswordAccountRefused, recordPasswordAnswers } from './fixtures/further-wallets';
+import { expectWalletApiSideOff, recordRequests, WALLET_API_FEATURES_OF } from './fixtures/switch-off';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -69,12 +70,14 @@ import {
   setWalletApiReachable,
   waitFor,
   walletAccountOfCredential,
+  walletApiAsk,
   walletApiFeatures,
   walletApiGet,
   walletDb,
 } from './fixtures/wallet-api';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /**
@@ -245,34 +248,80 @@ const IDLE_MS = 15 * 60_000;
 /** The localStorage key of the time of the user's last activity the app writes while it keeps an entry. */
 const RELOAD_ACTIVE = 'dfx.wallet.reload.active.v1';
 
-/**
- * Skips the case, naming the switch, while one switch it needs is off: `app` in the switch set of the run
- * (followSwitch), `walletApi` from the pair's wallet-api, read at runtime (followWalletApiFeature, which fails on a
- * feature wallet-api does not name). The off positions are proven elsewhere (the header of this file).
- */
-async function requireSwitches(app: string[], walletApi: string[]): Promise<void> {
-  const features = await walletApiFeatures(ENV);
-  const off = [
-    ...app.filter((name) => !followSwitch(name)).map((name) => `app ${name}`),
-    ...walletApi.filter((name) => !followWalletApiFeature(features, name)).map((name) => `wallet-api ${name}`),
-  ];
-  test.skip(off.length > 0, `switched off: ${off.join(', ')}`);
+/** The password of the password wallets of these cases. */
+const PASSWORD = 'E2E reload password 7f3k';
+
+/** Starts the registration of a new wallet up to "Create wallet", as registerPasswordWallet does. */
+async function startRegistration(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(name);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
 }
 
-/** Registers a new password wallet kept unlocked on this device ("Keep the wallet unlocked") on the build of ENV. */
-async function newPasswordWallet(page: Page, name: string): Promise<{ accountId: string }> {
+/**
+ * Registers a new password wallet kept unlocked on this device ("Keep the wallet unlocked") on the build of ENV. `on`
+ * is true while the app switches passwordWallet and walletReload in the set of the run and the pair's wallet-api
+ * feature passwordWallet (read at runtime) are on; otherwise this proves the off position before it returns `on`
+ * false, and a case goes on only while `on` is true:
+ * - app passwordWallet off: a passkey without PRF holds no wallet; the registration ends on the old answer with no
+ *   password step, the page asks wallet-api for no seed, and wallet-api refuses the seed where its own feature is off;
+ * - wallet-api passwordWallet off: wallet-api refuses the password account (expectPasswordAccountRefused);
+ * - walletReload off: the password wallet opens, the browser keeps no reload entry, and a reload shows the login form.
+ */
+async function newPasswordWallet(page: Page, name: string): Promise<{ accountId: string; on: boolean }> {
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
+  const seeds = recordRequests(page, ['/v1/wallet/seed']);
+  const passwordAnswers = recordPasswordAnswers(page);
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);
-  await registerPasswordWallet(page, name, 'E2E reload password 7f3k', true);
+  if (!followSwitch('passwordWallet')) {
+    await startRegistration(page, name);
+    await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
+      timeout: 30_000,
+    });
+    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(seeds, 'requests to the seed route').toEqual([]);
+    await expectWalletApiSideOff('passwordWallet', ENV);
+    return { accountId: '', on: false };
+  }
+  if (!followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet')) {
+    await startRegistration(page, name);
+    await expectPasswordAccountRefused(page, passwordAnswers, ENV, PASSWORD);
+    return { accountId: '', on: false };
+  }
+  const reload = followSwitch('walletReload');
+  if (reload) {
+    await registerPasswordWallet(page, name, PASSWORD, true);
+  } else {
+    // walletReload off: the wallet is kept unlocked where the password step offers it, and still nothing is kept
+    // for a reload.
+    await startRegistration(page, name);
+    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toBeVisible({ timeout: 30_000 });
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await page.getByLabel('Confirm password').fill(PASSWORD);
+    if ((await page.getByRole('checkbox').count()) > 0) await page.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Set password' }).click();
+    await expectDesk(page);
+  }
   const credentialId = await device.onlyCredentialId();
   const account = await waitFor(
     `wallet-api ${ENV} to store the passkey`,
     () => walletAccountOfCredential(credentialId, ENV),
     (row) => row !== undefined,
   );
-  return { accountId: account!.wallet_account_id };
+  if (!reload) {
+    expect(await keptEntry(page)).toBeUndefined();
+    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
+    await page.reload();
+    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await keptEntry(page)).toBeUndefined();
+  }
+  return { accountId: account!.wallet_account_id, on: reload };
 }
 
 type SessionUse = { signalled: boolean; ended: boolean; secret: boolean; revoked: boolean; usedAgo: number };
@@ -347,7 +396,14 @@ test.describe('Passkey wallet reload with wallet-api', () => {
       (config.body as { features: Record<string, boolean> }).features,
       'sessionReloadSecret',
     );
-    if (!on) await expectWalletApiSideOff('walletReload', ENV);
+    if (!on) {
+      await expectWalletApiSideOff('walletReload', ENV);
+      return;
+    }
+    // The route checks its feature before the session (403 WalletFeatureDisabled when off), so without a session it
+    // answers 401 SessionRequired only while the feature is on.
+    const [route] = WALLET_API_FEATURES_OF.walletReload.sessionReloadSecret;
+    expect(await walletApiAsk(route.method, route.path, ENV)).toEqual({ status: 401, code: 'SessionRequired' });
   });
 
   test('a reload keeps the open wallet without a passkey sign-in, a new tab while it is open shows the other-tab view; signing out ends that', async ({
@@ -537,10 +593,10 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(240_000);
-    await requireSwitches(['walletReload'], ['sessionReloadSecret']);
     await page.clock.install();
     const secrets = recordReloadSecrets(page);
-    await newWallet(page, 'E2E idle reload wallet');
+    // Off (walletReload or the pair's sessionReloadSecret): newWallet proves that a reload keeps nothing.
+    if (!(await newWallet(page, 'E2E idle reload wallet')).on) return;
     await waitForKeptEntry(page);
     const last = Number(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_ACTIVE));
     expect(last).toBeGreaterThan(0);
@@ -566,8 +622,9 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(240_000);
-    await requireSwitches(['walletReload'], ['sessionReloadSecret']);
-    const { accountId } = await newWallet(page, 'E2E idle session wallet');
+    // Off (walletReload or the pair's sessionReloadSecret): newWallet proves that a reload keeps nothing.
+    const { accountId, on } = await newWallet(page, 'E2E idle session wallet');
+    if (!on) return;
     await waitForKeptEntry(page);
     await waitForSignal(accountId);
 
@@ -592,12 +649,13 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(240_000);
-    await requireSwitches(['walletReload', 'passwordWallet'], ['passwordWallet']);
     const seeds: number[] = [];
     page.on('response', (response) => {
       if (new URL(response.url()).pathname.endsWith('/v1/wallet/seed')) seeds.push(response.status());
     });
-    const { accountId } = await newPasswordWallet(page, 'E2E idle password wallet');
+    // Off (passwordWallet of the app or the pair's wallet-api, or walletReload): newPasswordWallet proves it.
+    const { accountId, on } = await newPasswordWallet(page, 'E2E idle password wallet');
+    if (!on) return;
     await waitForKeptEntry(page);
     await waitForSignal(accountId);
 
@@ -616,9 +674,10 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   // wallet over a reload, also 16 minutes after its sign-in.
   test('activity within the limit keeps the wallet across a reload', async ({ page }) => {
     test.setTimeout(240_000);
-    await requireSwitches(['walletReload'], ['sessionReloadSecret']);
     await page.clock.install();
-    const { accountId, address } = await newWallet(page, 'E2E active reload wallet');
+    // Off (walletReload or the pair's sessionReloadSecret): newWallet proves that a reload keeps nothing.
+    const { accountId, address, on } = await newWallet(page, 'E2E active reload wallet');
+    if (!on) return;
     await waitForSignal(accountId);
 
     // 14 minutes without use on wallet-api; then a key, more than the app's 30-second step after the sign-in's signal.
