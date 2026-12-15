@@ -840,6 +840,18 @@ describe('ConnectPasskey', () => {
       expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Clipboard is not available.');
     });
 
+    it('says a refused copy also right after a successful one', async () => {
+      const writeText = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+      setClipboard({ writeText });
+      setExec(() => false);
+      await renderReady(IN_APP);
+      await click('Copy link');
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Copied');
+      await click('Copied');
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Clipboard is not available.');
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+    });
+
     it('clears a pending copied timer on unmount', async () => {
       setClipboard({ writeText: jest.fn().mockResolvedValue(undefined) });
       const view = await renderReady(IN_APP);

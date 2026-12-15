@@ -847,7 +847,14 @@ export default function ConnectPasskey(
   async function onCopyLink(): Promise<void> {
     const ok = await copyPageUrl(invite);
     setCopyFailed(!ok);
-    if (ok) markCopied();
+    if (ok) {
+      markCopied();
+      return;
+    }
+    // A refused copy right after a successful one must not keep saying Copied.
+    if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    copiedTimer.current = undefined;
+    setCopied(false);
   }
 
   // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
