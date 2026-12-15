@@ -3175,6 +3175,27 @@ describe('ConnectPasskey after a reload', () => {
     expect(mockLogin).toHaveBeenCalledTimes(1);
     expect(getOpenPasskey()).toBe(opened);
   });
+
+  // SEC-260: after its idle limit wallet-api no longer hands the session the password seed (401 SessionInvalid), so a
+  // password wallet kept with "Keep the wallet unlocked" does not open over a reload; the entry goes with its session.
+  it.each([
+    ['401 SessionInvalid', { statusCode: 401, code: 'SessionInvalid', message: 'SessionInvalid' }],
+    ['400', { statusCode: 400, message: 'Bad request' }],
+  ])(
+    'removes the kept password wallet when wallet-api refuses its seed (%s), and shows Log in',
+    async (_n, refusal) => {
+      FeatureFlags.passwordWallet = true;
+      const kept = locked();
+      mockRestore.mockResolvedValue(kept);
+      mockSeedState.mockRejectedValue(refusal);
+      await renderReady();
+      expect(mockForget).toHaveBeenCalledWith(kept.token);
+      expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(getOpenPasskey()).toBeUndefined();
+    },
+  );
 });
 
 // Switch walletPasskeyOnOpen: a restore that still waits for wallet-api when the page goes into the back/forward cache

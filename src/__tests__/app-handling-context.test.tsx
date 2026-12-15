@@ -523,16 +523,19 @@ describe('AppHandlingContextProvider', () => {
         expect(mockRouterNavigate).not.toHaveBeenCalled();
       });
 
-      it('keeps the invite through a logout and drops the rest of the session state', async () => {
+      // SEC-275: the invitation ends at a logout with the rest of the session state
+      it('ends the invite at a logout and drops the rest of the session state', async () => {
         FeatureFlags.walletInvitation = true;
         mockSession = { ...mockSession, isLoggedIn: true };
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link&mode=partner');
         const result = await renderProvider();
+        expect(storedQueryParams()).toMatchObject({ invite: 'Partner' });
 
         await setLoggedIn(result, false);
 
-        expect(ctx.params).toEqual({ invite: 'Partner' });
-        expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+        expect(ctx.params).toEqual({});
+        expect(storedQueryParams()).toBeUndefined();
+        expect(walletParam(ctx.params)).toBeUndefined();
       });
 
       it.each([42, null, { name: 'Partner' }])('reads no invite a damaged store holds (%p)', async (damaged) => {
@@ -569,14 +572,16 @@ describe('AppHandlingContextProvider', () => {
         expect(storedQueryParams()).toBeUndefined();
       });
 
-      it('gives a widget its own invite back after a logout only while switched on', async () => {
+      // SEC-275: the widget keeps its other attributes, but its invitation ended with the logout
+      it('gives a widget its attributes back after a logout without its invite in both positions', async () => {
         const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
         mockSession = { ...mockSession, isLoggedIn: true };
 
         FeatureFlags.walletInvitation = true;
         const switchedOnWidget = await renderProvider(options);
-        await setLoggedIn(switchedOnWidget, false, options);
         expect(ctx.params).toEqual({ invite: 'Partner', wallet: 'Widget' });
+        await setLoggedIn(switchedOnWidget, false, options);
+        expect(ctx.params).toEqual({ wallet: 'Widget' });
         switchedOnWidget.unmount();
         localStorage.clear();
 
@@ -809,19 +814,23 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.invite).toBeUndefined();
       });
 
-      it('keeps the key through a logout and drops the invite of the visit', async () => {
+      // SEC-275: a logout ends the pending invitation; the next account that signs in on this device carries no key
+      it('deletes the key at a logout and drops the invite of the visit', async () => {
         answer();
         mockSession = { ...mockSession, isLoggedIn: true };
         window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
         const result = await renderProvider();
         await settle();
+        expect(ctx.inviteKey).toBe(KEY);
 
         await setLoggedIn(result, false);
 
         expect(ctx.params).toEqual({});
         expect(storedQueryParams()).toBeUndefined();
-        expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
-        expect(ctx.inviteKey).toBe(KEY);
+        expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+        expect(ctx.inviteKey).toBeUndefined();
+        expect(ctx.invitePending).toBe(false);
+        await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
       });
 
       it('deletes the key once a sign-in carried it, and only that key', async () => {

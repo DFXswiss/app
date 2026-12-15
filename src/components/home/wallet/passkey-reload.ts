@@ -33,7 +33,9 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 //   words as a reload does (CONTRIBUTING.md, "What remains"). Without the secret (wallet-api's switch off, wallet-api
 //   unreachable) the words are not kept, and the next load asks for the passkey;
 // - for a password wallet: nothing of the seed. Its reload follows the password wallet's own rules (the data key the
-//   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt.
+//   device kept with "Keep the wallet unlocked", otherwise the password step), without a passkey prompt. The data key
+//   opens only the ciphertext wallet-api hands out (`GET wallet/seed`), which wallet-api refuses once the session was
+//   idle for its limit (SEC-260); the screen then removes the entry (connect-passkey.tsx).
 // Never stored: the words or the seed in plaintext, the reload secret, a private key, the password, the PRF output.
 //
 // The entry ends with the wallet-api session (at most RELOAD_MAX_MS after the sign-in: a timer of the open page and the
@@ -61,6 +63,17 @@ import { getOpenPasskey, subscribeOpenPasskey, type OpenPasskey } from './passke
 // - B, whose session: this page's own session (the one it kept or restored, or the entry of its reload that it holds)
 //   may end at once; any other session ends only REPLACED_SESSION_DELAY_MS later, and not at all while it is the stored
 //   entry when that delay is over (endLater): a tab keeps it and holds the wallet, maybe in a payment.
+//
+// Idle limit (SEC-260): the entry also ends after RELOAD_IDLE_MS without activity of the user (ACTIVITY_EVENTS on a
+// visible page, what the idle lock of the open wallet counts), also when the page stayed open but hidden, or no page was
+// open meanwhile (a closed, discarded or crashed tab). The page that holds the open wallet of the entry writes the time
+// of the user's last activity to RELOAD_ACTIVE; every page with an open wallet session, with or without a kept entry and
+// with `walletReload` on or off, sends wallet-api the activity signal (at the sign-in, then on activity). An open page by
+// itself, a hidden page, a restore, timers, polling and the live stream write and send nothing. A restore, the start of the app and the
+// offline view read it, and an entry idle for RELOAD_IDLE_MS (or without that time) is removed and its session ended,
+// before wallet-api is asked anything. wallet-api enforces the same limit on the reload secret (its
+// WALLET_SESSION_IDLE_SECONDS, counted from the sign-in and the activity signal only): when it refuses the secret, or the
+// secret does not open the entry, the entry is removed and the session ended there too.
 export const RELOAD_NAMESPACE = 'passkey-open-session';
 export const RELOAD_ENTRY = 'current';
 // wallet-api's session lifetime (WALLET_SESSION_TTL_SECONDS of wallet-api, 12 hours): no entry outlives it, also when
@@ -69,6 +82,23 @@ export const RELOAD_MAX_MS = 12 * 60 * 60 * 1000;
 // When the kept entry ends, in localStorage: no secret, only a time. It lets the app's start and a DFX logout know
 // without loading the wallet package whether this browser keeps an entry at all.
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
+// The idle limit of the entry (SEC-260): the idle lock of the open wallet (WALLET_IDLE_MS of passkey-guard.ts, decision
+// E-07) and wallet-api's idle limit of the reload secret (WALLET_SESSION_IDLE_SECONDS, 15 minutes). wallet-api does not
+// send its limit, so the app keeps the same constant. Kept here, not imported, so the app's start does not load the
+// wallet package.
+export const RELOAD_IDLE_MS = 15 * 60_000;
+// When the user was last active with the kept wallet, in localStorage: no secret, only a time, shared by every tab, so a
+// reload or a new tab knows how long the wallet was idle. The sign-in writes it, and the page that holds the open wallet
+// of the kept entry writes it on activity of the user (ACTIVITY_EVENTS while the page is visible). An open page alone
+// writes nothing: the idle lock of the package never locks a hidden page, so a page left open must not keep the entry.
+// A hidden, closed, discarded, frozen or crashed tab writes nothing, and the entry becomes idle RELOAD_IDLE_MS after the
+// last activity.
+export const RELOAD_ACTIVE = 'dfx.wallet.reload.active.v1';
+// How often activity writes RELOAD_ACTIVE and sends wallet-api the activity signal at most; the idle time is measured to
+// within this step, never longer than the activity (a write is the time of the activity itself).
+export const RELOAD_ACTIVE_STEP_MS = 30_000;
+// The user's activity, as the idle lock of the open wallet counts it (pointer, key, wheel, touch).
+export const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
 // How long a restore waits for each answer of wallet-api. The screen shows only a spinner meanwhile, and the HTTP client
 // has no timeout of its own: a wallet-api that hangs would otherwise hide the login. Past this time the restore counts
 // as "wallet-api cannot answer": the entry stays, the login shows.
@@ -119,11 +149,13 @@ export interface ReloadClient {
   reloadSecret(session: OpenPasskey): Promise<ReloadSecret>;
 }
 
-// What writing and removing need: the device store, the sign-out of a token, the reload secret of a session and until
-// when a password account stays unlocked on this device, without building the wallet client.
+// What writing and removing need: the device store, the sign-out of a token, the activity signal of a session
+// (`POST wallet/session/activity`), the reload secret of a session and until when a password account stays unlocked on
+// this device, without building the wallet client.
 export interface ReloadDevice {
   store: KeyValueStore;
   logout(token: string): Promise<unknown>;
+  activity(token: string): Promise<unknown>;
   reloadSecret(token: string): Promise<ReloadSecret>;
   deviceUnlockUntil(token: string, accountId: string): Promise<Date | undefined>;
 }
@@ -173,6 +205,88 @@ async function storedToken(store: KeyValueStore): Promise<string | undefined> {
   const stored = (await store.get(RELOAD_NAMESPACE, RELOAD_ENTRY).catch(() => undefined)) as
     { token?: unknown } | undefined;
   return typeof stored?.token === 'string' ? stored.token : undefined;
+}
+
+// The time of the user's last activity while an entry is kept; undefined when none is written or it cannot be read,
+// which counts as idle.
+function readActive(): number | undefined {
+  try {
+    const value = window.localStorage.getItem(RELOAD_ACTIVE);
+    const at = value === null ? NaN : Number(value);
+    return Number.isFinite(at) ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeActive(at: number | undefined): void {
+  try {
+    if (at === undefined) window.localStorage.removeItem(RELOAD_ACTIVE);
+    else window.localStorage.setItem(RELOAD_ACTIVE, String(at));
+  } catch {
+    void 0;
+  }
+}
+
+// When the kept entry becomes idle: RELOAD_IDLE_MS after the last activity, now when there is none.
+function idleEnd(now: number): number {
+  const active = readActive();
+  return active === undefined ? now : active + RELOAD_IDLE_MS;
+}
+
+function idle(now: number): boolean {
+  return !(idleEnd(now) > now);
+}
+
+// The activity signal of the open wallet session of this page (`POST wallet/session/activity`, SEC-260): wallet-api
+// counts only the sign-in and this signal as use, and once a session signalled, its idle limit also ends the password
+// seed. So every open session signals, whatever `walletReload` says and whether or not an entry is kept: once when a
+// sign-in opens it (the sign-in is activity), then on activity of the user at most once per RELOAD_ACTIVE_STEP_MS. A
+// restore sends none (a reload is no activity). Best effort: a wallet-api without the route (404) or unreachable
+// changes nothing here.
+let signalled: { token: string; at: number } | undefined;
+// The token of the session this page saw open last, so a change of the same session (receive index) is no new opening.
+let openedToken: string | undefined;
+
+function sendSignal(token: string, now: number): void {
+  signalled = { token, at: now };
+  void loadDevice()
+    .then((device) => device.activity(token))
+    .catch(() => undefined);
+}
+
+// A session that opened on this page: a sign-in signals at once; a restored one (this page restored it, so it is the
+// kept token already) does not.
+function noteOpened(): void {
+  const open = getOpenPasskey();
+  if (!open) {
+    openedToken = undefined;
+    return;
+  }
+  if (open.token === openedToken) return;
+  openedToken = open.token;
+  if (open.token !== keptToken) sendSignal(open.token, Date.now());
+}
+
+// Activity of the user on this page (ACTIVITY_EVENTS), only while the page is visible: the signal of the open session,
+// and, for the entry this page kept or restored while it has its marker and is not idle yet, the time of this activity
+// (at most once per RELOAD_ACTIVE_STEP_MS, by the time written last, which every tab shares). A hidden page writes and
+// sends nothing. An entry that is idle already is not revived: wallet-api ended its secret, and the next restore
+// removes it.
+function noteActivity(): void {
+  if (document.hidden) return;
+  const now = Date.now();
+  const open = getOpenPasskey();
+  if (open) {
+    // A time ahead of now (a clock that was set back) signals at once.
+    const since = signalled?.token === open.token ? now - signalled.at : RELOAD_ACTIVE_STEP_MS;
+    if (since < 0 || since >= RELOAD_ACTIVE_STEP_MS) sendSignal(open.token, now);
+  }
+  if (keptToken === undefined || readMarker() === undefined || idle(now)) return;
+  // Not idle, so a time is written. A time ahead of now is replaced at once.
+  const since = now - (readActive() as number);
+  if (since >= 0 && since < RELOAD_ACTIVE_STEP_MS) return;
+  writeActive(now);
 }
 
 // Removes the display copy; a missing one is no error.
@@ -300,8 +414,13 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 
 // Removes the entry when it ends, while this page stays open. With `token` (a session this page kept or restored) only
 // the entry of that session is removed and only that session ended: another tab may have kept a newer one meanwhile.
-// Without it (the start of the app, which knows only the marker) the marker is read again when the timer fires: a later
-// end means another tab kept a newer entry, and the timer waits for that end instead.
+// Without it (the start of the app, which knows only the marker) the marker and the time of activity are read again
+// when the timer fires: a later end means another tab kept a newer entry or the user was active meanwhile, and the timer
+// waits for that end instead; an entry that ended goes, and its session is ended. An entry that became idle while its
+// marker is still valid goes without ending its session: the stored time of activity lags the user's last activity by
+// up to RELOAD_ACTIVE_STEP_MS, so the tab that holds the open wallet may have a user who is back; ending the session
+// from here would leave that tab with a wallet whose session is dead. The entry is gone at the idle end all the same,
+// wallet-api ends the reload secret by its own idle limit, and that tab's own idle lock ends the session.
 function removeAt(expiresAt: number, token?: string): void {
   clearTimeout(endTimer);
   endTimer = setTimeout(
@@ -310,14 +429,23 @@ function removeAt(expiresAt: number, token?: string): void {
         void forgetOpenPasskey(token);
         return;
       }
-      const end = readMarker();
-      if (end !== undefined && end > Date.now()) removeAt(end);
+      const now = Date.now();
+      const due = keptDue(now);
+      if (due !== undefined && due > now) removeAt(due);
+      else if (due !== undefined && (readMarker() as number) > now) void dropEntry({ end: readMarker() as number });
       else void forgetOpenPasskey();
     },
     // At most RELOAD_MAX_MS: a browser runs a longer delay than about 24.8 days at once, so an end that far ahead (a
     // clock that was set back) would make this timer fire and wait again without pause; capped, it checks again later.
     Math.min(Math.max(0, expiresAt - Date.now()), RELOAD_MAX_MS),
   );
+}
+
+// When the entry this browser keeps ends by the marker or becomes idle, whichever comes first; undefined without a
+// marker.
+function keptDue(now: number): number | undefined {
+  const end = readMarker();
+  return end === undefined ? undefined : Math.min(end, idleEnd(now));
 }
 
 // Keeps `session` for the next load of this browser. A session that cannot be kept (no keys, no token time left, no
@@ -334,6 +462,8 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
   // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
   keptEnd = entryEnd(session, Date.now());
   writeMarker(keptEnd);
+  // A sign-in is activity: the idle limit of the new entry starts now.
+  writeActive(Date.now());
   return enqueue(async () => {
     const device = await loadDevice();
     const { store } = device;
@@ -378,6 +508,7 @@ export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
     } else {
       await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       writeMarker(undefined);
+      writeActive(undefined);
     }
   });
 }
@@ -428,6 +559,7 @@ function forget(token: string | undefined, held: boolean): Promise<void> {
       await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
       await deleteDisplay(device.store);
       writeMarker(undefined);
+      writeActive(undefined);
     } else {
       if (cleared && storedToken !== undefined && typeof stored?.expiresAt === 'number') {
         // The marker cleared above belonged to this page's session, but the store still holds another session's entry
@@ -538,7 +670,10 @@ function removeQueued(
         await device.store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
         await deleteDisplay(device.store);
         removed = stored?.token;
-        if (!((readMarker() ?? 0) > Date.now())) writeMarker(undefined);
+        if (!((readMarker() ?? 0) > Date.now())) {
+          writeMarker(undefined);
+          writeActive(undefined);
+        }
       } else if (!anotherTabKeeps()) {
         // The entry that stays keeps only a display copy of its account.
         await dropDisplayUnlessOf(device.store, stored?.token === undefined ? undefined : stored.accountId);
@@ -689,6 +824,7 @@ function dropEntry(target: RemovalTarget, heldHere = false): Promise<void> {
     await store.delete(RELOAD_NAMESPACE, RELOAD_ENTRY);
     await deleteDisplay(store);
     writeMarker(undefined);
+    writeActive(undefined);
   });
 }
 
@@ -733,7 +869,7 @@ export async function restoreWalletDisplay(): Promise<
   if (!FeatureFlags.walletReload || !FeatureFlags.walletOfflineView) return undefined;
   await queue;
   const end = readMarker();
-  if (end === undefined || !(end > Date.now())) return undefined;
+  if (end === undefined || !(end > Date.now()) || idle(Date.now())) return undefined;
   try {
     const device = await loadDevice();
     const { store } = device;
@@ -833,6 +969,11 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     await forgetOpenPasskey(value.token);
     return undefined;
   }
+  // An entry idle for RELOAD_IDLE_MS (SEC-260): removed and its session ended, never opened, before wallet-api is asked.
+  if (idle(Date.now())) {
+    await forgetOpenPasskey(value.token);
+    return undefined;
+  }
   const session: OpenPasskey = {
     token: value.token,
     credentialId: value.credentialId,
@@ -847,6 +988,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     return undefined;
   }
   if (removals !== started) return undefined;
+  // A restore is no activity (a browser restores tabs by itself): the entry keeps the time of the user's last activity.
   if (value.password) {
     keptToken = session.token;
     keptEnd = value.expiresAt;
@@ -857,7 +999,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     inner = await secretKey(await answerWithin(client.reloadSecret(session), RESTORE_CHECK_MS));
   } catch (error) {
-    if (refused(error)) await dropEntry({ token: session.token }, true);
+    // wallet-api accepted the token but refuses the secret: the session ended, its secret passed wallet-api's idle
+    // limit, or the switch is off. The token may still be valid for other routes, so the session is ended as well.
+    if (refused(error)) await forgetOpenPasskey(session.token);
     else restoreUnreachable = unreachableError(error);
     return undefined;
   }
@@ -866,7 +1010,8 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   try {
     keys = client.keysFromWords(await unseal(value.seed as SealedWords, inner));
   } catch {
-    await dropEntry({ token: session.token }, true);
+    // Another secret than the one of the entry (wallet-api made a new one), or a damaged entry: it goes with its session.
+    await forgetOpenPasskey(session.token);
     return undefined;
   }
   if (removals !== started) {
@@ -911,7 +1056,8 @@ async function keptAccountOf(device: ReloadDevice, entry: unknown, end: number |
 // removed when it ends, and a display copy without a valid entry goes.
 function followEnd(end: number): void {
   if (!(end > Date.now())) void dropEntry({ end });
-  else removeAt(end);
+  // An entry that is idle already (SEC-260) has its idle end now: the timer fires at once and ends its session.
+  else removeAt(Math.min(end, idleEnd(Date.now())));
   void sweepDisplay();
 }
 
@@ -932,7 +1078,7 @@ async function forgetAtOpening(end: number): Promise<void> {
     if (check >= LOCK_RECHECKS) {
       // A tab holds the wallet: its entry stays and is followed to its end (Invariant A: an end that is no time in the
       // future names no entry, and while a tab holds the lock nothing is removed for it).
-      if (end > Date.now()) removeAt(end);
+      if (end > Date.now()) removeAt(Math.min(end, idleEnd(Date.now())));
       void sweepDisplay();
       return;
     }
@@ -1008,10 +1154,20 @@ function markOnPageHide(event: PageTransitionEvent): void {
 
 export function installReloadPersistence(): () => void {
   if (unsubscribe) return unsubscribe;
+  // The user's activity on this page (wallet-api's activity signal, and RELOAD_ACTIVE for a kept entry), with the
+  // switch on or off; noteActivity ignores it while the page is hidden.
+  const listen = { capture: true, passive: true } as const;
+  for (const name of ACTIVITY_EVENTS) window.addEventListener(name, noteActivity, listen);
+  const unlisten = (): void => {
+    for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, noteActivity, listen);
+  };
   if (!FeatureFlags.walletReload) {
     // An entry an earlier build kept goes with its display copy, and that session ends.
     if (readMarker() !== undefined) void forgetOpenPasskey();
+    const stopSignal = subscribeOpenPasskey(noteOpened);
     unsubscribe = () => {
+      stopSignal();
+      unlisten();
       unsubscribe = undefined;
     };
     return unsubscribe;
@@ -1019,6 +1175,8 @@ export function installReloadPersistence(): () => void {
   // Switch walletPasskeyOnOpen: the mark of this tab is taken now, before anything else could write it.
   const onOpen = passkeyOnOpen();
   const stop = subscribeOpenPasskey(() => {
+    // Before the entry is kept: a sign-in signals, a restored session (the kept token already) does not.
+    noteOpened();
     const open = getOpenPasskey();
     if (!open) {
       if (keptToken !== undefined) void forgetOpenPasskey(keptToken);
@@ -1041,6 +1199,7 @@ export function installReloadPersistence(): () => void {
   }
   unsubscribe = () => {
     stop();
+    unlisten();
     window.removeEventListener('storage', followOtherTabs);
     window.removeEventListener('pagehide', markOnPageHide);
     window.removeEventListener('online', endUnendedSessions);
