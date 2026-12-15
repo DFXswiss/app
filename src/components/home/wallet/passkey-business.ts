@@ -7,6 +7,7 @@ import type {
   WalletHistoryPage,
   WalletHistoryState,
 } from '@dfx.swiss/core';
+import { bitcoinExplorerTxUrl, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
@@ -179,6 +180,21 @@ function listedText(texts: Record<string, string>, key: string | null | undefine
   return typeof key === 'string' && Object.prototype.hasOwnProperty.call(texts, key) ? texts[key] : undefined;
 }
 
+// wallet-api names the chain of a chain transaction by its DFX blockchain (`blockchain` of src/bitcoin/bitcoin-network.ts
+// there, or the input or output blockchain the DFX API reports). Only the Bitcoin chains have an explorer the wallet
+// knows (bitcoinExplorerTxUrl); any other chain, and a regtest one, gets no link.
+const EXPLORER_NETWORKS: Record<string, PasskeyBitcoinNetwork> = {
+  Bitcoin: 'mainnet',
+  BitcoinTestnet4: 'testnet4',
+  BitcoinRegtest: 'regtest',
+};
+
+// The block-explorer address of a chain transaction of an entry, or undefined when its chain has no public explorer.
+export function businessExplorerTxUrl(networkId: string, txId: string): string | undefined {
+  if (!Object.prototype.hasOwnProperty.call(EXPLORER_NETWORKS, networkId)) return undefined;
+  return bitcoinExplorerTxUrl(EXPLORER_NETWORKS[networkId], txId);
+}
+
 // 'all': every completed entry; 'withoutDfxExport': only what the CoinTracking connection of the DFX account leaves
 // out, so both together count nothing twice (wallet-api#97, src/business-receipts/cointracking-export.ts).
 export type CoinTrackingScope = 'all' | 'withoutDfxExport';
@@ -200,14 +216,6 @@ export interface DfxLink {
   state: DfxLinkState;
 }
 
-// The text above a history without the DFX account, by the link state wallet-api answers; an active link has none.
-export const DFX_LINK_NOTICES: Record<Exclude<DfxLinkState, 'active'>, string> = {
-  none: 'Your DFX account is not linked to this wallet. Only the transactions of this wallet are shown.',
-  revoking: 'The link to your DFX account is being removed. Only the transactions of this wallet are shown.',
-  revoked: 'The link to your DFX account was removed. Only the transactions of this wallet are shown.',
-  refused: 'DFX did not accept the link to your DFX account. Only the transactions of this wallet are shown.',
-};
-
 const DFX_LINK_STATES: DfxLinkState[] = ['none', 'active', 'revoking', 'refused', 'revoked'];
 
 // The link state of a wallet-api answer; anything else (an older or newer wallet-api, a proxy's answer) is none known.
@@ -215,17 +223,6 @@ export function dfxLinkState(link: unknown): DfxLinkState | undefined {
   const state = typeof link === 'object' && link !== null ? (link as { state?: unknown }).state : undefined;
   return DFX_LINK_STATES.find((known) => known === state);
 }
-
-export function dfxLinkNotice(state: DfxLinkState | undefined): string | undefined {
-  return state === undefined || state === 'active' ? undefined : DFX_LINK_NOTICES[state];
-}
-
-// Under the notice of a wallet that was never linked: when and what the history grant at the DFX login grants. There is
-// no button and no consent screen of its own; the grant happens once, at the existing DFX login (linkDfxAccountAtLogin).
-export const DFX_LINK_INFO =
-  'Your DFX account is linked the next time you sign in to DFX with this wallet, for example for a buy or a sell. The link gives the DFX wallet service read-only access to the transaction history of your DFX account. It cannot move money or change your account.';
-export const DFX_LINK_ACTIVE =
-  'Your DFX account is linked. Its buys, sells, swaps, bank deposits and payouts are shown here.';
 
 // A history grant of the DFX API (HistoryGrant of passkey-dfx-account): the credential and its own revocation.
 export interface IssuedHistoryGrant {
@@ -297,9 +294,8 @@ async function stillUnlinked(getDfxLink: NonNullable<BusinessHistoryClient['getD
 }
 
 // The calls this screen needs from useWalletApi (DFXswiss/packages#310). A package without all four
-// keeps the wallet's Bitcoin history, the same as while wallet-api keeps the switch off. getDfxLink is optional: without
-// it, or when it fails, the history shows without a notice about the DFX account. saveDfxLink is optional: without it
-// the history offers no link.
+// keeps the wallet's Bitcoin history, the same as while wallet-api keeps the switch off. getDfxLink and saveDfxLink are
+// optional: without both the DFX login links no DFX account (linkDfxAccountAtLogin).
 export interface BusinessHistoryClient {
   getDfxLink?: () => Promise<DfxLink>;
   // The body is the credential and nothing else (wallet-api#96, WalletDfxLinkRequest of @dfx.swiss/core).
@@ -504,6 +500,10 @@ export function formatTime(iso: string | null | undefined, locale: string): stri
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
+// The kinds that are a transaction of the wallet itself on the blockchain; a trade of DFX, a bank deposit or payout and a
+// referral reward are not.
+const ONCHAIN_KINDS: ReadonlySet<BusinessKind> = new Set<BusinessKind>(['send', 'receive', 'self']);
+
 // One row of the history list. The row's key is the wallet-api entry id; it opens /wallet/tx/:id.
 export function businessRow(entry: BusinessEntry, t: Translate, locale: string): PasskeyTx {
   // A failed or returned entry shows what it paid; what came back is in its detail.
@@ -524,6 +524,7 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     pending: businessPending(entry.state),
     pendingLabel: BUSINESS_STATES[entry.state],
     statusLabel: businessFailed(entry.state) ? BUSINESS_STATES[entry.state] : undefined,
+    ...(ONCHAIN_KINDS.has(entry.kind) && { onchain: true }),
   };
 }
 

@@ -80,7 +80,8 @@ export function sendAddresses(
 }
 
 // Whole sats as the decimal string wallet-api expects, or undefined for anything that is no whole number. Which
-// amounts can be paid (zero, dust, more than the wallet holds) is wallet-api's answer, not a check of this device.
+// amounts can be paid (more than the wallet holds, more than 21 million BTC) is wallet-api's answer; only an amount
+// below the dust limit of the recipient is refused on this device, at the amount step (passkey-send-recipient).
 export function parseSats(input: string): string | undefined {
   const trimmed = input.trim();
   if (!/^\d+$/.test(trimmed)) return undefined;
@@ -122,7 +123,7 @@ export function browserLanguages(
 // The user's BTC text as whole sats, or undefined for anything that is no BTC amount: digits with at most one decimal
 // separator and at most 8 decimals. '.' is always a separator, ',' only where the language writes it so. No sign,
 // exponent, thousands separator, rounding or truncation; the conversion is on the digits only, never a float. Which
-// amounts can be paid (zero, dust, more than the wallet holds, more than 21 million BTC) is wallet-api's answer.
+// amounts can be paid is decided as for parseSats.
 export function parseBtc(input: string, separator = '.'): string | undefined {
   const trimmed = input.trim();
   const pattern = separator === ',' ? /^(\d*)(?:[.,](\d{0,8}))?$/ : /^(\d*)(?:\.(\d{0,8}))?$/;
@@ -287,5 +288,7 @@ export function historyItems(rows: ShownHistoryRow[], translate: (key: string) =
     fiatValue: '',
     pending: !row.confirmed,
     pendingLabel: 'Unconfirmed',
+    // Every row of the Bitcoin history is a transaction of the wallet on the blockchain.
+    onchain: true,
   }));
 }
