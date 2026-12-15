@@ -13,6 +13,9 @@ import {
 } from '../components/home/wallet/passkey-error-text';
 import {
   childOf,
+  childState,
+  CHILD_OWN_TEXTS,
+  CHILD_TEXTS,
   followWalletConfig,
   isCancellationRow,
   isChildRow,
@@ -247,6 +250,20 @@ describe('the child of an incoming payment', () => {
       child(S2, 'broadcast', '2026-12-15T00:02:00.000Z'),
     ]);
     expect(view).toMatchObject({ state: 'pending', child: { txid: S2 } });
+  });
+
+  it('reads the state of one child, which its own page says in words of its own', () => {
+    expect(childState({ status: 'queued' })).toBe('pending');
+    expect(childState({ status: 'broadcast' })).toBe('pending');
+    expect(childState({ status: 'confirmed' })).toBe('confirmed');
+    expect(childState({ status: 'rejected' })).toBe('failed');
+    expect(childState({ status: 'failed' })).toBe('failed');
+    // The child's own page never speaks of «this payment»: that is the incoming payment's page (CHILD_TEXTS).
+    for (const state of ['pending', 'confirmed', 'failed'] as const) {
+      expect(CHILD_OWN_TEXTS[state]).toMatch(/this transfer to your wallet/i);
+      expect(CHILD_OWN_TEXTS[state]).toContain('incoming payment');
+      expect(CHILD_OWN_TEXTS[state]).not.toBe(CHILD_TEXTS[state]);
+    }
   });
 
   it('is none without a child of that parent or with the switch off', () => {

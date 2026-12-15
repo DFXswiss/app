@@ -83,6 +83,13 @@ export const CHILD_TEXTS: Record<ChildState, string> = {
   failed: 'The Bitcoin network refused the faster transaction. The original one is still waiting for confirmation.',
 };
 
+// The same states on the child's own page: the transfer to the wallet itself says that it pays for an incoming payment.
+export const CHILD_OWN_TEXTS: Record<ChildState, string> = {
+  pending: 'This transfer to your wallet speeds up an incoming payment. It waits for confirmation.',
+  confirmed: 'This transfer to your wallet sped up an incoming payment. It was confirmed.',
+  failed: 'The Bitcoin network refused this transfer to your wallet. It does not speed up the incoming payment.',
+};
+
 // Why wallet-api says a transaction cannot be sped up (`speedUp.reason` of an outgoing or a history row), as the
 // sentence the page shows instead of the button. The page asks for it only on an unconfirmed row that is no
 // cancellation and no child of this wallet (passkey-tx-detail.tsx). The reasons of such a row (wallet-api
@@ -188,9 +195,12 @@ export function childOf(
   const children = payments.filter((row) => isChildRow(row) && row.parentTxid === parentTxid);
   if (children.length === 0) return undefined;
   const child = newest(children);
-  const state: ChildState =
-    child.status === 'confirmed' ? 'confirmed' : REFUSED.includes(child.status) ? 'failed' : 'pending';
-  return { state, child };
+  return { state: childState(child), child };
+}
+
+// The state of a child from its outbox status: in a block, refused by the network, or still on its way.
+export function childState(child: Pick<WalletBitcoinOutgoing, 'status'>): ChildState {
+  return child.status === 'confirmed' ? 'confirmed' : REFUSED.includes(child.status) ? 'failed' : 'pending';
 }
 
 // Whether a payment wallet-api still sends has a faster version on its way: wallet-api names its live version

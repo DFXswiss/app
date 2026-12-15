@@ -1370,8 +1370,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `passkey-outgoing.test.tsx`, `passkey-desk.test.tsx`), because no wallet-api of the harness runs with it off
   (`passkey-speed-up-switch.spec.ts` reads wallet-api's config and checks the position it finds); the visual states
   answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
-  CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` with the fee really paid under the txid of the
-  version in the block) and of a child (one `Other Fee` of its fee next to the `Deposit` of the incoming payment) run in
+  CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` under the txid of the version in the block whose
+  `sellAmount` is the amount plus the fee really paid, as wallet-api's `outflow()` books a `send`, and whose `fee` is that
+  fee) and of a child (one `Other Fee` whose `sellAmount` is its fee, without a fee column, next to the `Deposit` of the
+  incoming amount without a fee), compared in satoshis, run in
   `passkey-speed-up-history.spec.ts` against wallet-api in DEV, whose `dfxHistory`, `businessReceipts` and
   `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
   run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350

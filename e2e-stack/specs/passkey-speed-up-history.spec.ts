@@ -11,9 +11,12 @@
  * The receipt and both CoinTracking exports, from the harness's wallet-api in DEV (`wallet-api-dev`, ENVIRONMENT dev,
  * where `dfxHistory`, `businessReceipts` and `chainReceipts` are on; DFXswiss/wallet-api src/config/environments/dev.ts):
  * its merged history holds the wallet's own chain transactions without any DFX transaction. A sped-up payment is one
- * entry with one receipt and one `Withdrawal` row in each export, with the fee really paid, under the txid of the
- * version in the block; a child is one `Other Fee` row (a transfer to the wallet itself that costs its fee) next to the
- * `Deposit` of the incoming payment. The receipt values an entry at a price wallet-api stored (`price-quotes`).
+ * entry with one receipt and one `Withdrawal` row in each export under the txid of the version in the block: wallet-api
+ * books a `send` as the change of the balance, so its `sellAmount` is the amount plus the fee really paid and its `fee`
+ * that fee (DFXswiss/wallet-api src/business-receipts/cointracking-export.ts, `outflow()`). A child is one `Other Fee`
+ * row whose `sellAmount` is its fee, without a fee column (a transfer to the wallet itself that costs its fee), next to
+ * the `Deposit` of the incoming amount, also without a fee (the sender paid it). Amounts are compared in satoshis. The
+ * receipt values an entry at a price wallet-api stored (`price-quotes`).
  */
 
 import { readFile } from 'fs/promises';
@@ -88,7 +91,12 @@ async function receiptOf(page: Page, row: Locator, shown: string, hidden?: strin
   await expectDesk(page);
 }
 
-const btc = (sats: number) => sats / 100_000_000;
+/** A BTC amount of an export (a plain decimal of at most eight fraction digits) in satoshis, without floating point. */
+function sats(amount: string): number {
+  const match = /^(\d+)(?:\.(\d{1,8}))?$/.exec(amount);
+  if (!match) throw new Error(`Not a BTC amount of the export: «${amount}»`);
+  return Number(match[1]) * 100_000_000 + Number((match[2] ?? '').padEnd(8, '0'));
+}
 
 /** The settled rows of the desk's history whose text matches `title` (and not «Sent to yourself» unless asked). */
 function settledRows(page: Page, title: RegExp): Locator {
@@ -261,16 +269,18 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       // One entry with one receipt: the version in the block, never the replaced one.
       await receiptOf(page, settledRows(page, SENT).first(), replacement.txid, txid);
 
-      // Each export: one Withdrawal of the amount with the fee of the faster transaction, under its txid.
+      // Each export: one Withdrawal under the txid of the faster transaction. It sold what left the balance, the amount
+      // plus the fee really paid (wallet-api's `outflow()`); the fee column names that fee.
       for (const rows of await exportRows(page)) {
         expect(rows.filter((columns) => columns.includes(txid))).toHaveLength(0);
         const payment = rows.filter((columns) => columns[11] === replacement.txid);
         expect(payment).toHaveLength(1);
-        const [type, , , sellAmount, sellAsset, fee, feeAsset] = payment[0];
+        const [type, buyAmount, , sellAmount, sellAsset, fee, feeAsset] = payment[0];
         expect(type).toBe('Withdrawal');
-        expect(Number(sellAmount)).toBe(0.0005);
+        expect(buyAmount).toBe('');
+        expect(sats(sellAmount)).toBe(50_000 + Number(replacement.fee));
         expect(sellAsset).toBe('BTC');
-        expect(Number(fee)).toBe(btc(Number(replacement.fee)));
+        expect(sats(fee)).toBe(Number(replacement.fee));
         expect(feeAsset).toBe('BTC');
       }
       await expect(page.getByRole('alert')).toHaveCount(0);
@@ -306,19 +316,25 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await receiptOf(page, settledRows(page, SELF).first(), child.txid);
       await receiptOf(page, settledRows(page, RECEIVED).first(), parent);
 
-      // Each export: the Deposit of the incoming amount, and the child as one Other Fee of its fee.
+      // Each export: the Deposit of the incoming amount (the sender paid its fee, so none is named), and the child as
+      // one Other Fee that sold its fee and names no fee column of its own.
       for (const rows of await exportRows(page)) {
         const deposit = rows.filter((columns) => columns[11] === parent);
         expect(deposit).toHaveLength(1);
-        expect(deposit[0][0]).toBe('Deposit');
-        expect(Number(deposit[0][1])).toBe(0.002);
+        const [depositType, depositAmount, depositAsset, depositSold, , depositFee] = deposit[0];
+        expect(depositType).toBe('Deposit');
+        expect(sats(depositAmount)).toBe(200_000);
+        expect(depositAsset).toBe('BTC');
+        expect(depositSold).toBe('');
+        expect(depositFee).toBe('');
         const transfer = rows.filter((columns) => columns[11] === child.txid);
         expect(transfer).toHaveLength(1);
-        const [type, buyAmount, , sellAmount, sellAsset] = transfer[0];
+        const [type, buyAmount, , sellAmount, sellAsset, fee] = transfer[0];
         expect(type).toBe('Other Fee');
         expect(buyAmount).toBe('');
-        expect(Number(sellAmount)).toBe(btc(Number(child.fee)));
+        expect(sats(sellAmount)).toBe(Number(child.fee));
         expect(sellAsset).toBe('BTC');
+        expect(fee).toBe('');
       }
       await expect(page.getByRole('alert')).toHaveCount(0);
     });

@@ -21,8 +21,10 @@ import { CANCEL_PAYMENT, cancelTxid, offersCancel, OUTGOING_TITLES, outgoingTitl
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import PasskeySpeedUp, { SPEED_UP_SENT } from './passkey-speed-up';
 import {
+  CHILD_OWN_TEXTS,
   CHILD_TEXTS,
   childOf,
+  childState,
   CONFIRMED_WITHOUT_SPEED_UP,
   INCOMING_TX,
   isCancellationRow,
@@ -86,6 +88,9 @@ type View =
       payment?: WalletBitcoinOutgoing;
       // Every outbox row of the answer: the other transaction of a cancelled payment is found among them.
       payments: WalletBitcoinOutgoing[];
+      // wallet-api's bitcoinSpeedUp: on the page of a child of this wallet, the history row of the incoming payment it
+      // pays for (by its `parentTxid`), when the loaded history holds it.
+      parent?: ShownRow;
     };
 
 // wallet-api's state of the newest cancellation of a payment (`cancellation.state`), in the words of the wallet.
@@ -304,12 +309,14 @@ export default function PasskeyTxDetail({
                 candidate.currentTxid === row.txid,
             )
           : undefined);
+      const parent =
+        payment && isChildRow(payment) ? rows.find((candidate) => candidate.txid === payment.parentTxid) : undefined;
       if (row) {
-        setView({ status: 'found', row, payment, payments });
+        setView({ status: 'found', row, payment, payments, parent });
         return;
       }
       if (payment) {
-        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment, payments });
+        setView({ status: 'found', row: outgoingRow(payment), sending: payment.status, payment, payments, parent });
         return;
       }
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
@@ -351,6 +358,13 @@ export default function PasskeyTxDetail({
   const speedUp = cancelling ? undefined : speedUpOf(payment, payments, row?.confirmed ? row.txid : undefined);
   // The child that pays for an incoming transaction shown here (not for a payment of the account).
   const child = row && !payment && row.direction !== 'outgoing' ? childOf(row.txid, payments) : undefined;
+  // The page of a child of this wallet: its own state, in a block once its chain row is (the outbox may lag behind it),
+  // and the incoming payment it pays for.
+  const ownChild =
+    row && payment && isChildRow(payment)
+      ? { state: row.confirmed ? ('confirmed' as const) : childState(payment), child: payment }
+      : undefined;
+  const parent = view.status === 'found' ? view.parent : undefined;
   const entry =
     view.status === 'found'
       ? { row: view.row, ...entryStatus(view.row, view.payment, view.sending, speedUp?.state) }
@@ -390,7 +404,8 @@ export default function PasskeyTxDetail({
   // A child of this wallet already pays for the incoming transaction: its state says enough (its outputs are spent by
   // that child, so wallet-api's OutputAlreadySpent would read as if the amount had been sent elsewhere). The reason shows
   // only on an unconfirmed row that is no replacement: a cancelling replacement and a child of this wallet say what they
-  // are themselves (a faster version stands for its payment, `payment`).
+  // are themselves (the cancellation note; the child's own state, CHILD_OWN_TEXTS); a faster version stands for its
+  // payment, `payment`.
   const speedUpReason =
     row &&
     !row.confirmed &&
@@ -554,6 +569,29 @@ export default function PasskeyTxDetail({
             button={button}
             onCopy={(value) => void copyTxid(value)}
           />
+        </>
+      )}
+      {ownChild && (
+        <>
+          <p
+            role="status"
+            className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3"
+            data-testid="passkey-speed-up-state"
+          >
+            {t(CHILD_OWN_TEXTS[ownChild.state])}
+          </p>
+          {parent && (
+            <CancelTxs
+              pair={childPair(parent, ownChild)}
+              labels={[INCOMING_TX, SPED_UP_TX]}
+              testId="passkey-speed-up-txs"
+              network={network}
+              locale={locale}
+              t={t}
+              button={button}
+              onCopy={(value) => void copyTxid(value)}
+            />
+          )}
         </>
       )}
       {cancelNote && (

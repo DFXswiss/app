@@ -116,6 +116,7 @@ import PasskeySpeedUp, {
   speedUpRateBounds,
 } from '../components/home/wallet/passkey-speed-up';
 import {
+  CHILD_OWN_TEXTS,
   CHILD_TEXTS,
   CONFIRMED_WITHOUT_SPEED_UP,
   followWalletConfig,
@@ -1085,6 +1086,86 @@ describe('the states of a speed-up on the transaction page', () => {
     await renderPage(CHILD);
     expect(screen.getAllByText('-0.00001664 BTC').length).toBeGreaterThan(0);
     expect(screen.queryByTestId('passkey-tx-recipient')).not.toBeInTheDocument();
+  });
+
+  it('says on the page of a child which incoming payment it speeds up, with its state and both transactions', async () => {
+    const incoming = {
+      txid: PARENT,
+      confirmed: false,
+      height: null,
+      time: null,
+      netAmount: 60_000,
+      fee: null,
+      direction: 'incoming',
+      speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+    };
+    const child = payment({
+      txid: CHILD,
+      parentTxid: PARENT,
+      destination: OWN,
+      amount: 58_336,
+      fee: 1_664,
+      currentTxid: CHILD,
+      cancellable: false,
+      speedUp: { possible: false, reason: 'PaymentNotFound' },
+    });
+    const childRow = { ...outRow(CHILD, false, 1_664), netAmount: -1_664, direction: 'self' };
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    for (const [status, state, parentStatus] of [
+      ['broadcast', 'pending', 'Unconfirmed'],
+      ['confirmed', 'confirmed', 'Confirmed'],
+      ['rejected', 'failed', 'Unconfirmed'],
+    ] as const) {
+      const parentRow =
+        status === 'confirmed' ? { ...incoming, confirmed: true, height: 120, time: 1_765_756_800 } : incoming;
+      // The chain view lists the child while it waits or is in a block, never once the network refused it.
+      const chain =
+        status === 'rejected'
+          ? []
+          : [{ ...childRow, ...(status === 'confirmed' ? { confirmed: true, height: 120, time: 1_765_756_800 } : {}) }];
+      mockReceiveAccount.mockResolvedValue(account([parentRow, ...chain], [{ ...child, status }]));
+      const view = await renderPage(CHILD);
+      if (chain.length > 0) expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent to yourself');
+      expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_OWN_TEXTS[state]);
+      // A child says by itself why it offers no Speed up and no reason of wallet-api.
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+      const original = screen.getByTestId('passkey-tx-original');
+      expect(original).toHaveTextContent('Incoming transaction');
+      expect(original).toHaveTextContent(PARENT);
+      expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(parentStatus);
+      const replacement = screen.getByTestId('passkey-tx-replacement');
+      expect(replacement).toHaveTextContent(SPED_UP_TX);
+      expect(replacement).toHaveTextContent(CHILD);
+      fireEvent.click(within(original).getByRole('button', { name: 'Copy transaction ID' }));
+      await settle();
+      expect(writeText).toHaveBeenLastCalledWith(PARENT);
+      view.unmount();
+    }
+
+    // Its chain row in a block decides while wallet-api's outbox still says it is on its way.
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [{ ...childRow, confirmed: true, height: 121, time: 1_765_757_400 }],
+        [{ ...child, status: 'broadcast' }],
+      ),
+    );
+    const lagging = await renderPage(CHILD);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(CHILD_OWN_TEXTS.confirmed);
+    // The loaded history does not hold the incoming payment: the sentence alone, no pair.
+    expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
+    lagging.unmount();
+
+    // wallet-api's switch off: the page is as before the speed-up, a payment like any other.
+    mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: false }));
+    mockReceiveAccount.mockResolvedValue(account([incoming], [{ ...child, status: 'broadcast' }]));
+    await renderPage(CHILD);
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveTextContent('Sent to yourself');
+    expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+    expect(screen.getAllByText('-0.0006 BTC').length).toBeGreaterThan(0);
   });
 
   it("shows the recipient and amount the device proved, never wallet-api's figures of the prepare", async () => {

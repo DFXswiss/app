@@ -2043,6 +2043,12 @@
       "description": "The network refused the child: the incoming payment still waits"
     },
     {
+      "id": "tx-speed-up-child-own",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-child-own",
+      "description": "The child's own page: a transfer to the wallet itself that speeds up an incoming payment, with both transactions"
+    },
+    {
       "id": "home-outgoing-speeding-up",
       "source": "src/components/home/wallet/passkey-outgoing.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-home-outgoing-speeding-up",

@@ -1719,6 +1719,29 @@ test.describe('Passkey speed up', () => {
     });
   }
 
+  test("says on the child's own page which incoming payment it speeds up", async ({ page }) => {
+    const incoming: DeskHistoryRow = {
+      txid: PARENT,
+      confirmed: false,
+      netAmount: 60_000,
+      direction: 'incoming',
+      speedUp: { possible: false, reason: 'OutputAlreadySpent' },
+    };
+    const child = {
+      ...sent({ txid: CHILD, status: 'broadcast', fee: 554, amount: 59_446, currentTxid: CHILD, parentTxid: PARENT }),
+      cancellable: false,
+      speedUp: { possible: false, reason: 'PaymentNotFound' },
+    };
+    await openWalletWithIncoming(page, { account: { history: [incoming, DESK_RECEIVED], outgoing: [child] } });
+    await navigateInApp(page, `/wallet/tx/${CHILD}?feature=Passkey`);
+    await expect(page.getByTestId('passkey-speed-up-state')).toHaveText(
+      'This transfer to your wallet speeds up an incoming payment. It waits for confirmation.',
+    );
+    await expect(page.getByTestId('passkey-speed-up-txs')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Speed up', exact: true })).toHaveCount(0);
+    await shot(page, 'passkey-tx-speed-up-child-own.png');
+  });
+
   test('shows a payment being sped up once in the history on the home page', async ({ page }) => {
     await openLoadedWallet(page, { account: { outgoing: [sent({ currentTxid: FASTER }), faster('broadcast')] } });
     await expect(page.getByTestId('passkey-outgoing')).toHaveCount(0);
