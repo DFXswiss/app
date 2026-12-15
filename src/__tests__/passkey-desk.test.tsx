@@ -581,6 +581,81 @@ describe('PasskeyDesk', () => {
     expect(screen.getByTestId('passkey-chart')).toHaveAttribute('aria-label', chartBefore);
   });
 
+  // A live event never replaces a foreground load (the first load of a session, a reload): it waits for that load to
+  // end, so a failure of that load is still shown, and then loads once in the background.
+  it('shows the failure of the first load when a live event arrives meanwhile, then loads once in the background', async () => {
+    let failFirst: (reason: unknown) => void = () => undefined;
+    mockGetConfig
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failFirst = reject)))
+      .mockReturnValueOnce(new Promise(() => undefined));
+    open();
+    await renderDesk();
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
+
+    await act(async () => publishLiveVersion());
+    // The first load still runs: the live event waits.
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
+
+    await act(async () => failFirst({ statusCode: 502, message: 'config offline' }));
+    expect(screen.getByRole('status')).toHaveTextContent('The wallet service cannot be reached right now.');
+    // The background load of the live event follows the failed first load.
+    expect(mockGetConfig).toHaveBeenCalledTimes(2);
+    await click('Show wallet');
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('shows the failure of a reload when a live event arrives meanwhile, then loads once in the background', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    await click('Show wallet');
+    const configs = mockGetConfig.mock.calls.length;
+
+    let failReload: (reason: unknown) => void = () => undefined;
+    mockGetConfig
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failReload = reject)))
+      .mockReturnValueOnce(new Promise(() => undefined));
+    await click('Settings');
+    await click('Reload data');
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
+    await act(async () => publishLiveVersion());
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
+
+    await act(async () => failReload({ statusCode: 502, message: 'config offline' }));
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(dialog).toHaveTextContent('The wallet service cannot be reached right now.');
+    expect(screen.queryByText('Data reloaded.')).not.toBeInTheDocument();
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 2);
+    expect(screen.getByTestId('passkey-chart-error')).toHaveTextContent('Chart not available');
+    expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('runs exactly one background load for the live events that arrived during a reload', async () => {
+    open();
+    await renderDesk();
+    await waitFor(() => expect(totalButton()).toHaveTextContent('12.00 CHF'));
+    const configs = mockGetConfig.mock.calls.length;
+    const accounts = mockGetAccount.mock.calls.length;
+
+    let finishReload: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishReload = resolve)));
+    await click('Settings');
+    await click('Reload data');
+    await act(async () => publishLiveVersion());
+    await act(async () => publishLiveVersion());
+    await act(async () => publishLiveVersion());
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 1);
+
+    await act(async () => finishReload({ families: { bitcoin: true, evm: false, spark: false } }));
+    await waitFor(() => expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 2));
+    expect(screen.getByText('Data reloaded.')).toBeInTheDocument();
+    await act(async () => undefined);
+    // The reload and one background load: two config reads, two account reads.
+    expect(mockGetConfig).toHaveBeenCalledTimes(configs + 2);
+    expect(mockGetAccount).toHaveBeenCalledTimes(accounts + 2);
+  });
+
   it('renders an empty stack without an open passkey', async () => {
     await renderDesk();
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();

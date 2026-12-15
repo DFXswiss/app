@@ -454,6 +454,10 @@ export default function PasskeyDesk({
   const accountTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   // Counts the account loads of this desk; see loadWallet.
   const accountLoad = useRef(0);
+  // The foreground loads still running (the first load of a session, a reload) and whether a live event arrived
+  // meanwhile; see foregroundLoad.
+  const foregroundLoads = useRef(0);
+  const livePending = useRef(false);
   const noteKindRef = useRef(noteKind);
   const shownPage = useRef(page);
   const currentPage = useRef(page);
@@ -651,6 +655,35 @@ export default function PasskeyDesk({
     }
   }
 
+  // A live refresh never replaces a foreground load (the first load of a session, a reload): a replaced load ends
+  // quietly, so its failure would show nothing and the chart would wait forever. A live event during a foreground load
+  // only marks itself pending; once the last foreground load has ended, failed or not, one background load follows.
+  async function foregroundLoad(load: () => Promise<void>): Promise<void> {
+    foregroundLoads.current += 1;
+    try {
+      await load();
+    } finally {
+      foregroundLoads.current -= 1;
+      if (foregroundLoads.current === 0 && livePending.current) {
+        livePending.current = false;
+        liveRefresh();
+      }
+    }
+  }
+
+  // The background load of a live event: account, portfolio and registry again, nothing cleared, a failure not shown.
+  function liveRefresh(): void {
+    if (!mounted.current) return;
+    const session = getOpenPasskey();
+    if (!session) return;
+    if (foregroundLoads.current > 0) {
+      livePending.current = true;
+      return;
+    }
+    setPortfolioReload((round) => round + 1);
+    loadWallet(session).catch(() => undefined);
+  }
+
   // A wallet that could not load has no balance history: the chart says so instead of loading forever.
   // Only for the session that is still open; a later one shows its own state.
   function markChartFailed(session: OpenPasskey): boolean {
@@ -675,12 +708,14 @@ export default function PasskeyDesk({
     setChartSource(undefined);
     setChart(undefined);
     setHistoryReload((count) => count + 1);
-    try {
-      await loadWallet(session);
-    } catch (caught) {
-      markChartFailed(session);
-      throw caught;
-    }
+    await foregroundLoad(async () => {
+      try {
+        await loadWallet(session);
+      } catch (caught) {
+        markChartFailed(session);
+        throw caught;
+      }
+    });
   }
 
   // After a payment request ends, sent or not: the account answer of the open session shows wallet-api's state.
@@ -758,7 +793,7 @@ export default function PasskeyDesk({
     clearPortfolioCache();
     setRegistry(undefined);
     setPortfolioDisabled(false);
-    loadWallet(session).catch((caught) => {
+    foregroundLoad(() => loadWallet(session)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
@@ -775,16 +810,14 @@ export default function PasskeyDesk({
   // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
   // events itself). Unlike a reload it clears nothing, so the desk keeps what it shows until the answers are in;
   // loadWallet's newest-load rule keeps a slow older answer away, and a failure is not shown (the next event, the poll
-  // or the next focus loads again).
+  // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
+  // (liveRefresh), so that load still shows its own failure.
   const live = useLiveVersion();
   const liveSeen = useRef(live);
   useEffect(() => {
     if (liveSeen.current === live) return;
     liveSeen.current = live;
-    const session = getOpenPasskey();
-    if (!session) return;
-    setPortfolioReload((round) => round + 1);
-    loadWallet(session).catch(() => undefined);
+    liveRefresh();
   }, [live]);
 
   // Switch walletDataCentral: the display currency of the account as wallet-api stores it (GET /v1/wallet/settings, its
