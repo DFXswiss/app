@@ -1,6 +1,6 @@
 /**
  * The custom fee rate of the passkey wallet against the real wallet-api, the cases beyond passkey-custom-fee.spec.ts
- * and passkey-custom-fee-entry.spec.ts (switch `walletCustomFee` of the app, on in test.json; wallet-api's feature
+ * and passkey-custom-fee-entry.spec.ts (switch `walletCustomFee` of the app, followed in the switch set of the run; wallet-api's feature
  * `customFeeRate`): the bounds named before anything is typed, the lowest and the highest rate of those bounds (the
  * highest sent and paid at it, behind the confirmation of a high fee of the switch `walletUltraFee`), the way back from
  * Custom to Fast and Normal with the rate each shows as the rate of the prepared payment (wallet-api#138), a connection
@@ -32,10 +32,15 @@ import {
   createWallet,
   customBounds,
   ENV,
+  expectNoCustomFee,
   fiatOf,
+  followAppSwitch,
   fund,
   fundedWallet,
+  passwordWalletOn,
   preparedPayments,
+  preselectedFee,
+  requireWalletApiFeature,
   reviewFeeSats,
   reviewPayment,
   reviewRates,
@@ -49,6 +54,20 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] }, actionTimeout: 60
 
 const HIGH_FEE_SHARE_TEXT = 'The network fee is more than a tenth of the amount.';
 const HIGH_FEE_RATE_TEXT = 'This fee rate is far above what the network asks for right now.';
+
+/**
+ * The switch walletCustomFee for a case on «Check the payment»: while it is on, wallet-api's feature customFeeRate must
+ * run too and the case goes on (true); while it is off the review offers no Custom option and no field, and the case
+ * ends there (false).
+ */
+async function customFeeOn(review: Locator): Promise<boolean> {
+  if (!followAppSwitch('walletCustomFee')) {
+    await expectNoCustomFee(review);
+    return false;
+  }
+  await requireWalletApiFeature('customFeeRate');
+  return true;
+}
 
 test.describe('Passkey wallet: further cases of the custom fee rate with wallet-api', () => {
   test.beforeEach(async () => {
@@ -64,7 +83,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     const { accountId } = await createWallet(page, 'E2E custom fee bounds');
     await fund(page, accountId, [400_000], /^Total balance 290 \.06 CHF/);
     const destination = await receiverAddress();
-    const review = await reviewPayment(page, accountId, destination, '0.0015');
+    const review = await reviewPayment(page, accountId, destination, 150_000);
+    if (!(await customFeeOn(review))) return;
     const rates = await reviewRates(review);
     const ultra = await ultraRate(review);
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
@@ -104,14 +124,20 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       (rows) => rows.at(-1)?.fee_rate === String(bounds.max),
     );
     expect(latest.at(-1)).toMatchObject({ fee: String(fee), live: true });
-    await expect(review.getByTestId('passkey-review-fee-fiat')).toContainText(`CHF ${fiatOf(fee)}`);
+    // Switch walletFiatValues: the value of the fee in the display currency, or none while it is off.
+    const feeFiat = review.getByTestId('passkey-review-fee-fiat');
+    if (followAppSwitch('walletFiatValues')) await expect(feeFiat).toContainText(`CHF ${fiatOf(fee)}`);
+    else await expect(feeFiat).toHaveCount(0);
 
     // walletUltraFee: a fee above a tenth of the amount, or a rate above twice the highest offered rate (Ultra, else
-    // Fast; at least 10 sat/vB), asks for an explicit confirmation; Confirm and send waits for it.
-    const reasons = [
-      ...(fee > 150_000 / 10 ? [HIGH_FEE_SHARE_TEXT] : []),
-      ...(bounds.max > Math.max(10, 2 * Math.max(ultra ?? 0, rates.fast)) ? [HIGH_FEE_RATE_TEXT] : []),
-    ];
+    // Fast; at least 10 sat/vB), asks for an explicit confirmation; Confirm and send waits for it. Without the switch
+    // there is no such confirmation.
+    const reasons = followAppSwitch('walletUltraFee')
+      ? [
+          ...(fee > 150_000 / 10 ? [HIGH_FEE_SHARE_TEXT] : []),
+          ...(bounds.max > Math.max(10, 2 * Math.max(ultra ?? 0, rates.fast)) ? [HIGH_FEE_RATE_TEXT] : []),
+        ]
+      : [];
     if (reasons.length > 0) {
       await expect(warning).toContainText('Please check the network fee');
       await expect(warning).toContainText(reasons.join(' '));
@@ -137,9 +163,11 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     context,
   }) => {
     test.setTimeout(480_000);
+    if (!(await passwordWalletOn(page, 'E2E custom fee presets'))) return;
     const { accountId } = await fundedWallet(page, 'E2E custom fee presets', 'password');
     const destination = await receiverAddress();
-    const review = await reviewPayment(page, accountId, destination, '0.0002');
+    const review = await reviewPayment(page, accountId, destination, 20_000);
+    if (!(await customFeeOn(review))) return;
     const group = review.getByRole('group', { name: 'Network fee' });
     const confirm = review.getByRole('button', { name: 'Confirm and send' });
     const custom = review.getByRole('button', { name: /^Custom/ });
@@ -165,35 +193,42 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
       expect(now.at(-1)!.fee).toBe(String(await reviewFeeSats(review)));
     };
 
-    // Fast at first (walletUltraFee), with the rate on its button; a custom rate up to 10 sat/vB that no preset has, so
-    // its fee on 20 000 sats asks for no confirmation.
+    // The preselected choice (Fast with walletUltraFee, else Normal), with the rate on its button; a custom rate up to
+    // 10 sat/vB that no preset has, so its fee on 20 000 sats asks for no confirmation.
     const rates = await reviewRates(review);
+    const preselected = preselectedFee(rates);
     const customRate = [7, 8, 9, 6, 5, 4].find((rate) => !Object.values(rates).includes(rate)) as number;
-    await expect(group.getByRole('button', { name: /^Fast/ })).toHaveAttribute('aria-pressed', 'true');
-    await expectPrepared(rates.fast);
+    await expect(group.getByRole('button', { name: new RegExp(`^${preselected.label}`) })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expectPrepared(preselected.rate);
 
-    // The connection drops before Apply: the wallet shows its offline view (walletOfflineView), read-only, and the
-    // review is gone; nothing is prepared at the typed rate.
-    await custom.click();
-    await field.fill(String(customRate));
-    const offline = page.getByText('You are offline. Sending, receiving and changes need a connection.');
-    await context.setOffline(true);
-    try {
-      await expect(offline).toBeVisible({ timeout: 30_000 });
-      await expect(review).toHaveCount(0);
-    } finally {
-      await context.setOffline(false);
+    // Switch walletOfflineView: the connection drops before Apply; the wallet shows its offline view, read-only, and
+    // the review is gone; nothing is prepared at the typed rate. (Without the switch there is no offline view, and the
+    // case goes on with the presets.)
+    if (followAppSwitch('walletOfflineView')) {
+      await custom.click();
+      await field.fill(String(customRate));
+      const offline = page.getByText('You are offline. Sending, receiving and changes need a connection.');
+      await context.setOffline(true);
+      try {
+        await expect(offline).toBeVisible({ timeout: 30_000 });
+        await expect(review).toHaveCount(0);
+      } finally {
+        await context.setOffline(false);
+      }
+      expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain(String(customRate));
+      // Online again, the wallet is back by itself on the first step of Send: the payment starts anew, and its prepare
+      // releases the earlier one.
+      await expect(offline).toHaveCount(0, { timeout: 30_000 });
+      const send = walletPage(page, 'Send');
+      await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible({ timeout: 30_000 });
+      await send.getByRole('button', { name: 'Back' }).click();
+      await expectDesk(page);
+      await reviewPayment(page, accountId, destination, 20_000);
+      await expectPrepared(preselected.rate);
     }
-    expect((await preparedPayments(accountId)).map((row) => row.fee_rate)).not.toContain(String(customRate));
-    // Online again, the wallet is back by itself on the first step of Send: the payment starts anew, and its prepare
-    // releases the earlier one.
-    await expect(offline).toHaveCount(0, { timeout: 30_000 });
-    const send = walletPage(page, 'Send');
-    await expect(send.getByRole('button', { name: 'Enter', exact: true })).toBeVisible({ timeout: 30_000 });
-    await send.getByRole('button', { name: 'Back' }).click();
-    await expectDesk(page);
-    await reviewPayment(page, accountId, destination, '0.0002');
-    await expectPrepared(rates.fast);
     await custom.click();
     await field.fill(String(customRate));
     await apply.click();
@@ -232,7 +267,8 @@ test.describe('Passkey wallet: further cases of the custom fee rate with wallet-
     test.setTimeout(480_000);
     const { accountId } = await fundedWallet(page, 'E2E custom fee rate limit');
     const destination = await receiverAddress();
-    const review = await reviewPayment(page, accountId, destination, '0.00015');
+    const review = await reviewPayment(page, accountId, destination, 15_000);
+    if (!(await customFeeOn(review))) return;
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     const field = review.getByLabel('Fee rate (sat/vB)');
     const apply = review.getByRole('button', { name: 'Apply' });

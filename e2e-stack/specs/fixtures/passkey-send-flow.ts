@@ -1,4 +1,5 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { testSwitch } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
 import {
   backToDesk,
@@ -17,6 +18,7 @@ import {
   waitForAccountSynced,
   waitForChainTip,
   walletAccountOfCredential,
+  walletApiGet,
   walletDb,
 } from './wallet-api';
 
@@ -37,11 +39,97 @@ export const ENV = 'dev';
 /** The password of the password accounts of these specs. Regtest play money, not a credential. */
 export const WALLET_PASSWORD = 'e2e send flow password 7';
 
+/**
+ * The position of an app switch for the running case, as the build of the run holds it (fixtures/feature-switches.ts),
+ * recorded on the case as the annotation `switch` with `<name>=on|off`, the form the switch report of the harness reads.
+ * A case of these specs asks here for every switch it depends on: it runs its function while the switch is on and
+ * proves the feature unreachable while it is off; it never skips.
+ */
+export function followAppSwitch(name: string): boolean {
+  const on = testSwitch(name);
+  test.info().annotations.push({ type: 'switch', description: `${name}=${on ? 'on' : 'off'}` });
+  return on;
+}
+
+/**
+ * The position of a wallet-api feature of the wallet-api these cases use (its GET /v1/wallet/config), recorded like an
+ * app switch as `wallet-api:<name>=on|off`. The cases need the feature on: wallet-api in DEV is the one wallet-api of the
+ * harness that runs it, and the case fails with the feature's name when it does not.
+ */
+export async function requireWalletApiFeature(name: string): Promise<void> {
+  const config = await walletApiGet('/v1/wallet/config', ENV);
+  const value = (config.body as { features?: Record<string, unknown> } | undefined)?.features?.[name];
+  expect(typeof value, `wallet-api ${ENV} names the feature ${name} in GET /v1/wallet/config`).toBe('boolean');
+  test.info().annotations.push({ type: 'switch', description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
+  expect(value, `wallet-api ${ENV} runs ${name}`).toBe(true);
+}
+
+/** Every request of the page whose path starts with one of `prefixes`, for the proof that a feature asks for nothing. */
+export function recordRequests(page: Page, prefixes: readonly string[]): string[] {
+  const seen: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (prefixes.some((prefix) => url.pathname.startsWith(prefix))) seen.push(`${request.method()} ${url.pathname}`);
+  });
+  return seen;
+}
+
+/**
+ * Types `sats` on the amount step in the unit the switch `walletBtcAmount` gives it: BTC while it is on (the default
+ * unit), sats while it is off (no unit chip, no BTC field). Returns the amount as review and result write it.
+ */
+export async function fillAmount(step: Locator, sats: number): Promise<string> {
+  const chip = step.locator('button.passkey-amount-unit');
+  if (followAppSwitch('walletBtcAmount')) {
+    const btc = (sats / 100_000_000).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
+    await step.getByLabel('Amount (BTC)', { exact: true }).fill(btc);
+    return `${btc} BTC`;
+  }
+  await expect(chip).toHaveCount(0);
+  await expect(step.getByLabel('Amount (BTC)', { exact: true })).toHaveCount(0);
+  await step.getByLabel('Amount (sats)', { exact: true }).fill(String(sats));
+  return `${sats} sats`;
+}
+
+/**
+ * Switch `walletBtcAmount` off: the amount step has no unit chip and no BTC field, only the amount in sats. Opens the
+ * amount step and proves it. The cases of the switch call it in its off position and end there.
+ */
+export async function expectNoBtcAmount(page: Page, destination: string): Promise<void> {
+  const step = await openSendAmount(page, destination);
+  await expect(step.getByLabel('Amount (sats)', { exact: true })).toBeVisible();
+  await expect(step.getByLabel('Amount (BTC)', { exact: true })).toHaveCount(0);
+  await expect(step.locator('button.passkey-amount-unit')).toHaveCount(0);
+}
+
+/**
+ * For a case of a password account (a passkey without PRF), the switch `passwordWallet`: while it is off a passkey
+ * without PRF holds no wallet, so the registration ends with the app's refusal and no password step. Returns false then
+ * (the case ends), true while the switch is on.
+ */
+export async function passwordWalletOn(page: Page, name: string): Promise<boolean> {
+  if (followAppSwitch('passwordWallet')) return true;
+  await allowHostedNames(page);
+  await installPrfAuthenticator(page, { prf: false });
+  await openWalletAt(page, await ensureLocalBuildPage(ENV));
+  await page.getByRole('button', { name: 'Log in' }).click();
+  await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  await page.getByLabel('Wallet name').fill(name);
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
+    timeout: 30_000,
+  });
+  await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
+  return false;
+}
+
 export type FeeRates = { fast: number; normal: number };
 
 /**
- * The rates of Fast and Normal as «Check the payment» shows them (test.json has walletUltraFee on: Fast is preselected,
- * there is no Slow, and Ultra shows only while wallet-api sends its next-block rate). They are wallet-api's: its
+ * The rates of Fast and Normal as «Check the payment» shows them, which it offers in both positions of walletUltraFee
+ * (on: Fast is preselected, there is no Slow, and Ultra shows only while wallet-api sends its next-block rate; off:
+ * Normal is preselected, and Slow is offered too). They are wallet-api's: its
  * fallback rates while the regtest node has no fee estimates, and the node's estimates once enough blocks with payments
  * were mined. No case assumes either.
  */
@@ -72,12 +160,15 @@ export async function customBounds(review: Locator): Promise<{ min: number; max:
 
 /**
  * Taps the unit chip of the amount step until the amount field is the one labelled `label` (for example
- * 'Amount (BTC)', 'Amount (sats)', 'Betrag (BTC)'). With walletFiatAmount (test.json) the chip goes BTC, sats, then the
- * display currencies wallet-api has a price for, then BTC again; a switch keeps the sats the text names.
+ * 'Amount (BTC)', 'Amount (sats)', 'Betrag (BTC)'). With walletFiatAmount (and walletFiatValues) the chip goes BTC,
+ * sats, then the display currencies wallet-api has a price for, then BTC again; without it BTC and sats only. A switch
+ * keeps the sats the text names.
  */
 export async function switchAmountUnit(step: Locator, label: string): Promise<Locator> {
   const field = step.getByLabel(label, { exact: true });
-  for (let tap = 0; tap < 8 && (await field.count()) === 0; tap += 1) {
+  // At most two taps back to BTC while the chip offers no display currency.
+  const taps = followAppSwitch('walletFiatAmount') && followAppSwitch('walletFiatValues') ? 8 : 2;
+  for (let tap = 0; tap < taps && (await field.count()) === 0; tap += 1) {
     await step.locator('button.passkey-amount-unit').click();
   }
   await expect(field).toBeVisible();
@@ -124,6 +215,9 @@ export async function createWallet(
   if (kind === 'prf') {
     await registerWallet(page, name);
   } else {
+    // A password account needs the switch passwordWallet; its cases ask passwordWalletOn first.
+    expect(followAppSwitch('passwordWallet'), 'a password account needs the switch passwordWallet').toBe(true);
+    await requireWalletApiFeature('passwordWallet');
     await page.getByRole('button', { name: 'Log in' }).click();
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Create a new wallet' }).click();
@@ -215,19 +309,53 @@ export const GERMAN_REVIEW: ReviewTexts = {
   tryAgain: 'Erneut versuchen',
 };
 
-/** Opens Send to `destination`, types `amount` in `unit` and continues to the prepared review. */
+/**
+ * Opens Send to `destination`, types `sats` in the unit of the switch walletBtcAmount (fillAmount) and continues to the
+ * prepared review.
+ */
 export async function reviewPayment(
   page: Page,
   accountId: string,
   destination: string,
-  amount: string,
-  unit: 'btc' | 'sats' = 'btc',
+  sats: number,
 ): Promise<Locator> {
   const step = await openSendAmount(page, destination);
-  if (unit === 'sats') await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
-  await step.getByLabel(unit === 'btc' ? 'Amount (BTC)' : 'Amount (sats)').fill(amount);
+  await fillAmount(step, sats);
   await step.getByRole('button', { name: 'Continue', exact: true }).click();
   return preparedReview(page, accountId);
+}
+
+/**
+ * Switches the amount step to sats: with walletBtcAmount the chip «BTC, switch to sats»; without it the step is in sats
+ * already and has no chip. Returns the sats field.
+ */
+export async function amountInSats(step: Locator): Promise<Locator> {
+  if (followAppSwitch('walletBtcAmount')) {
+    await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
+  } else {
+    await expect(step.locator('button.passkey-amount-unit')).toHaveCount(0);
+  }
+  return step.getByLabel('Amount (sats)', { exact: true });
+}
+
+/**
+ * The preselected fee choice of «Check the payment» and its rate: Fast with the switch walletUltraFee, Normal without
+ * it (src/components/home/wallet/passkey-transfer.tsx).
+ */
+export function preselectedFee(rates: FeeRates): { label: 'Fast' | 'Normal'; rate: number } {
+  return followAppSwitch('walletUltraFee')
+    ? { label: 'Fast', rate: rates.fast }
+    : { label: 'Normal', rate: rates.normal };
+}
+
+/**
+ * Switch walletCustomFee off: «Check the payment» offers no Custom option and no field (the switch has no route of its
+ * own; wallet-api's customFeeRate only adds the bounds to its fee answer). The cases of the switch prove it in its off
+ * position and end there.
+ */
+export async function expectNoCustomFee(review: Locator): Promise<void> {
+  await expect(review.getByRole('button', { name: 'Custom', exact: true })).toHaveCount(0);
+  await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
 }
 
 /** The value of a row of a description list (for example «Network fee» of the review). */
@@ -334,6 +462,34 @@ export async function reopenPayment(page: Page): Promise<void> {
   await row.click();
 }
 
+/** The paths of wallet-api's outgoing payments of regtest coins, among them the cancel route. */
+export const OUTGOING_ROUTES = ['/v1/wallet/bitcoin/BitcoinRegtest/outgoing/'];
+
+/**
+ * The switch walletBitcoinCancel for a case of Cancel payment, after the wallet sent an unconfirmed payment. While it is
+ * on, wallet-api's feature bitcoinCancel must run too and the case goes on (true). While it is off the payment's history
+ * row opens its page («Sent Bitcoin»), which offers no Cancel payment, and the page asked the cancel route for nothing
+ * (`requests`, recordRequests of OUTGOING_ROUTES from the case's start); the case ends there (false).
+ */
+export async function cancelOn(page: Page, requests: readonly string[]): Promise<boolean> {
+  if (followAppSwitch('walletBitcoinCancel')) {
+    await requireWalletApiFeature('bitcoinCancel');
+    return true;
+  }
+  const row = paymentRow(page, 'Sent, waiting for confirmation');
+  await reloadUntilShown(page, row);
+  await row.click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  expect(
+    requests.filter((request) => request.endsWith('/cancel')),
+    'requests to the cancel route',
+  ).toEqual([]);
+  return false;
+}
+
 /**
  * Opens Cancel payment as a visitor does (as passkey-cancel.spec.ts): the home screen offers no Cancel payment; the
  * payment's history row opens its Bitcoin page, which offers Cancel payment once wallet-api says the payment can be
@@ -341,6 +497,7 @@ export async function reopenPayment(page: Page): Promise<void> {
  * (it then shows the prepared cancellation or wallet-api's refusal).
  */
 export async function openCancelPayment(page: Page): Promise<Locator> {
+  expect(followAppSwitch('walletBitcoinCancel'), 'Cancel payment needs the switch walletBitcoinCancel').toBe(true);
   const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
   await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);

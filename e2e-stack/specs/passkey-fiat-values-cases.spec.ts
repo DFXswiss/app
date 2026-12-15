@@ -1,6 +1,6 @@
 /**
  * The values in the display currency of the passkey wallet's send flow against the real wallet-api, the cases beyond
- * passkey-fiat-values.spec.ts (switch `walletFiatValues` of the app, on in test.json; wallet-api's feature
+ * passkey-fiat-values.spec.ts (switch `walletFiatValues` of the app, followed in the switch set of the run; wallet-api's feature
  * `fiatValues`): an amount typed in sats (switch `walletBtcAmount`) with its values and the rounding of the smallest
  * and the largest amounts, for a PRF and for a password account (a passkey without PRF); the display currency EUR and
  * then USD (Settings › Display) on a phone-wide screen; and a wallet-api without a stored price (503 PricesNotSynced),
@@ -27,6 +27,7 @@ import type { Page, Response } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
+  amountInSats,
   broadcastPayments,
   confirmAndSend,
   createWallet,
@@ -34,10 +35,15 @@ import {
   englishMoney,
   ENV,
   fiatOf,
+  fillAmount,
+  followAppSwitch,
   fund,
   fundedWallet,
   outbox,
+  passwordWalletOn,
   preparedReview,
+  recordRequests,
+  requireWalletApiFeature,
   reviewFeeSats,
 } from './fixtures/passkey-send-flow';
 import { openSendAmount, reloadUntilShown } from './fixtures/passkey-wallet';
@@ -72,6 +78,25 @@ function valueAnswer(page: Page, sats: string): Promise<Response> {
   );
 }
 
+/**
+ * The switch walletFiatValues for a case of these values: while it is on, wallet-api's feature fiatValues must run too
+ * and the case goes on (true). While it is off the amount step shows no value of a typed amount, and the page asks
+ * wallet-api's value route for none; the case ends there (false).
+ */
+async function fiatValuesOn(page: Page): Promise<boolean> {
+  if (followAppSwitch('walletFiatValues')) {
+    await requireWalletApiFeature('fiatValues');
+    return true;
+  }
+  const step = await openSendAmount(page, await receiverAddress());
+  const requests = recordRequests(page, ['/v1/wallet/prices/btc/value']);
+  await fillAmount(step, 15_000);
+  await expect(step.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+  await expect(step.getByTestId('passkey-amount-fiat')).toHaveCount(0);
+  expect(requests, 'requests to the value route').toEqual([]);
+  return false;
+}
+
 test.describe('Passkey wallet: further cases of the fiat values with wallet-api', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -82,11 +107,12 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       page,
     }) => {
       test.setTimeout(480_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, `E2E sats value ${kind}`))) return;
       const { accountId } = await fundedWallet(page, `E2E sats value ${kind}`, kind);
+      if (!(await fiatValuesOn(page))) return;
       const destination = await receiverAddress();
       const step = await openSendAmount(page, destination);
-      await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
-      const field = step.getByLabel('Amount (sats)');
+      const field = await amountInSats(step);
       const amountFiat = step.getByTestId('passkey-amount-fiat');
 
       // The smallest amounts: 1 sat is CHF 0.0007, shown as 0.00; 7 sats are CHF 0.0051, rounded half-up to 0.01.
@@ -131,6 +157,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       const { accountId } = await createWallet(page, 'E2E EUR USD wallet');
       // Two coins, so the second payment would need no confirmation of the first one's change.
       await fund(page, accountId, [200_000, 200_000], /^Total balance 290 \.06 CHF/);
+      if (!(await fiatValuesOn(page))) return;
       // The wallet's balance in sats: wallet-api values the total at the price mock's price (CENTS_PER_BTC), and each
       // payment takes its amount and its fee from it.
       let balance = 400_000;
@@ -158,7 +185,7 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
 
         const destination = await receiverAddress();
         const step = await openSendAmount(page, destination);
-        await step.getByLabel('Amount (BTC)').fill('0.00015');
+        await fillAmount(step, 15_000);
         const amountFiat = step.getByTestId('passkey-amount-fiat');
         await expect(amountFiat).toContainText(`${symbol} ${fiatOf(15_000, key)}`, { timeout: 30_000 });
         await expect(amountFiat).not.toContainText('CHF');
@@ -191,10 +218,10 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
   test('without a stored price wallet-api values nothing, and the payment is sent all the same', async ({ page }) => {
     test.setTimeout(600_000);
     const { accountId } = await fundedWallet(page, 'E2E no price wallet');
+    if (!(await fiatValuesOn(page))) return;
     const destination = await receiverAddress();
     const step = await openSendAmount(page, destination);
-    const field = step.getByLabel('Amount (BTC)');
-    await field.fill('0.00015');
+    await fillAmount(step, 15_000);
     const amountFiat = step.getByTestId('passkey-amount-fiat');
     await expect(amountFiat).toContainText(`CHF ${chfOf(15_000)}`, { timeout: 30_000 });
 
@@ -210,19 +237,19 @@ test.describe('Passkey wallet: further cases of the fiat values with wallet-api'
       // The value route answers 503 PricesNotSynced: the amount step shows no value for a new amount.
       await expect.poll(async () => (await valueRoute(16_000)).status, { timeout: 30_000 }).toBe(503);
       const unvalued = valueAnswer(page, '16000');
-      await field.fill('0.00016');
+      const shown = await fillAmount(step, 16_000);
       // After the app's own request was answered with 503: still none.
       expect((await unvalued).status()).toBe(503);
       await expect(amountFiat).toHaveCount(0);
       // prepare answers without `fiat`: no value on the review, and the payment goes out.
       await step.getByRole('button', { name: 'Continue', exact: true }).click();
       const review = await preparedReview(page, accountId);
-      await expect(review.getByText('0.00016 BTC', { exact: true })).toBeVisible();
+      await expect(review.getByText(shown, { exact: true })).toBeVisible();
       await expect(review.getByTestId('passkey-review-fiat')).toHaveCount(0);
       await expect(review.getByTestId('passkey-review-fee-fiat')).toHaveCount(0);
       const fee = await reviewFeeSats(review);
       const done = await confirmAndSend(page, review);
-      await expect(done.getByText('0.00016 BTC', { exact: true })).toBeVisible();
+      await expect(done.getByText(shown, { exact: true })).toBeVisible();
       await expect(done.getByTestId('passkey-send-done-fiat')).toHaveCount(0);
       const [sent] = await broadcastPayments(accountId);
       expect(sent).toMatchObject({ amount: '16000', destination, fee: String(fee) });

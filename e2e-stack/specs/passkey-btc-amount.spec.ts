@@ -1,12 +1,12 @@
 /**
  * The amount of a payment of the passkey wallet in BTC or sats against the real wallet-api (switch `walletBtcAmount` of
- * the app, on in test.json): the visitor types the amount in BTC (the default) or in sats and switches between them;
+ * the app, followed in the switch set of the run): the visitor types the amount in BTC (the default) or in sats and switches between them;
  * wallet-api always receives whole sats, and «Check the payment» and «Payment sent» show the amount in the unit chosen.
  * The text is read on its digits only: '.' is always a decimal separator, ',' only where the app language or a language
  * of the browser writes it so, and at most 8 decimals; anything else is no amount. An amount below the dust limit of the
  * recipient is refused at the amount field in the unit typed; whether the balance pays the amount and the fee is
  * wallet-api's answer, in its words. Send everything pays the whole balance less the fee, and a new prepare frees the
- * coins of the one before (wallet-api#135, wallet-api#94). With walletFiatAmount (test.json) the unit chip also offers
+ * coins of the one before (wallet-api#135, wallet-api#94). With walletFiatAmount the unit chip also offers
  * the display currencies; the way back to BTC keeps the sats (their own case: passkey-fiat-values.spec.ts).
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
@@ -30,9 +30,12 @@ import {
   confirmAndSend,
   ENGLISH_REVIEW,
   ENV,
+  expectNoBtcAmount,
+  followAppSwitch,
   fundedWallet,
   GERMAN_REVIEW,
   outbox,
+  passwordWalletOn,
   preparedPayments,
   preparedReview,
   reviewFeeSats,
@@ -65,8 +68,10 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       page,
     }) => {
       test.setTimeout(480_000);
+      if (kind === 'password' && !(await passwordWalletOn(page, `E2E amount unit ${kind}`))) return;
       const { accountId } = await fundedWallet(page, `E2E amount unit ${kind}`, kind);
       const destination = await receiverAddress();
+      if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, destination);
       const step = await openSendAmount(page, destination);
 
       // The amount step opens in BTC with the balance in BTC.
@@ -75,7 +80,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
       await expect(step.getByText('Available 0.002 BTC', { exact: true })).toBeVisible();
       await btc.fill('0.00012345');
       // The switch converts the digits exactly, both ways, and the balance follows the unit. Back to BTC the chip passes
-      // the display currencies of walletFiatAmount (test.json) and keeps the sats.
+      // the display currencies of walletFiatAmount while it is on and keeps the sats.
       await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
       const sats = step.getByLabel('Amount (sats)');
       await expect(sats).toHaveValue('12345');
@@ -116,6 +121,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
     test.setTimeout(480_000);
     const { accountId } = await fundedWallet(page, 'E2E amount edges');
     const destination = await receiverAddress();
+    if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, destination);
     const step = await openSendAmount(page, destination);
     const field = step.getByLabel('Amount (BTC)');
     const proceed = step.getByRole('button', { name: 'Continue', exact: true });
@@ -211,6 +217,7 @@ test.describe('Passkey wallet: the amount in BTC or sats with wallet-api', () =>
   test('in German the comma separates decimals, and the amount shows with the German separator', async ({ page }) => {
     test.setTimeout(480_000);
     const { accountId } = await fundedWallet(page, 'E2E amount German');
+    if (!followAppSwitch('walletBtcAmount')) return expectNoBtcAmount(page, await receiverAddress());
     // Settings › Language: Deutsch.
     await page.getByRole('button', { name: 'Settings' }).click();
     await page.getByRole('group', { name: 'Language' }).getByRole('button', { name: 'Deutsch' }).click();

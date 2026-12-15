@@ -1,6 +1,6 @@
 /**
  * Cancel payment of the passkey wallet against the real wallet-api, the cases beyond passkey-cancel.spec.ts (switch
- * `walletBitcoinCancel` of the app, on in test.json; wallet-api's feature `bitcoinCancel`): Cancel payment on the
+ * `walletBitcoinCancel` of the app, followed in the switch set of the run; wallet-api's feature `bitcoinCancel`): Cancel payment on the
  * payment's page with the refund and the new fee of wallet-api's replacement, on a phone-wide screen; a payment sent at
  * a custom rate (switch `walletCustomFee`); a password account (a passkey without PRF); a confirmation that arrives while the cancellation is shown; a page reload while it is shown; two devices of one
  * password account that cancel the same payment; and a cancellation shown longer than wallet-api keeps it.
@@ -32,17 +32,25 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
+  amountInSats,
   broadcastPayments,
+  cancelOn,
   confirmAndSend,
   doneToDesk,
   ENV,
+  expectNoCustomFee,
+  followAppSwitch,
   fundedWallet,
   listValue,
   openCancelPayment,
+  OUTGOING_ROUTES,
   outbox,
+  passwordWalletOn,
   preparedPayments,
   preparedReview,
+  recordRequests,
   reopenPayment,
+  reviewPayment,
   WALLET_PASSWORD,
 } from './fixtures/passkey-send-flow';
 import { expectDesk, installPrfAuthenticator, openSendAmount, type StoredPasskey } from './fixtures/passkey-wallet';
@@ -81,11 +89,11 @@ async function sendPayment(
 ): Promise<string> {
   const before = (await outbox(accountId)).length;
   const step = await openSendAmount(page, destination);
-  await step.getByRole('button', { name: 'BTC, switch to sats' }).click();
-  await step.getByLabel('Amount (sats)').fill(options.sats);
+  await (await amountInSats(step)).fill(options.sats);
   await step.getByRole('button', { name: 'Continue', exact: true }).click();
   const review = await preparedReview(page, accountId);
   if (options.custom !== undefined) {
+    expect(followAppSwitch('walletCustomFee'), 'a custom rate needs the switch walletCustomFee').toBe(true);
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     await review.getByLabel('Fee rate (sat/vB)').fill(String(options.custom));
     await review.getByRole('button', { name: 'Apply' }).click();
@@ -114,8 +122,12 @@ function cancellationsOf(accountId: string, txid: string) {
   return preparedPayments(accountId).then((rows) => rows.filter((row) => row.replaces_txid === txid));
 }
 
+/** The page's requests to wallet-api's outgoing payments since the case started (cancelOn reads the cancel route). */
+let outgoingRequests: string[] = [];
+
 test.describe('Passkey wallet: further cases of Cancel payment with wallet-api', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ page }) => {
+    outgoingRequests = recordRequests(page, OUTGOING_ROUTES);
     await setWalletApiReachable(true, ENV);
   });
 
@@ -130,6 +142,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       const destination = await receiverAddress();
       const txid = await sendPayment(page, accountId, destination, { sats: '15000' });
       const [payment] = await outbox(accountId);
+      if (!(await cancelOn(page, outgoingRequests))) return;
 
       // The payment's row opens its Bitcoin page; Cancel payment there opens the review on the same page.
       const review = await openCancelPayment(page);
@@ -175,6 +188,11 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     test.setTimeout(420_000);
     const { accountId } = await fundedWallet(page, 'E2E cancel custom fee wallet');
     const destination = await receiverAddress();
+    // Switch walletCustomFee off: the review offers no custom rate, so there is no payment at one to cancel.
+    if (!followAppSwitch('walletCustomFee')) {
+      await expectNoCustomFee(await reviewPayment(page, accountId, destination, 30_000));
+      return;
+    }
     // 10 sat/vB on 30 000 sats: no rate above twice what wallet-api offers (at least 10 sat/vB) and a fee below a tenth
     // of the amount, so the review asks for no confirmation of a high fee.
     const custom = 10;
@@ -182,6 +200,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     const [payment] = await outbox(accountId);
     const paid = await bitcoinRpc<{ vsize: number; fees: { base: number } }>('getmempoolentry', [txid]);
     expect(Number(payment.fee) / paid.vsize).toBeGreaterThanOrEqual(custom);
+    if (!(await cancelOn(page, outgoingRequests))) return;
 
     const review = await openCancelPayment(page);
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -210,9 +229,11 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
 
   test('password account: an unconfirmed payment is cancelled on its page, then gone for good', async ({ page }) => {
     test.setTimeout(420_000);
+    if (!(await passwordWalletOn(page, 'E2E cancel password wallet'))) return;
     const { accountId } = await fundedWallet(page, 'E2E cancel password wallet', 'password');
     const destination = await receiverAddress();
     const txid = await sendPayment(page, accountId, destination, { sats: '15000' });
+    if (!(await cancelOn(page, outgoingRequests))) return;
     const review = await openCancelPayment(page);
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
     await review.getByRole('button', { name: 'Cancel payment' }).click();
@@ -242,6 +263,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
   }) => {
     test.setTimeout(420_000);
     const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel confirmed meanwhile');
+    if (!(await cancelOn(page, outgoingRequests))) return;
     const review = await openCancelPayment(page);
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
 
@@ -273,6 +295,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
   }) => {
     test.setTimeout(420_000);
     const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel reload wallet');
+    if (!(await cancelOn(page, outgoingRequests))) return;
     let review = await openCancelPayment(page);
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
     const [first] = await waitFor(
@@ -281,8 +304,14 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
       (rows) => rows.length === 1,
     );
 
-    // The page reloads (walletReload keeps the wallet open): the review is gone, nothing was sent.
+    // The page reloads. Switch walletReload off: the reload does not keep the wallet open; the review is gone and
+    // nothing was sent, and the case ends there. On: the wallet stays open on the payment's page.
     await page.reload();
+    if (!followAppSwitch('walletReload')) {
+      await expect(review).toHaveCount(0, { timeout: 60_000 });
+      expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
+      return;
+    }
     await expect(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible({ timeout: 60_000 });
     await expect(review).toHaveCount(0);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -315,9 +344,11 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     browser,
   }) => {
     test.setTimeout(480_000);
+    if (!(await passwordWalletOn(page, 'E2E cancel two devices'))) return;
     const { accountId, device, origin } = await fundedWallet(page, 'E2E cancel two devices', 'password');
     const destination = await receiverAddress();
     const txid = await sendPayment(page, accountId, destination, { sats: '15000' });
+    if (!(await cancelOn(page, outgoingRequests))) return;
 
     // The second device: another browser with the same passkey (synced), signed in with the password.
     const [passkey] = await device.passkeys();
@@ -387,6 +418,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
     // wallet-api keeps a prepared payment 10 minutes (PREPARE_TTL_MS).
     test.setTimeout(1_200_000);
     const { accountId, txid } = await walletWithUnconfirmedPayment(page, 'E2E cancel expiry wallet');
+    if (!(await cancelOn(page, outgoingRequests))) return;
     const review = await openCancelPayment(page);
     await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
     const [prepared] = await waitFor(

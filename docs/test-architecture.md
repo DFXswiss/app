@@ -1408,7 +1408,14 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of its
   `dev` environment.
   Four further specs run the send flow the same way on the DEV build, each case with a PRF passkey or a passkey without
-  PRF (a password account), with `e2e-stack/specs/fixtures/passkey-send-flow.ts`.
+  PRF (a password account), with `e2e-stack/specs/fixtures/passkey-send-flow.ts`. Each case follows the switches it
+  depends on in the switch set of the run (`followAppSwitch`, recorded as the annotation `switch`): it runs its function
+  while a switch is on and proves the feature unreachable while it is off (no BTC field or unit chip without
+  `walletBtcAmount`, no value and no request to the value route without `walletFiatValues`, no Custom option without
+  `walletCustomFee`, no Cancel payment and no request to the cancel route without `walletBitcoinCancel`, the app's
+  refusal of a passkey without PRF without `passwordWallet`). It records the wallet-api features it needs
+  (`wallet-api:<name>`) and fails when the wallet-api in DEV does not run them. Every one of these switches is on in
+  `test.json` and `prd.json`, so no run so far has gone through an off branch.
   `e2e-stack/specs/passkey-btc-amount.spec.ts` (switch `walletBtcAmount`) proves the switch between BTC and sats on
   the amount step (back to BTC through the display currencies of `walletFiatAmount`, keeping the sats), the review and
   the result in the unit chosen and whole sats in the outbox and at the receiver; that a text with a comma in English
