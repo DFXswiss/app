@@ -720,11 +720,13 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   - The switch changes while the tab is open: switched off after the gate read it as on, wallet-api refuses the begin
     (403 `WalletFeatureDisabled`, the package's `confirmation-unavailable`): the gate fails closed as above and forgets
     the state, so the next payment reads it again and goes as before. Switched on after the tab read it as off,
-    wallet-api refuses the submit with 403 `TransactionConfirmationRequired` (the page shows wallet-api's sentence
-    "Please confirm this payment. Nothing was sent.", nothing queued, the package releases the payment) and the client
-    forgets the state, so the next payment confirms. A confirmation wallet-api refuses at submit (400
-    `TransactionConfirmationInvalid`) shows its sentence "The confirmation of this payment is not valid. Nothing was
-    sent.".
+    wallet-api refuses the submit with 403 `TransactionConfirmationRequired` (nothing queued, the package releases the
+    payment) and the client forgets the state, so the next payment confirms. The desk, the imported wallet sheet and
+    the wallet's sell page show wallet-api's sentence "Please confirm this payment. Nothing was sent.", and for a
+    confirmation it refuses at submit (400 `TransactionConfirmationInvalid`) "The confirmation of this payment is not
+    valid. Nothing was sent."; the cancel page shows its own "The cancellation was not sent. The payment is still waiting
+    for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
+    sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded; `src/__tests__/passkey-payment.test.ts` and
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
