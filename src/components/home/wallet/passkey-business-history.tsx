@@ -200,16 +200,22 @@ export default function PasskeyBusinessHistory({
   }
 
   const cursor = view.nextCursor;
+  const rows = view.entries.map((entry) => businessRow(entry, t, locale));
   return (
     <PasskeyWalletHistory
       history={{
-        items: historyWithPayments(
-          view.entries.map((entry) => businessRow(entry, t, locale)),
-          view.entries.map((entry) => ({ id: entry.id, txids: (entry.chainTxIds ?? []).map((chain) => chain.txId) })),
-          payments?.rows ?? [],
-          payments?.pageId ?? (() => undefined),
-          t,
-        ),
+        items: payments
+          ? historyWithPayments(
+              rows,
+              view.entries.map((entry) => ({
+                id: entry.id,
+                txids: (entry.chainTxIds ?? []).map((chain) => chain.txId),
+              })),
+              payments.rows,
+              payments.pageId,
+              t,
+            )
+          : rows,
         hasMore: Boolean(cursor),
         loadMore: cursor ? () => loadMore(cursor) : undefined,
       }}

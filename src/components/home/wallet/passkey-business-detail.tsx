@@ -74,8 +74,8 @@ const TONES: Record<NonNullable<Fact['tone']>, string> = {
 // for an id the history does not hold (HistoryEntryNotFound): an old link may carry a Bitcoin txid, which is never a
 // history id (a chain transaction there is `c-<network>-<txid>`). The Bitcoin page then finds the payment, or says that
 // the wallet does not know the id. A payment that wallet-api still sends or could not send never reaches this page
-// from its history row: its hand-off opens the Bitcoin page directly (ConnectPasskey), the only place of Cancel payment, also
-// when the history resolves its opaque id. No id is parsed or stored.
+// from its history row: its hand-off opens the Bitcoin page directly (ConnectPasskey), the only place of Cancel
+// payment, also when the history resolves its opaque id. No id is parsed or stored.
 export default function PasskeyBusinessDetail({
   id,
   onBack,
