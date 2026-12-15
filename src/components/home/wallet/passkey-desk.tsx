@@ -143,6 +143,7 @@ import PasskeyImportsSheet, {
   subscribeImportPayments,
 } from './passkey-imports-sheet';
 import { createWalletClient, type WalletClient } from './wallet-client';
+import type { LightningAddressState } from './passkey-lightning-address';
 
 // The desk action each page belongs to; coming back to /wallet focuses that action again.
 const PAGE_ACTION: Partial<Record<WalletPage, WalletAction>> = {
@@ -1312,6 +1313,12 @@ export default function PasskeyDesk({
     if (!session?.keys) throw new Error('locked');
     return receiveAddress(session.keys, family, session.receiveIndex);
   };
+  // The wallet's Lightning address on the Receive screen, from wallet-api through the wallet client.
+  const readLightningAddress = (): Promise<LightningAddressState> => {
+    const session = getOpenPasskey();
+    if (!session?.keys) return Promise.reject(new Error('locked'));
+    return createWalletClient().lightningAddress(session, session.keys);
+  };
   // develop's sendReview requires the own change address passkeySend names. #1725's desk called
   // sendReview with the form input alone; that no longer typechecks.
   const sendPayment: SendPayment = async (input, confirm) => {
@@ -1598,6 +1605,7 @@ export default function PasskeyDesk({
             bitcoinLabel={bitcoinLabel(network)}
             receiveIndex={receiveIndex}
             readReceive={readReceive}
+            readLightningAddress={readLightningAddress}
             onReceiveError={(message) => {
               if (message !== undefined) setNote(message, 'receive');
               else if (noteKindRef.current === 'receive') setNote(undefined);

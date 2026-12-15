@@ -581,6 +581,14 @@ describe('createWalletClient', () => {
     expect(mockApiLogout).toHaveBeenCalledWith('wallet-token');
   });
 
+  // The pinned packages have no WalletApi.sparkLightningAddress yet (DFXswiss/packages#363): the address is off and
+  // nothing is requested.
+  it('keeps the Lightning address off and requests nothing until the packages offer it', async () => {
+    const client = createWalletClient();
+    await expect(client.lightningAddress(session, keys)).resolves.toEqual({ status: 'off' });
+    expect(mockHttpRequest).not.toHaveBeenCalled();
+  });
+
   describe('password wallet', () => {
     const locked: OpenPasskey = { token: 'wallet-token', accountId: 'account-1', bitcoinNetwork: 'regtest' };
     const ring = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']> & { wipe: jest.Mock };

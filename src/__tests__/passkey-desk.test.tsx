@@ -34,6 +34,7 @@ const mockClient = {
   passwordWords: jest.fn(),
   walletSettings: jest.fn(),
   saveWalletSettings: jest.fn(),
+  lightningAddress: jest.fn(),
 };
 const mockCheckPasskeyPlatform = jest.fn();
 const mockSendPanel = jest.fn();
@@ -3909,6 +3910,7 @@ describe('PasskeyDesk', () => {
       receiveIndex?: number;
       scrollRef?: { current: HTMLDivElement };
       readReceive: (family: string) => string;
+      readLightningAddress: () => Promise<unknown>;
       onReceiveError: (message?: string) => void;
     };
     expect(props.families).toEqual(['bitcoin']);
@@ -3916,6 +3918,11 @@ describe('PasskeyDesk', () => {
     expect(props.receiveIndex).toBe(2);
     expect(props.scrollRef).toBe(scrollRef);
     expect(props.readReceive('bitcoin')).toBe('bcrt1qreceiveaddress2');
+    // The Lightning address comes from the wallet client, for the open session and its keys.
+    mockClient.lightningAddress.mockResolvedValueOnce({ status: 'pending' });
+    await expect(props.readLightningAddress()).resolves.toEqual({ status: 'pending' });
+    const opened = getOpenPasskey() as OpenPasskey;
+    expect(mockClient.lightningAddress).toHaveBeenCalledWith(opened, opened.keys);
     // Clearing a receive error leaves a note of another kind alone; here there is none to clear.
     await act(async () => props.onReceiveError(undefined));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -3930,6 +3937,9 @@ describe('PasskeyDesk', () => {
     expect(() => props.readReceive('bitcoin')).toThrow('The receive address is not known yet.');
     act(() => setOpenPasskey({ ...current, keys: undefined }));
     expect(() => props.readReceive('bitcoin')).toThrow('locked');
+    mockClient.lightningAddress.mockClear();
+    await expect(props.readLightningAddress()).rejects.toThrow('locked');
+    expect(mockClient.lightningAddress).not.toHaveBeenCalled();
   });
 
   it('reloads data, counts the passkeys, records a diagnostic and shows the words', async () => {

@@ -28,6 +28,11 @@ import {
   moveCredentialEntries,
 } from './passkey-cache-legacy';
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
+import {
+  readLightningAddress,
+  type LightningAddressSource,
+  type LightningAddressState,
+} from './passkey-lightning-address';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import { forgetWalletLabels } from './passkey-wallet-labels';
@@ -131,6 +136,14 @@ export function walletDataRoutes() {
       call<unknown>(token, { url: `wallet/wallets/${encodeURIComponent(id)}/name`, method: 'POST', data: { name } }),
   };
 }
+
+// Where the wallet reads its Lightning address (passkey-lightning-address.tsx): `WalletApi.sparkLightningAddress` of
+// @dfx.swiss/core and `lightningAddressOf` with `LIGHTNING_ADDRESS_DOMAINS` of @dfx.swiss/wallet, which
+// DFXswiss/packages#363 adds. The pinned packages do not have them yet, so there is no source: the address stays off and
+// no request is sent. The pin of a release that contains them sets the source in createWalletClient to
+//   { sparkLightningAddress: (token) => api.sparkLightningAddress(token), lightningAddressOf,
+//     domain: LIGHTNING_ADDRESS_DOMAINS[env] }
+const LIGHTNING_ADDRESS_SOURCE: LightningAddressSource | undefined = undefined;
 
 // What the reload entry (passkey-reload.ts) needs to be written and removed, without the whole client: the device store,
 // the sign-out of a session (`POST wallet/logout`) and the session's reload secret (`POST wallet/session/reload-secret`,
@@ -493,6 +506,10 @@ export function createWalletClient() {
     // wider key search an existing wallet may need.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet) =>
       new BitcoinSend({ api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
+    // The wallet's Lightning address for the Receive screen: off, pending, registered (only the device's own derivation)
+    // or failed; off while wallet-api answers 403 WalletFeatureDisabled.
+    lightningAddress: (session: OpenPasskey, keys: KeyRing): Promise<LightningAddressState> =>
+      readLightningAddress(LIGHTNING_ADDRESS_SOURCE, session.token, keys),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.

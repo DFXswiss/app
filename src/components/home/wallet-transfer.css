@@ -213,6 +213,12 @@ main.passkey-receive-main {
   text-align: center;
 }
 
+/* The Lightning address reads as one word (name@domain), not in groups of four. */
+.passkey-receive-address.passkey-receive-lightning {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .passkey-receive-tiles {
   display: flex;
   flex-wrap: wrap;
