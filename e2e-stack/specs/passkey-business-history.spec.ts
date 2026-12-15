@@ -18,9 +18,11 @@
  * chainReceipts it needs and never skips (followBusinessHistory of fixtures/business-history.ts). While all are on it
  * runs the function; otherwise it proves the function unreachable and ends there. The harness builds only test.json, so
  * the off branch of walletBusinessHistory does not run, and while a wallet-api feature is off the cases prove only its
- * 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id follows opaqueHistoryIds (openEntry). The DFX API's switch walletHistoryGrant is not followed: the link case needs it on to get
- * the grant, because the harness can neither read nor vary its position (fixtures/business-history.ts,
- * DFXswiss/app#2107).
+ * 403, not the app's screens (both DFXswiss/app#2107). The form of an entry's id in the address bar follows the app
+ * switch walletOpaqueTxIds and wallet-api's opaqueHistoryIds (openEntry); the off branch of walletOpaqueTxIds does not
+ * run either, for the same reason (DFXswiss/app#2107). The DFX API's switch walletHistoryGrant is not followed: the link
+ * case needs it on to get the grant, because the harness can neither read nor vary its position
+ * (fixtures/business-history.ts, DFXswiss/app#2107).
  *
  * Owns no route: /wallet and /wallet/tx/:txid are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -48,16 +50,18 @@ import {
   dfxLinkRow,
   ENV,
   expectLinked,
+  expectLinkRequests,
   followBusinessHistory,
   HISTORY,
   historyRegion,
-  leaveBuy,
+  leaveBuyAfterLink,
   LINK_HINT,
   newDevWallet,
   openBuy,
   openEntry,
   receivePayment,
   recordLinkCalls,
+  recordLinkRequests,
   waitForLinkSynced,
 } from './fixtures/business-history';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
@@ -110,13 +114,16 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     // The history offers no button of its own: the grant belongs to the DFX login.
     await expect(page.getByRole('button', { name: /\b(link|connect|grant|allow)\b/i })).toHaveCount(0);
     const calls = recordLinkCalls(page);
+    const requests = recordLinkRequests(page);
     // The existing DFX login of a buy (signed with the wallet key on this device) also grants the history.
     await openBuy(page);
     await expectLinked(calls, walletAccountId);
     // The buy page stays usable: the link has no screen and shows no error.
     await expect(page.getByRole('alert')).toHaveCount(0);
 
-    await leaveBuy(page);
+    // Once the link step is over (the buy page left, the desk's next history load): one grant, one link, no revocation.
+    await leaveBuyAfterLink(page);
+    expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
     // wallet-sync-dev opened the sealed credential and read the DFX account through front-api-dev.
     await waitForLinkSynced(walletAccountId);
     // The wallet's own payment stays in the merged history, and no hint about the link shows in the linked state either.

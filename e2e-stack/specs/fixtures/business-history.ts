@@ -22,11 +22,12 @@ import { waitFor, waitForChainTip, walletAccountOfCredential, walletApiGet, wall
  * specs/passkey-business-history-cases.spec.ts). The cases run on the DEV build of the app on http://localhost:3003
  * against wallet-api in DEV (wallet-api-dev, wallet-sync-dev, wallet-db-dev, behind front-api-dev and wallet-link-dev),
  * the one pair that holds the link key pair of the run (compose.yml, scripts/up.sh). The switches they depend on: the
- * app switch `walletBusinessHistory` (src/config/features/test.json, the set of the harness builds), the wallet-api
- * features `dfxHistory`, `businessReceipts`, `chainReceipts` and `opaqueHistoryIds` (src/config/environments/<env>.ts
- * of DFXswiss/wallet-api) and the DFX API's switch `walletHistoryGrant` of the history-grant routes
- * (src/config/environments/<env>.ts of DFXswiss/backend). followBusinessHistory reads the app switch from the set and the
- * wallet-api features from GET /v1/wallet/config, and each case follows what it finds.
+ * app switches `walletBusinessHistory`, `walletOpaqueTxIds` and `walletReload` (src/config/features/test.json, the set of
+ * the harness builds), the wallet-api features `dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds` and
+ * `sessionReloadSecret` (src/config/environments/<env>.ts of DFXswiss/wallet-api) and the DFX API's switch
+ * `walletHistoryGrant` of the history-grant routes (src/config/environments/<env>.ts of DFXswiss/backend).
+ * followBusinessHistory, followOpaqueTxLinks and followWalletReload read the app switches from the set and the wallet-api
+ * features from GET /v1/wallet/config, and each case follows what it finds.
  *
  * `walletHistoryGrant` is the exception: the cases that make the link (expectLinked, and the refusal case, which
  * needs the grant before wallet-api refuses it) need it on and do not follow it. The harness can neither read the
@@ -217,17 +218,22 @@ export function btc(sats: number): string {
 }
 
 /**
- * Follows wallet-api's feature `opaqueHistoryIds`, which decides the form of a history entry's id: the position wallet-api
- * of ENV runs with, from `features` of its GET /v1/wallet/config (a wallet-api that names no such feature runs without
- * it), recorded on the case as `wallet-api:opaqueHistoryIds=on|off`.
+ * Follows the opaque transaction links, which decide the form of a history entry's id in the address bar: the app
+ * switch `walletOpaqueTxIds` of the harness builds (fixtures/feature-switches.ts) and wallet-api's feature
+ * `opaqueHistoryIds`, from `features` of GET /v1/wallet/config of wallet-api in ENV (a wallet-api that names no such
+ * feature runs without it), as CONTRIBUTING.md ("Feature configuration", walletOpaqueTxIds) and passkey-tx-links.spec.ts
+ * describe. Both positions are recorded on the case (`walletOpaqueTxIds=on|off`, `wallet-api:opaqueHistoryIds=on|off`).
+ * Returns true only while both are on.
  */
-export async function followOpaqueHistoryIds(): Promise<boolean> {
+export async function followOpaqueTxLinks(): Promise<boolean> {
+  const appOn = testSwitch('walletOpaqueTxIds');
+  recordPosition('walletOpaqueTxIds', appOn);
   const config = await walletApiGet('/v1/wallet/config', ENV);
   expect(config.status, `GET /v1/wallet/config of wallet-api ${ENV}`).toBe(200);
   const value = (config.body as { features?: Record<string, unknown> }).features?.opaqueHistoryIds ?? false;
   if (typeof value !== 'boolean') throw new Error(`wallet-api ${ENV} answers opaqueHistoryIds with no boolean`);
   recordPosition('wallet-api:opaqueHistoryIds', value);
-  return value;
+  return appOn && value;
 }
 
 /**
@@ -273,13 +279,14 @@ function isEntryRead(method: string, pathname: string): boolean {
 }
 
 /**
- * Opens the history entry `row` and waits for its page titled `title`, under the id wallet-api gave the entry: its
- * opaque id (h- and 22 base64url characters) while `opaqueHistoryIds` is on, its other id form while it is off
- * (followOpaqueHistoryIds). The page reads exactly that entry from wallet-api. With `txid`, also waits for that chain
- * transaction under «Chain transactions». Returns the entry's id.
+ * Opens the history entry `row` and waits for its page titled `title`, under the id of its link (followOpaqueTxLinks):
+ * wallet-api's opaque id (h- and 22 base64url characters) only while the app's `walletOpaqueTxIds` and wallet-api's
+ * `opaqueHistoryIds` are both on; otherwise the form from before the opaque links, for a chain transaction its txid
+ * (CONTRIBUTING.md, "Feature configuration", walletOpaqueTxIds). The page reads exactly that entry from wallet-api. With
+ * `txid`, also waits for that chain transaction under «Chain transactions». Returns the entry's id.
  */
 export async function openEntry(page: Page, row: Locator, title: string, txid?: string): Promise<string> {
-  const opaque = await followOpaqueHistoryIds();
+  const opaque = await followOpaqueTxLinks();
   const read = page.waitForResponse(
     (response) => isEntryRead(response.request().method(), new URL(response.url()).pathname),
     { timeout: 30_000 },
@@ -292,8 +299,13 @@ export async function openEntry(page: Page, row: Locator, title: string, txid?: 
   expect(answer.status(), `GET /v1/wallet/history/${id}`).toBe(200);
   const readPath = new URL(answer.url()).pathname;
   expect(decodeURIComponent(readPath.slice(readPath.lastIndexOf('/') + 1))).toBe(id);
-  if (opaque) expect(id).toMatch(HISTORY_ID);
-  else expect(id).not.toMatch(HISTORY_ID);
+  if (opaque) {
+    expect(id).toMatch(HISTORY_ID);
+    if (txid) expect(page.url()).not.toContain(txid);
+  } else {
+    expect(id).not.toMatch(HISTORY_ID);
+    if (txid) expect(id, 'a chain transaction opens under its txid without opaque links').toBe(txid);
+  }
   if (txid) {
     await expect(
       page.getByRole('region', { name: 'Chain transactions' }).getByText(txid, { exact: true }),
@@ -363,6 +375,60 @@ export function recordLinkCalls(page: Page): LinkCall[] {
       .then((body) => calls.push({ method, path: url.pathname, status, body }));
   });
   return calls;
+}
+
+/** One request of the link the page sent, recorded when it leaves the page. */
+export type LinkRequest = { method: string; path: string };
+
+/**
+ * Records, in order, every request of the link the page sends (the same routes as recordLinkCalls), at the moment it
+ * leaves the page, before any answer. The counts of what the page did not send are checked on these
+ * (expectLinkRequests), because an answer is recorded only after its body was read and may arrive later.
+ */
+export function recordLinkRequests(page: Page): LinkRequest[] {
+  const requests: LinkRequest[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    const method = request.method();
+    if (method === 'OPTIONS' || !LINK_PATH.test(url.pathname)) return;
+    requests.push({ method, path: url.pathname });
+  });
+  return requests;
+}
+
+/**
+ * Checks how many requests of the link the page sent: `POST /v1/historyGrant`, `PUT /v1/wallet/dfx-link` and
+ * `DELETE /v1/historyGrant/:id`. Call it only after a point the app reaches once its link step is over, such as
+ * leaveBuyAfterLink, so that a request the page sends too late is counted too.
+ */
+export function expectLinkRequests(
+  requests: LinkRequest[],
+  expected: { grantPost: number; linkPut: number; grantDelete: number },
+): void {
+  const count = (method: string, path: RegExp) =>
+    requests.filter((request) => request.method === method && path.test(request.path)).length;
+  expect(
+    {
+      grantPost: count('POST', GRANT_POST),
+      linkPut: count('PUT', DFX_LINK),
+      grantDelete: count('DELETE', GRANT_DELETE),
+    },
+    `requests of the link: ${JSON.stringify(requests)}`,
+  ).toEqual(expected);
+}
+
+/**
+ * Leaves the buy page to the desk (leaveBuy) and waits for the desk's next load of the merged history
+ * (GET /v1/wallet/history). The link step runs at the DFX login on the buy page; once the visitor left that page and
+ * the desk loaded its history, the step is over, and expectLinkRequests counts all it sent.
+ */
+export async function leaveBuyAfterLink(page: Page): Promise<void> {
+  const loaded = page.waitForResponse(
+    (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/wallet/history',
+    { timeout: 60_000 },
+  );
+  await leaveBuy(page);
+  expect((await loaded).status(), 'GET /v1/wallet/history after leaving the buy page').toBe(200);
 }
 
 /** The recorded calls of `method` to a path that matches `path`. */
@@ -440,21 +506,20 @@ export async function historyGrantsOfAccount(userDataId: number): Promise<{ id: 
 /**
  * Waits for the link the DFX login of a buy makes: wallet-api answered `none` first, the DFX API issued the grant
  * (201), and wallet-api stored it (200 `active`); then wallet-api's link row is active and the grant at DFX is not
- * revoked. Returns the grant's id. Needs the DFX API's switch `walletHistoryGrant` on, which it does not follow (see
- * the module comment, DFXswiss/app#2107).
+ * revoked. Returns the grant's id. What the page must not send (a second grant, a second link, a revocation) is checked
+ * by expectLinkRequests once the link step is over. Needs the DFX API's switch `walletHistoryGrant` on, which it does
+ * not follow (see the module comment, DFXswiss/app#2107).
  */
 export async function expectLinked(calls: LinkCall[], walletAccountId: string): Promise<number> {
   const [saved] = await waitForCalls(calls, 'PUT', DFX_LINK);
   expect(saved.status, `PUT /v1/wallet/dfx-link: ${JSON.stringify(saved.body)}`).toBe(200);
   expect(saved.body).toMatchObject({ state: 'active' });
-  const [read] = callsOf(calls, 'GET', DFX_LINK);
-  expect(read?.body).toMatchObject({ state: 'none' });
-  const posts = callsOf(calls, 'POST', GRANT_POST);
-  expect(posts).toHaveLength(1);
-  expect(posts[0].status).toBe(201);
-  const grantId = (posts[0].body as { id?: unknown }).id;
+  const [read] = await waitForCalls(calls, 'GET', DFX_LINK);
+  expect(read.body).toMatchObject({ state: 'none' });
+  const [post] = await waitForCalls(calls, 'POST', GRANT_POST);
+  expect(post.status).toBe(201);
+  const grantId = (post.body as { id?: unknown }).id;
   expect(typeof grantId).toBe('number');
-  expect(callsOf(calls, 'DELETE', GRANT_DELETE)).toHaveLength(0);
   expect((await dfxLinkRow(walletAccountId))?.state).toBe('active');
   expect((await historyGrant(grantId as number))?.revoked ?? null).toBeNull();
   return grantId as number;

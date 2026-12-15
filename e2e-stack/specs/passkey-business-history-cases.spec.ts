@@ -42,7 +42,6 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import {
   BUSINESS_RECEIPT,
-  callsOf,
   CHAIN_RECEIPT,
   DFX_LINK,
   dfxLinkRow,
@@ -50,6 +49,7 @@ import {
   entryIdOfUrl,
   ENV,
   expectLinked,
+  expectLinkRequests,
   followBusinessHistory,
   GRANT_DELETE,
   GRANT_POST,
@@ -57,16 +57,17 @@ import {
   historyGrant,
   historyGrantsOfAccount,
   historyRegion,
-  leaveBuy,
+  leaveBuyAfterLink,
   LINK_HINT,
   newDevWallet,
   openBuy,
   openEntry,
   openInApp,
   receivePayment,
-  reloadOpenWallet,
   recordLinkCalls,
+  recordLinkRequests,
   registerDevWallet,
+  reloadOpenWallet,
   waitForCalls,
   waitForLinkSynced,
 } from './fixtures/business-history';
@@ -127,23 +128,25 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (!(await followBusinessHistory(page, HISTORY))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business link once wallet');
     const calls = recordLinkCalls(page);
+    const requests = recordLinkRequests(page);
 
     await openBuy(page);
     const grantId = await expectLinked(calls, walletAccountId);
-    await leaveBuy(page);
+    await leaveBuyAfterLink(page);
+    expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
 
     // The next sign-in of the same wallet, and its next DFX login of a buy.
     await signOutWallet(page);
     await loginWallet(page);
     await openBuy(page);
-    // wallet-api answers the link as active, so the app stops there: no second grant, no second link.
+    // wallet-api answers the link as active, so the app stops there.
     const reads = await waitForCalls(calls, 'GET', DFX_LINK, 2);
     expect(reads[1].status).toBe(200);
     expect(reads[1].body).toMatchObject({ state: 'active' });
-    expect(callsOf(calls, 'POST', GRANT_POST)).toHaveLength(1);
-    expect(callsOf(calls, 'PUT', DFX_LINK)).toHaveLength(1);
-    expect(callsOf(calls, 'DELETE', GRANT_DELETE)).toHaveLength(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
+    // Once that link step is over too: still only the grant and the link of the first login, no revocation.
+    await leaveBuyAfterLink(page);
+    expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
 
     // At DFX the account holds exactly the one grant of the first login, still active; at wallet-api the link is active.
     const grant = await historyGrant(grantId);
@@ -161,6 +164,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (!(await followBusinessHistory(page, HISTORY))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business unlinked wallet');
     const calls = recordLinkCalls(page);
+    const requests = recordLinkRequests(page);
 
     await whileWalletApiDevUnlinked(async () => {
       await openBuy(page);
@@ -168,11 +172,11 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       const [saved] = await waitForCalls(calls, 'PUT', DFX_LINK);
       expect(saved.status).toBe(503);
       expect(saved.body).toMatchObject({ code: 'DfxLinkNotConfigured' });
-      expect(callsOf(calls, 'GET', DFX_LINK)[0]?.body).toMatchObject({ state: 'none' });
-      const posts = callsOf(calls, 'POST', GRANT_POST);
-      expect(posts).toHaveLength(1);
-      expect(posts[0].status).toBe(201);
-      const grantId = (posts[0].body as { id: number }).id;
+      const [read] = await waitForCalls(calls, 'GET', DFX_LINK);
+      expect(read.body).toMatchObject({ state: 'none' });
+      const [post] = await waitForCalls(calls, 'POST', GRANT_POST);
+      expect(post.status).toBe(201);
+      const grantId = (post.body as { id: number }).id;
 
       // The app revokes exactly that grant at the DFX API with the same DFX session, so no unused grant stays active.
       const [revoked] = await waitForCalls(calls, 'DELETE', GRANT_DELETE);
@@ -190,6 +194,9 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
       await expect(walletPage(page, 'Buy').getByRole('heading', { level: 1, name: 'Buy' })).toBeVisible();
       await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(page.getByText(LINK_HINT)).toHaveCount(0);
+      // Once the link step is over: exactly one grant, one refused link and one revocation, none of them twice.
+      await leaveBuyAfterLink(page);
+      expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 1 });
     });
     // Nothing is linked at wallet-api.
     expect(await dfxLinkRow(walletAccountId)).toBeUndefined();
@@ -256,6 +263,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
     const address = await openReceiveAddress(page);
     const calls = recordLinkCalls(page);
+    const requests = recordLinkRequests(page);
 
     // The first DFX login of a buy links the DFX account.
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
@@ -298,11 +306,17 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     );
     await buy.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
     expect((await confirmed).ok()).toBe(true);
+    // Finish closes into the desk, which loads its history: by then the link steps of both DFX logins are over.
+    const historyLoaded = page.waitForResponse(
+      (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === '/v1/wallet/history',
+      { timeout: 60_000 },
+    );
     await buy.getByRole('button', { name: 'Finish' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expectDesk(page);
-    // The link of the first login stays the only one.
-    expect(callsOf(calls, 'POST', GRANT_POST)).toHaveLength(1);
+    expect((await historyLoaded).status()).toBe(200);
+    // The link of the first login stays the only one: one grant, one link, no revocation.
+    expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
 
     // wallet-sync-dev reads the DFX account with the grant (every 5 minutes, every 30 s while a transaction of the last
     // day is open); the merged history then holds the order as a buy of the DFX account.
@@ -323,7 +337,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (!(await followBusinessHistory(page, HISTORY))) return;
     const { device } = await newDevWallet(page, 'E2E business first account');
     const { txid, row } = await receivePayment(page, 40_000);
-    // The entry's id in the form opaqueHistoryIds gives it (openEntry follows and checks it).
+    // The entry's id in the form of its link: walletOpaqueTxIds and opaqueHistoryIds (openEntry follows and checks it).
     const foreignId = await openEntry(page, row, 'Received', txid);
     const foreignPath = `/v1/wallet/history/${encodeURIComponent(foreignId)}`;
     await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -381,9 +395,11 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
 
     // The same DFX login of a buy links the account of a password wallet, with the same calls as for a PRF wallet.
     const calls = recordLinkCalls(page);
+    const requests = recordLinkRequests(page);
     await openBuy(page);
     await expectLinked(calls, walletAccountId);
-    await leaveBuy(page);
+    await leaveBuyAfterLink(page);
+    expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
     await waitForLinkSynced(walletAccountId);
 
     await reloadUntilShown(page, row, 60_000);
