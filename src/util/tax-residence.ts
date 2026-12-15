@@ -163,9 +163,8 @@ const TinLevels: string[] = Object.values(TaxTinRequirement);
 // country list of the API: tinEntity for the residences of an organization account itself, tinIndividual for those of
 // an individual and of every controlling person. Required: a TIN must be given. Optional: a TIN, or the declaration
 // that none was received (noTin), which the API sends to manual review. NotIssued: neither is asked. A country list
-// without these fields (an API before the tax self-certification, which also has no TaxResidence step) or with another
-// value asks no TIN, as the form did before for a country without tinRequired: should the two ever diverge, the API
-// refuses a missing TIN with a finding the form shows.
+// without these fields, which comes from an API without the TaxResidence step, or with another value asks no TIN for
+// the row; should an API ever ask one there, it refuses the missing TIN with a finding the form shows.
 export function tinRequirement(country: Country | undefined, isEntity: boolean): TaxTinRequirement {
   const value = isEntity ? (country as TinCountry)?.tinEntity : (country as TinCountry)?.tinIndividual;
   return value && TinLevels.includes(value) ? value : TaxTinRequirement.NOT_ISSUED;
