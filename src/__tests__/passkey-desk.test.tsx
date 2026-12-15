@@ -605,6 +605,17 @@ describe('PasskeyDesk', () => {
     expect(screen.queryByTestId('passkey-chart-skeleton')).not.toBeInTheDocument();
   });
 
+  it('loads nothing in the background when the desk is gone before the first load that a live event waited for ends', async () => {
+    let finishFirst: (value: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)));
+    open();
+    const view = await renderDesk();
+    await act(async () => publishLiveVersion());
+    view.unmount();
+    await act(async () => finishFirst({ families: { bitcoin: true, evm: false, spark: false } }));
+    expect(mockGetConfig).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the failure of a reload when a live event arrives meanwhile, then loads once in the background', async () => {
     open();
     await renderDesk();
