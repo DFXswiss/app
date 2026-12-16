@@ -12,7 +12,7 @@ import {
   SALE_CANCEL_REVIEW_BODY,
   SALE_CANCEL_REVIEW_TITLE,
 } from './passkey-sale';
-import { speedUpEnabled } from './passkey-speed-up-state';
+import { speedUpReadAsOff } from './passkey-speed-up-state';
 import { retryKeptPayment } from './passkey-submit';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
@@ -73,8 +73,9 @@ const CANCEL_CODES = [
 // version (`currentTxid`), so the next click requests it. With the switch off they do not, and only a wallet-api whose
 // error filter passes `replacedBy` through names it (DFXswiss/wallet-api#204 from its commit 9a3680a; develop's
 // `codedBody` drops it): before that every click requests the payment's own txid and is refused again, so the page says
-// that it cannot be cancelled here now (CANCEL_SPED_UP_HERE). That state is reachable only for a payment sped up while
-// the switch was on, after the switch was turned off.
+// that it cannot be cancelled here now (CANCEL_SPED_UP_HERE), only while the last config read said the switch is off.
+// After a failed config read the switch may be on: the page says only what takes its place, and the reload the refusal
+// starts names the live version when wallet-api's switch is on.
 const TXID = /^[0-9a-fA-F]{64}$/;
 
 export function liveVersionOf(error: unknown): string | undefined {
@@ -168,9 +169,10 @@ export default function PasskeyCancelPayment({
       });
       return;
     }
-    // PaymentSpedUp without a live version named while the switch is off: the page cannot request the live version
-    // (above), so the sentence says that the payment cannot be cancelled here now, not only what takes its place.
-    const deadEnd = code === 'PaymentSpedUp' && live === undefined && !speedUpEnabled();
+    // PaymentSpedUp without a live version named while the last config read said the switch is off: the page cannot
+    // request the live version (above), so the sentence says that the payment cannot be cancelled here now, not only
+    // what takes its place. After a failed read the switch may be on: the reload names the live version then.
+    const deadEnd = code === 'PaymentSpedUp' && live === undefined && speedUpReadAsOff();
     setStep({ status: 'error', message: deadEnd ? CANCEL_SPED_UP_HERE : passkeyErrorMessage(error) });
   }
 

@@ -582,6 +582,27 @@ describe('Cancel payment on the transaction page', () => {
       act(() => followWalletConfig(undefined));
     });
 
+    // A failed config read switches the offer off but says nothing of wallet-api's switch, which may still be on: the
+    // refusal reads wallet-api again, and with the switch on its rows name the live version for the next click.
+    it('names only what takes its place after a failed config read, and the next click cancels the live version', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
+      mockReceiveAccount.mockResolvedValue(account(payment({ currentTxid: TXID })));
+      await renderPage();
+      mockGetConfig.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      await settle();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal());
+      mockReceiveAccount.mockResolvedValue(spedUp(LIVE));
+      await openReview();
+      expect(mockPrepare).toHaveBeenLastCalledWith(TXID);
+      const review = screen.getByTestId('passkey-cancel-payment');
+      expect(review).toHaveTextContent('A faster version of this transaction takes its place.');
+      expect(review).not.toHaveTextContent('cannot be cancelled here now');
+      await reopen();
+      expect(mockPrepare).toHaveBeenLastCalledWith(LIVE);
+      act(() => followWalletConfig(undefined));
+    });
+
     it.each([undefined, 'not-a-txid', 'e'.repeat(63), 'g'.repeat(64)])(
       "keeps the payment's own txid after a refusal that names no txid as the live version (%s)",
       async (named) => {

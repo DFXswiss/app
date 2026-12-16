@@ -57,7 +57,6 @@ import {
   SPEED_UP,
   SPEED_UP_TEXTS,
   SPEEDING_UP_TITLE,
-  speedUpEnabled,
   speedUpOf,
   speedUpReasonText,
   useSpeedUpEnabled,
@@ -360,8 +359,8 @@ export default function PasskeyTxDetail({
   const [refresh, setRefresh] = useState(0);
   const background = useRef(false);
   const online = useOnline();
-  // The attempt whose answer is shown.
-  const [loaded, setLoaded] = useState(-1);
+  // The attempt whose read ended, and whether that read succeeded (`read`) or failed and the page kept an older answer.
+  const [loaded, setLoaded] = useState({ attempt: -1, read: false });
   const [copied, setCopied] = useState<string>();
   // The txid of the payment whose review of Cancel payment is open, kept from the moment it opened: a later answer of
   // wallet-api without that payment (for example after a refusal) keeps the review and its Close. `cancelNote` says
@@ -397,7 +396,13 @@ export default function PasskeyTxDetail({
   const live = useLiveVersion();
   const liveSeen = useRef(live);
   // wallet-api's bitcoinSpeedUp as the last read config says: the page renders again when it changes.
-  useSpeedUpEnabled();
+  const speedUpOn = useSpeedUpEnabled();
+  // Whether the shown answer counts as read after the last close or send, the condition of every button. With the
+  // switch on only a read of this attempt that succeeded counts: after a failed read the page keeps an older answer,
+  // whose buttons stay hidden until a read succeeds. With the switch off (off, absent, not read or a failed config read)
+  // a failed read of this attempt counts too, exactly as on develop, which then offers Cancel payment from the older
+  // answer again (a behaviour of develop this pull request leaves unchanged).
+  const readAfterClose = loaded.attempt === attempt && (loaded.read || !speedUpOn);
   // The id of the last run: a background read keeps only a page shown for the same id.
   const viewId = useRef<string>();
 
@@ -486,12 +491,9 @@ export default function PasskeyTxDetail({
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
-      // With wallet-api's switch bitcoinSpeedUp on, only an answer this run read counts as read after the last close or
-      // send: a failed read keeps an older page (below), whose buttons stay hidden until a read succeeds. With the switch
-      // off (off, absent, not read or a failed read) a failed read counts as read too, exactly as on develop, which then
-      // offers Cancel payment from the older answer again (a behaviour of develop this pull request leaves unchanged).
+      // Whether this attempt's read succeeded is kept with it (`answered` above decides what that offers).
       .then(() => {
-        if (!cancelled) setLoaded(attempt);
+        if (!cancelled) setLoaded({ attempt, read: true });
       })
       .catch(() => {
         // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
@@ -500,7 +502,7 @@ export default function PasskeyTxDetail({
           setView((current) =>
             quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
           );
-          if (!speedUpEnabled()) setLoaded(attempt);
+          setLoaded({ attempt, read: false });
         }
       });
     return () => {
@@ -669,10 +671,10 @@ export default function PasskeyTxDetail({
   // The review closed: its focused section is gone, so focus goes to Cancel payment, or to the heading, once wallet-api's
   // answer read after the close is shown.
   useEffect(() => {
-    if (!refocus || loaded !== attempt) return;
+    if (!refocus || !readAfterClose) return;
     setRefocus(false);
     (cancelButton.current ?? speedUpButton.current ?? heading.current)?.focus();
-  }, [refocus, loaded, attempt]);
+  }, [refocus, readAfterClose]);
 
   async function copyTxid(value: string, done = 'Transaction ID copied'): Promise<void> {
     try {
@@ -836,7 +838,7 @@ export default function PasskeyTxDetail({
         </p>
       )}
       {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
-      {cancellable && !reviewing && loaded === attempt && (
+      {cancellable && !reviewing && readAfterClose && (
         <>
           {/* On a sale it is named as what it does: the BTC come back, DFX pays nothing out (passkey-sale.ts). */}
           {sale && (
@@ -900,7 +902,7 @@ export default function PasskeyTxDetail({
         </p>
       )}
       {/* Only from an answer read after the last close or send, and only online: nothing can be sent offline. */}
-      {speedUpOffer && !reviewing && loaded === attempt && online && (
+      {speedUpOffer && !reviewing && readAfterClose && online && (
         <button
           ref={speedUpButton}
           type="button"

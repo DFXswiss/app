@@ -34,6 +34,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The state of the switch in the last config the app read; off until one is read.
 let speedUpOn = false;
+// Whether the last config read succeeded and said the switch is off. A failed read (or none yet) offers nothing either,
+// but says nothing about wallet-api's switch, which may be on.
+let speedUpReadOff = false;
 const listeners = new Set<() => void>();
 
 /**
@@ -42,6 +45,7 @@ const listeners = new Set<() => void>();
  */
 export function followWalletConfig(config: WalletConfig | undefined): void {
   const on = isWalletFeatureEnabled(config, 'bitcoinSpeedUp');
+  speedUpReadOff = config !== undefined && !on;
   if (on === speedUpOn) return;
   speedUpOn = on;
   listeners.forEach((listener) => listener());
@@ -50,6 +54,11 @@ export function followWalletConfig(config: WalletConfig | undefined): void {
 /** Whether wallet-api offers the speed-up, as its last read config says. */
 export function speedUpEnabled(): boolean {
   return speedUpOn;
+}
+
+/** Whether the last config read succeeded and said wallet-api's switch is off (not after a failed read or before one). */
+export function speedUpReadAsOff(): boolean {
+  return speedUpReadOff;
 }
 
 /** Calls `listener` whenever a read config switches the speed-up on or off, until the returned function ends it. */

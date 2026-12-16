@@ -486,8 +486,9 @@ solange wallet-api es erlaubt. Sobald eine Version einer Zahlung in einem Block 
 auch wenn wallet-api sie noch sendet. Nach einer Beschleunigung bietet die Seite **Cancel payment** weiter an, solange
 wallet-api es erlaubt: bei eingeschaltetem Schalter storniert der Klick die laufende Version (`currentTxid`); nennt
 wallet-api beim Stornieren eine neuere Version (`replacedBy`), storniert der nächste Klick diese. Ist der Schalter danach
-aus, nennen die Zeilen keine laufende Version, und erst ein wallet-api, das `replacedBy` weitergibt (wallet-api#204), nennt
-sie; vorher steht **A faster version of this transaction takes its place. This payment cannot be cancelled here now.**;
+aus (so gelesen, nicht nur ungelesen), nennen die Zeilen keine laufende Version, und erst ein wallet-api, das `replacedBy`
+weitergibt (wallet-api#204), nennt sie; vorher steht
+**A faster version of this transaction takes its place. This payment cannot be cancelled here now.**;
 nach einer Stornierung keine Beschleunigung. Der Verlauf zeigt die Zahlung einmal: solange die schnellere Transaktion
 wartet, als **Speeding up…**, danach mit der wirklich bezahlten Gebühr; eine Transaktion, die eine eingehende Zahlung beschleunigt, steht als eine Überweisung an
 dich selbst, die nur ihre Gebühr kostet. Wird eine beschleunigte Zahlung storniert, zeigen die Seite der Zahlung und die

@@ -503,9 +503,15 @@ const CHILD_VSIZE = 110; // one P2WPKH input, one P2WPKH output
 const SPEED_UP_RATE_LIMITS = { min: 0.1, max: 15 };
 export const SPEED_UP_INCOMING_SATS = 60_000;
 
-// The fee at `rate` sat/vB for `vsize` that the SDK accepts as reported at that rate: floor(rate × vsize) in 0.1 steps.
+// The fee at `rate` sat/vB for `vsize` as wallet-api prices it (feeForVsize): rate × vsize in 0.1 steps, rounded up.
+// The speed-up states ask the suggested fast rate of DESK_FEES (3 sat/vB), where every fee is a whole number already.
 function feeAtRate(rate: number, vsize: number): number {
-  return Math.floor((Math.round(rate * 10) * vsize) / 10);
+  return Math.ceil((Math.round(rate * 10) * vsize) / 10);
+}
+
+// The rate a fee pays for `vsize` as wallet-api reports it (feeRateOf): rounded up to 0.1 sat/vB.
+function rateOfFee(fee: number, vsize: number): number {
+  return Math.ceil((fee * 10) / vsize) / 10;
 }
 
 // The key ring of the desk wallet: the PRF output of the visual authenticator (DESK_PRF_BYTES) through derivation v1,
@@ -561,7 +567,8 @@ export function deskSpeedUpPaymentTxid(): string {
 export function preparedSpeedUp(txid: string, own: string, rate: number): Record<string, unknown> {
   const funding = fundingTransaction(own);
   const original = speedUpOriginal(own);
-  const fee = feeAtRate(rate, SPEED_UP_VSIZE);
+  // At least the payment's fee plus 0.1 sat/vB (BIP 125), as wallet-api's planSpeedUp.
+  const fee = Math.max(feeAtRate(rate, SPEED_UP_VSIZE), SEND_FEE + feeAtRate(0.1, SPEED_UP_VSIZE));
   const change = DESK_BALANCE_SATS - SEND_AMOUNT - fee;
   const psbt = new bitcoin.Psbt({ network: REGTEST });
   psbt.addInput({
@@ -588,9 +595,9 @@ export function preparedSpeedUp(txid: string, own: string, rate: number): Record
     destination: SEND_DESTINATION,
     amount: SEND_AMOUNT,
     currentFee: SEND_FEE,
-    currentFeeRate: 2,
+    currentFeeRate: rateOfFee(SEND_FEE, SPEED_UP_VSIZE),
     fee,
-    feeRate: rate,
+    feeRate: rateOfFee(fee, SPEED_UP_VSIZE),
     additionalFee: fee - SEND_FEE,
     remaining: change,
     change,
@@ -649,9 +656,10 @@ export function preparedChildPaysForParent(own: string, rate: number): Record<st
     destination: own,
     amount,
     currentFee: parentFee,
-    currentFeeRate: 1,
+    currentFeeRate: rateOfFee(parentFee, parentVsize),
     fee,
-    feeRate: rate,
+    // wallet-api develop reports the package rate of parent and child, rounded up.
+    feeRate: rateOfFee(parentFee + fee, parentVsize + CHILD_VSIZE),
     additionalFee: fee,
     remaining: amount,
     vsize: CHILD_VSIZE,
