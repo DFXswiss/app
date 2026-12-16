@@ -256,11 +256,16 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   the quotes list, stores `deactivatedAt` on the row and writes the `requested` and `accepted` support log rows with
   the clerk's verified name, while the deactivation by Marketing and a plain User answers `403` and
   leaves the row and the support log unchanged. The payment confirmation, the manual prize and the payout retry
-  answer the RealUnit role with `403` and change nothing; the screens follow the app switch `realUnitStaffRoleAccess`
-  of the set the harness built with (the test switch set `test.json`, which holds every switch on, so a default run
-  proves the on position; a run of a set with the switch off proves the other one): while it is on, the RealUnit role stays on every RealUnit route, sees the menu
-  entry, deactivates a quote without seeing `Confirm Payment Received` and approves a pending relation without seeing
-  `Award manual prize`, which Compliance sees; while it is off, the routes send the role away; `/realunit/compliance` loads the
+  answer the RealUnit role with `403` and change nothing. The harness builds the app with the test switch set
+  `test.json`, where the app switch `realUnitStaffRoleAccess` is on: there the RealUnit role stays on every RealUnit
+  route, sees the menu entry, deactivates a quote without seeing `Confirm Payment Received` and approves a pending
+  relation without seeing `Award manual prize`, which Compliance sees, and the staff sign-in opens `/realunit` for it.
+  The cases of the position off switch the app switch off themselves with the runtime override
+  `window.__dfxRealUnitStaffRoleAccessOff`: the RealUnit role is sent away from every RealUnit route, from a quote
+  detail and from a relation detail, the menu has no RealUnit entry for it, and the staff sign-in sends it to the home
+  page. The override switches the app alone; the e2e API keeps its service switch `realUnitStaffRoleAccess` on, so a
+  green run does not prove the API's answers to the RealUnit role with that switch off (its `403` on every RealUnit
+  staff route), which DFXswiss/backend's own tests cover. `/realunit/compliance` loads the
   `200` of `GET /v1/realunit/compliance/name-check` without an error hint. A green run does not prove that
   confirming a payment works, and not that the compliance search, list or screening works.
 - **The RealUnit customer export has full-stack cases with data.** The download case

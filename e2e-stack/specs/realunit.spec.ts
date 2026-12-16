@@ -3,9 +3,11 @@
  *
  * Quotes screens use useRealunitQuotesGuard (the dashboard roles and Support).
  * All other RealUnit routes use useRealunitGuard (the dashboard roles): Admin and Compliance, and the RealUnit role
- * while the app switch `realUnitStaffRoleAccess` is on (realunitDashboardRoles()). The cases follow the position of
- * the switch set the harness built the app with (fixtures/feature-switches.ts). The payment confirmation of a quote
- * and the manual prize of a relation stay with Admin and Compliance in either position.
+ * while the app switch `realUnitStaffRoleAccess` is on (realunitDashboardRoles()). The harness builds the app with
+ * the test switch set test.json, where the switch is on; the cases of the position off switch it off themselves with
+ * the runtime override `window.__dfxRealUnitStaffRoleAccessOff` (switchRealUnitStaffRoleAccessOff), which switches the
+ * app alone. The payment confirmation of a quote and the manual prize of a relation stay with Admin and Compliance in
+ * either position.
  *
  * The e2e API runs ENVIRONMENT=loc, where the product switch `realUnit` is off and the service switches
  * `realUnitStaffDashboard` and `realUnitStaffRoleAccess` must be on (DFXswiss/backend#6979): DFXswiss/backend mounts
@@ -41,7 +43,6 @@ import {
   withDb,
 } from './fixtures';
 import { cleanupCreatedData, createSupportIssue, createUser, trackRow } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
 
 /** Routes owned by this lane's RealUnit half (17 paths). */
 const REALUNIT_ROUTES = [
@@ -175,6 +176,28 @@ async function clearedRealUnitJwt(): Promise<string> {
   return jwt;
 }
 
+/**
+ * Runs every page of `page` as a build with the app switch realUnitStaffRoleAccess off: the runtime override
+ * `window.__dfxRealUnitStaffRoleAccessOff`, set before the first load of each document, which only a development build
+ * and a build of the test switch set read (realUnitStaffRoleAccessOn in src/config/realunit-dashboard-roles.ts). It
+ * can only switch off, never on. It switches the app alone: the e2e API keeps its own service switch of that name on,
+ * so the API's answers to the RealUnit role are the same in both positions of the app switch.
+ */
+async function switchRealUnitStaffRoleAccessOff(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as unknown as { __dfxRealUnitStaffRoleAccessOff?: boolean }).__dfxRealUnitStaffRoleAccessOff = true;
+  });
+}
+
+/** Opens the navigation menu of the current page and returns it once an entry shows. */
+async function openNavigationMenu(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Open menu' }).click();
+  // The nav element itself has no size (its content is positioned), so the menu is open once an entry shows.
+  const menu = page.locator('#dfx-navigation-menu');
+  await expect(menu.getByRole('button', { name: 'Logout' })).toBeVisible();
+  return menu;
+}
+
 // thead <th> cells map to ARIA role "cell" in this app, not "columnheader".
 function tableHeader(page: Page, label: string): Locator {
   return page.locator('thead').getByText(label, { exact: true });
@@ -212,36 +235,55 @@ test.describe('RealUnit area', () => {
     }
   });
 
-  // The RealUnit role follows the app switch realUnitStaffRoleAccess of the set the harness built with: while it is
-  // off, every route sends the role away and the menu has no RealUnit entry for it; while it is on, the role stays on
-  // every route, the menu offers the dashboard and the section tabs show.
-  test('RealUnit role reaches the RealUnit routes and menu entry as realUnitStaffRoleAccess says', async ({ page }) => {
-    const admitted = testSwitch('realUnitStaffRoleAccess');
+  // The position on of the app switch realUnitStaffRoleAccess, as the test switch set test.json holds it: the RealUnit
+  // role stays on every route, the menu offers the dashboard and the section tabs show.
+  test('RealUnit role reaches every RealUnit route and the menu entry while realUnitStaffRoleAccess is on', async ({
+    page,
+  }) => {
     const jwt = await clearedRealUnitJwt();
 
     for (const route of REALUNIT_ROUTES) {
       const target = concretePath(route);
       await gotoWithSession(page, target, jwt);
       await page.waitForLoadState('networkidle');
-      const path = expect.poll(() => normPath(new URL(page.url()).pathname), {
-        message: `RealUnit must be ${admitted ? 'admitted to' : 'redirected away from'} ${target}`,
-        timeout: 15000,
-      });
-      if (admitted) await path.toBe(normPath(target));
-      else await path.not.toBe(normPath(target));
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `RealUnit must be admitted to ${target}`,
+          timeout: 15000,
+        })
+        .toBe(normPath(target));
     }
 
-    if (admitted) {
-      await openScreen(page, '/realunit', jwt);
-      await expect(page.getByRole('link', { name: 'Pending Transactions' })).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Referrals' })).toBeVisible();
+    await openScreen(page, '/realunit', jwt);
+    await expect(page.getByRole('link', { name: 'Pending Transactions' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Referrals' })).toBeVisible();
+
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(1);
+  });
+
+  // The position off, switched off by the case itself (switchRealUnitStaffRoleAccessOff): every route sends the role
+  // away and the menu has no RealUnit entry for it. Only the app is off here; the API keeps its own switch on.
+  test('RealUnit role is sent away from every RealUnit route and sees no menu entry while realUnitStaffRoleAccess is off', async ({
+    page,
+  }) => {
+    await switchRealUnitStaffRoleAccessOff(page);
+    const jwt = await clearedRealUnitJwt();
+
+    for (const route of REALUNIT_ROUTES) {
+      const target = concretePath(route);
+      await gotoWithSession(page, target, jwt);
+      await page.waitForLoadState('networkidle');
+      await expect
+        .poll(() => normPath(new URL(page.url()).pathname), {
+          message: `RealUnit must be redirected away from ${target}`,
+          timeout: 15000,
+        })
+        .not.toBe(normPath(target));
     }
 
-    await page.getByRole('button', { name: 'Open menu' }).click();
-    // The nav element itself has no size (its content is positioned), so the menu is open once an entry shows.
-    const menu = page.locator('#dfx-navigation-menu');
-    await expect(menu.getByRole('button', { name: 'Logout' })).toBeVisible();
-    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(admitted ? 1 : 0);
+    const menu = await openNavigationMenu(page);
+    await expect(menu.getByText('RealUnit', { exact: true })).toHaveCount(0);
   });
 
   // Route coverage (above) proves the FRONTEND guards react to the role claim they decode from the JWT; it says
@@ -462,45 +504,57 @@ test.describe('RealUnit area', () => {
       manualRewardedAt: null,
     });
 
-    if (testSwitch('realUnitStaffRoleAccess')) {
-      await openScreen(page, `/realunit/promo/${approvedId}`, realUnit);
-      await expect(page.getByRole('row').filter({ hasText: 'Credited' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
+    // The position on of the app switch, as test.json holds it: the RealUnit role opens the relation without the manual
+    // prize and approves a pending one through the screen.
+    await openScreen(page, `/realunit/promo/${approvedId}`, realUnit);
+    await expect(page.getByRole('row').filter({ hasText: 'Credited' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
 
-      const pendingId = await seedUncreditedPromoRelation('Pending');
-      await openScreen(page, `/realunit/promo/${pendingId}`, realUnit);
-      await expect(page.getByRole('button', { name: 'Reject' })).toBeVisible();
-      const approved = page.waitForResponse(
-        (response) =>
-          response.request().method() === 'PUT' &&
-          new URL(response.url()).pathname === `/v1/realunit/referral/admin/relations/${pendingId}/approve`,
-      );
-      await page.getByRole('button', { name: 'Approve' }).click();
-      await page.getByPlaceholder('Enter a reason').fill('e2e review by RealUnit staff');
-      await page.getByRole('button', { name: 'Approve' }).last().click();
-      expect((await approved).status(), 'PUT relations/:id/approve as RealUnit answered 200').toBe(200);
+    const pendingId = await seedUncreditedPromoRelation('Pending');
+    await openScreen(page, `/realunit/promo/${pendingId}`, realUnit);
+    await expect(page.getByRole('button', { name: 'Reject' })).toBeVisible();
+    const approved = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'PUT' &&
+        new URL(response.url()).pathname === `/v1/realunit/referral/admin/relations/${pendingId}/approve`,
+    );
+    await page.getByRole('button', { name: 'Approve' }).click();
+    await page.getByPlaceholder('Enter a reason').fill('e2e review by RealUnit staff');
+    await page.getByRole('button', { name: 'Approve' }).last().click();
+    expect((await approved).status(), 'PUT relations/:id/approve as RealUnit answered 200').toBe(200);
 
-      // Approved and uncredited now: the RealUnit role still gets no manual prize.
-      await expect(page.getByRole('button', { name: 'Reject' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
-      const row = required(
-        await queryOne<{ reviewStatus: string; reviewedAt: string | Date | null }>(
-          `SELECT "reviewStatus", "reviewedAt" FROM real_unit_code_binding WHERE id = $1`,
-          [pendingId],
-        ),
-        'the seeded relation must still exist',
-      );
-      expect(row.reviewStatus).toBe('Approved');
-      expect(row.reviewedAt, 'the review is stored').not.toBeNull();
-    } else {
-      await gotoWithSession(page, `/realunit/promo/${approvedId}`, realUnit);
-      await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname))
-        .not.toBe(normPath(`/realunit/promo/${approvedId}`));
-    }
+    // Approved and uncredited now: the RealUnit role still gets no manual prize.
+    await expect(page.getByRole('button', { name: 'Reject' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
+    const row = required(
+      await queryOne<{ reviewStatus: string; reviewedAt: string | Date | null }>(
+        `SELECT "reviewStatus", "reviewedAt" FROM real_unit_code_binding WHERE id = $1`,
+        [pendingId],
+      ),
+      'the seeded relation must still exist',
+    );
+    expect(row.reviewStatus).toBe('Approved');
+    expect(row.reviewedAt, 'the review is stored').not.toBeNull();
 
     assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The position off of the app switch, switched off by the case itself: the relation detail sends the RealUnit role
+  // away before it shows anything, while Compliance keeps it with the manual prize.
+  test('the RealUnit role is sent away from a relation detail while realUnitStaffRoleAccess is off', async ({
+    page,
+  }) => {
+    await switchRealUnitStaffRoleAccessOff(page);
+    const approvedId = await seedUncreditedPromoRelation('Approved');
+    const target = `/realunit/promo/${approvedId}`;
+
+    await gotoWithSession(page, target, await clearedRealUnitJwt());
+    await page.waitForLoadState('networkidle');
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).not.toBe(normPath(target));
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toHaveCount(0);
+
+    await openScreen(page, target, (await loginAs('Compliance')).jwt);
+    await expect(page.getByRole('button', { name: 'Award manual prize' })).toBeVisible();
   });
 
   // GET /v1/realunit/referral/admin/relations/:id answers Compliance and the RealUnit role with one relation and its
@@ -813,9 +867,9 @@ test.describe('RealUnit area', () => {
   });
 
   // The payment confirmation stays with Admin and Compliance: the API refuses it to the RealUnit role without a change
-  // or an audit row. While realUnitStaffRoleAccess is on, the RealUnit role opens the quote, sees Deactivate and not
-  // Confirm Payment, and deactivates the quote; while it is off, the quote detail sends the role away.
-  test('the RealUnit role gets no payment confirmation and deactivates a quote as realUnitStaffRoleAccess says', async ({
+  // or an audit row. In the position on of the app switch, as test.json holds it, the RealUnit role opens the quote,
+  // sees Deactivate and not Confirm Payment, and deactivates the quote.
+  test('the RealUnit role gets no payment confirmation and deactivates a quote while realUnitStaffRoleAccess is on', async ({
     page,
   }) => {
     const quoteId = await seedWaitingForPaymentBuyQuote();
@@ -838,20 +892,33 @@ test.describe('RealUnit area', () => {
     expect(row).toEqual({ status: 'WaitingForPayment', deactivatedAt: null });
     expect(await quoteAuditRows(quoteId), 'a refused confirmation writes no audit row').toEqual([]);
 
-    if (testSwitch('realUnitStaffRoleAccess')) {
-      const { pageErrors, consoleErrors } = attachErrorListeners(page);
-      await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
+    const { pageErrors, consoleErrors } = attachErrorListeners(page);
+    await openScreen(page, `/realunit/quotes/${quoteId}`, jwt);
 
-      await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
-      await expectDeactivated(page, quoteId, 'E2E RealUnit Clearance');
+    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm Payment Received' })).toHaveCount(0);
+    await expectDeactivated(page, quoteId, 'E2E RealUnit Clearance');
 
-      assertNoErrors(pageErrors, consoleErrors);
-    } else {
-      await gotoWithSession(page, `/realunit/quotes/${quoteId}`, jwt);
-      await page.waitForLoadState('networkidle');
-      await expect.poll(() => normPath(new URL(page.url()).pathname)).not.toBe(normPath(`/realunit/quotes/${quoteId}`));
-    }
+    assertNoErrors(pageErrors, consoleErrors);
+  });
+
+  // The position off of the app switch, switched off by the case itself: the quote detail sends the RealUnit role away,
+  // so it cannot deactivate the quote through the screen, which stays unchanged.
+  test('the RealUnit role is sent away from a quote detail while realUnitStaffRoleAccess is off', async ({ page }) => {
+    await switchRealUnitStaffRoleAccessOff(page);
+    const quoteId = await seedWaitingForPaymentBuyQuote();
+    const target = `/realunit/quotes/${quoteId}`;
+
+    await gotoWithSession(page, target, await clearedRealUnitJwt());
+    await page.waitForLoadState('networkidle');
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).not.toBe(normPath(target));
+    await expect(page.getByRole('button', { name: 'Deactivate Quote' })).toHaveCount(0);
+
+    const row = await queryOne<{ deactivatedAt: string | Date | null }>(
+      `SELECT "deactivatedAt" FROM transaction_request WHERE id = $1`,
+      [quoteId],
+    );
+    expect(required(row, 'the seeded quote must still exist').deactivatedAt).toBeNull();
   });
 
   test('Support is denied non-quotes RealUnit routes that use useRealunitGuard', async ({ page }) => {
