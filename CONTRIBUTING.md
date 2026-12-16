@@ -170,8 +170,9 @@ full-stack case that depends on a switch reads it from the set the build used an
 (`e2e-stack/specs/fixtures/feature-switches.ts`): while the switch is on the case runs its function, while it is off it
 proves the feature unreachable; it copies no value of a switch. `scripts/build.sh` and `scripts/build-widget.sh` never
 select `test.json`, so no deploy builds it. The assertions and visual baselines of the end-to-end and visual suites
-describe the test switch set, and every full-stack case already proves both positions of its switch, so switching a
-feature in `dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them. A new switch gets its line, `true`, in
+describe the test switch set, and every full-stack case holds the proof for both positions of its switch, so switching a
+feature in `dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them; a run proves only the position the
+switch set it builds with holds. A new switch gets its line, `true`, in
 `test.json` in the pull request that adds it, like in every other file.
 
 Every file sets every switch to `true` or `false`, and nothing else. The switches are one list,
@@ -266,7 +267,8 @@ value per environment.
 - End-to-end and visual tests build with the test switch set `test.json` (every switch on), never with the file of an
   environment; a case that needs a feature off switches it off itself. Full-stack tests build with `test.json` or, in a
   run of the switch set `prd`, with `prd.json` of the commit under test, which they read and follow without copying a
-  value: every case that depends on a switch proves both of its positions. A switch pull request never needs to change
+  value: every case that depends on a switch holds the proof for both of its positions, and a run proves the position
+  its switch set holds. A switch pull request never needs to change
   one of them or a visual baseline.
 - Documents, READMEs, comments and `.env` examples do not state the position of a switch per environment; they name
   the switch and refer to the file that holds its value (for the feature switches, the files in
