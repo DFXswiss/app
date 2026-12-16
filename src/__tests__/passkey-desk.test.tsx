@@ -205,11 +205,15 @@ import {
   settleSellPayment,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 import * as walletActionsModule from '../components/home/wallet/passkey-wallet-actions';
 import { HISTORY_TRUNCATED } from '../components/home/wallet/passkey-wallet-history';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from '../components/home/wallet/passkey-error-text';
 import { dropWalletDisplay } from '../components/home/wallet/passkey-offline';
-import { walletAnswerText } from '../components/home/wallet/passkey-submit';
+import { retryKeptPayment, walletAnswerText } from '../components/home/wallet/passkey-submit';
 
 const onCancel = jest.fn();
 const onRevoked = jest.fn();
@@ -1298,6 +1302,24 @@ describe('PasskeyDesk', () => {
     mockNavigate.mockClear();
     fireEvent.click(row);
     expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/q1', { state: { payment: true } });
+  });
+
+  // The passkey gate follows wallet-api's transactionPasskeyConfirmation of the config the desk loads anyway, so a
+  // payment from the desk asks wallet-api for no config of its own (passkey-transaction-gate.ts).
+  it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
+    forgetTransactionConfirmationState('wallet-token');
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { transactionPasskeyConfirmation: on },
+    });
+    open();
+    await renderDesk();
+    const load = jest.fn(async () => {
+      throw new Error('the gate asked for a config of its own');
+    });
+    await expect(transactionConfirmationOn('wallet-token', load)).resolves.toBe(on);
+    expect(load).not.toHaveBeenCalled();
+    forgetTransactionConfirmationState('wallet-token');
   });
 
   it('shows every state of a payment wallet-api names in the history, and each row opens its transaction page', async () => {
@@ -3528,6 +3550,75 @@ describe('PasskeyDesk', () => {
 
     await expect(props.resubmit(refused, input, review)).rejects.toThrow('Open your passkey wallet first.');
     expect(mockPasskeyResubmit).toHaveBeenCalledTimes(2);
+  });
+
+  // A confirmation wallet-api refused after a lost answer (packages#358): the desk's Try again asks for the outcome of
+  // the payment (retryKeptPayment, as passkeyResubmit runs it), never for a second submit. The resubmit runs the real
+  // retry against a sender whose outcome answers as wallet-api#176 does.
+  describe('Try again after a confirmation refused after a lost answer', () => {
+    const input = { destination: PAY, amount: '1', feeRate: 'normal' };
+    const review = { destination: PAY, amount: 1, fee: 1, feeRate: 1, change: 0 };
+    const lostThenRefused = Object.assign(new Error('may have been sent'), {
+      code: 'submit-unknown',
+      prepared: { prepare: { prepareId: 'p-1' } },
+      signed: {},
+      confirmation: { challengeId: 'c' },
+      refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'Not valid.', retryable: false },
+    });
+    const retryWith = (outcome: () => Promise<{ txid: string }>) => {
+      const sender = { outcome: jest.fn(outcome), submit: jest.fn(async () => Promise.reject(lostThenRefused)) };
+      mockPasskeyResubmit.mockImplementationOnce((failure: never) => retryKeptPayment(sender, failure));
+      return sender;
+    };
+    const desk = async () => {
+      open();
+      await renderDesk({}, '/wallet/send/address');
+      return mockSendPanel.mock.calls.at(-1)?.[0] as SendPanelProps;
+    };
+
+    it('ends as sent when wallet-api queued the payment', async () => {
+      const props = await desk();
+      const sender = retryWith(async () => ({ txid: 'queued' }));
+      await act(async () => {
+        await expect(props.resubmit(lostThenRefused, input, review)).resolves.toEqual({
+          txid: 'queued',
+          alreadySubmitted: true,
+        });
+      });
+      expect(sender.outcome).toHaveBeenCalledWith('p-1');
+      expect(sender.submit).not.toHaveBeenCalled();
+      expect(getDeskSend()).toMatchObject({ progress: { status: 'done', result: { txid: 'queued' } } });
+    });
+
+    it.each([
+      [409, 'PaymentNotSubmitted', 'This payment was not sent. Nothing left your wallet.'],
+      [
+        410,
+        'PrepareExpired',
+        'This payment expired before it was sent. Nothing left your wallet. Please start a new payment.',
+      ],
+      [404, 'PrepareNotFound', 'This payment is not known. Nothing left your wallet. Please start a new payment.'],
+    ])('ends as not sent, with wallet-api sentence, when the outcome answers %s %s', async (statusCode, code, text) => {
+      const props = await desk();
+      const sender = retryWith(async () =>
+        Promise.reject(Object.assign(new Error(code), { statusCode, code, userMessage: text, retryable: false })),
+      );
+      await act(async () => {
+        await expect(props.resubmit(lostThenRefused, input, review)).rejects.toMatchObject({ code: 'submit-refused' });
+      });
+      expect(sender.submit).not.toHaveBeenCalled();
+      expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', error: text } });
+    });
+
+    it('keeps the payment as it may have been sent when the outcome cannot be read', async () => {
+      const props = await desk();
+      const sender = retryWith(async () => Promise.reject(new Error('offline')));
+      await act(async () => {
+        await expect(props.resubmit(lostThenRefused, input, review)).rejects.toBe(lostThenRefused);
+      });
+      expect(sender.submit).not.toHaveBeenCalled();
+      expect(getDeskSend()).toMatchObject({ progress: { status: 'failed', error: 'The payment may have been sent.' } });
+    });
   });
 
   it('stores no progress for a declined payment or preparation error and resolves a result after unmount', async () => {
