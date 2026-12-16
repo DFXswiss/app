@@ -83,6 +83,21 @@ async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteC
   return { claims, byPath };
 }
 
+/** Every file below `dir` with its size and modification time (an empty list when `dir` does not exist). */
+function filesWithStamps(dir: string): string[] {
+  if (!fs.existsSync(dir)) return [];
+  const files: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...filesWithStamps(full));
+    else {
+      const stat = fs.statSync(full);
+      files.push(`${full} ${stat.size} ${stat.mtimeMs}`);
+    }
+  }
+  return files.sort();
+}
+
 /**
  * Every spec file of the harness loads. Playwright reads a file completely before it runs any of its tests, and a file
  * it refuses (for example `test.use({ launchOptions })` inside a describe group, which forces a new worker) stops the
@@ -90,19 +105,30 @@ async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteC
  * same way without a browser, a stack or a database, so the lint job of the PR workflow finds such a file before the
  * merge. The fixtures need the synthetic Swiss IBANs the tests container generates (images/playwright/entrypoint.sh);
  * outside that container this check passes two fixed ones with the same clearing number 00000, only for the listing.
+ *
+ * The listing runs with `--reporter=list` only: without it the child takes the reporters of playwright.config.ts and
+ * its html reporter replaces playwright-report/, which in the last job of full-stack-e2e.yml holds the merged report
+ * of all shards when this gate runs. `--list` writes nothing into test-results/; the test checks that the report
+ * directories are unchanged after the listing.
  */
 test('every spec file of the harness loads and lists its tests', () => {
   const harnessDir = path.join(__dirname, '..');
-  const result = spawnSync(process.execPath, [require.resolve('@playwright/test/cli'), 'test', '--list'], {
-    cwd: harnessDir,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      TEST_IBAN: process.env.TEST_IBAN || 'CH0900000000000000001',
-      TEST_COUNTERPARTY_IBAN: process.env.TEST_COUNTERPARTY_IBAN || 'CH7900000000000000002',
+  const reportDirs = ['playwright-report', 'blob-report'].map((dir) => path.join(harnessDir, dir));
+  const before = reportDirs.map(filesWithStamps);
+  const result = spawnSync(
+    process.execPath,
+    [require.resolve('@playwright/test/cli'), 'test', '--list', '--reporter=list'],
+    {
+      cwd: harnessDir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        TEST_IBAN: process.env.TEST_IBAN || 'CH0900000000000000001',
+        TEST_COUNTERPARTY_IBAN: process.env.TEST_COUNTERPARTY_IBAN || 'CH7900000000000000002',
+      },
+      timeout: 50_000,
     },
-    timeout: 50_000,
-  });
+  );
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}${result.error ? `\n${result.error.message}` : ''}`;
   expect(result.status, `playwright test --list did not end with exit code 0:\n${output}`).toBe(0);
 
@@ -113,6 +139,9 @@ test('every spec file of the harness loads and lists its tests', () => {
     .sort();
   const unlisted = specFiles.filter((file) => !output.includes(` › ${file}:`));
   expect(unlisted, `spec files without a listed test:\n${output}`).toEqual([]);
+
+  // The listing left the reports of the run alone (see above).
+  expect(reportDirs.map(filesWithStamps), 'playwright test --list changed a report directory').toEqual(before);
 });
 
 test('a claimed route opened only by another suite is reported as wrong-suite coverage', () => {
