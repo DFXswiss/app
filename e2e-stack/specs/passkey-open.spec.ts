@@ -11,7 +11,7 @@
  * reload from the app); a session the page kept itself ends at once. A reload of the open tab keeps the wallet as `walletReload` does, the idle lock after 15 minutes is
  * unchanged, and with the switch off (the position of a set that holds it off, or, in the test switch set, the runtime
  * switch-off `window.__dfxWalletPasskeyOnOpenOff`, which only a build of that set reads) a reopened tab opens the kept
- * wallet without the passkey as before.
+ * wallet without the passkey as before (a password wallet not kept unlocked with its password step first).
  *
  * An opening while wallet-api cannot be reached (front-api answers 503 for it, and the installed app started offline
  * from the app-shell worker) shows the sign-in only, never the offline view with "Last synchronized on", and the kept
@@ -431,7 +431,8 @@ async function nextPage(context: BrowserContext, kind: Kind, passkey: StoredPass
  * - walletReload or the reload secret off: a reload of the open tab shows the sign-in, nothing opens by itself
  *   (expectNoReload);
  * - walletPasskeyOnOpen off (unless `passkeyOnOpen` is 'ignore', for the case of that position): a reopened tab opens
- *   the kept wallet without the passkey, as before the switch (expectReopenedTabKeeps).
+ *   the kept entry without the passkey, as before the switch: the desk, or for a password wallet not kept unlocked its
+ *   password step and then the desk (expectReopenedTabKeeps).
  */
 async function openingOn(
   page: Page,
@@ -471,8 +472,10 @@ async function expectNoReload(page: Page, kind: Kind): Promise<void> {
 }
 
 /**
- * walletPasskeyOnOpen off: a closed and reopened tab opens the kept wallet without the passkey, as before the switch;
- * the kept entry and its session stay.
+ * walletPasskeyOnOpen off: a closed and reopened tab opens the kept entry without the passkey, as before the switch; the
+ * kept entry and its session stay. A PRF wallet and a password wallet kept unlocked show the desk at once; a password
+ * wallet that is not kept unlocked never opens without its password, so the reopened tab shows its password step (no
+ * passkey sign-in) and the password opens the wallet.
  */
 async function expectReopenedTabKeeps(page: Page, kind: Kind): Promise<void> {
   const context = page.context();
@@ -482,6 +485,13 @@ async function expectReopenedTabKeeps(page: Page, kind: Kind): Promise<void> {
   const reopened = await nextPage(context, kind, passkey);
   const signIns = countPasskeySignIns(reopened);
   await reopened.goto(`${origin}/wallet?lang=en`);
+  if (!kind.prf && !kind.keepUnlocked) {
+    await expect(reopened.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30_000 });
+    await expect(reopened.getByText(LOGIN)).toHaveCount(0);
+    await expect(reopened.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await reopened.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await reopened.getByRole('button', { name: 'Unlock' }).click();
+  }
   await expectDesk(reopened);
   expect(signIns()).toBe(0);
   expect(await keptToken(reopened)).toBe(token);

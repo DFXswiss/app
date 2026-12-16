@@ -1694,6 +1694,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   wrote older than its idle limit (SEC-260) and removes the entry before it asks wallet-api, and the login shows. A
   green run does not prove 15 minutes of a real clock, or that wallet-api's own idle limit would refuse the session at
   that time (wallet-api's side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
+- **`e2e-stack/specs/passkey-reload-pages.spec.ts` follows `walletPasskeyOnOpen` for every load that is no reload.**
+  A load of a wallet page in the open tab (`page.goto`) and a new tab after the last one closed are openings while the
+  switch of the set of the run is on: the cases then check the passkey sign-in and the kept entry gone; after a load in
+  the same tab the ceremony opens the wallet on that page (`loadOpen`), in the new tab the case ends at the sign-in,
+  because that tab's authenticator holds no copy of the passkey (the ceremony in a new tab with a copied passkey is
+  `passkey-open.spec.ts`). While the switch is off the same loads open the kept wallet. A reload of the tab that holds
+  the wallet keeps it in both positions. The DFX logout of PW-RL-011 reaches its pages inside the running app
+  (`history.pushState`), so no load removes the entry before the logout; a logout on a page loaded on its own is not
+  run.
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
   The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
@@ -2994,8 +3003,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-wallet-lock.spec.ts` does. The signatures stay the authenticator's own. A green run does not prove a synced
   passkey of a real provider.
 - **`e2e-stack/specs/passkey-open.spec.ts` follows `walletPasskeyOnOpen` in the switch set of the run, and switches it
-  off at runtime only in the test switch set.** Every case follows the switch (`openingOn`); while the set holds it off,
-  each proves that a reopened tab opens the kept wallet without the passkey and ends. The case of the position off runs
+  off at runtime only in the test switch set.** Every case follows the switches it depends on (`openingOn`) and ends
+  with the proof of the first one it finds off: the password wallet off, that a passkey without PRF holds no wallet;
+  `walletReload` or, for a PRF wallet, wallet-api's `sessionReloadSecret` off, that a reload of the open tab shows the
+  passkey sign-in (`expectNoReload`); `walletPasskeyOnOpen` off, that a reopened tab opens the kept entry without the
+  passkey (`expectReopenedTabKeeps`: the desk, or for a password wallet not kept unlocked its password step, which the
+  password opens). The case of the position off runs
   where a run can reach it: in a set that holds the switch off, and in the test switch set with it on, where it sets
   `window.__dfxWalletPasskeyOnOpenOff` for every page of the browser before the app starts (`passkey-opening.ts` reads
   it only in a development build and a build of the test switch set); a run of `prd.json` with the switch on defines no

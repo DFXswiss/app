@@ -225,16 +225,38 @@ async function sentPayment(wallet: Wallet): Promise<Outbox> {
   return payment;
 }
 
-/** The transaction page of the sent payment with the review of its cancellation. */
-async function openCancel(page: Page) {
-  const row = page
-    .getByTestId('passkey-outgoing')
+/**
+ * The history row of a payment wallet-api still sends, by the status wallet-api names under its date (as
+ * passkey-cancel.spec.ts finds it): there is no list of outgoing payments of its own.
+ */
+function paymentRow(page: Page) {
+  return page
+    .getByRole('region', { name: 'History' })
     .getByRole('button')
     .filter({ hasText: 'Sent, waiting for confirmation' });
+}
+
+/**
+ * The transaction page of the sent payment with the review of its cancellation, opened as a visitor does
+ * (passkey-cancel.spec.ts, openCancelReview): the payment's history row opens its Bitcoin page, which offers Cancel
+ * payment once wallet-api says the payment can be cancelled; until then the visitor goes back and opens the payment
+ * again, which reads wallet-api's answer again.
+ */
+async function openCancel(page: Page) {
+  const row = paymentRow(page);
   await reloadUntilShown(page, row);
-  await row.click();
+  await row.first().click();
   const cancel = page.getByRole('button', { name: 'Cancel payment' });
-  await expect(cancel).toBeVisible({ timeout: 90_000 });
+  await expect(async () => {
+    try {
+      await expect(cancel).toBeVisible({ timeout: 10_000 });
+    } catch (error) {
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await expectDesk(page);
+      await paymentRow(page).first().click();
+      throw error;
+    }
+  }).toPass({ timeout: 90_000 });
   await cancel.click();
   const review = page.getByTestId('passkey-cancel-payment');
   await expect(review.getByText('New network fee', { exact: true })).toBeVisible({ timeout: 30_000 });
@@ -669,13 +691,13 @@ async function confirmationOn(page: Page, kind: Kind, needs?: 'cancel' | 'sale')
   if (!cancelApp) {
     const wallet = await fundedWallet(page, kind, `E2E confirm cancel off ${kind}`);
     await sentPayment(wallet);
-    const row = page
-      .getByTestId('passkey-outgoing')
-      .getByRole('button')
-      .filter({ hasText: 'Sent, waiting for confirmation' });
+    // The payment's history row opens its Bitcoin page (as passkey-cancel.spec.ts does), which offers no Cancel payment.
+    const row = paymentRow(page);
     await reloadUntilShown(page, row);
-    await row.click();
-    await expect(page.getByText('Unconfirmed', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await row.first().click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     return false;
   }

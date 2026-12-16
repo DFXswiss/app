@@ -488,7 +488,9 @@ test.describe('Widget mode — invitation attribute', () => {
       20000,
     );
     trackRow('user_data', user.userDataId);
-    const sent = response.request().postDataJSON() as { wallet?: unknown; inviteKey?: unknown };
+    const sent = response.request().postDataJSON() as { address?: unknown; wallet?: unknown; inviteKey?: unknown };
+    // The sign-up carries the visitor's address in every position of the invitation switches.
+    expect(sent).toMatchObject({ address: visitor.address });
     // The DFX API's switches of the invitation (GET /v1/auth/invite/config), both recorded in every position (no early
     // return before pendingInvite).
     const { invitation, pending } = await followInviteSwitches();
