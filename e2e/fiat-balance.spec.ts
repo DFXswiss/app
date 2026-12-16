@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './visual/fixtures';
 import { BTC, CHF, EUR, fulfillJson } from './helpers/handbook-api-fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * Handbook baselines of the fiat balance order page (/wallet/fiat-balance): the deposit details, the buy, sell and payout
@@ -99,6 +100,7 @@ interface Answers {
 async function installRoutes(page: Page, answers: Answers = {}): Promise<string[]> {
   const unexpected: string[] = [];
   await page.route('**/*', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();

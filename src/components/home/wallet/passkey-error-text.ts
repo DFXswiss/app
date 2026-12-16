@@ -326,6 +326,9 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
+  // stored, so the general sentence shows and the code goes to the diagnostic.
+  SaleInvalid: null,
   // The e-mail routes of DFXswiss/wallet-api#183 (feature emailPasswordLogin), listed by @dfx.swiss/core of
   // DFXswiss/packages#356. The e-mail steps (passkey-email.tsx) read the retry time of the rate limit themselves.
   // wallet-api#176: no confirmation key of the e-mail account yet; the wallet client signs the account in again and
@@ -552,7 +555,9 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
   // Added in @dfx.swiss/wallet of DFXswiss/packages#356: an e-mail address the package refuses before any request, and
-  // the password prompt of the e-mail gate (emailPasswordConfirmer) that the person closed; nothing was signed.
+  // the password prompt of the e-mail gate (emailPasswordConfirmer) that the person closed; nothing was signed. Only
+  // the e-mail gate throws `confirmation-cancelled` (email-wallet/email-confirmation.js of 1.1.0-beta.2), so its text
+  // names no passkey.
   'invalid-email': PASSKEY_ERROR_EMAIL_INVALID,
   'confirmation-cancelled': PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED,
   // Added in @dfx.swiss/wallet 1.0.0-beta.36. A name wallet-api cannot keep for this wallet (the wallet list sheet shows

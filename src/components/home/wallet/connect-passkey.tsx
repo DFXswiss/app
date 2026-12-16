@@ -75,7 +75,9 @@ import {
 } from './passkey-host';
 import { COPY_FAILED, writeClipboard } from './passkey-copy';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
+import { passkeyOnOpen } from './passkey-opening';
 import {
+  endReloadOfDocument,
   RESTORE_CHECK_MS,
   forgetOpenPasskey,
   reloadRemovals,
@@ -183,9 +185,12 @@ function endUnlessKept(session: OpenPasskey): void {
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
+// Switch walletPasskeyOnOpen: the password step of a session a reload reopened ends the reload of this document, so a
+// later restore in it is an opening (passkey-reload.ts, endReloadOfDocument); the entry stays for a reload of this tab.
 function leavePasswordStep(step: PasswordStep): void {
   const locked = step.locked.current;
   step.locked.current = undefined;
+  if (locked && keptSessions.has(locked.token) && passkeyOnOpen()) void endReloadOfDocument(false);
   if (locked && !step.pending.current) endUnlessKept(locked);
   if (step.claim.current) {
     step.claim.current = false;
@@ -320,6 +325,12 @@ export default function ConnectPasskey(
   const passwordClaimRef = useRef(false);
   // A password answer is still out: the session it runs on ends when the answer is in, not before.
   const passwordPendingRef = useRef(false);
+  // The tab claim of the restore that runs (startRestore), until it ends (switch walletPasskeyOnOpen: see the pagehide
+  // effect below).
+  const restoreClaimRef = useRef<{ held: boolean } | undefined>(undefined);
+  // The running restore was given up because the page went into the back/forward cache (set only by that pagehide
+  // handler, which exists only while the switch walletPasskeyOnOpen is on): it shows no offline view.
+  const leftForCacheRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -351,10 +362,14 @@ export default function ConnectPasskey(
     if (!open) cancelConfirmationPassword();
   }, [open]);
 
-  // A new lock shows its e-mail step again, also after the visitor left the one of an earlier lock.
+  // A new lock shows its e-mail step again, also after the visitor left the one of an earlier lock: a new reason, or a
+  // session that ended (a lock without a reason).
   useEffect(() => {
     setEmailLockLeft(false);
   }, [lockReason]);
+  useEffect(() => {
+    if (!open) setEmailLockLeft(false);
+  }, [open]);
 
   // Clears the copied-link timer when this component leaves the page. It does not abandon a ceremony.
   useEffect(() => {
@@ -705,6 +720,7 @@ export default function ConnectPasskey(
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
     abandonedRef.current = false;
+    leftForCacheRef.current = false;
     const initialSession = getOpenPasskey();
     const step = passwordStepRef.current;
     busyRef.current = true;
@@ -713,19 +729,21 @@ export default function ConnectPasskey(
     setNotice(undefined);
     setSheetError(undefined);
     tabLostRef.current = false;
-    let claimedHere = false;
+    // The claim of this ceremony; a restore's claim goes back at once when the page goes into the back/forward cache.
+    const claim = { held: false };
+    if (restore) restoreClaimRef.current = claim;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
       if ((await claimTab(restore)) === 'busy') {
         if (!abandonedRef.current) setView('elsewhere');
         return;
       }
-      claimedHere = true;
+      claim.held = true;
       const next = await action(initialSession, step);
       // The password step of a password account keeps the claim until its session opens the wallet or ends.
       if (lockedSessionRef.current) {
         passwordClaimRef.current = true;
-        claimedHere = false;
+        claim.held = false;
       }
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
       // on to the password step of a password account.
@@ -745,23 +763,28 @@ export default function ConnectPasskey(
       applyCeremonyError(nextEntry, caught);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
-      if (claimedHere) releaseWalletTab();
+      if (claim.held) releaseWalletTab();
+      if (restoreClaimRef.current === claim) restoreClaimRef.current = undefined;
       busyRef.current = false;
       if (!unmountedRef.current) setBusy(false);
     }
   }
 
-  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
-  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // A reload, or a new tab of this browser (only while the switch walletPasskeyOnOpen is off; with it on only the reload
+  // of the tab that held the wallet, passkey-opening.ts), opens the wallet the last load kept (passkey-reload.ts) without
+  // a passkey prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
   // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
   // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
   // wins as during the restore itself: nothing opens, no password step and no error shows. On a wallet page the
   // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
   function startRestore(): void {
     setRestoring(true);
+    // Whether the restore asked for the entry: not when another tab held the wallet or the screen closed before.
+    let ran = false;
     void run(
       'login',
       async (initialSession, step) => {
+        ran = true;
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
         // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
@@ -769,7 +792,7 @@ export default function ConnectPasskey(
         // meanwhile, nor once a wallet opened.
         const showKept = async (): Promise<boolean> => {
           const found = await restoreWalletDisplay();
-          if (!found || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          if (!found || leftForCacheRef.current || reloadRemovals() !== removals || getOpenPasskey()) return false;
           showWalletDisplay(found);
           return true;
         };
@@ -830,6 +853,10 @@ export default function ConnectPasskey(
       true,
     ).finally(() => {
       if (!unmountedRef.current) setRestoring(false);
+      // Switch walletPasskeyOnOpen: a restore that leaves the page holding nothing of the entry (no open wallet, no
+      // password step, no offline view) ends the reload of this document; a later restore in it is an opening.
+      const held = getOpenPasskey() || lockedSessionRef.current || getWalletDisplay()?.entry !== undefined;
+      if (!held && passkeyOnOpen()) void endReloadOfDocument(ran);
     });
   }
 
@@ -837,6 +864,35 @@ export default function ConnectPasskey(
   // screen shows Log in at once and loads nothing of the wallet for a restore.
   useEffect(() => {
     if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
+  }, []);
+
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
+  // cache leaves its password step (as Cancel does): back, the passkey is asked first, never the password alone. The
+  // open wallet and the offline view are locked by passkey-guard.ts. A restore that still runs (it waits for wallet-api)
+  // is given up: whatever it gets after the return opens neither the wallet nor the offline view (passkey-reload.ts
+  // counts a removal and removes the entry of this document's reload), and its tab claim goes back now, so the page in
+  // the cache holds no claim of the wallet.
+  // The password step of an e-mail account a reload reopened leaves to its e-mail login step instead: the tab keeps that
+  // it is an e-mail account (without an address, which the reload never kept), so the return asks for the address and
+  // the password and never for a passkey (owner decision of 2026-12-15).
+  useEffect(() => {
+    if (!passkeyOnOpen()) return;
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      const email = lockedSessionRef.current?.email;
+      if (email) rememberEmailAccount(email);
+      if (lockedSessionRef.current) cancelPassword();
+      const claim = restoreClaimRef.current;
+      if (!claim) return;
+      abandonedRef.current = true;
+      leftForCacheRef.current = true;
+      if (claim.held) {
+        claim.held = false;
+        releaseWalletTab();
+      }
+    };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
   }, []);
 
   // The offline view of a kept wallet (no session open): back online, the restore runs again.
@@ -1089,10 +1145,12 @@ export default function ConnectPasskey(
   }
 
   // The e-mail steps (wallet-api feature emailPasswordLogin, with the app's passwordWallet): opened from the login, the welcome step or
-  // the other e-mail step, and shown by itself after the lock of an e-mail account (idle, another tab, Sign out) until
-  // the visitor chooses the passkey. While a step runs it stays with its busy line; a restore shows preparing() instead.
-  const lockedEmail =
-    view === 'idle' && lockReason !== undefined && !emailLockLeft && emailOffered ? lastEmailAccountOfTab() : undefined;
+  // the other e-mail step, and shown by itself after every lock of an e-mail account in this tab until the visitor
+  // chooses the passkey: idle, another tab and Sign out with their sentence, and a lock without one, such as the lock of
+  // switch walletPasskeyOnOpen before the back/forward cache (an e-mail account opens again with its address and
+  // password, never with a passkey; owner decision of 2026-12-15). While a step runs it stays with its busy line; a
+  // restore shows preparing() instead.
+  const lockedEmail = view === 'idle' && !emailLockLeft && emailOffered ? lastEmailAccountOfTab() : undefined;
   const emailView: EmailEntry | undefined = isEmailEntry(view)
     ? view
     : lockedEmail !== undefined

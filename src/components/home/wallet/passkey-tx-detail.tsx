@@ -17,6 +17,21 @@ import { useLiveVersion } from './passkey-live';
 import { useOnline } from './passkey-offline';
 import PasskeyOnchainIcon from './passkey-onchain-icon';
 import { CANCEL_PAYMENT, offersCancel, outgoingTitle } from './passkey-outgoing';
+import {
+  SALE_CANCEL,
+  SALE_CANCEL_HINT,
+  SALE_CANCELLATION_TEXTS,
+  SALE_CONFIRMED,
+  SALE_PAYOUT_ACCOUNT,
+  SALE_PROCEEDS,
+  SALE_PROCEEDS_ABOUT,
+  SALE_SOLD,
+  SALE_TITLE,
+  SALE_UNCONFIRMED,
+  saleOf,
+  saleProceedsText,
+  type PasskeySale,
+} from './passkey-sale';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
 import { rememberWalletConfig } from './passkey-transaction-gate';
 import {
@@ -123,18 +138,45 @@ export function entryStatus(
   // still says otherwise.
   const own =
     payment && (sending || (!row.confirmed && (cancel === 'pending' || cancel === 'cancelled'))) ? payment : undefined;
-  const title = own ? outgoingTitle(own) : HISTORY_TITLES[row.direction];
   const cancelled = payment?.status === 'replaced' || cancel === 'cancelled';
-  // wallet-api updates its chain view and its outbox in separate jobs, so one answer may hold a confirmed chain row while
-  // the outbox still sends the payment or waits for its cancellation: the page keeps reading until both agree.
-  const outboxOpen = payment !== undefined && (OPEN_SENDING.includes(payment.status) || cancel === 'pending');
+  // A sale (passkey-sale.ts) is titled a sale in every state, and its status line names the state of the sale.
+  if (pageSale(row, payment)) {
+    return {
+      title: SALE_TITLE,
+      status: own ? outgoingTitle(own) : row.confirmed ? SALE_CONFIRMED : SALE_UNCONFIRMED,
+      waiting: !row.confirmed && !cancelled,
+      over: overOf(row, payment, cancelled),
+    };
+  }
+  const title = own ? outgoingTitle(own) : HISTORY_TITLES[row.direction];
   return {
     title,
     status: own ? title : null,
     waiting: !row.confirmed && !cancelled,
-    over:
-      (row.confirmed || cancelled || (payment !== undefined && FINAL_SENDING.includes(payment.status))) && !outboxOpen,
+    over: overOf(row, payment, cancelled),
   };
+}
+
+// Whether the shown entry is over (the page stops reading wallet-api again). wallet-api updates its chain view and its
+// outbox in separate jobs, so one answer may hold a confirmed chain row while the outbox still sends the payment or
+// waits for its cancellation: the page keeps reading until both agree.
+function overOf(
+  row: PasskeyBitcoinHistoryRow,
+  payment: WalletBitcoinOutgoing | undefined,
+  cancelled: boolean,
+): boolean {
+  const outboxOpen =
+    payment !== undefined && (OPEN_SENDING.includes(payment.status) || payment.cancellation?.state === 'pending');
+  return (
+    (row.confirmed || cancelled || (payment !== undefined && FINAL_SENDING.includes(payment.status))) && !outboxOpen
+  );
+}
+
+// The sale of the shown transaction: wallet-api names it on the history row and on the outbox row of its payment. A
+// cancelling replacement of a sale is no sale (it pays the wallet back).
+export function pageSale(row: PasskeyBitcoinHistoryRow, payment?: WalletBitcoinOutgoing): PasskeySale | undefined {
+  if (row.direction !== 'outgoing') return undefined;
+  return saleOf(row) ?? (payment && !payment.replacesTxid ? saleOf(payment) : undefined);
 }
 
 // The row the page id names. With opaque links (opaqueTxLinks) the id is wallet-api's historyId and a row is found only
@@ -301,7 +343,9 @@ export default function PasskeyTxDetail({
       : undefined;
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
   const amounts = view.status === 'found' ? txAmounts(view.row, view.payment) : undefined;
-  const recipients = view.status === 'found' ? txRecipients(view.row, view.payment) : [];
+  // A sale has no recipient for the customer: DFX's deposit address is never shown as one.
+  const sale = view.status === 'found' ? pageSale(view.row, view.payment) : undefined;
+  const recipients = view.status === 'found' && !sale ? txRecipients(view.row, view.payment) : [];
   // One shown state of the cancellation for the note and both transaction cards: a chain row of the payment in a block
   // means the payment won (`confirmedFirst`), also while wallet-api's outbox still says the cancellation waits.
   const lagging = view.status === 'found' && view.row.confirmed && payment?.cancellation?.state === 'pending';
@@ -385,12 +429,15 @@ export default function PasskeyTxDetail({
           onCopy={(value) => void copyTxid(value)}
           amounts={amounts}
           recipients={recipients}
+          sale={sale}
           onCopyAddress={(value) => void copyTxid(value, 'Address copied')}
         />
       )}
       {cancellation && (
         <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-cancellation">
-          {t(CANCELLATION_TEXTS[cancellation.state], { amount: formatBtc(cancellation.refund) })}
+          {t((sale ? SALE_CANCELLATION_TEXTS : CANCELLATION_TEXTS)[cancellation.state], {
+            amount: formatBtc(cancellation.refund),
+          })}
         </p>
       )}
       {pair && (
@@ -413,23 +460,32 @@ export default function PasskeyTxDetail({
       )}
       {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
       {cancellable && !reviewing && loaded === attempt && (
-        <button
-          ref={cancelButton}
-          type="button"
-          className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
-          onClick={() => {
-            setCancelNote(undefined);
-            setReviewTxid(cancellable.txid);
-          }}
-        >
-          {t(CANCEL_PAYMENT)}
-        </button>
+        <>
+          {/* On a sale it is named as what it does: the BTC come back, DFX pays nothing out (passkey-sale.ts). */}
+          {sale && (
+            <p className="mt-4 text-dfxGray-800" data-testid="passkey-sale-cancel-hint">
+              {t(SALE_CANCEL_HINT)}
+            </p>
+          )}
+          <button
+            ref={cancelButton}
+            type="button"
+            className={`${button} mt-4 flex w-full items-center justify-center border border-dfxGray-500`}
+            onClick={() => {
+              setCancelNote(undefined);
+              setReviewTxid(cancellable.txid);
+            }}
+          >
+            {t(sale ? SALE_CANCEL : CANCEL_PAYMENT)}
+          </button>
+        </>
       )}
       {reviewTxid && cancelSend && (
         <PasskeyCancelPayment
           // wallet-api names the payment to cancel by its txid (a request, not a URL of this browser).
           txid={reviewTxid}
           send={cancelSend}
+          sale={sale !== undefined}
           t={t}
           // wallet-api refused it for the payment's state (for example confirmed meanwhile): the page reads wallet-api's
           // answer at once, so its status matches the refusal while the review still shows it.
@@ -485,6 +541,7 @@ function TxFacts({
   onCopy,
   amounts,
   recipients,
+  sale,
   onCopyAddress,
 }: {
   row: PasskeyBitcoinHistoryRow;
@@ -500,6 +557,8 @@ function TxFacts({
   // Payment amount, network fee and total of a sent payment (txAmounts); without them the net amount and the fee.
   amounts?: TxAmounts;
   recipients: TxRecipient[];
+  // The sale this transaction pays (pageSale): the coins sold, the proceeds «about», the payout account; no recipient.
+  sale?: PasskeySale;
   onCopyAddress: (address: string) => void;
 }): JSX.Element {
   const explorer = bitcoinExplorerTxUrl(network, row.txid);
@@ -518,9 +577,10 @@ function TxFacts({
     },
   ];
   if (amounts) {
-    // A sent payment: what reached the recipient, the network fee and the total that left the wallet, each on its own.
+    // A sent payment: what reached the recipient, the network fee and the total that left the wallet, each on its own. A
+    // sale: the coins sold instead of an amount to a recipient.
     facts.push(
-      { label: t('Amount'), value: formatBtc(amounts.amount) },
+      { label: t(sale ? SALE_SOLD : 'Amount'), value: formatBtc(amounts.amount) },
       { label: t('Network fee'), value: formatBtc(amounts.fee) },
       { label: t(TOTAL), value: formatBtc(amounts.total) },
     );
@@ -530,6 +590,14 @@ function TxFacts({
     if (row.direction !== 'incoming' && typeof row.fee === 'number') {
       facts.push({ label: t('Network fee'), value: formatBtc(row.fee) });
     }
+  }
+  if (sale) {
+    // The proceeds DFX quoted when the sale was made («about» until DFX fixed the rate) and the account it pays them to.
+    facts.push({
+      label: t(SALE_PROCEEDS),
+      value: t(SALE_PROCEEDS_ABOUT, { amount: sale.amount, currency: sale.currency }),
+    });
+    if (sale.payoutAccount) facts.push({ label: t(SALE_PAYOUT_ACCOUNT), value: sale.payoutAccount });
   }
   facts.push({ label: t('Network'), value: t(bitcoinLabel(network)), onchain: true });
   if (typeof row.height === 'number') facts.push({ label: t('Block height'), value: String(row.height) });
@@ -543,6 +611,11 @@ function TxFacts({
       >
         {formatSignedBtc(row.netAmount)}
       </p>
+      {sale && (
+        <p className="mt-1 text-xl font-semibold" data-testid="passkey-sale-proceeds">
+          {saleProceedsText(sale)}
+        </p>
+      )}
       <dl className="mt-6 overflow-hidden rounded-[16px] bg-dfxGray-300">
         {facts.map((fact) => (
           <div

@@ -10,6 +10,7 @@
   "hardwareWallets": true,
   "walletCreateOnError": true,
   "walletReload": true,
+  "walletPasskeyOnOpen": true,
   "realunitCustomerExport": true,
   "walletTradePages": true,
   "walletFiatValues": true,

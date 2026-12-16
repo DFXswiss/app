@@ -75,6 +75,7 @@ jest.mock('../components/home/wallet/passkey-guard', () => ({
 }));
 
 const mockRestore = jest.fn();
+const mockEndReload = jest.fn();
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   RESTORE_CHECK_MS: 8000,
   restoreOpenPasskey: () => mockRestore(),
@@ -82,6 +83,13 @@ jest.mock('../components/home/wallet/passkey-reload', () => ({
   restoreWasUnreachable: () => false,
   restoreWalletDisplay: () => Promise.resolve(undefined),
   sweepDisplay: () => Promise.resolve(),
+  // Switch walletPasskeyOnOpen (passkey-reload.test.ts covers the entry and its marker).
+  endReloadOfDocument: (ran: boolean) => {
+    mockEndReload(ran);
+    return Promise.resolve();
+  },
+  forgetOpenPasskey: () => Promise.resolve(),
+  forgetRestoredEntry: () => Promise.resolve(),
 }));
 
 jest.mock('../components/home/wallet/passkey-desk', () => ({
@@ -176,7 +184,8 @@ async function logIn(address = ADDRESS, password = PASSWORD): Promise<void> {
 describe('ConnectPasskey with the e-mail sign-in', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    Object.assign(FeatureFlags, flags, { passwordWallet: true, walletReload: false });
+    // The passkey on every opening (walletPasskeyOnOpen) is switched on only by the cases of that switch below.
+    Object.assign(FeatureFlags, flags, { passwordWallet: true, walletReload: false, walletPasskeyOnOpen: false });
     // wallet-api offers the e-mail account (`features.emailPasswordLogin` of GET /v1/wallet/config).
     resetWalletFeatures();
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
@@ -411,6 +420,101 @@ describe('ConnectPasskey with the e-mail sign-in', () => {
         });
         expect(lastEmailAccountOfTab()).toBeUndefined();
         expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      });
+    });
+
+    // Switch walletPasskeyOnOpen (DFXswiss/app#2033): every opening asks for the passkey again, and a page that goes into
+    // the back/forward cache is locked without a sentence. An e-mail account has no passkey (owner decision of
+    // 2026-12-15): it opens again through its e-mail login step, never through a passkey ceremony.
+    describe('the passkey on every opening', () => {
+      function intoBackForwardCache(): void {
+        const event = new Event('pagehide');
+        Object.defineProperty(event, 'persisted', { value: true });
+        window.dispatchEvent(event);
+      }
+
+      beforeEach(() => {
+        FeatureFlags.walletPasskeyOnOpen = true;
+      });
+
+      it('opens an e-mail account kept unlocked only through its e-mail login after an opening', async () => {
+        FeatureFlags.walletReload = true;
+        // The opening removed the kept entry (passkey-reload.ts): the restore finds nothing to open.
+        mockRestore.mockResolvedValue(undefined);
+        mockEmailLogin.mockResolvedValue(emailSession());
+        await renderReady();
+        await waitFor(() => expect(mockRestore).toHaveBeenCalled());
+        expect(screen.getByRole('button', { name: 'Use e-mail and password' })).toBeInTheDocument();
+        // The data key the device kept opens nothing by itself, and no passkey ceremony starts.
+        expect(mockSeedState).not.toHaveBeenCalled();
+        expect(mockUnlockFromDevice).not.toHaveBeenCalled();
+        expect(mockLogin).not.toHaveBeenCalled();
+        expect(screen.queryByTestId('desk')).not.toBeInTheDocument();
+        await click('Use e-mail and password');
+        await logIn();
+        expect(mockEmailLogin).toHaveBeenCalledWith(ADDRESS, PASSWORD, true);
+        expect(screen.getByTestId('desk')).toBeInTheDocument();
+        expect(mockLogin).not.toHaveBeenCalled();
+      });
+
+      it('shows the e-mail step after the lock of an open e-mail account without a sentence', async () => {
+        await renderReady();
+        await act(async () => setOpenPasskey(emailSession()));
+        // The lock of the back/forward cache (passkey-guard.ts lockForBackForwardCache): no reason.
+        await act(async () => setOpenPasskey(undefined));
+        expect(screen.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+        expect(screen.getByLabelText('E-mail address')).toHaveValue(ADDRESS);
+        expect(screen.queryByTestId('passkey-login-notice')).not.toBeInTheDocument();
+        expect(mockLogin).not.toHaveBeenCalled();
+      });
+
+      it('shows the passkey login after the same lock of a passkey account', async () => {
+        await renderReady();
+        await act(async () => setOpenPasskey({ ...emailSession(), email: undefined }));
+        await act(async () => setOpenPasskey(undefined));
+        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'Log in with e-mail and password' })).not.toBeInTheDocument();
+      });
+
+      it('leaves the password step of a reopened e-mail account for its e-mail login step', async () => {
+        FeatureFlags.walletReload = true;
+        mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest', email: {} });
+        mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+        mockUnlockFromDevice.mockResolvedValue(undefined);
+        await renderReady();
+        await waitFor(() => expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument());
+        await act(async () => intoBackForwardCache());
+        expect(screen.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeInTheDocument();
+        // The reload kept no address: it is asked for.
+        expect(screen.getByLabelText('E-mail address')).toHaveValue('');
+        expect(lastEmailAccountOfTab()).toEqual({ address: undefined });
+        expect(mockLogin).not.toHaveBeenCalled();
+      });
+
+      it('leaves the password step of a reopened passkey account for the passkey login', async () => {
+        FeatureFlags.walletReload = true;
+        mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest' });
+        mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+        mockUnlockFromDevice.mockResolvedValue(undefined);
+        await renderReady();
+        await waitFor(() => expect(screen.getByText('Enter the password of this wallet.')).toBeInTheDocument());
+        await act(async () => intoBackForwardCache());
+        expect(lastEmailAccountOfTab()).toBeUndefined();
+        expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      });
+
+      it('changes nothing when the page leaves without the back/forward cache', async () => {
+        FeatureFlags.walletReload = true;
+        mockRestore.mockResolvedValue({ token: 'kept', accountId: 'account-1', bitcoinNetwork: 'regtest', email: {} });
+        mockSeedState.mockResolvedValue({ seedProtection: 'password', walletSeed: { id: 'seed' } });
+        mockUnlockFromDevice.mockResolvedValue(undefined);
+        await renderReady();
+        await waitFor(() => expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument());
+        await act(async () => {
+          window.dispatchEvent(new Event('pagehide'));
+        });
+        expect(screen.getByRole('heading', { name: 'Unlock your wallet' })).toBeInTheDocument();
+        expect(lastEmailAccountOfTab()).toBeUndefined();
       });
     });
 
