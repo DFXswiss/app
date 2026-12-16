@@ -223,6 +223,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`,
 which also runs the STG build and reads its wallet-api through `E2E_WALLET_API_STG_URL`; the password wallet's helpers
 are in `specs/fixtures/password-wallet.ts`):
+the link case of `specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and
+reads its wallet-api through `E2E_WALLET_API_STG_URL`; the password wallet's helpers are in
+`specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
