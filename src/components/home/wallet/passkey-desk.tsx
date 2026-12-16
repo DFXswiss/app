@@ -127,7 +127,7 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { businessPending, linkDfxAccountAtLogin, type BusinessEntry, type DfxLinkState } from './passkey-business';
+import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
@@ -369,6 +369,43 @@ function failureRecord(errorCode: string): DiagnosticPayload {
   return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
+// The wallet session (its wallet-api token) whose DFX link answered active at a DFX login of the desk, until a desk of
+// that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
+// desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
+// started the sign-in, which is gone by then.
+let fiatAfterLink: string | undefined;
+let fiatAfterLinkVersion = 0;
+const fiatAfterLinkListeners = new Set<() => void>();
+
+function markFiatAfterLink(walletSession: string): void {
+  fiatAfterLink = walletSession;
+  fiatAfterLinkVersion += 1;
+  fiatAfterLinkListeners.forEach((listener) => listener());
+}
+
+function subscribeFiatAfterLink(listener: () => void): () => void {
+  fiatAfterLinkListeners.add(listener);
+  return () => fiatAfterLinkListeners.delete(listener);
+}
+
+function fiatAfterLinkSnapshot(): number {
+  return fiatAfterLinkVersion;
+}
+
+// Whether the balances of the open session read wallet-api once more after the link: only while they say the account
+// is not linked. The mark ends with that read, with any other answer of the balances, with a config answer that does not
+// offer them (`off`) and with another open session; while the balances still load (or the section waits for its config
+// answer) it stays for their answer.
+function takeFiatAfterLink(walletSession: string | undefined, shown: ShownFiatBalances, off: boolean): boolean {
+  if (fiatAfterLink === undefined) return false;
+  if (walletSession !== fiatAfterLink || off) {
+    fiatAfterLink = undefined;
+    return false;
+  }
+  if (shown === undefined) return false;
+  return typeof shown === 'object' && shown.state === 'notLinked';
+}
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -472,9 +509,7 @@ export default function PasskeyDesk({
   const [fiatTarget, setFiatTarget] = useState<FiatPendingAction>();
   // Only the newest fiat load may set the section; an older answer that arrives later is dropped.
   const fiatGeneration = useRef(0);
-  // The balances shown now, for the DFX link that answers after the render that started its sign-in.
-  const fiatRef = useRef<ShownFiatBalances>();
-  fiatRef.current = fiat;
+  const fiatLinkMark = useSyncExternalStore(subscribeFiatAfterLink, fiatAfterLinkSnapshot, fiatAfterLinkSnapshot);
   const busyRef = useRef(false);
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet | undefined>(undefined);
@@ -786,16 +821,6 @@ export default function PasskeyDesk({
     }
   }
 
-  // The DFX link of this wallet answered active at a DFX login of the desk (#2149): a section that still says the account
-  // is not linked reads GET /v1/wallet/fiat once more, without a reload. The desk stays mounted on its trade and order
-  // pages, so no other load would ask again. Nothing is read for a link in any other state, a section that shows
-  // something else (balances, a failure, nothing while wallet-api has them off) or a session that is no longer open.
-  function refreshFiatAfterLink(session: OpenPasskey, state: DfxLinkState | undefined): void {
-    const shown = fiatRef.current;
-    if (state !== 'active' || !isLive(session) || typeof shown !== 'object' || shown.state !== 'notLinked') return;
-    void loadFiat(session, true);
-  }
-
   // A live refresh never replaces a foreground load (the first load of a session, a reload): a replaced load ends
   // quietly, so its failure would show nothing and the chart would wait forever. A live event during a foreground load
   // only marks itself pending; once the last foreground load has ended, failed or not, one background load follows.
@@ -910,10 +935,12 @@ export default function PasskeyDesk({
         // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
         // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
         const grant = dfxAccount.sessionHistoryGrant();
-        // Once the link answers active, the cash balances that said not linked read wallet-api again.
+        // Once the link answers active, the cash balances that said not linked read wallet-api again (fiatAfterLink).
         if (grant) {
           linkDfxAccountAtLogin(businessClient, grant, session.token)
-            .then((state) => refreshFiatAfterLink(session, state))
+            .then((state) => {
+              if (state === 'active') markFiatAfterLink(session.token);
+            })
             .catch(() => undefined);
         }
         if (getDeskSend()?.operation) {
@@ -986,6 +1013,15 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
+  // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
+  // The families come from the same config answer as fiatOffered: with them known, the balances are offered or not.
+  useEffect(() => {
+    if (takeFiatAfterLink(token, fiat, families !== undefined && !fiatOffered)) {
+      void loadFiat(getOpenPasskey() as OpenPasskey, true);
+    }
+  }, [fiat, fiatOffered, families, fiatLinkMark, token]);
 
   // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
   // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the

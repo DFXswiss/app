@@ -18,6 +18,7 @@ import {
   type DeskHistoryRow,
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
+import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
@@ -1077,15 +1078,19 @@ test.describe('Passkey fiat balances', () => {
     await openLoadedWallet(page, { fiatBalances: fiatBalances('notLinked') });
     const section = region(page, 'Cash balances');
     await expect(section.getByTestId('passkey-fiat-state')).toHaveText(FIAT_NOTES[1].text);
-    await installDfxLink(page);
+    const unexpected = await installDfxLink(page);
     await navigateInApp(page, '/wallet/buy');
-    await expect(page).toHaveURL(/\/wallet\/buy/);
+    await expect(
+      region(page, 'Buy').getByTestId('wallet-trade-unavailable'),
+      `DFX API calls without a fixture: ${unexpected.join(', ')}`,
+    ).toBeVisible({ timeout: 30_000 });
     await navigateInApp(page, '/wallet');
     await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
     await expect(section.getByTestId('passkey-fiat-state')).toHaveCount(0);
     const payOut = section.getByRole('button', { name: 'Pay out CHF' });
     await payOut.scrollIntoViewIfNeeded();
     await shot(page, 'passkey-fiat-after-link.png');
+    expect(unexpected).toEqual([]);
   });
 });
 
@@ -1106,12 +1111,35 @@ function unsignedDfxToken(address: string): string {
   })}.visual`;
 }
 
+// The DFX user of that sign-in, a synthetic fixture as in wallet-trade-unavailable.spec.ts.
+function dfxUser(address: string): Record<string, unknown> {
+  const active = { address, wallet: 'DFX', blockchains: ['BitcoinRegtest'], isCustody: false };
+  return {
+    id: 17,
+    accountId: 7,
+    activeAddress: active,
+    addresses: [active],
+    mail: 'passkey-fiat-after-link@example.com',
+    currency: CHF,
+    language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+    kyc: { level: 30, status: 'Completed', hash: '' },
+    tradingLimit: { limit: 50000, period: 'Month' },
+    disabledAddresses: [],
+  };
+}
+
 // The DFX sign-in of the wallet's trade page and the link of the DFX account it makes: the DFX API answers the login,
 // the user and the history grant (every other DFX API call 404, the buy form is not the subject); wallet-api answers
 // the link as none until the credential is stored, its merged history empty, and the balances as not linked until the
 // link, then as synced. Registered after the wallet's own routes, so these answer first.
-async function installDfxLink(page: Page): Promise<void> {
+// The DFX sign-in itself starts a load of the desk that reads the balances once more, before the link is stored, as
+// wallet-api then answers not linked. The link is stored only after that read was answered (or after 10 s without it),
+// so that read never sees the link by the timing of the run, and only a read after the link shows the balances.
+async function installDfxLink(page: Page): Promise<string[]> {
+  const unexpected: string[] = [];
   let address = '';
+  let signedIn = false;
+  let readAfterSignIn = false;
   let linked = false;
   await page.route(/\/v[12]\//, async (route: Route) => {
     const request = route.request();
@@ -1120,7 +1148,13 @@ async function installDfxLink(page: Page): Promise<void> {
     const method = request.method();
     if (path.startsWith('/v1/wallet/')) {
       if (path.endsWith('/wallet/dfx-link')) {
-        if (method === 'PUT') linked = true;
+        if (method === 'PUT') {
+          await expect
+            .poll(() => readAfterSignIn, { timeout: 10_000 })
+            .toBe(true)
+            .catch(() => undefined);
+          linked = true;
+        }
         return fulfillJson(route, {
           state: linked ? 'active' : 'none',
           linkedAt: null,
@@ -1131,7 +1165,9 @@ async function installDfxLink(page: Page): Promise<void> {
       if (method === 'GET' && path.endsWith('/wallet/history'))
         return fulfillJson(route, { entries: [], nextCursor: null });
       if (method === 'GET' && path.endsWith('/wallet/fiat')) {
-        return fulfillJson(route, fiatBalances(linked ? 'ok' : 'notLinked'));
+        await fulfillJson(route, fiatBalances(linked ? 'ok' : 'notLinked'));
+        if (signedIn) readAfterSignIn = true;
+        return;
       }
       return route.fallback();
     }
@@ -1141,14 +1177,27 @@ async function installDfxLink(page: Page): Promise<void> {
     }
     if (method === 'POST' && path === '/v1/auth') {
       const body = (request.postDataJSON() ?? {}) as { address?: string };
+      signedIn = true;
       return fulfillJson(route, { accessToken: unsignedDfxToken(body.address ?? address) }, 201);
     }
+    if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address));
+    // The buy page is not the subject: the wallet chain's asset is not buyable, so the page asks for nothing more.
+    if (method === 'GET' && path === '/v1/asset') {
+      return fulfillJson(route, [
+        { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest', buyable: false },
+      ]);
+    }
+    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/buy/personalIban') return fulfillJson(route, []);
     if (method === 'POST' && path === '/v1/historyGrant') {
       return fulfillJson(route, { id: 1, token: `dfxh_${'C'.repeat(43)}`, created: '2026-12-08T08:00:00.000Z' }, 201);
     }
     if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    unexpected.push(`${method} ${path}`);
     return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
   });
+  return unexpected;
 }
 
 // The merged business history (switch walletBusinessHistory, on in test.json) through useWalletApi of @dfx.swiss/react:

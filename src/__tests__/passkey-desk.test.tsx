@@ -5797,22 +5797,91 @@ describe('PasskeyDesk', () => {
 
         expect(mockGetFiatBalances).not.toHaveBeenCalled();
         expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
+
+        // That link is done with: once wallet-api offers the balances, a reload reads them once and nothing follows.
+        offerFiat(true);
+        mockGetFiatBalances.mockResolvedValue(notLinked);
+        await click('Settings');
+        await click('Reload data');
+        await waitFor(() => expect(screen.getByTestId('passkey-fiat-state')).toHaveTextContent(NOT_LINKED));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
       });
 
-      it('reads nothing when the link answers after the desk is gone', async () => {
+      // In the app the DFX sign-in mounts the desk anew: the link answers to the desk that started it, which is gone, while
+      // the first load of the new desk reads the balances before the link is stored.
+      type Settle = (answer: { resolve: (value: unknown) => void; reject: (reason: unknown) => void }) => void;
+      async function linkAcrossRemount(settleFirstLoad: Settle): Promise<void> {
+        offerFiat(true);
+        mockGetFiatBalances.mockResolvedValueOnce(notLinked);
+        let save: (value: unknown) => void = () => undefined;
+        const { saveDfxLink } = withLink('none', () => new Promise((resolve) => (save = resolve)));
+        openSession();
+        const desk = await renderDesk();
+        await buy();
+        await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+        desk.unmount();
+
+        let firstLoad = {
+          resolve: (_value: unknown) => undefined as void,
+          reject: (_reason: unknown) => undefined as void,
+        };
+        mockGetFiatBalances
+          .mockImplementationOnce(() => new Promise((resolve, reject) => (firstLoad = { resolve, reject })))
+          .mockResolvedValue(fiat);
+        await renderDesk();
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(2));
+        // The link answers while the new desk's balances still load: nothing is read before their answer.
+        await act(async () => save({ state: 'active' }));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+        await act(async () => settleFirstLoad(firstLoad));
+      }
+
+      it('reads the balances once more in the desk the sign-in mounted anew', async () => {
+        await linkAcrossRemount(({ resolve }) => resolve(notLinked));
+
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
+        const section = screen.getByRole('region', { name: 'Cash balances' });
+        await waitFor(() =>
+          expect(within(section).getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'),
+        );
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(3);
+      });
+
+      it.each([
+        ['already show the link', (({ resolve }) => resolve(fiat)) as Settle],
+        ['failed', (({ reject }) => reject(new Error('wallet-api offline'))) as Settle],
+      ])('reads nothing more in the new desk when its balances %s', async (_case, settle) => {
+        await linkAcrossRemount(settle);
+
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+        // The mark ended with that answer: a later reload reads once, as always, and nothing follows it.
+        await click('Settings');
+        await click('Reload data');
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(3);
+      });
+
+      it('reads nothing for another wallet session opened before the link answered', async () => {
         offerFiat(true);
         mockGetFiatBalances.mockResolvedValue(notLinked);
         let save: (value: unknown) => void = () => undefined;
         const { saveDfxLink } = withLink('none', () => new Promise((resolve) => (save = resolve)));
         openSession();
         const desk = await renderDesk();
-
         await buy();
         await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
         desk.unmount();
         await act(async () => save({ state: 'active' }));
 
-        expect(mockGetFiatBalances).toHaveBeenCalledTimes(1);
+        open(ring(), { token: 'other-wallet-token' });
+        await renderDesk();
+        expect(screen.getByTestId('passkey-fiat-state')).toHaveTextContent(NOT_LINKED);
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
       });
     });
 
