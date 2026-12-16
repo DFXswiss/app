@@ -23,7 +23,7 @@ import SitemapScreen from '../screens/sitemap.screen';
 describe('Sitemap personal-iban navigation', () => {
   it('lists the partner onboarding-fee screen', () => {
     render(
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <SitemapScreen />
       </MemoryRouter>,
     );
@@ -43,7 +43,7 @@ describe('Sitemap personal-iban navigation', () => {
 
     function renderSitemap(): void {
       render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <SitemapScreen />
         </MemoryRouter>,
       );
@@ -67,24 +67,15 @@ describe('Sitemap personal-iban navigation', () => {
     });
   });
 
-  describe('switch staffHardwareKey', () => {
-    const original = FeatureFlags.staffHardwareKey;
-
-    afterEach(() => {
-      FeatureFlags.staffHardwareKey = original;
-    });
-
-    function renderSitemap(): void {
+  // the hardware-key pages have no switch of this app: the API serves their routes in both positions of its switch
+  // hardwareKeyLogin
+  describe('hardware-key pages', () => {
+    it('lists the hardware-key pages under Admin', () => {
       render(
-        <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <MemoryRouter>
           <SitemapScreen />
         </MemoryRouter>,
       );
-    }
-
-    it('lists the hardware-key pages under Admin while the switch is on', () => {
-      FeatureFlags.staffHardwareKey = true;
-      renderSitemap();
 
       const keys = screen.getByRole('link', { name: 'Hardware keys (/admin/hardware-keys)' });
       expect(keys).toHaveAttribute('href', '/admin/hardware-keys');
@@ -93,24 +84,16 @@ describe('Sitemap personal-iban navigation', () => {
         'href',
         '/hardware-key',
       );
-    });
-
-    it('leaves the hardware-key pages out while the switch is off', () => {
-      FeatureFlags.staffHardwareKey = false;
-      renderSitemap();
-
-      expect(screen.queryByRole('link', { name: 'Hardware keys (/admin/hardware-keys)' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('link', { name: 'Staff sign-in (/hardware-key)' })).not.toBeInTheDocument();
-      expect(screen.getByRole('link', { name: 'Sitemap (/sitemap)' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Add a further YubiKey (/hardware-key/add)' })).toHaveAttribute(
+        'href',
+        '/hardware-key/add',
+      );
     });
   });
 
   it('carries only personal-iban into the Buy link', () => {
     render(
-      <MemoryRouter
-        initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      >
+      <MemoryRouter initialEntries={['/sitemap?personal-iban=frick&mail=customer@example.com']}>
         <SitemapScreen />
       </MemoryRouter>,
     );

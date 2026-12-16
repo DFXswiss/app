@@ -42,6 +42,8 @@ export function passkeySeedMismatch(error: unknown): boolean {
 // The page host is not the relying party of its environment (a host the installed wallet package does not name):
 // the browser would refuse the ceremony, so none starts.
 export const PASSKEY_WRONG_HOST = 'The wallet is not available on this host.';
+// The way back of a view the wallet cannot go on from (no passkey support, an operating system too old, the wrong host).
+export const PASSKEY_BACK_TO_DFX = 'Back to DFX';
 
 export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'wrong-host' | 'blocked' | 'ready';
 
@@ -112,6 +114,14 @@ export function passkeyUnknownCredential(error: unknown): boolean {
 // The passkey cannot derive a seed: @dfx.swiss/wallet throws the code `prf-unavailable`.
 export function passkeyPrfUnsupported(error: unknown): boolean {
   return passkeyErrorCode(error) === 'prf-unavailable';
+}
+
+// wallet-api refused to revoke the last active passkey without the confirmation (409 LastCredential); the SDK
+// throws it as a WalletError with code `last-credential`.
+export const PASSKEY_NOW_ONLY_ONE = 'This is now your only passkey. Read the warning and confirm again.';
+
+export function passkeyLastCredential(error: unknown): boolean {
+  return passkeyErrorCode(error) === 'last-credential';
 }
 
 export function passkeyShowIosHint(userAgent: string): boolean {

@@ -1,4 +1,5 @@
 import { StyledVerticalStack } from '@dfx.swiss/react-components';
+import type { JSX } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Feature, FeatureFlags } from 'src/config/feature-flags';
 import { useAdminGuard } from 'src/hooks/guard.hook';
@@ -160,8 +161,9 @@ const sections: PageSection[] = [
     title: 'Admin',
     pages: [
       { path: '/sitemap', label: 'Sitemap' },
-      { path: '/admin/hardware-keys', label: 'Hardware keys', feature: 'staffHardwareKey' },
-      { path: '/hardware-key', label: 'Staff sign-in', feature: 'staffHardwareKey' },
+      { path: '/admin/hardware-keys', label: 'Hardware keys' },
+      { path: '/hardware-key', label: 'Staff sign-in' },
+      { path: '/hardware-key/add', label: 'Add a further YubiKey' },
     ],
   },
 ];

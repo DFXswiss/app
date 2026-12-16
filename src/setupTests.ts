@@ -4,6 +4,11 @@
 // learn more: https://github.com/testing-library/jest-dom
 import '@testing-library/jest-dom';
 import { configure } from '@testing-library/react';
+import { TextDecoder, TextEncoder } from 'util';
+
+// React Router 7 creates a TextEncoder when its module loads; the jsdom of Jest 27 has none, while
+// every supported browser does. Node's classes are the same WHATWG encoder and decoder.
+Object.assign(globalThis, { TextEncoder, TextDecoder });
 
 // Jest defaults to maxWorkers = CPU cores - 1 (17 workers on 18 cores); under that load a
 // worker can go without CPU time for over a second at times.

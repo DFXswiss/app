@@ -13,24 +13,39 @@ const WALLET_DIR = join(__dirname, '..', 'components', 'home', 'wallet');
 const WALLET_UI_FILE = /^(passkey-[\w-]+|connect-passkey|wallet-client)\.(ts|tsx)$/;
 
 // Expressions that name a wallet route: the route table of passkey-wallet-routes.ts and its helpers.
-const WALLET_TARGET = /^(WALLET_ROOT|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
+const WALLET_TARGET = /^(WALLET_ROOT|WALLET_FIAT_BALANCE|WALLET_PATHS(\.\w+|\[.+\])|walletTxPath\([^)]*\))$/;
 
 // The only targets outside /wallet that stay, each with its reason. A new exit into the main app needs the owner's
 // decision; another site the check cannot read from a variable is declared here with the site it goes to.
 export const ALLOWED_EXITS: Record<string, string> = {
   // Buy and Sell open the wallet's own pages /wallet/buy and /wallet/sell. Only while the feature switch
-  // walletTradePages is off (Staging and Production until it is switched on) do the tiles keep the earlier hand-off
+  // walletTradePages is off (its value per environment is in src/config/features/) do the tiles keep the earlier hand-off
   // to the app's /buy and /sell (LEGACY_TRADE_PATHS); passkey-desk.test.tsx tests both positions.
   'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target])': 'Buy/Sell hand-off while walletTradePages is off',
   'passkey-desk.tsx navigate(LEGACY_TRADE_PATHS[target], { replace: true })':
     'Buy/Sell hand-off while walletTradePages is off',
   // A transaction opens on a public block explorer in a new tab: another site, not the main app.
   'passkey-tx-detail.tsx href={explorer}': 'external block explorer',
+  // A chain transaction of a history entry opens on the same public block explorer (businessExplorerTxUrl).
+  'passkey-business-detail.tsx href={explorer}': 'external block explorer',
   // The exit guide of "Open your wallet outside DFX" opens on docs.dfx.swiss in a new tab: another site, not the main
   // app (passkeyExitGuideUrl in passkey-help-links.ts builds only https://docs.dfx.swiss/<language>/wallet-exit.html).
   'passkey-exit-sheet.tsx href={guideUrl}': 'external guide on docs.dfx.swiss',
   // The welcome page links the same exit guide on docs.dfx.swiss in a new tab.
   'passkey-welcome.tsx href={passkeyExitGuideUrl(language?.symbol)}': 'external guide on docs.dfx.swiss',
+  // The Support row of the settings (switch walletSettingsGroups) opens the DFX FAQ on docs.dfx.swiss in a new tab:
+  // another site, not the main app (passkeySupportUrl in passkey-help-links.ts builds only
+  // https://docs.dfx.swiss/<language>/faq.html).
+  'passkey-settings-sheet.tsx href={supportUrl}': 'external FAQ on docs.dfx.swiss',
+  // The wallet's sign-in has no header of the main app. The views of it that would otherwise have no way out of /wallet
+  // at all (the platform check, no passkey support, an in-app browser, an operating system too old, a host that is not
+  // the passkey host, and the login card with its notices: signed out, revoked, locked) have their way back at the top
+  // left, "Back to DFX", which opens the start of the main app (no page the customer cannot get out of: a decision of
+  // 2026-12-15 under the owner's mandate, reversible by the owner). The screens after the login card (another tab that
+  // holds the wallet, the choice, the unknown passkey, the error card) return to the login card instead (decision of
+  // 2026-12-15 under the owner's mandate, reversible by the owner: the navigation rule of the sign-in wins there), so
+  // they add no exit. The open wallet has none.
+  "connect-passkey.tsx navigate('/')": 'way back of the login card and the platform views of the wallet',
 };
 
 function walletUiFiles(): string[] {
@@ -60,6 +75,13 @@ function literalAllowed(value: string): boolean {
 function targetAllowed(node: ts.Expression, source: ts.SourceFile): boolean {
   if (isLiteral(node)) return literalAllowed(node.text);
   if (ts.isNumericLiteral(node) || ts.isPrefixUnaryExpression(node)) return true; // history steps: navigate(-1)
+  // A router location ({ pathname, search }) goes where its pathname goes; without a literal pathname it is not known.
+  if (ts.isObjectLiteralExpression(node)) {
+    const pathname = node.properties.find(
+      (property) => ts.isPropertyAssignment(property) && property.name.getText(source) === 'pathname',
+    );
+    return pathname !== undefined && targetAllowed((pathname as ts.PropertyAssignment).initializer, source);
+  }
   return WALLET_TARGET.test(node.getText(source));
 }
 
@@ -176,6 +198,9 @@ describe('the passkey wallet has no way into the main app', () => {
     ['navigate renamed when destructured', 'const { navigate: go } = useNavigation()'],
     ["react-router's own navigate", 'const go = useNavigate()'],
     ['a router navigate handed on', 'const go = router.navigate'],
+    ['a router location in the main app', "navigate({ pathname: '/buy', search: '?a=1' })"],
+    ['a router location without a pathname', "navigate({ search: '?a=1' })"],
+    ['a router location with a computed pathname', 'navigate({ pathname: next })'],
   ])('reports %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toHaveLength(1);
   });
@@ -193,6 +218,8 @@ describe('the passkey wallet has no way into the main app', () => {
     ['a history state without a URL', 'history.replaceState({ open: true }, "")'],
     ['a router link inside the wallet', '<Link to={WALLET_PATHS.send}>Send</Link>'],
     ['another site', "<a href='https://mempool.space/tx/1'>tx</a>"],
+    ['the fiat order page', 'navigate({ pathname: WALLET_FIAT_BALANCE, search })'],
+    ['a router location inside the wallet', "navigate({ pathname: '/wallet/receive' })"],
   ])('accepts %s', (_name, code) => {
     expect(findExits('mutant.tsx', `export const x = () => { ${code}; };`)).toEqual([]);
   });

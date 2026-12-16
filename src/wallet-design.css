@@ -171,7 +171,9 @@
   min-width: 0;
 }
 
-.dfx-wallet-shell .dfx-wallet-auth-content :where(input, select, textarea) {
+/* Not a visually hidden field (.sr-only, e.g. the username a password manager reads on the password step): this rule
+   outranks .sr-only and would make it 48 px high. */
+.dfx-wallet-shell .dfx-wallet-auth-content :where(input:not(.sr-only), select, textarea) {
   min-height: 48px;
   border-radius: 12px;
 }
@@ -351,6 +353,16 @@
   .dfx-wallet-primary-action:not(:disabled):hover {
   border-color: var(--wallet-accent-hover);
   background-color: var(--wallet-accent-hover);
+}
+
+/* A disabled primary action looks disabled: the accent above would show it as the action to take. */
+.dfx-wallet-shell :where(.dfx-wallet-content, .dfx-wallet-navigation) .dfx-wallet-primary-action:disabled {
+  cursor: not-allowed;
+  border-color: #cbd4e1;
+  background-color: #e8edf4;
+  color: #748095 !important;
+  box-shadow: none;
+  opacity: 1;
 }
 
 .dfx-wallet-shell

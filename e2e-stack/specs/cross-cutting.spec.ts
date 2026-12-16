@@ -5,7 +5,7 @@
  * Does not claim individual screen routes (see registry/cross-cutting.ts — empty claims).
  */
 
-import type { Page, Route } from '@playwright/test';
+import type { Page, Response, Route } from '@playwright/test';
 import { ethers } from 'ethers';
 import {
   authToken,
@@ -59,6 +59,41 @@ async function storedLanguage(
       linkLanguage: params ? 'lang' in (JSON.parse(params) ?? {}) : false,
     };
   });
+}
+
+/**
+ * The answer to the PUT /v2/user that sends a language to the account. Register it before the click that sends it:
+ * the UI turns to the new language before the API has answered, so only this answer says the row is written.
+ */
+function languageSent(page: Page): Promise<Response> {
+  return page.waitForResponse(
+    (response) => {
+      const request = response.request();
+      if (request.method() !== 'PUT' || !/\/v2\/user\/?$/.test(new URL(response.url()).pathname)) return false;
+      try {
+        return Boolean(request.postDataJSON()?.language);
+      } catch {
+        return false;
+      }
+    },
+    { timeout: 15000 },
+  );
+}
+
+/** Wait for the language answer, check it succeeded for `symbol`, then read the account's language from the DB. */
+async function expectLanguageSaved(sent: Promise<Response>, userDataId: number, symbol: string): Promise<void> {
+  const response = await sent;
+  expect(response.ok(), `PUT /v2/user returned ${response.status()}`).toBe(true);
+  const languageId = (await queryOne<{ id: number }>(`SELECT id FROM language WHERE symbol = $1`, [symbol]))?.id;
+  expect(response.request().postDataJSON()?.language?.id, `PUT /v2/user sends ${symbol}`).toBe(languageId);
+  const dbLang = await queryOne<{ symbol: string }>(
+    `SELECT l.symbol
+     FROM user_data ud
+     JOIN language l ON l.id = ud."languageId"
+     WHERE ud.id = $1`,
+    [userDataId],
+  );
+  expect(dbLang?.symbol, `user_data language should persist as ${symbol} after switch`).toBe(symbol);
 }
 
 /** Open the top-right nav menu (hamburger / close icon in Navigation). */
@@ -221,7 +256,7 @@ test.describe('Cross-cutting', () => {
         ).toBeVisible({ timeout: 5000 });
       }
 
-      // PT / ES / SQ are seeded but filtered out of availableLanguages (appLanguages = DE,EN,FR,IT).
+      // PT / ES / SQ are seeded but filtered out of availableLanguages (appLanguages = EN,DE,FR,IT).
       // stickerLanguages adds SQ only for stickers, not the main switcher.
       for (const symbol of ['PT', 'ES', 'SQ'] as const) {
         const row = await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = $1 LIMIT 1`, [symbol]);
@@ -234,6 +269,7 @@ test.describe('Cross-cutting', () => {
       // Dropdown is already open with all four options visible — select German directly,
       // no need to close and reopen (this custom dropdown does not close on Escape).
       // Finding note: if a string stays English, it is an untranslated key — fail loudly, do not hide.
+      const germanSent = languageSent(page);
       await page
         .getByRole('button', { name: new RegExp(`^${escapeRegExp(deName)}`) })
         .first()
@@ -241,17 +277,10 @@ test.describe('Cross-cutting', () => {
       await expect(page.getByText('Einstellungen', { exact: true }).first()).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Sprache', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
-      // Postgres persistence via user_data.languageId → language.symbol
-      const dbLang = await queryOne<{ symbol: string }>(
-        `SELECT l.symbol
-         FROM user_data ud
-         JOIN language l ON l.id = ud."languageId"
-         WHERE ud.id = $1`,
-        [user.userDataId],
-      );
-      expect(dbLang?.symbol, 'user_data language should persist as DE after switch').toBe('DE');
+      // Postgres persistence via user_data.languageId → language.symbol, read once the API answered the PUT.
+      await expectLanguageSaved(germanSent, user.userDataId, 'DE');
 
-      // Survives reload — UI still German, not only DB. With languageFromAccount (on in loc.json) the account is the
+      // Survives reload — UI still German, not only DB. With languageFromAccount (on in test.json) the account is the
       // only source: the device keeps no language.
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle');
@@ -260,21 +289,15 @@ test.describe('Cross-cutting', () => {
       expect(await storedLanguage(page), 'the device keeps no language').toEqual(NO_STORED_LANGUAGE);
 
       // Switch back to English (second selectable language) and confirm UI + DB again.
+      const englishSent = languageSent(page);
       await selectSettingsDropdown(page, /^(Language|Sprache|Langue|Lingua)$/, enName);
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
       await expect(page.getByText('Language', { exact: true }).first()).toBeVisible({ timeout: 15000 });
 
-      const dbLangEn = await queryOne<{ symbol: string }>(
-        `SELECT l.symbol
-         FROM user_data ud
-         JOIN language l ON l.id = ud."languageId"
-         WHERE ud.id = $1`,
-        [user.userDataId],
-      );
-      expect(dbLangEn?.symbol).toBe('EN');
+      await expectLanguageSaved(englishSent, user.userDataId, 'EN');
     });
 
-    // languageFromAccount (on in loc.json): the link's lang for its visit, else the account's language, else the
+    // languageFromAccount (on in test.json): the link's lang for its visit, else the account's language, else the
     // browser's (en-US here); nothing of it is kept on the device. The home tiles show the language in their image.
     test.describe('from the account', () => {
       test.use({ locale: 'en-US' });
@@ -309,6 +332,23 @@ test.describe('Cross-cutting', () => {
         await expect(page.getByText('Paramètres', { exact: true }).first()).toBeVisible({ timeout: 20000 });
         await expect(page.getByText('Langue', { exact: true }).first()).toBeVisible({ timeout: 15000 });
         expect(await storedLanguage(page)).toEqual(NO_STORED_LANGUAGE);
+        // Opening the settings shows the account's language and does not send the browser's to the account.
+        await page.waitForLoadState('networkidle');
+        // The Language field shows the name (item.name) of the API's language list: the account's French, not English.
+        const frName =
+          (await queryOne<{ name: string }>(`SELECT name FROM language WHERE symbol = 'FR' LIMIT 1`))?.name ?? 'French';
+        const languageField = page
+          .getByText('Langue', { exact: true })
+          .first()
+          .locator('xpath=../following-sibling::button[1]');
+        await expect(languageField.locator('p').first(), 'the Language field shows the account language').toHaveText(
+          frName,
+        );
+        const accountLanguage = await queryOne<{ symbol: string }>(
+          `SELECT l.symbol FROM user_data ud JOIN language l ON l.id = ud."languageId" WHERE ud.id = $1`,
+          [user.userDataId],
+        );
+        expect(accountLanguage?.symbol, 'the settings screen keeps the account language').toBe('FR');
 
         await openNavMenu(page);
         await page.getByRole('button', { name: 'Logout' }).click();
@@ -562,6 +602,58 @@ test.describe('Cross-cutting', () => {
       await expectParamStripped(page, 'session');
       await expectParamStripped(page, 'redirect');
       await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    });
+
+    // An absolute http(s) or protocol-relative redirect of another origin opens only its path in the app
+    // (redirectTarget in wallet.context.tsx); the customer never leaves the app's origin.
+    for (const { name, redirect } of [
+      { name: 'an absolute URL of another origin', redirect: 'https://other.example/settings' },
+      { name: 'a protocol-relative URL of another origin', redirect: '//other.example/settings' },
+      { name: 'an absolute URL with surrounding spaces', redirect: '  https://other.example/settings  ' },
+    ]) {
+      test(`redirect param with ${name} opens its path in the app and is stripped`, async ({ page, baseURL }) => {
+        const user = await createUser({ tag: 'cc-redir-abs', language: 'EN' });
+        const appOrigin = new URL(baseURL ?? '').origin;
+
+        await page.goto(`/?session=${encodeURIComponent(user.jwt)}&redirect=${encodeURIComponent(redirect)}`);
+        await page.waitForLoadState('domcontentloaded');
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `redirect=${JSON.stringify(redirect)} with valid session should land on /settings`,
+            timeout: 20000,
+          })
+          .toBe('/settings');
+        expect(new URL(page.url()).origin, 'the redirect must not leave the app origin').toBe(appOrigin);
+        expect(await authToken(page), 'the session must be set').toBe(user.jwt);
+        await expectParamStripped(page, 'session');
+        await expectParamStripped(page, 'redirect');
+        await expect(page.getByText('Settings', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+      });
+    }
+
+    // The router refuses a redirect with another scheme; wallet.context.tsx catches the rejection, so the
+    // customer stays on the landing page, logged in, without an unhandled rejection and without running the script.
+    test('redirect param with a javascript: URL stays on the landing page without a page error', async ({ page }) => {
+      const user = await createUser({ tag: 'cc-redir-js', language: 'EN' });
+      const { pageErrors } = attachPageErrorCollectors(page);
+      const dialogs: string[] = [];
+      page.on('dialog', async (dialog) => {
+        dialogs.push(dialog.message());
+        await dialog.dismiss();
+      });
+
+      await gotoWithSession(page, '/?redirect=' + encodeURIComponent('javascript:alert(1)'), user.jwt);
+      await expectParamStripped(page, 'session');
+      await expectParamStripped(page, 'redirect');
+      // Give the post-login redirect step time to run (and to reject) before the assertions.
+      await page.waitForLoadState('networkidle');
+      await page.waitForTimeout(1500);
+
+      expect(normPath(new URL(page.url()).pathname), 'a javascript: redirect must keep the landing page').toBe('/');
+      expect(await authToken(page), 'the session must stay set').toBe(user.jwt);
+      expect(dialogs, 'the javascript: redirect must not run').toEqual([]);
+      expect(pageErrors, 'the refused redirect must not raise a page error').toEqual([]);
+      await expect(page.locator('img[alt="DFX"]')).toBeVisible({ timeout: 15000 });
     });
 
     // A redirect target stored by an earlier visit must not be inherited by a separate session launch;

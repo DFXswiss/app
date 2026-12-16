@@ -29,9 +29,13 @@ import { Api } from '../config/api';
 // `<api>/v1/wallet/`.
 //
 // The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
-// for the app's existing buy and sell flows and reads the DFX session contexts for it. Wallet data (balances, history,
-// prices, fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is
-// reported like any SDK with its own connections.
+// for the app's existing buy and sell flows and reads the DFX session contexts for it. With that same login it may ask
+// the DFX API (`useApi`, POST historyGrant) for the read-only history credential, which it hands only to wallet-api
+// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
+// extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
+// files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
+// through the DFX API. There is no exception for Spark: the Breez SDK is reported like any SDK with its own
+// connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -125,6 +129,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     'LoginAutoSigner',
     'LoginMessageMismatchError',
     'RP_IDS',
+    // Imported seeds (M-03 part B): pure local checks of recovery words and names (the SDK's rules, not copies), the
+    // list of script types and the import limit; no connection.
+    'IMPORT_SCRIPT_TYPES',
+    'IMPORT_SEND_SCAN',
+    'MAX_IMPORTED_WALLETS',
+    'normalizeImportMnemonic',
+    'normalizeImportName',
+    'suggestBip39Words',
     // The voluntary recovery-word self-check (gap analysis M-22): pure functions on the word list on the device, no
     // network and no storage.
     'checkRecoveryWord',
@@ -139,6 +151,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
+    // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
+    // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
+    // A secret it recognises stays in memory; the preview never holds it.
+    'recognizeWalletImport',
+    'importPreview',
+    // The recipient of a send (passkey-send-recipient): the output script of an address on the wallet's network, the
+    // SDK's own decoding of the checksum and the network prefix on this device; no data, no connection, no storage.
+    'bitcoinOutputScript',
   ]),
   'contexts/settings.context': new Set(['useSettingsContext']), // translation and locale
   // The app's scroll container (a wallet page opens at the top); a DOM ref, no request and no DFX API data.
@@ -148,8 +168,14 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
-  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
-  'config/feature-flags': new Set(['FeatureFlags']),
+  // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
+  // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
+  // and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
+  // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
+  // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
+  // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
+  'util/wallet-event-stream': new Set(['openWalletEventStream', 'WalletStreamRefused']),
   // The device transport of the hardware wallets (src/hardware/, checked below by HARDWARE_PACKAGES): its signers open
   // the browser's connection to a Ledger, Trezor or BitBox02 and read no wallet data. Only these names, and only the
   // device transport: wallet data still comes from wallet-api alone.
@@ -186,7 +212,7 @@ const HARDWARE_PACKAGES = new Set([
   '@dfx.swiss/wallet/hardware/ledger',
   '@dfx.swiss/wallet/hardware/ledger-ble',
   // Named exception of the wallet client rule (CONTRIBUTING.md, "Wallet client rule"), for this module only: Trezor
-  // Connect, which this signer loads, runs in a popup of connect.trezor.io and makes its own backend calls for the device
+  // Connect, which this signer loads, runs every call in Trezor Suite and makes its own backend calls for the device
   // flow. The wallet files may not import it (ALLOWED_IMPORTS has no name of it), and wallet data still comes only from
   // wallet-api.
   '@dfx.swiss/wallet/hardware/trezor',
@@ -212,7 +238,8 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
 /**
  * Per file: imports beyond ALLOWED_IMPORTS. `wallet-client.ts` builds the one WalletApi (with its DfxHttpClient on the
  * versioned API URL, checked below). `passkey-dfx-account.ts` is the named exception above: only the DFX login for buy
- * and sell, with the DFX session contexts and the app's wallet context for it. These names stay in their file: they may
+ * and sell, with the DFX session contexts and the app's wallet context for it, and `useApi` for the history credential
+ * at that login. These names stay in their file: they may
  * not be re-exported, and in the file they may only be called, constructed or have a member read.
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
@@ -232,6 +259,8 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'WalletApiAuth',
       'rpIdFor',
       'walletApiBitcoinNetwork',
+      // Imported seeds (M-03 part B) on the same WalletApi.
+      'ImportedWallets',
       // Further wallets of the account (switch walletManagement) on the same WalletApi.
       'WalletManagement',
     ]),
@@ -242,7 +271,7 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
     '@dfx.swiss/wallet': new Set(['IdleLock', 'TabLock']),
   },
   'passkey-dfx-account.ts': {
-    '@dfx.swiss/react': new Set(['useAuthContext', 'useSessionContext']),
+    '@dfx.swiss/react': new Set(['useApi', 'useAuthContext', 'useSessionContext']),
     'contexts/wallet.context': new Set(['WalletType', 'useWalletContext']),
   },
 };
@@ -1567,6 +1596,7 @@ describe('wallet client rule: the passkey wallet of this app talks to wallet-api
     ['a.ts', "import type { DfxApiClient } from '@dfx.swiss/core';"],
     ['a.ts', "const link = 'https://mempool.space/tx/';"],
     ['passkey-dfx-account.ts', "import { Blockchain, useAuthContext, useSessionContext } from '@dfx.swiss/react';"],
+    ['passkey-dfx-account.ts', "import { useApi } from '@dfx.swiss/react';\nconst { call } = useApi();"],
     ['passkey-dfx-account.ts', "import { WalletType, useWalletContext } from '../../../contexts/wallet.context';"],
     ['passkey-desk.tsx', "import { useSettingsContext } from '../../../contexts/settings.context';"],
     ['passkey-desk.tsx', "import PasskeyTxDetail from './passkey-tx-detail';"],

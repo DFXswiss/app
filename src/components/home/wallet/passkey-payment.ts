@@ -7,9 +7,10 @@ import {
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
 import { holdWalletLock } from './passkey-guard';
+import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
-import { submitFailureCode } from './passkey-submit';
+import { retryKeptPayment, submitFailureCode } from './passkey-submit';
 import type { SendFees, SendInput } from './passkey-transfer';
 import {
   createWalletClient,
@@ -25,7 +26,9 @@ export const PASSKEY_PAYMENT_IN_FLIGHT =
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
 // Submits the kept signed transaction of a failed payment again under its prepareId, as BitcoinSend documents
 // for both codes; it never prepares a new payment. A new BitcoinSend does not know that an earlier attempt had an
-// unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes.
+// unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes. The
+// passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation) goes with it as it was: the same
+// signed payment needs no second ceremony, and wallet-api answers a payment it queued already without one.
 export async function passkeyResubmit(failure: unknown): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const code = submitFailureCode(failure);
   const kept = failure as Partial<BitcoinSubmitFailure>;
@@ -35,11 +38,35 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
   const release = holdWalletLock();
   try {
-    return await createWalletClient()
-      .bitcoinSend(session, session.keys)
-      .submit(kept.prepared, kept.signed, { outcomeUnknown: code === 'submit-unknown' });
+    // After a refused confirmation that followed a lost answer, wallet-api is asked for the outcome first
+    // (retryKeptPayment): the lost attempt may have been queued.
+    return await retryKeptPayment(
+      createWalletClient().bitcoinSend(session, session.keys),
+      failure as BitcoinSubmitFailure,
+    );
   } finally {
     release();
+  }
+}
+
+// Try again after a sell payment failed with its signed transaction kept (a BitcoinSubmitError): the same signed
+// transaction goes to wallet-api again (passkeyResubmit), never a new payment, while this resubmission holds the
+// payment slot like sendPasskeyPayment, so no desk send or second payment runs beside it.
+export async function resubmitSellPayment(failure: unknown): Promise<string> {
+  const session = getOpenPasskey();
+  if (!session?.keys) throw new Error(PASSKEY_LOCKED);
+  let held = false;
+  // The work starts only after the reservation below decided; without the slot nothing is submitted.
+  const operation = Promise.resolve().then(() => {
+    if (!held) throw new Error(PASSKEY_PAYMENT_IN_FLIGHT);
+    return passkeyResubmit(failure);
+  });
+  held = reserveSellPayment(session, operation);
+  try {
+    const result = await operation;
+    return result.txid;
+  } finally {
+    if (held) settleSellPayment(session, operation);
   }
 }
 
@@ -57,10 +84,14 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // actually paid slightly higher (see checkPaymentFee). The rate wallet-api reports in its prepare
 // response is not trusted for this. The same review also refuses a PSBT whose outputs pay another
 // destination, another amount or an extra output next to the own change (see sendReview).
+// `sale`: the DFX sale the payment pays (passkey-sale.ts, saleRequest). wallet-api keeps it with the payment, so the
+// wallet shows it as a sale from the first second on every screen and device, never as a payment to the deposit
+// address. Without one (a quote without currency or proceeds) the payment is made as before.
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
   loadFees: LoadBitcoinFees,
+  sale?: PasskeySale,
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -69,7 +100,7 @@ export async function sendPasskeyPayment(
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
   let held = false;
   const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
-  const operation = passkeySend(input, async (prepared, changeAddress) => {
+  const operation = passkeySend({ ...input, ...(sale && { sale }) }, async (prepared, changeAddress) => {
     checkPaymentFee(prepared, { ...input, changeAddress }, fees);
     // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
     // submission follows when another payment or a revoke took the slot in the meantime.
@@ -106,9 +137,10 @@ export function sendAmount(amount: string): bigint | 'max' {
 // addresses are the ones wallet-api watches now (its receive scan); the change goes to the receive
 // address at the index it answered, which this device derives and checks.
 // A custom fee rate (switch walletCustomFee) goes to wallet-api as `feeRateSatPerVb`, unchecked here: wallet-api
-// decides its bounds. A sell always sends `normal`.
+// decides its bounds. The Ultra rate (switch walletUltraFee) is wallet-api's own next-block rate and goes the same way.
+// A sell always sends `normal`.
 export async function passkeySend(
-  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'>,
+  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale },
   confirm: PasskeySendConfirm,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const session = getOpenPasskey();
@@ -124,8 +156,16 @@ export async function passkeySend(
     ...own,
     destination: input.destination,
     amount: sendAmount(input.amount),
+    // The balance shown counts unconfirmed outputs (an incoming payment, the change or the refund of a cancelled
+    // payment), so they are spendable too: wallet-api spends confirmed ones first and, for unconfirmed ones, adds what
+    // their unconfirmed parents lack for the fee rate (`packageFee`, child pays for parent).
+    includeUnconfirmed: true,
     // A type-only import of passkey-transfer keeps the send panel out of this module (a sell loads it).
-    ...(typeof input.feeRate === 'object' ? { feeRateSatPerVb: input.feeRate.custom } : { feeRate: input.feeRate }),
+    ...(typeof input.feeRate !== 'object'
+      ? { feeRate: input.feeRate }
+      : { feeRateSatPerVb: 'custom' in input.feeRate ? input.feeRate.custom : input.feeRate.ultra }),
+    // A sale names itself to wallet-api (sendPasskeyPayment); a send of the desk names none.
+    ...(input.sale && { sale: input.sale }),
   };
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;

@@ -1,6 +1,7 @@
 let mockWebComponent = false;
 const mockParams: { headless?: string } = {};
 let mockIsEmbedded = true;
+let mockCanClose = false;
 let mockHasCustody = false;
 // The SDK's own user context; the menu's onboarding-fee entry does not read it.
 let mockUser: object | undefined;
@@ -68,7 +69,12 @@ jest.mock('src/hooks/guard.hook', () => ({ SUPPORT_DASHBOARD_ROLES: ['Admin', 'C
 
 jest.mock('src/contexts/app-handling.context', () => ({
   CloseType: { CANCEL: 'cancel' },
-  useAppHandlingContext: () => ({ params: mockParams, isEmbedded: mockIsEmbedded, closeServices: mockCloseServices }),
+  useAppHandlingContext: () => ({
+    params: mockParams,
+    isEmbedded: mockIsEmbedded,
+    canClose: mockCanClose,
+    closeServices: mockCloseServices,
+  }),
 }));
 
 jest.mock('src/contexts/settings.context', () => ({
@@ -102,7 +108,7 @@ jest.mock('src/components/navigation-link', () => ({
 }));
 
 import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MutableRefObject, useState } from 'react';
+import { MutableRefObject, useState, type JSX } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { Navigation } from 'src/components/navigation';
 import { FeatureFlags } from 'src/config/feature-flags';
@@ -136,15 +142,16 @@ function Harness({ rootRef, ...props }: HarnessProps): JSX.Element {
 // session only, as in the app.
 function navigationTree({
   path = '/buy',
+  before = [],
   attachRoot = true,
   ...props
-}: Omit<HarnessProps, 'rootRef'> & { path?: string; attachRoot?: boolean } = {}): JSX.Element {
+}: Omit<HarnessProps, 'rootRef'> & { path?: string; before?: string[]; attachRoot?: boolean } = {}): JSX.Element {
   const rootRef: MutableRefObject<HTMLDivElement | null> = { current: null };
   const harnessRef: MutableRefObject<HTMLDivElement | null> = attachRoot ? rootRef : { current: null };
 
   return (
     <SessionUserProvider>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[...before, path]} initialIndex={before.length}>
         <LayoutContextProvider modalRootRef={{ current: null }} scrollRef={{ current: null }} rootRef={rootRef}>
           <Harness rootRef={harnessRef} {...props} />
         </LayoutContextProvider>
@@ -179,6 +186,7 @@ describe('Navigation', () => {
     mockWebComponent = false;
     mockParams.headless = undefined;
     mockIsEmbedded = true;
+    mockCanClose = false;
     mockHasCustody = false;
     mockUser = undefined;
     mockFetches.length = 0;
@@ -246,6 +254,24 @@ describe('Navigation', () => {
       expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
     });
 
+    it('hides the bar in headless mode for a partner redirect as well', () => {
+      mockIsEmbedded = false;
+      mockCanClose = true;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+      expect(screen.queryByTestId('icon-back')).not.toBeInTheDocument();
+    });
+
+    // No partner frames or opened the app: headless would leave the page without a way out (CONTRIBUTING.md,
+    // "Navigation: the way back"), so the bar with its back arrow stays.
+    it('keeps the back arrow in headless mode in a tab of its own, with no partner to return to', () => {
+      mockIsEmbedded = false;
+      mockParams.headless = 'true';
+      renderNavigation({ title: 'Login' });
+      expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+      expect(screen.getByText('Login')).toBeInTheDocument();
+    });
+
     it('keeps the bar as positioning anchor in headless web component mode', () => {
       mockWebComponent = true;
       mockParams.headless = 'true';
@@ -273,11 +299,20 @@ describe('Navigation', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('navigates back on a sub page', () => {
-      renderNavigation({ title: 'Login', path: '/buy' });
+    it('navigates back to the page before on a sub page', () => {
+      renderNavigation({ title: 'Login', path: '/buy', before: ['/account'] });
 
       fireEvent.click(screen.getByTestId('icon-back'));
       expect(mockNavigate).toHaveBeenCalledWith(-1);
+      expect(mockCloseServices).not.toHaveBeenCalled();
+    });
+
+    it('opens the parent page when the sub page was opened directly (no history)', () => {
+      renderNavigation({ title: 'Info', path: '/buy/info' });
+
+      fireEvent.click(screen.getByTestId('icon-back'));
+      expect(mockNavigate).toHaveBeenCalledWith('/buy', { replace: true });
+      expect(mockNavigate).not.toHaveBeenCalledWith(-1);
       expect(mockCloseServices).not.toHaveBeenCalled();
     });
 
@@ -557,19 +592,66 @@ describe('Navigation', () => {
       });
     });
 
-    // Switch staffHardwareKey: without it there are neither routes nor entries for the hardware keys.
-    describe('switch staffHardwareKey', () => {
-      const original = FeatureFlags.staffHardwareKey;
+    // the page for a further YubiKey (owner decision 2026-12-12): for every staff session, also a pending one whose
+    // person lost the YubiKey, never for a customer
+    describe('link to a further YubiKey', () => {
+      const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+      const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
+      const LABEL = 'Add a further YubiKey';
+
+      afterEach(() => {
+        mockToken = undefined;
+      });
+
+      it.each([
+        ['a pending staff session', { role: 'Account' }, { role: 'Account', hardwareKeyUser: 4 }],
+        ['a proven staff session', { role: 'Compliance' }, { role: 'Compliance', hardwareKey: 2 }],
+        ['a staff role token without a proof', { role: 'Support' }, { role: 'Support' }],
+      ])('leads %s to /hardware-key/add', (_, session, claims) => {
+        mockSession = session;
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        const link = screen.getAllByTestId('nav-link').find((item) => item.textContent === LABEL);
+        expect(link).toHaveAttribute('data-url', '/hardware-key/add');
+        fireEvent.click(link as HTMLElement);
+        expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      });
+
+      it.each([
+        ['a customer', { role: 'User' }, { role: 'User' }],
+        ['an account token without a staff user', { role: 'Account' }, { role: 'Account' }],
+      ])('is not shown to %s', (_, session, claims) => {
+        mockSession = session;
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+
+      it('is not shown without a session', () => {
+        mockSession = undefined;
+        mockToken = jwt({ role: 'Compliance', hardwareKey: 2 });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toContain(LABEL);
+      });
+    });
+
+    // The hardware-key entries have no switch of this app: the API serves their routes whatever its switch
+    // hardwareKeyLogin says, and mints the pending session the staff sign-in entry follows only while it is on.
+    describe('hardware-key entries', () => {
       const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
 
       afterEach(() => {
-        FeatureFlags.staffHardwareKey = original;
         mockToken = undefined;
       });
 
-      it('shows the hardware-key administration to an Admin while the switch is on', () => {
-        FeatureFlags.staffHardwareKey = true;
+      it('shows the hardware-key administration to an Admin', () => {
         mockSession = { role: 'Admin' };
         renderNavigation({ title: 'Login' });
         openMenu();
@@ -577,18 +659,7 @@ describe('Navigation', () => {
         expect(linkLabels()).toContain('Hardware keys');
       });
 
-      it('hides the hardware-key administration from an Admin while the switch is off', () => {
-        FeatureFlags.staffHardwareKey = false;
-        mockSession = { role: 'Admin' };
-        renderNavigation({ title: 'Login' });
-        openMenu();
-
-        expect(linkLabels()).not.toContain('Hardware keys');
-        expect(linkLabels()).toContain('Sitemap');
-      });
-
-      it('shows the staff sign-in to a staff account without its proof while the switch is on', () => {
-        FeatureFlags.staffHardwareKey = true;
+      it('shows the staff sign-in to a staff account without its proof (a pending session)', () => {
         mockSession = { role: 'Account' };
         mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
         renderNavigation({ title: 'Login' });
@@ -597,14 +668,38 @@ describe('Navigation', () => {
         expect(linkLabels()).toContain('Staff sign-in');
       });
 
-      it('hides the staff sign-in from a staff account without its proof while the switch is off', () => {
-        FeatureFlags.staffHardwareKey = false;
-        mockSession = { role: 'Account' };
-        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+      it('shows no staff sign-in to a staff role token the API minted without a pending step (its switch off)', () => {
+        mockSession = { role: 'Support' };
+        mockToken = jwt({ role: 'Support' });
         renderNavigation({ title: 'Login' });
         openMenu();
 
         expect(linkLabels()).not.toContain('Staff sign-in');
+        expect(linkLabels()).toContain('Add a further YubiKey');
+      });
+
+      it.each([
+        [true, { role: 'Account', hardwareKeyUser: 4 }],
+        [true, { role: 'Admin', hardwareKey: 1 }],
+        [false, { role: 'User' }],
+      ])('shows the page for a further YubiKey only to a staff session (%s, %o)', (shown, claims) => {
+        mockSession = { role: claims.role };
+        mockToken = jwt(claims);
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels().includes('Add a further YubiKey')).toBe(shown);
+      });
+
+      it('shows none of the hardware-key entries to a customer', () => {
+        mockSession = { role: 'User' };
+        mockToken = jwt({ role: 'User' });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toEqual(
+          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey)$/)]),
+        );
       });
     });
 
@@ -715,9 +810,64 @@ describe('Navigation', () => {
         return screen.getAllByTestId('nav-link').find((link) => link.textContent === 'Wallet');
       }
 
-      // The standalone app; embedded (a frame or the widget) the entry never shows.
+      // The standalone app; embedded (a frame or the widget) the entry never shows. The cases below set the switch
+      // walletEntryPoints themselves, whatever src/config/features/ holds; these first ones run with it off.
+      const configuredEntryPoints = FeatureFlags.walletEntryPoints;
+
       beforeEach(() => {
         mockIsEmbedded = false;
+        FeatureFlags.walletEntryPoints = false;
+      });
+
+      afterAll(() => {
+        FeatureFlags.walletEntryPoints = configuredEntryPoints;
+      });
+
+      describe('with the switch walletEntryPoints on', () => {
+        beforeEach(() => {
+          FeatureFlags.walletEntryPoints = true;
+        });
+
+        it.each([
+          ['signed out', false],
+          ['signed in', true],
+        ])('opens /wallet right after Swap without the URL flag, %s', (_label, loggedIn) => {
+          mockIsLoggedIn = loggedIn;
+          window.history.replaceState({}, '', '/');
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(linkLabels().slice(0, 5)).toEqual(['Buy', 'Sell', 'Swap', 'Wallet', 'Account']);
+          expect(walletLink()).toHaveAttribute('data-url', '/wallet');
+          expect(walletLink()).toHaveAttribute('data-icon', 'wallet');
+        });
+
+        it('is hidden in a frame or the widget of another site', () => {
+          mockIsEmbedded = true;
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+          expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+        });
+
+        // The wallet never returns to an integrator's redirect-uri, so an integrator's visit gets no entry into it.
+        it('is hidden with an integrator return (redirect-uri)', () => {
+          mockCanClose = true;
+          window.history.replaceState({}, '', '/');
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+          expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+        });
+
+        it('stays out of the small menu', () => {
+          renderNavigation({ title: 'Login', small: true });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+        });
       });
 
       it('is hidden without the passkey feature flag', () => {

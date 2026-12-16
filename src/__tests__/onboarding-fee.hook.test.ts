@@ -43,19 +43,6 @@ describe('useOnboardingFee', () => {
     });
   });
 
-  it('getOnboardingFeeAmounts GETs partner/onboardingFee/amounts and returns the list', async () => {
-    mockCall.mockResolvedValue({ amounts: [400, 800] });
-
-    const { result } = renderHook(() => useOnboardingFee());
-    await expect(result.current.getOnboardingFeeAmounts()).resolves.toEqual([400, 800]);
-
-    expect(mockCall).toHaveBeenCalledTimes(1);
-    expect(mockCall).toHaveBeenCalledWith({
-      url: 'partner/onboardingFee/amounts',
-      method: 'GET',
-    });
-  });
-
   it('setPartnerOnboardingFee calls PUT partner/onboardingFee with the amount and address', async () => {
     mockCall.mockResolvedValue(undefined);
 

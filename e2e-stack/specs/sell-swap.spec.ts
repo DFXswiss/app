@@ -72,6 +72,7 @@ import {
   trackRow,
 } from './fixtures/factories';
 import { startEmbedder } from './fixtures/embedder';
+import { testSwitch } from './fixtures/feature-switches';
 import { injectWallet, recordAuthAndErrorReports, type WalletAnswer, walletAnswers } from './fixtures/injected-wallet';
 import {
   expectQuoteFeeDisclosure,
@@ -79,7 +80,12 @@ import {
   type QuoteForFeeDisclosure,
   type QuoteRequestExpectation,
 } from './fixtures/quote-fees';
-import { createInvitationWallet, expectWalletInvitation, storedInvite } from './fixtures/invitation';
+import {
+  createInvitationWallet,
+  expectInviteKey,
+  expectWalletInvitation,
+  storedInviteKey,
+} from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -918,7 +924,7 @@ async function openSellWithInjectedWalletAs(
     addChain,
     sendTransaction,
   });
-  // web3 waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
+  // the app waits for the receipt of a transaction the wallet accepted; there is no chain behind the wallet, so it
   // answers the receipt as mined. Only a test whose wallet accepts the transaction reaches this request.
   let sentTo: unknown = null;
   const calls = await injectWallet(page, (method, params) => {
@@ -1321,7 +1327,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1428,7 +1434,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1525,7 +1531,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -1932,7 +1938,8 @@ test.describe('Sell + Swap e2e', () => {
   });
 
   // The invitation of a link outlives the merge that a partner launch starts: the launch signs the slave in with the
-  // stored invitation, and the verified master the slave is merged into is the referrer's invitation afterwards.
+  // key of the pending invite the DFX API keeps (its pendingInvite, on in its loc environment), and the verified master the
+  // slave is merged into is the referrer's invitation afterwards.
   test('/sell: an invitation link before a partner launch whose account is merged into a verified one keeps the referrer', async ({
     page,
     browser,
@@ -1941,13 +1948,14 @@ test.describe('Sell + Swap e2e', () => {
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
     const { master, slave, mergeLink } = await startPartnerMerge(page, 'invite-merge', async (launchPage) => {
       await launchPage.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);
-      await expect.poll(() => storedInvite(launchPage), { timeout: 20000 }).toBe(walletName);
+      await expectInviteKey(launchPage);
     });
-    // the launch signed the slave in with the invitation wallet
+    // the launch signed the slave in with the key, so with the invitation wallet, and redeemed the invite
     await expectWalletInvitation(slave.userDataId, referrer.userDataId);
-    // the merge mail's return page keeps the invitation like every other page parameter
+    await expect.poll(() => storedInviteKey(page), { timeout: 20000 }).toBeNull();
+    // the invitation lives on the DFX API, not in a page parameter: the merge mail's return page names none
     const returnPage = new URL(required(mergeLink.searchParams.get('return-url'), 'return-url of the merge mail'));
-    expect(returnPage.searchParams.get('invite')).toBe(walletName);
+    expect(returnPage.searchParams.get('invite')).toBeNull();
 
     const mailBrowser = await browser.newContext();
     try {
@@ -2841,7 +2849,7 @@ test.describe('Sell + Swap e2e', () => {
     }
     const signature = await new ethers.Wallet(user.wallet.privateKey).signMessage(message);
 
-    const signatureInput = page.locator('input[type="password"]');
+    const signatureInput = page.locator('input[name="signature"]');
     await signatureInput.fill(signature);
     await signatureInput.blur();
 
@@ -3283,7 +3291,9 @@ test.describe('SEC-077 bank-account link parameter', () => {
 // ---------------------------------------------------------------------------
 
 test.describe('Partner sell wallet lists', () => {
-  test('bitcoinonly sell offers only the hardware-wallet tile and opens the hardware wallets', async ({ page }) => {
+  test('bitcoinonly sell offers the hardware-wallet tile, the DFX Wallet tile with walletEntryPoints, and opens the hardware wallets', async ({
+    page,
+  }) => {
     test.setTimeout(90000);
 
     await page.goto('/?mode=bitcoinonly&lang=en');
@@ -3291,9 +3301,18 @@ test.describe('Partner sell wallet lists', () => {
     await page.locator('img[src$="/verkaufen_en.jpg"]').click();
 
     // bitcoinonly-sell has a single Bitcoin tile, so the app descends into its wallet list, which offers the DFX Wallet
-    // and the hardware-wallet tile. The DFX Wallet tile needs the feature `passkey` (or a test network), which the e2e
-    // build does not have, so the hardware-wallet tile is the only one left and the app descends one step further into
-    // the hardware-wallet selection right away (as in the kevinsoell case below).
+    // and the hardware-wallet tile. The DFX Wallet tile shows on this page host only with the switch walletEntryPoints
+    // (the test switch set decides, as in auth.spec.ts). With it, the list holds exactly these two tiles and the
+    // hardware-wallet tile opens the hardware wallets; without it, the hardware-wallet tile is the only one left and
+    // the app descends into the hardware-wallet selection right away (as in the kevinsoell case below).
+    if (testSwitch('walletEntryPoints')) {
+      await expect(page.locator('[data-dfx-tile="hw-wallet"]')).toBeVisible({ timeout: 15000 });
+      const walletTileIds = await page
+        .locator('[data-dfx-tile]:visible')
+        .evaluateAll((tiles) => tiles.map((tile) => tile.getAttribute('data-dfx-tile') ?? ''));
+      expect(walletTileIds.sort()).toEqual(['dfx-passkey-wallet', 'hw-wallet']);
+      await page.locator('[data-dfx-tile="hw-wallet"]').click();
+    }
     await expect(page.locator('[data-dfx-tile="bitbox"]')).toBeVisible({ timeout: 15000 });
     const hardwareTileIds = await page
       .locator('[data-dfx-tile]:visible')

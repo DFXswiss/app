@@ -51,6 +51,28 @@ const SupportedBlockchains = Wallets.map((w) => WalletBlockchains[w])
   .filter((c) => c)
   .flat() as Blockchain[];
 
+// The CLI login holds no password: the address is no username and the signature (or a custody provider key) must
+// never land in a password manager, where it would be saved as a login of this origin and later offered for other
+// passwords. StyledInput's `autocomplete` only sets the field's name; these attributes reach the input through its
+// spread of further props.
+const NO_PASSWORD_MANAGER = {
+  autoComplete: 'off',
+  autoCapitalize: 'off',
+  autoCorrect: 'off',
+  spellCheck: false,
+  'data-1p-ignore': 'true',
+  'data-lpignore': 'true',
+  'data-form-type': 'other',
+} as const;
+
+// Masked by style, not a password field: browsers ignore autocomplete="off" on password fields and offer to save them.
+// StyledInput's style is replaced as a whole, so its default padding (12px without prefix or button) is kept here.
+const MASKED_SIGNATURE = {
+  ...NO_PASSWORD_MANAGER,
+  type: 'text',
+  style: { paddingLeft: 12, paddingRight: 12, WebkitTextSecurity: 'disc' },
+} as const;
+
 // a custody provider key is accepted in place of a signature for any address
 const masterKeyFormat = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const bitcoinSignatureFormat = '.{87}=|[A-Za-z0-9+/]+={0,2}';
@@ -273,6 +295,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
           disabled={isConnecting}
           full
           smallLabel
+          {...NO_PASSWORD_MANAGER}
         />
 
         {requiresKey && (
@@ -283,6 +306,7 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
             disabled={isConnecting}
             full
             smallLabel
+            {...NO_PASSWORD_MANAGER}
           />
         )}
 
@@ -297,12 +321,14 @@ function Content({ wallet, isConnecting, connect, error, form, onSwitch, rootRef
             </div>
 
             <StyledInput
-              type="password"
               name="signature"
+              // StyledInput puts this into the input's name only: the stable selector of the signature field.
+              autocomplete="signature"
               label={translate('screens/home', 'Signature')}
               disabled={isConnecting}
               full
               smallLabel
+              {...MASKED_SIGNATURE}
             />
           </>
         )}

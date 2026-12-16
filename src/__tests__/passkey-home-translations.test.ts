@@ -1,6 +1,7 @@
 import de from '../translations/languages/de.json';
 import fr from '../translations/languages/fr.json';
 import italian from '../translations/languages/it.json';
+import { DFX_REASON_TEXTS, DFX_STATE_TEXTS } from '../components/home/wallet/passkey-business';
 
 it('keeps the home translation keys aligned across German, French and Italian', () => {
   const keys = (translation: { 'screens/home': Record<string, string> }) =>
@@ -10,6 +11,8 @@ it('keeps the home translation keys aligned across German, French and Italian', 
 });
 
 const addedHomeKeys = [
+  // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
+  'Not copied',
   'EVM',
   'Bitcoin',
   'Spark',
@@ -59,6 +62,8 @@ const addedHomeKeys = [
   'Open your passkey wallet first.',
   'This passkey does not match the addresses of this wallet. The wallet was not opened.',
   'The wallet is not available on this host.',
+  // The way back of the views the wallet cannot go on from.
+  'Back to DFX',
   'The network fee rate of this payment is above the current fast rate.',
   'The network fee of this payment is too high for its amount.',
   'The prepared payment pays to an address type this wallet cannot size.',
@@ -103,11 +108,19 @@ const addedHomeKeys = [
   'Check passkey status',
   'Record a diagnostic',
   'You will sign in again',
+  'Advanced',
+  // The support row of the settings (switch walletSettingsGroups).
+  'Support',
+  'Support for your questions',
+  'FAQ on docs.dfx.swiss, opens in a new tab',
   'Danger zone',
   'Block passkey',
   'This passkey will no longer open the wallet. This cannot be undone.',
   'You confirm one last time with this passkey.',
   'I understand that this cannot be undone.',
+  'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.',
+  'Show recovery words now',
+  'This is now your only passkey. Read the warning and confirm again.',
   'Cancel',
   'Block',
   'Your 12 recovery words are the master key to this wallet. Read each point and confirm it. Only then can you show the words.',
@@ -158,12 +171,20 @@ const addedHomeKeys = [
   'Available {{amount}} BTC',
   'BTC, switch to sats',
   'sats, switch to BTC',
+  '{{from}}, switch to {{to}}',
+  'Amount ({{currency}})',
+  'Available {{amount}}',
   'Send everything',
   'The network fee is taken from the amount.',
   'Network fee',
   'Fast',
   'Normal',
   'Slow',
+  'Ultra',
+  'Please check the network fee',
+  'The network fee is more than a tenth of the amount.',
+  'This fee rate is far above what the network asks for right now.',
+  'I have checked the network fee and want to pay it.',
   '{{rate}} sat/vB',
   'Fee estimates are not available.',
   'Check the payment',
@@ -171,7 +192,6 @@ const addedHomeKeys = [
   'The payment could not be prepared',
   'Nothing was sent. Try again.',
   'Sending…',
-  'Outgoing payments',
   'Being sent',
   'Sent, waiting for confirmation',
   'Refused by the Bitcoin network',
@@ -211,6 +231,12 @@ const addedHomeKeys = [
   'Copy transaction ID',
   'Transaction ID copied',
   'View in block explorer',
+  // The transaction page: payment amount, fee and total, the recipient, and both transactions of a cancelled payment.
+  'Recipient',
+  'Total',
+  'Original transaction',
+  'Cancellation transaction',
+  'Refund to your wallet',
   'Display',
   'Language',
   'Test value at the Bitcoin price',
@@ -222,7 +248,7 @@ const addedHomeKeys = [
   'Loading chart',
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
   'You alone hold your bitcoin. DFX can neither access it nor restore it.',
-  'You can find your 12 recovery words at any time under Settings → Security.',
+  'You can find your 12 recovery words at any time under Settings → Export.',
   'How to open your wallet with your 12 words, without DFX',
   'Would you like to check that you wrote them down correctly?',
   'Check my words',
@@ -310,7 +336,6 @@ const addedHomeKeys = [
   'Keys and recovery words never leave this device unencrypted.',
   'The key is encrypted on this device with your passkey. DFX never sees it.',
   'Name',
-  'Scan QR code',
   'Adding…',
   'Add wallet',
   'Remove {{name}} from this account?',
@@ -322,14 +347,74 @@ const addedHomeKeys = [
   'Watch-only',
   'This wallet only shows its coins. Nothing can be sent from it.',
   'Some coins of this wallet are shown but cannot be sent from here yet.',
-  'Starting the camera…',
-  'Hold the QR code in front of the camera.',
-  'The camera is not allowed. Allow it in the browser settings, or paste the text instead.',
-  'This browser cannot use the camera here. Paste the text instead.',
+  // Add wallet with content recognition: the shared recipient field, the kinds by hand, the candidates of an extended
+  // key, the confirmation and the package's reasons and codes.
+  'Watch a wallet by its output descriptor. Watch-only: nothing can be sent.',
+  'Add a wallet by its 12, 15, 18, 21 or 24 recovery words. They are encrypted on this device.',
+  'Native SegWit (bc1q…)',
+  'Taproot (bc1p…)',
+  'Nested SegWit (3…)',
+  'Legacy (1…)',
+  'In use',
+  'Not used yet',
+  'Still checking',
+  'Point the camera at the QR code of a wallet',
+  'Nothing to paste',
+  'Copy an address, a key or recovery words first, or enter it by hand.',
+  'Enter wallet',
+  'Address, key, descriptor or recovery words',
+  'Allow the camera to scan a QR code, or paste or enter the wallet instead.',
+  'QR scanning needs a secure connection (HTTPS). Paste or enter the wallet instead.',
+  'No camera was found. Paste or enter the wallet instead.',
+  'The checksum of this descriptor is wrong. Check that it was copied completely.',
+  'This kind of descriptor cannot be added. Multisig wallets are not supported yet.',
+  'These recovery words are not valid. Check every word and its order.',
+  'Enter 12, 15, 18, 21 or 24 recovery words.',
+  'These are Electrum recovery words. Only recovery words of a BIP-39 wallet can be added.',
+  'Enter the recovery words.',
+  'This belongs to another network.',
+  'This descriptor holds a private key. It was not sent. Enter the descriptor with public keys only.',
+  'This is not an address, key, descriptor or recovery words that can be added. Choose the type instead.',
+  'This is not a valid descriptor.',
+  'This wallet is already in this account.',
+  'This wallet cannot be added to this account.',
+  'Not readable with this password',
+  'The key is encrypted on this device with your password. DFX never sees it.',
+  'Passphrase (optional)',
+  'Choose type',
+  'Checking which addresses of this key are in use…',
+  'This key does not tell which address type it uses. Choose the one of your wallet.',
+  'Address types',
+  '{{count}} transactions',
+  'Recognised',
+  'Can send',
+  'Preview',
+  'Descriptor',
+  'Cannot send from here yet',
+  '{{count}} recovery words',
+  '1 address',
+  '{{count}} addresses',
+  'Key',
+  'First address',
+  'Enter the password of this wallet. The key or recovery words are encrypted with it.',
+  // A password session whose further wallets hold no password key, and the check of an extended key that wallet-api
+  // still reads.
+  'Enter the password of this wallet to show the names of its keys and recovery words.',
+  'Enter the password to show its name',
+  'Enter password',
+  'Some address types are still being checked. This list updates by itself.',
+  'Checking this key takes longer than usual. Choose an address type that was checked, or go back and try again later.',
+  // The recipient of a send, checked when it is scanned, pasted or entered (passkey-send-recipient).
+  'This is not a valid Bitcoin address.',
+  'This address belongs to another Bitcoin network.',
+  'This is a Lightning payment request. This wallet sends Bitcoin on-chain only.',
+  'This payment request is not valid.',
+  'This payment request needs something this wallet does not support.',
+  'This amount is too small to send. The minimum is {{amount}}.',
 ];
 
-// Network names and the fee unit read the same in every language.
-const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats'];
+// Network names, the fee unit and the name of the Ultra fee read the same in every language.
+const sameEverywhere = ['Bitcoin Regtest', 'Bitcoin Testnet4', '{{rate}} sat/vB', 'sats', 'Ultra'];
 
 const unchangedTranslations: Record<string, string[]> = {
   de: [
@@ -343,6 +428,13 @@ const unchangedTranslations: Record<string, string[]> = {
     'Status',
     'Wallets',
     'Name',
+    'Taproot (bc1p…)',
+    'Native SegWit (bc1q…)',
+    'Nested SegWit (3…)',
+    'Legacy (1…)',
+    'Passphrase (optional)',
+    'Descriptor',
+    'Support',
     ...sameEverywhere,
   ],
   fr: [
@@ -357,9 +449,23 @@ const unchangedTranslations: Record<string, string[]> = {
     'Ethereum & EVM',
     'Normal',
     'Wallets',
+    '{{count}} transactions',
+    'Taproot (bc1p…)',
+    'Total',
+    'Support',
     ...sameEverywhere,
   ],
-  it: ['EVM', 'Bitcoin', 'Spark', 'Wallet', 'Password', 'Lightning (Spark)', 'Ethereum & EVM', ...sameEverywhere],
+  it: [
+    'EVM',
+    'Bitcoin',
+    'Spark',
+    'Wallet',
+    'Password',
+    'Lightning (Spark)',
+    'Ethereum & EVM',
+    'Taproot (bc1p…)',
+    ...sameEverywhere,
+  ],
 };
 
 const paymentSimulationKeys = [
@@ -390,6 +496,13 @@ const walletApiRefusalKeys = [
   'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
   'This imported wallet is not known. Please reload the wallet.',
   'This wallet cannot be shown this way. Please reload the wallet.',
+  // FeeExceedsAmount with a share for an unconfirmed parent (packageFee, DFXswiss/wallet-api#197).
+  'The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.',
+  // The fee choice and Change amount after a refused prepare (DFXswiss/app#2110).
+  'Nothing was sent. Choose another network fee below or change the amount.',
+  'Nothing was sent. Choose another network fee below.',
+  '{{from}} is not possible for this amount, so {{to}} is selected.',
+  'Change amount',
 ];
 
 it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {
@@ -447,6 +560,19 @@ it('no longer mentions a Safe key the Bitcoin-only passkey wallet does not have'
     for (const [key, value] of Object.entries(messages)) {
       expect(key).not.toMatch(/Safe key/);
       expect(value).not.toMatch(/Safe-Schlüssel|clé du Safe|chiave del Safe/);
+    }
+  }
+});
+
+// The entry page of the merged history shows the DFX state and reason in the texts of the app's transaction screen
+// (screens/payment); each one it can show needs a translation there.
+it('translates every DFX state and reason text of the history entry page in German, French and Italian', () => {
+  const texts = [...Object.values(DFX_STATE_TEXTS), ...Object.values(DFX_REASON_TEXTS)];
+  for (const messages of [de['screens/payment'], fr['screens/payment'], italian['screens/payment']]) {
+    const payment = messages as Record<string, string>;
+    for (const text of texts) {
+      expect([text, typeof payment[text]]).toEqual([text, 'string']);
+      expect(payment[text].trim()).not.toBe('');
     }
   }
 });

@@ -32,13 +32,14 @@ import PasskeyWordsSheet from '../components/home/wallet/passkey-words-sheet';
 import { FeatureFlags } from '../config/feature-flags';
 
 const mockChangeLanguage = jest.fn();
+// In the order the settings context offers them (settings-context-coverage.test.tsx).
 const mockLanguages = [
-  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
   { id: 2, symbol: 'EN', name: 'English' },
+  { id: 1, symbol: 'DE', name: 'German', foreignName: 'Deutsch' },
   { id: 3, symbol: 'FR', name: 'French', foreignName: 'Français' },
   { id: 4, symbol: 'IT', name: 'Italian', foreignName: 'Italiano' },
 ];
-let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[0];
+let mockLanguage: (typeof mockLanguages)[number] | undefined = mockLanguages[1];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
@@ -56,6 +57,16 @@ jest.mock('../hooks/navigation.hook', () => ({
 }));
 
 describe('Passkey wallet dialogs', () => {
+  // The settings groups are open (switch walletSettingsGroups off); passkey-settings-sheet.test.tsx tests the groups
+  // that open in place.
+  const shippedGroups = FeatureFlags.walletSettingsGroups;
+  beforeEach(() => {
+    FeatureFlags.walletSettingsGroups = false;
+  });
+  afterAll(() => {
+    FeatureFlags.walletSettingsGroups = shippedGroups;
+  });
+
   describe('hardware wallets entry (switch hardwareWallets)', () => {
     const shipped = FeatureFlags.hardwareWallets;
     const props = {
@@ -68,7 +79,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
 
@@ -109,6 +119,7 @@ describe('Passkey wallet dialogs', () => {
     const props = {
       acknowledged: false,
       busy: false,
+      last: false,
       onAcknowledged: jest.fn(),
       onRevoke: jest.fn(),
       onClose: jest.fn(),
@@ -132,6 +143,36 @@ describe('Passkey wallet dialogs', () => {
       if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
       else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
     }
+  });
+
+  it('warns about imported wallets only this passkey opens, and stays quiet without them', () => {
+    const props = {
+      acknowledged: false,
+      busy: false,
+      onAcknowledged: jest.fn(),
+      onRevoke: jest.fn(),
+      onClose: jest.fn(),
+    };
+    const view = render(<PasskeyRevokeSheet {...props} importNames={[]} />);
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    view.rerender(<PasskeyRevokeSheet {...props} importNames={['Old wallet']} />);
+    expect(screen.getByRole('note')).toHaveTextContent('After this, DFX can no longer open these imported wallets');
+  });
+
+  it('waits for the check of imported wallets before blocking, and warns in general terms when it failed', () => {
+    const props = {
+      acknowledged: true,
+      busy: false,
+      onAcknowledged: jest.fn(),
+      onRevoke: jest.fn(),
+      onClose: jest.fn(),
+    };
+    const view = render(<PasskeyRevokeSheet {...props} importNames="checking" />);
+    expect(screen.getByRole('status')).toHaveTextContent('Checking imported wallets…');
+    expect(screen.getByRole('button', { name: 'Block' })).toBeDisabled();
+    view.rerender(<PasskeyRevokeSheet {...props} importNames="unknown" />);
+    expect(screen.getByRole('note')).toHaveTextContent('DFX could not check your imported wallets.');
+    expect(screen.getByRole('button', { name: 'Block' })).toBeEnabled();
   });
 
   describe('recovery phrase sheet', () => {
@@ -437,13 +478,19 @@ describe('Passkey wallet dialogs', () => {
 
     it('asks the password of a password wallet before the words and does not keep it', () => {
       const props = sheetProps();
-      const view = render(<PasskeyWordsSheet {...props} askPassword words={['one']} />);
+      const view = render(<PasskeyWordsSheet {...props} askPassword accountId="acc-3" words={['one']} />);
       expect(document.getElementById('passkey-words-reveal-hint')).toHaveTextContent(
         'Next, enter the password of this wallet. The words then appear on this screen.',
       );
       const field = screen.getByLabelText('Password');
       expect(field).toHaveAttribute('type', 'password');
       expect(field).toHaveAttribute('autocomplete', 'current-password');
+      // The password manager saves the password under this wallet, never under another login of this origin.
+      const username = screen.getByTestId('passkey-password-username') as HTMLInputElement;
+      expect(username).toHaveAttribute('autocomplete', 'username');
+      expect(username).toHaveValue('DFX Wallet acc-3');
+      expect(username.readOnly).toBe(true);
+      expect(username.compareDocumentPosition(field) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       screen.getAllByRole('checkbox').forEach((box) => fireEvent.click(box));
       // Every warning confirmed, but no password yet.
       expect(revealButton()).toBeDisabled();
@@ -494,12 +541,16 @@ describe('Passkey wallet dialogs', () => {
     const props = {
       acknowledged: false,
       busy: false,
+      last: false,
       onAcknowledged,
       onRevoke,
       onClose,
     };
     const view = render(<PasskeyRevokeSheet {...props} />);
     expect(screen.getByText('You confirm one last time with this passkey.')).toBeInTheDocument();
+    // Another active passkey remains: no warning about the last one and no way to the words here.
+    expect(screen.queryByTestId('passkey-revoke-last')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
     // wallet-api revokes without a reason, so the sheet no longer asks for one.
     expect(screen.queryByText('What happened?')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
@@ -521,6 +572,45 @@ describe('Passkey wallet dialogs', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('warns before the last passkey is blocked, offers the words and still lets the user block', () => {
+    const onAcknowledged = jest.fn(),
+      onRevoke = jest.fn(),
+      onWords = jest.fn();
+    const props = {
+      acknowledged: false,
+      busy: false,
+      last: true,
+      onAcknowledged,
+      onRevoke,
+      onClose: jest.fn(),
+      onWords,
+    };
+    const view = render(<PasskeyRevokeSheet {...props} />);
+    const warning = screen.getByTestId('passkey-revoke-last');
+    expect(warning).toHaveTextContent(
+      'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.',
+    );
+    const words = within(warning).getByRole('button', { name: 'Show recovery words now' });
+    fireEvent.click(words);
+    expect(onWords).toHaveBeenCalledTimes(1);
+
+    // The words are an offer, not a step: the explicit confirmation alone enables Block.
+    expect(screen.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('I understand that this cannot be undone.'));
+    expect(onAcknowledged).toHaveBeenCalledWith(true);
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged />);
+    fireEvent.click(screen.getByRole('button', { name: 'Block', exact: true }));
+    expect(onRevoke).toHaveBeenCalledTimes(1);
+
+    view.rerender(<PasskeyRevokeSheet {...props} acknowledged busy />);
+    expect(screen.getByRole('button', { name: 'Show recovery words now' })).toBeDisabled();
+
+    // A session that cannot show the words keeps the warning without the button.
+    view.rerender(<PasskeyRevokeSheet {...props} onWords={undefined} />);
+    expect(screen.getByTestId('passkey-revoke-last')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show recovery words now' })).not.toBeInTheDocument();
+  });
+
   it('exposes the remaining settings actions', () => {
     const onWords = jest.fn(),
       onExit = jest.fn(),
@@ -529,8 +619,7 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics = jest.fn(),
       onAnotherPasskey = jest.fn(),
       onRevoke = jest.fn();
-    const onCancel = jest.fn(),
-      onClose = jest.fn();
+    const onClose = jest.fn();
     const props = {
       busy: false,
       currency: 'CHF' as const,
@@ -542,7 +631,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics,
       onAnotherPasskey,
       onRevoke,
-      onCancel,
       onClose,
     };
     const view = render(<PasskeySettingsSheet {...props} />);
@@ -554,9 +642,14 @@ describe('Passkey wallet dialogs', () => {
     ).not.toBeInTheDocument();
     // Address verification against a server list is gone; wallet-api checks the payment instead.
     expect(screen.queryByRole('button', { name: /Check addresses/ })).not.toBeInTheDocument();
+    // The recovery phrase and the way out of DFX (M-04, E-05) sit under Export, closed at first (owner order of
+    // 2026-12-15); there is no group Advanced any more.
+    expect(screen.queryByRole('button', { name: /Export recovery phrase/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Advanced' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: /Export recovery phrase/ }));
-    // The way out of DFX sits next to the recovery words in the security group (M-04, E-05).
     const exitButton = screen.getByRole('button', { name: /Open your wallet outside DFX/ });
     expect(exitButton).toHaveTextContent('Standard wallets and watch-only');
     expect(exitButton.parentElement).toBe(screen.getByRole('button', { name: /Export recovery phrase/ }).parentElement);
@@ -565,13 +658,16 @@ describe('Passkey wallet dialogs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check passkey status' }));
     fireEvent.click(screen.getByRole('button', { name: 'Record a diagnostic' }));
     fireEvent.click(screen.getByRole('button', { name: 'Use another passkey' }));
+    expect(screen.queryByRole('button', { name: 'Block passkey' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Danger zone' }));
     fireEvent.click(screen.getByRole('button', { name: 'Block passkey' }));
     [onWords, onExit, onRefresh, onStatus, onDiagnostics, onAnotherPasskey, onRevoke].forEach((fn) =>
       expect(fn).toHaveBeenCalledTimes(1),
     );
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
-    expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
+    // The sheet's only Close is the X at the top left (CONTRIBUTING.md, "Navigation: the way back").
+    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
 
     view.rerender(<PasskeySettingsSheet {...props} note="failure" />);
     expect(screen.getByText('Unlocked')).toBeInTheDocument();
@@ -602,14 +698,17 @@ describe('Passkey wallet dialogs', () => {
     view.rerender(<PasskeySettingsSheet {...props} onPassword={onPassword} busy />);
     expect(screen.getByRole('button', { name: 'Change password' })).toBeDisabled();
 
-    // With the switch walletExit off the desk passes no onExit: the row is not there at all.
+    // With the switch walletExit off the desk passes no onExit: the row is not there at all; Export keeps the phrase.
     view.rerender(<PasskeySettingsSheet {...props} onExit={undefined} />);
     expect(screen.queryByRole('button', { name: /Open your wallet outside DFX/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeEnabled();
 
     view.rerender(<PasskeySettingsSheet {...props} busy />);
     expect(screen.getByRole('button', { name: /Export recovery phrase/ })).toBeDisabled();
+    // Export and the danger zone, opened above, stay open while the same sheet is shown.
+    expect(screen.getByRole('button', { name: 'Export' })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Block passkey' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Reload data' })).toBeDisabled();
     screen.getAllByRole('button', { name: 'Close' }).forEach((button) => expect(button).toBeDisabled());
   });
@@ -634,7 +733,6 @@ describe('Passkey wallet dialogs', () => {
         onDiagnostics: jest.fn(),
         onAnotherPasskey: jest.fn(),
         onRevoke: jest.fn(),
-        onCancel: jest.fn(),
         onClose: jest.fn(),
       };
       const view = render(<PasskeySettingsSheet {...props} />);
@@ -685,7 +783,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
     const view = render(<PasskeySettingsSheet {...props} />);
@@ -715,7 +812,6 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
     const view = render(<PasskeySettingsSheet {...props} />);
@@ -744,10 +840,9 @@ describe('Passkey wallet dialogs', () => {
       onDiagnostics: jest.fn(),
       onAnotherPasskey: jest.fn(),
       onRevoke: jest.fn(),
-      onCancel: jest.fn(),
       onClose: jest.fn(),
     };
-    mockLanguage = mockLanguages[0];
+    mockLanguage = mockLanguages[1];
     const view = render(<PasskeySettingsSheet {...props} />);
     expect(screen.getByRole('heading', { name: 'Display' })).toBeInTheDocument();
 
@@ -767,7 +862,7 @@ describe('Passkey wallet dialogs', () => {
       within(languages)
         .getAllByRole('button')
         .map((button) => button.textContent),
-    ).toEqual(['Deutsch', 'English', 'Français', 'Italiano']);
+    ).toEqual(['English', 'Deutsch', 'Français', 'Italiano']);
     expect(within(languages).getByRole('button', { name: 'Deutsch' })).toHaveAttribute('aria-pressed', 'true');
     expect(within(languages).getByRole('button', { name: 'Français' })).toHaveAttribute('lang', 'fr');
     fireEvent.click(within(languages).getByRole('button', { name: 'Italiano' }));
@@ -779,6 +874,6 @@ describe('Passkey wallet dialogs', () => {
     within(screen.getByRole('group', { name: 'Language' }))
       .getAllByRole('button')
       .forEach((button) => expect(button).toHaveAttribute('aria-pressed', 'false'));
-    mockLanguage = mockLanguages[0];
+    mockLanguage = mockLanguages[1];
   });
 });
