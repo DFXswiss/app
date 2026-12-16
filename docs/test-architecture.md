@@ -2371,7 +2371,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   answers Ethereum (`0x1`) as the chain, fixed fee data (`eth_gasPrice`, `eth_maxPriorityFeePerGas`,
   `eth_estimateGas`, `eth_getTransactionCount`, `eth_getBlockByNumber`) instead of a chain node, answers
   `wallet_switchEthereumChain`, `wallet_addEthereumChain` and `eth_sendTransaction` as the test decides, and
-  signs the login message with the dedicated test wallet's key. `e2e-stack/specs/auth.spec.ts` uses it for five
+  signs the login message with the dedicated test wallet's key. `e2e-stack/specs/auth.spec.ts` uses it for six
   MetaMask cases on `/login`, two of them rejecting the account request as still pending (code -32603 with
   `Already processing unlock. Please wait.`, and code -32002 with
   `Already processing eth_requestAccounts. Please wait.` and data), and installs in-page objects for Phantom
