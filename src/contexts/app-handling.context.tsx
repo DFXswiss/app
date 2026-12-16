@@ -252,6 +252,11 @@ interface AppHandlingContextInterface {
    * widget brought, never what an earlier visit or another identity stored (SEC-275).
    */
   signInParams: (replacesSession?: boolean) => SignInParams;
+  /**
+   * The `mode` this page load brought itself: in its address, or as an attribute of the widget. A `mode` an earlier
+   * visit stored is in `params.mode`, but not here. Kept in memory only, so a reload without the parameter has none.
+   */
+  entryMode?: string;
 }
 
 export type SignInParams = Pick<AppParams, 'wallet' | 'invite' | 'refcode' | 'recommendationCode'>;
@@ -433,6 +438,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   paramsRef.current = params;
   const inviteRef = useRef(params.invite);
   inviteRef.current = params.invite;
+
+  // read before init removes the parameters from the address bar
+  const [entryMode] = useState(() => extractUrlParams(props.params).mode);
 
   useChange((newVal, oldVal) => {
     if (!newVal && oldVal) {
@@ -1118,6 +1126,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
       inviteRedeemed,
       inviteKeyForSignIn,
       signInParams,
+      entryMode,
     }),
     [
       props.isWidget,
