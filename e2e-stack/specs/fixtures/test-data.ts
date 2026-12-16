@@ -117,7 +117,9 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   // 9400 to 9407: the approval by an admin (describe 'approval by an admin'): the waiting key of another account that an
   // admin approves on the admin page (9400, admin 9401), an admin's own key (9402), the wait on the helper path (9403)
   // and after a WebAuthn registration (9405), both approved by the admin 9404, the wait after a helper registration
-  // (9406), and a key without approval while the switch is off (9407)
+  // (9406), a key without approval while the switch is off (9407), /hardware-key/add through the helper (9408) and in
+  // the browser (9409), and the mixed keys: an approved WebAuthn key next to a waiting helper key (9410) and an approved
+  // helper key next to a new browser credential (9411)
   9400: 'Compliance',
   9401: 'Admin',
   9402: 'Admin',
@@ -126,6 +128,10 @@ export const HARDWARE_KEY_STAFF_WALLETS = {
   9405: 'Compliance',
   9406: 'Compliance',
   9407: 'Compliance',
+  9408: 'Compliance',
+  9409: 'Compliance',
+  9410: 'Compliance',
+  9411: 'Compliance',
 } as const;
 
 export type HardwareKeyStaffWallet = keyof typeof HARDWARE_KEY_STAFF_WALLETS;

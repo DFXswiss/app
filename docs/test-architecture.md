@@ -2742,8 +2742,31 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   when `proofFor` changes; `hardware-key-gate.test.tsx` re-renders one gate with another `proofFor` and
   `app-routes.test.tsx` checks the admin route's key.
 
-  No case of the spec skips. No registration waits for an approval, and the spec has no approval-wait case. Covered
-  on the staff sign-in with the switch on:
+  No case of the spec skips. Outside describe 'approval by an admin' the API switch `hardwareKeyAdminApproval` is off
+  (`LOC_HARDWARE_KEY_ADMIN_APPROVAL=off` in `e2e-stack/env/api.env`), so no registration there waits for an approval;
+  every planted key carries an approval as its starting state. Describe 'approval by an admin' covers the switch, on
+  `api-approval` (the one process with the switch on) unless named otherwise:
+  - the admin page (on `api`; the approval is stored in both positions) approves the waiting active key of another
+    account: `approvedAt`, `approvedBy` = the admin's account, one `Approved` row in `hardware_key_event`, the row
+    names "by #<account>" and offers no Approve any more; for a key of the admin's own account it shows the refusal
+    `HardwareKeySelfApproval` and nothing is written;
+  - a key without approval (status `nextStep: Approval`): the wait on the helper path, no signature, no login row, the
+    session stays pending; after another admin approved it (`PUT hardwareKey/:id/approve` with that admin's proven
+    session) "Check again" signs in by itself;
+  - a YubiKey added in the browser: the registration answers 201 without a token, the page waits, the key is stored
+    `Active` without approval and without a login row; after the approval "Check again" leads to the touch, which signs
+    in;
+  - the first YubiKey added through the helper: registered (enrollment signature only), the login challenge refused
+    with `HardwareKeyApprovalPending`, the wait, no login row;
+  - `/hardware-key/add` through the helper: "added", with the text that the new YubiKey waits for an admin, stored
+    without approval; the staff sign-in after it waits for that key; in the browser: 201 without a token, the same text,
+    the session stays the pending one;
+  - mixed keys: a waiting helper key next to an approved WebAuthn key (status `paths: ['WebAuthn']`) waits instead of the
+    wrong-key screen, without a signature; a new browser credential next to an approved helper key is registered once,
+    then the page waits, also after its own re-check, and never offers that registration again;
+  - on `api` (switch off): a key without approval signs in at once.
+
+  Covered on the staff sign-in with the switch hardwareKeyLogin on (and the approval switch off):
   - Self-registration through the helper for real. Every `scripts/up.sh` generates a fresh PIV attestation test chain
     in memory (`scripts/piv-test-chain.mjs`, never committed). It passes the root certificate to the API, whose local
     environment alone trusts it, and the f9 certificate and key to the tests. The stand-in's `/attestation` answers a

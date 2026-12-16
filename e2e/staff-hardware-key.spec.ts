@@ -911,6 +911,31 @@ test.describe('Admin page of the staff YubiKeys', () => {
     await shot(page, 'hardware-keys-admin-13-proof-required.png');
   });
 
+  // an active WebAuthn key has no code that ssh-keygen shows: the dialog asks for the confirmation of the registration
+  test('15 approval of an active WebAuthn key', async ({ page }) => {
+    const waitingWebAuthn = {
+      id: 10,
+      userDataId: 4105,
+      name: 'Test Browser',
+      mail: 'browser@example.com',
+      fingerprint: 'SHA256:Wa7Bq2Mz5Kx9Lp3Nr6Tv1Yc8Fh4Jd0Gs2Ei5Ou7Qw9R',
+      publicKey: 'webauthn-es256 MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAESyntheticWaitingWebAuthnKey',
+      status: 'Active',
+      path: 'WebAuthn',
+      created: '2026-12-06T10:05:00.000Z',
+      approved: false,
+    };
+    await openAdmin(page, { Pending: [], Active: [...staffKeys.Active, waitingWebAuthn] });
+    await page
+      .getByRole('row', { name: /Test Browser/ })
+      .getByRole('button', { name: 'Freigeben', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('persönlich oder am Telefon bestätigt');
+    await expect(dialog).toContainText('06.12.2026');
+    await shot(page, 'hardware-keys-admin-15-approve-webauthn.png');
+  });
+
   test('14 the key changed meanwhile', async ({ page }) => {
     await openAdmin(page, WITH_WAITING, { approve: 409, approveCode: 'HardwareKeyStatusConflict' });
     await approveWaiting(page);

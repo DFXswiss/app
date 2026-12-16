@@ -176,7 +176,7 @@ WebAuthn path register there. The approval cases of `specs/hardware-key.spec.ts`
 
 The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
 login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
-`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fourth process of the same image on the same database
+`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fifth process of the same image on the same database
 (`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
 `LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, which makes it hand out and verify the `dev` login text (the API honours the
 variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).

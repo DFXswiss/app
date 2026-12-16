@@ -51,7 +51,9 @@ export enum HardwareKeyPath {
 }
 
 export enum HardwareKeyNextStep {
-  REGISTER = 'Register', // no active key: any genuine YubiKey is added and counts at once
+  // no active key: any genuine YubiKey is added; it counts at once only while the API's approval switch is off, else
+  // after the approval of an admin
+  REGISTER = 'Register',
   LOGIN = 'Login',
   DONE = 'Done',
   APPROVAL = 'Approval', // the API's approval switch is on and none of the account's active keys is approved yet

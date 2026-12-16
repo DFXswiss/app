@@ -196,7 +196,7 @@ services:
       start_period: 60s
     restart: "no"
 
-  # A fourth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
+  # A fifth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
   # to it, so the DEV build (frontend-dev on https://dev-app.dfx.swiss and http://localhost:3003) and wallet-sync-dev
   # reach this process. It runs the loc environment with every hook of the api service and hands out and verifies the
   # `dev` login text (`[dev]_...`) instead of the `loc` one: LOC_LOGIN_MESSAGE_ENVIRONMENT=dev, which the API honours in

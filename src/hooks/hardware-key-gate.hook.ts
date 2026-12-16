@@ -22,7 +22,13 @@ import {
   HardwareKeyWebAuthnError,
   isWebAuthnSupported,
 } from 'src/util/hardware-key-webauthn';
-import { HardwareKeyErrorCode, HardwareKeyNextStep, HardwareKeyPath, useHardwareKeyAuth } from './hardware-key.hook';
+import {
+  HardwareKeyErrorCode,
+  HardwareKeyNextStep,
+  HardwareKeyPath,
+  HardwareKeyStatus,
+  useHardwareKeyAuth,
+} from './hardware-key.hook';
 import { useNavigation } from './navigation.hook';
 
 // The staff YubiKey proof in front of the staff screens (backend docs/hardware-key-login.md). The local signing helper
@@ -146,6 +152,24 @@ export async function signEnrollmentWithHelper(
 export const isHelperOutdated = (error: unknown): boolean => error === HELPER_OUTDATED;
 
 type Guard = <T>(promise: Promise<T>) => Promise<T>;
+
+// The keys of the account on one path, as the API answers a request of that path (its login challenge or login options):
+// a key that counts ('counts'), active keys there that wait for the approval of an admin ('waits', the refusal
+// HardwareKeyApprovalPending) or no active key there ('none', HardwareKeyNotRegistered). The status lists only the paths
+// with a key that counts, so while the API's approval switch is on it cannot tell 'waits' from 'none' for a path it
+// leaves out. Every other refusal stays what it is.
+type PathState = 'counts' | 'waits' | 'none';
+
+export async function pathState(guard: Guard, ask: () => Promise<unknown>): Promise<PathState> {
+  try {
+    await guard(ask());
+    return 'counts';
+  } catch (e) {
+    if (codeOf(e) === HardwareKeyErrorCode.APPROVAL_PENDING) return 'waits';
+    if (codeOf(e) === HardwareKeyErrorCode.NOT_REGISTERED) return 'none';
+    throw e;
+  }
+}
 
 // Tokens for which the API said that no proof is needed; the gate of the next staff screen does not ask again.
 const openTokens = new Set<string>();
@@ -501,20 +525,22 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   // After a refusal of WebAuthn by the API or the browser the unsupported screen holds: a touch would only fail again.
   // accountHasKey is set on every screen: a register screen reached later through "Try again" names it right.
   // helperOutdated: the helper answers but cannot register its YubiKey; the screens of this step say so.
+  // While the API's approval switch is on, a status without the WebAuthn path may hide WebAuthn credentials that wait for
+  // an admin (for example next to an approved helper key): the login options of that path tell, and such an account
+  // waits instead of registering its credential again.
   const toWebAuthn = useCallback(
-    (paths: HardwareKeyPath[], helperOutdated = false) => {
+    async (guard: Guard, status: Pick<HardwareKeyStatus, 'paths' | 'approvalRequired'>, helperOutdated = false) => {
+      const { paths } = status;
       const accountHasKey = paths.length > 0;
       const patch = { mode: 'webauthn' as const, accountHasKey, helperOutdated };
       if (webAuthnUnavailable.current || !isWebAuthnSupported()) return update({ step: 'unsupported', ...patch });
-      if (!paths.includes(HardwareKeyPath.WEBAUTHN)) return update({ step: 'register', ...patch });
-      return update({ step: 'confirm', ...patch });
+      if (paths.includes(HardwareKeyPath.WEBAUTHN)) return update({ step: 'confirm', ...patch });
+      const onPath = status.approvalRequired ? await pathState(guard, () => api.createWebAuthnLoginOptions()) : 'none';
+      if (onPath === 'waits') return update({ step: 'approval-pending', ...patch });
+      update({ step: onPath === 'counts' ? 'confirm' : 'register', ...patch });
     },
-    [update],
+    [api, update],
   );
-
-  // run() of the latest render, for the registration that ends without a token (run is defined below it)
-  // (set on every render before any click can start a registration)
-  const runRef = useRef<(quiet: boolean) => Promise<void>>(undefined as never);
 
   const register = useCallback(async () => {
     const guard = startAttempt();
@@ -524,9 +550,13 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
       const credential = await guard(createHardwareKeyCredential(options));
       update({ step: 'working' });
       const { accessToken } = await guard(api.registerWebAuthn({ challenge: options.challenge, ...credential }));
-      // no token: the API's approval switch is on and the key waits for an admin. The status names the next step
-      // (Approval), never a sign-out with an empty token
-      if (!accessToken) return void runRef.current(false);
+      // no token: the API's approval switch is on and the stored credential waits for an admin. The page waits (and
+      // looks again by itself); it never offers to register that credential again, and never signs out with an empty
+      // token
+      if (!accessToken) {
+        retryAction.current = 'run';
+        return update({ step: 'approval-pending' });
+      }
       finish(accessToken);
     } catch (e) {
       fail(e, 'register');
@@ -555,7 +585,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         if (nextStep === HardwareKeyNextStep.APPROVAL)
           return update({ step: 'approval-pending', mode: helper ? 'helper' : 'webauthn' });
 
-        if (!helper) return toWebAuthn(paths);
+        if (!helper) return await toWebAuthn(guard, status);
 
         // the helper answers and takes over; a WebAuthn refusal of before no longer matters
         webAuthnUnavailable.current = false;
@@ -588,8 +618,14 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
           // the account has keys, none on the helper path (WebAuthn credentials only): the helper's YubiKey cannot sign
           // in, and the sign-in adds no further key (owner decision 2026-12-12); /hardware-key/add adds it, also with the
-          // first factor
-          if (!paths.includes(HardwareKeyPath.PIV)) return otherKey(helper, true);
+          // first factor. While the API's approval switch is on, the status leaves out a helper path whose keys all wait
+          // for an admin (for example next to an approved WebAuthn key): the login challenge of that path tells, and such
+          // a YubiKey waits instead of the wrong-key screen
+          if (!paths.includes(HardwareKeyPath.PIV)) {
+            const onPath = status.approvalRequired ? await pathState(guard, () => api.createLoginChallenge()) : 'none';
+            if (onPath === 'waits') return update({ step: 'approval-pending' });
+            if (onPath === 'none') return otherKey(helper, true);
+          }
 
           // from here on the sign-in runs: a quiet re-check shows it, which also ends the automatic re-checks
           update({ step: 'working' });
@@ -598,7 +634,7 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
           // the helper cannot register its YubiKey (outdated; the first key, or the account's own Pending key): this step
           // takes the WebAuthn path, and its screens ask to set the helper up again. The sign-in with an active key the
           // helper holds never registers, so it is not affected.
-          if (isHelperOutdated(e)) return toWebAuthn(paths, true);
+          if (isHelperOutdated(e)) return await toWebAuthn(guard, status, true);
           throw e;
         }
       } catch (e) {
@@ -607,7 +643,6 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
     },
     [api, fail, loginWithHelper, otherKey, registerWithHelper, startAttempt, toWebAuthn, update],
   );
-  runRef.current = run;
 
   const confirm = useCallback(async () => {
     const guard = startAttempt();

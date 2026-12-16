@@ -2252,6 +2252,105 @@ describe('HardwareKeyGate', () => {
       expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
     });
 
+    // Mixed keys: the status lists only the paths with a key that counts, so while the switch is on the gate asks the API
+    // on the path in use (its login challenge or login options) before it picks the screen.
+    describe('another key of the account counts on the other path', () => {
+      const webAuthnApproved = status({ approvalRequired: true, paths: ['WebAuthn'] });
+      const pivApproved = status({ approvalRequired: true, paths: ['Piv'] });
+
+      it('helper: the YubiKey of the helper waits when its path has keys that wait for the approval', async () => {
+        jest.useFakeTimers();
+        mockApi.getStatus.mockResolvedValue(webAuthnApproved);
+        mockApi.createLoginChallenge.mockRejectedValue(approvalPending());
+        renderGate();
+
+        expect(await heading(WAITS)).toBeInTheDocument();
+        expect(screen.queryByRole('heading', { name: 'This is not your registered YubiKey' })).not.toBeInTheDocument();
+        expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+
+        // approved meanwhile: the next look signs in by itself
+        mockApi.createLoginChallenge.mockReset();
+        mockApi.createLoginChallenge.mockResolvedValue({
+          challenge: 'c1',
+          message: 'sign me',
+          namespace: LOGIN_NAMESPACE,
+          expiry: '2026-12-06T12:00:00.000Z',
+        });
+        await poll();
+        expect(await tool()).toBeInTheDocument();
+        expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+      });
+
+      it('helper: a path without any key of the account keeps the wrong-key screen with the page for a further key', async () => {
+        mockApi.getStatus.mockResolvedValue(webAuthnApproved);
+        mockApi.createLoginChallenge.mockRejectedValue(apiError(403, 'HardwareKeyNotRegistered'));
+        renderGate();
+
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(screen.getByTestId('hardware-key-further-key')).toBeInTheDocument();
+        expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+      });
+
+      it('helper: any other refusal of the challenge is a connection problem', async () => {
+        mockApi.getStatus.mockResolvedValue(webAuthnApproved);
+        mockApi.createLoginChallenge.mockRejectedValue(apiError(500));
+        renderGate();
+
+        expect(await heading('Connection problem')).toBeInTheDocument();
+      });
+
+      it('without the switch, the helper path asks nothing more and keeps the wrong-key screen', async () => {
+        mockApi.getStatus.mockResolvedValue(webAuthnOnly);
+        renderGate();
+
+        expect(await heading('This is not your registered YubiKey')).toBeInTheDocument();
+        expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+      });
+
+      it('browser: credentials that wait for the approval show the wait, never the registration', async () => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(pivApproved);
+        mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
+        renderGate();
+
+        expect(await heading(WAITS)).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+        expect(mockWebAuthn.get).not.toHaveBeenCalled();
+      });
+
+      it('browser: no credential of the account offers the registration; once stored without a token it only waits', async () => {
+        jest.useFakeTimers();
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(pivApproved);
+        mockApi.createWebAuthnLoginOptions.mockRejectedValue(apiError(403, 'HardwareKeyNotRegistered'));
+        mockApi.registerWebAuthn.mockImplementationOnce(() => {
+          // the credential is stored and waits: from now on the login options say so
+          mockApi.createWebAuthnLoginOptions.mockRejectedValue(approvalPending());
+          return Promise.resolve({ key: { id: 4, status: 'Active', path: 'WebAuthn' } });
+        });
+        renderGate();
+
+        expect(await heading('Add your YubiKey')).toBeInTheDocument();
+        await click('Add this YubiKey');
+        expect(await heading(WAITS)).toBeInTheDocument();
+
+        await poll(2);
+        expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Add this YubiKey' })).not.toBeInTheDocument();
+        expect(mockApi.registerWebAuthn).toHaveBeenCalledTimes(1);
+        expect(mockSetToken).not.toHaveBeenCalled();
+      });
+
+      it('browser: login options that go through lead to the touch', async () => {
+        withoutHelper();
+        mockApi.getStatus.mockResolvedValue(pivApproved);
+        renderGate();
+
+        expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+        expect(mockApi.createWebAuthnLoginOptions).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('a PIV login challenge refused as waiting for approval shows the wait without a signature', async () => {
       mockApi.getStatus.mockResolvedValue(approved);
       mockApi.createLoginChallenge.mockRejectedValueOnce(approvalPending());
