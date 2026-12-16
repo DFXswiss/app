@@ -2063,9 +2063,11 @@ test.describe('Passkey cancel payment', () => {
 // Speed up (wallet-api's switch bitcoinSpeedUp, on in DESK_CONFIG, which every state of this block asks for; every other
 // state keeps the routes' default config without it, as on develop): wallet-api's `speedUp` of a payment or
 // an incoming transaction and its prepared replacement or child are fixtures (helpers/passkey-wallet.ts); the SDK
-// verifies and signs them. Every row carries the values wallet-api `develop` answers in that state (`outgoingView`:
-// `cancellable` from `cancelRefusal`, `speedUp` from `speedUpRefusal`, `currentTxid` the live version; `historyWithSpeedUp`
-// for the history rows), so no baseline pins a screen production never shows. These shots prove no wallet-api answer and no broadcast
+// verifies and signs them. Every outgoing row and every unconfirmed history row carries the values wallet-api `develop`
+// answers in that state (`outgoingView`: `cancellable` from `cancelRefusal`, `speedUp` from `speedUpRefusal`,
+// `currentTxid` the live version; `historyWithSpeedUp` for the unconfirmed history rows), so no baseline pins a screen
+// production never shows. The account's confirmed receipt (DESK_RECEIVED) carries no `speedUp`, where wallet-api answers
+// `{ possible: false, reason: 'ParentConfirmed' }`; the page shows nothing of a speed-up for a confirmed row either way. These shots prove no wallet-api answer and no broadcast
 // (e2e-stack/specs/passkey-speed-up*.spec.ts do). The payment is the one the desk wallet signed in the fixture: the device
 // accepts a speed-up only of a version the wallet signed, starting at the txid the page names.
 test.describe('Passkey speed up', () => {

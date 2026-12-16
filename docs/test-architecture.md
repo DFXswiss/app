@@ -1532,9 +1532,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   `OutputNotSpendable` (it needs wallet-api to store the transaction before its unspent outputs, a moment of its sync
   service that a test cannot hold); `PsbtTooLarge` (it needs more coins than the input budget of a PSBT, hundreds of
   funding payments); `PaymentNotReplaceable` (the app never sets `rbf` on a prepare, so wallet-api's default signals BIP
-  125 on every payment it sends); the limit of 25 versions of a payment (`MAX_PAYMENT_VERSIONS`: 26 signed speed-ups exceed the time
-  of a case); and the states after a reorganisation of the chain (`invalidateblock` on the shared regtest node would undo
-  the blocks of every other spec). Further limits of these specs: a reload and going offline are covered only while the review is open; no
+  125 on every payment it sends); and the limit of 25 versions of a payment (`MAX_PAYMENT_VERSIONS`: 26 signed speed-ups
+  exceed the time of a case). A reorganisation of the chain is covered nowhere: the page has no state of its own for it
+  (it shows what wallet-api answers after it), and `invalidateblock` on the shared regtest node would undo the blocks of
+  every other spec. Further limits of these specs: a reload and going offline are covered only while the review is open; no
   rate below wallet-api's bound of 0.1 sat/vB is typed (the field refuses it like any rate outside the bounds); no
   full-stack case has a faster version or a child that wallet-api could not send (`failed`, «could not be sent»; Jest
   covers it). The speed-up specs and `passkey-unconfirmed-forward.spec.ts` have run outside CI, in a work VM of

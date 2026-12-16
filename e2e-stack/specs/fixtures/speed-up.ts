@@ -470,9 +470,10 @@ export async function openSpeedUpReview(page: Page, reopen: (page: Page) => Prom
     }
   }).toPass({ timeout: 120_000 });
   const review = page.getByTestId('passkey-speed-up');
-  // The rate field shows once a prepare answered (with its figures, or without them when the incoming payment already
-  // pays the rate); a refusal shows an alert instead.
-  await clickSpeedUp(page, review.getByLabel('Fee rate (sat/vB)').or(review.getByRole('alert')));
+  // The rate field shows once a prepare answered: with its figures, without them when the incoming payment already pays
+  // the rate, or with a refusal that depends on the rate (a `role="status"` note above the field). A refusal that ends
+  // the review shows the page's `passkey-speed-up-end` instead, which clickSpeedUp waits for as well.
+  await clickSpeedUp(page, review.getByLabel('Fee rate (sat/vB)'));
   return review;
 }
 
@@ -556,7 +557,9 @@ export async function reviewBounds(review: Locator): Promise<{ min: number; max:
 
 /**
  * Waits until the review shows a prepare at `rate` (the field shows it and the apply hint is gone) whose «New fee rate»
- * is `rate` or a step above it, or until it names a refusal. «New fee rate» is the rate wallet-api reports for the
+ * is `rate` or a step above it, or until the field refuses the typed rate (its `role="alert"` below the field, a rate
+ * outside the shown bounds). A refusal of wallet-api at that rate (a `role="status"` note above the field, without
+ * figures) is not waited for: the wait then fails after 30 s. «New fee rate» is the rate wallet-api reports for the
  * prepared fee: the fee is rounded up to whole satoshis and the rate to 0.1 again (`feeRateOf(fee, vsize)`), and a child
  * reports the rate of the parent and the child together, so it is never below the requested rate but may be above it.
  */

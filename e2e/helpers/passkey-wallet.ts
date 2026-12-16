@@ -667,8 +667,8 @@ export interface DeskRouteOptions {
   // How the speed-up routes (`POST outgoing/:txid/speed-up`, `POST incoming/:txid/speed-up`) answer: a speed-up the SDK
   // accepts, no answer at all (the review stays at "Preparing the speed-up…"), or a refusal of wallet-api.
   speedUp?: 'ok' | 'hold' | Record<string, unknown>;
-  // The account answer holds an unconfirmed incoming payment to the wallet's first receive address (incomingParent)
-  // that wallet-api says can be sped up (`speedUp`; default possible).
+  // When set, the account answer holds an unconfirmed incoming payment to the wallet's first receive address
+  // (incomingParent) with this `speedUp` of wallet-api (`OutputAlreadySpent` once its child was sent); unset, it holds none.
   incomingSpeedUp?: { possible: boolean; reason?: string };
   // How `POST outgoing/:txid/cancel` answers: a cancellation the SDK accepts, no answer at all (the review stays at
   // "Preparing the cancellation…"), or a refusal of wallet-api. `proven` adds the signed payment it replaces

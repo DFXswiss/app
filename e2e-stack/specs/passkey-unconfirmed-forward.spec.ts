@@ -21,9 +21,11 @@
  * (fixtures/mempool.ts), and the block it mines at the end. Outcomes are checked on the screen first, then where they
  * land: wallet-api's outbox (`btc_outgoing_transaction`) and the node's mempool and chain.
  *
- * Not covered here: a parent whose fee wallet-api cannot read (it then counts 0 for it), a chain beyond wallet-api's
- * bound of 24 unconfirmed ancestors (422 `TooManyUnconfirmedAncestors`), and the sender replacing the incoming payment
- * after the child was sent; they come with the speed-up cases of #2030.
+ * Not covered here: a chain beyond wallet-api's bound of 24 unconfirmed ancestors (422 `TooManyUnconfirmedAncestors`),
+ * which passkey-speed-up-incoming.spec.ts covers for the speed-up of an incoming payment, and the sender replacing the
+ * incoming payment, which that spec covers while the review is open (before any child is sent). No full-stack case
+ * covers a parent whose fee wallet-api cannot read (it then counts 0 for it) or the sender replacing the incoming
+ * payment after the child was sent.
  */
 
 import type { Page } from '@playwright/test';
