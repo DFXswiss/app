@@ -601,6 +601,12 @@ services:
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
       # Throwaway secret of this harness (at least 32 characters), never used outside it.
       WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      # The e-mail login (wallet-api feature emailPasswordLogin; specs/passkey-email.spec.ts and the e-mail cases of
+      # specs/passkey-open.spec.ts): its two keys, throwaway secrets of this harness, never used outside it. wallet-api
+      # reports the feature and serves its routes only while both are set (else 503 EmailLoginNotConfigured); each has at
+      # least 32 characters and differs from the other and from WALLET_SESSION_SECRET, else wallet-api stops boot.
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
       PASSKEY_RP_ID: dev-app.dfx.swiss
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3003
@@ -619,7 +625,7 @@ services:
       start_period: 20s
     restart: "no"
 
-  # A second process of wallet-api in DEV on the same database and session secret, without
+  # A second process of wallet-api in DEV on the same database, session secret and e-mail login secrets, without
   # WALLET_DFX_CREDENTIAL_PUBLIC_KEY: a wallet-api whose DFX link is not configured, which answers the link with 503
   # DfxLinkNotConfigured. Only the case of that refusal in specs/passkey-business-history-cases.spec.ts points wallet-link-dev
   # here (images/wallet-link, control `upstream`), and back in a `finally`. It starts after wallet-api-dev, so its
@@ -634,6 +640,8 @@ services:
       DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
       MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
       WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      WALLET_EMAIL_LOOKUP_SECRET: e2e-wallet-dev-email-lookup-secret-not-for-production-use
+      WALLET_EMAIL_VERIFIER_SECRET: e2e-wallet-dev-email-verifier-secret-not-for-production-use
       PASSKEY_RP_ID: dev-app.dfx.swiss
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3003
