@@ -115,7 +115,8 @@ async function fitsEverywhere(page: Page, state: string): Promise<void> {
   await settle(page);
   if (failures.length)
     console.log(`::notice title=wallet buy fit::${failures.length} of ${SIZES.length} sizes overflow in ${state}`);
-  expect(failures, `${state} must fit every size`).toEqual([]);
+  // Soft: a case goes on to its further states, so a run names every state and size that does not fit.
+  expect.soft(failures, `${state} must fit every size`).toEqual([]);
 }
 
 async function openForm(page: Page, scenario: BuyScenario, kycLevel?: number): Promise<void> {

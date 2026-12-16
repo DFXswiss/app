@@ -2331,11 +2331,11 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await queryRows(`UPDATE user_data SET mail = $1 WHERE id = $2`, [testEmail('passkey-wallet-sell'), userDataId]);
   }
 
-  function recordQuotes(page: Page, path: string): { depositAddress?: string }[] {
-    const quotes: { depositAddress?: string }[] = [];
+  function recordQuotes<T = { depositAddress?: string }>(page: Page, path: string): T[] {
+    const quotes: T[] = [];
     page.on('response', async (response) => {
       if (new URL(response.url()).pathname !== path || !response.ok()) return;
-      quotes.push((await response.json().catch(() => ({}))) as { depositAddress?: string });
+      quotes.push((await response.json().catch(() => ({}))) as T);
     });
     return quotes;
   }
@@ -2401,13 +2401,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // With a tradable account the buy gets a real quote and an order on the wallet's own account.
     const { userDataId } = await makeTradeReady(page, address);
     await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
-    const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos') as {
+    const buyQuotes = recordQuotes<{
       id?: number;
       iban?: string;
       remittanceInfo?: string;
       estimatedAmount?: number;
       exactPrice?: boolean;
-    }[];
+    }>(page, '/v1/buy/paymentInfos');
     await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
     // The wallet's own bank purchase (switch walletBuyFlow, on in the test switch set): step 1 quotes the amount
     // against the real API, and the button opens only for the exact price.
