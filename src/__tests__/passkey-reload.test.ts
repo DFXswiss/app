@@ -1897,6 +1897,58 @@ describe('passkey-reload', () => {
           expect(mockLogout.mock.calls).toEqual([[session.token]]);
         });
 
+        // Review 2 on 3a631c3b, defect 1: a page that goes into the back/forward cache runs two `pagehide` listeners,
+        // markOnPageHide (it locks the session this page holds by its token) and the lock of passkey-guard.ts
+        // (lockOpenPasskey: the session goes, then a lock without a token). The browser runs a microtask checkpoint
+        // between two listeners of one event, and a page may lock without a token much later (a DFX logout). As long as
+        // the page holds no session since its own lock, another tab's marker in the future, its entry and its time stay,
+        // and that tab's session is not ended.
+        it.each([
+          ['a microtask checkpoint', () => Promise.resolve()],
+          ['a later task', () => settle()],
+        ])(
+          "the back/forward cache leaves another tab's marker, entry, time and session, with %s between the listeners",
+          async (_between, between) => {
+            start();
+            const session = prfSession();
+            setOpenPasskey(session);
+            await settle(() => stored()?.token === session.token);
+            // Another tab signed in with Use here meanwhile: its marker, entry and time.
+            const end = plant('other-tab');
+            const time = String(Date.now() - 1_000);
+            window.localStorage.setItem(RELOAD_ACTIVE, time);
+            hide(true);
+            await between();
+            // The listener of passkey-guard.ts: lockOpenPasskey.
+            setOpenPasskey(undefined);
+            await forgetOpenPasskey();
+            await settle();
+            delay.end();
+            await settle();
+            expect(stored()?.token).toBe('other-tab');
+            expect(marker()).toBe(String(end));
+            expect(active()).toBe(time);
+            expect(mockLogout.mock.calls).toEqual([[session.token]]);
+          },
+        );
+
+        it('a page that holds a session again after its lock removes by a lock without a token as before', async () => {
+          start();
+          const first = prfSession();
+          setOpenPasskey(first);
+          await settle(() => stored()?.token === first.token);
+          setOpenPasskey(undefined);
+          await forgetOpenPasskey();
+          await settle(() => stored() === undefined);
+          // A new sign-in on this page: it holds a session again, and its lock without a token is a lock of that one.
+          const second = prfSession(jwt({ exp: Math.floor(Date.now() / 1000) + 7200 }));
+          await keepOpenPasskey(second);
+          await forgetOpenPasskey();
+          await settle();
+          expectNothingLeft();
+          expect(mockLogout).toHaveBeenCalledWith(second.token);
+        });
+
         it('the lock of the page with its own entry leaves nothing', async () => {
           start();
           const session = prfSession();

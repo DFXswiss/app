@@ -433,9 +433,19 @@ let keptToken: string | undefined;
 let keptEnd: number | undefined;
 // Counts the removals: a restore that a lock overtook while it waited opens nothing.
 let removals = 0;
-// This page locked its own session by its token in the current task (forget); the lock without a token that
-// lockOpenPasskey asks for right after it is then still this page's lock.
-let ownSessionLocked = false;
+// This page locked the session it held (forget by that session's token) and holds none since: a state, not a timer. It
+// ends only when this page holds a session again (holdSession: a sign-in it keeps or a session it restores) or the
+// persistence of this page is uninstalled. While it lasts, a lock without a token is still a lock of this page, which
+// holds nothing it could identify as its own: it leaves a marker in the future (forget). Review 2 on 3a631c3b: a flag
+// reset by a microtask did not survive the microtask checkpoint the browser runs between two listeners of one
+// `pagehide` (markOnPageHide, then the lock of passkey-guard.ts).
+let lockedOwnSession = false;
+
+// This page holds the session `token` now (it kept or restored it).
+function holdSession(token: string): void {
+  keptToken = token;
+  lockedOwnSession = false;
+}
 let endTimer: ReturnType<typeof setTimeout> | undefined;
 
 // How many removals this page asked for so far. The screen compares it across the password part of a restore (seed
@@ -492,13 +502,13 @@ function keptDue(now: number): number | undefined {
 // reload secret for the words, a store that fails) leaves no entry: the next load asks for the passkey, as before.
 // Switch walletPasskeyOnOpen: the entry of another session that this one replaces (a tab that held the wallet and was
 // closed while this tab showed "open in another tab", then Use here here) has its session ended, but only
-// REPLACED_SESSION_DELAY_MS later (endReplacedLater): the tab that held the wallet may still be open and in a payment
+// REPLACED_SESSION_DELAY_MS later (endLater): the tab that held the wallet may still be open and in a payment
 // that holds every lock off (holdWalletLock, passkey-guard.ts) for up to MAX_LOCK_DELAY_MS, and it ends its own session
 // at its deferred lock. A browser without Web Locks counts no tab as holding the wallet: the opening already removed such
 // an entry, and one found here is ended as well after the same delay, also while a tab may still use it. While the switch
 // is off it is replaced as before.
 export function keepOpenPasskey(session: OpenPasskey): Promise<void> {
-  keptToken = session.token;
+  holdSession(session.token);
   // The marker is set at once, so a removal asked for while the write still runs knows there is an entry to remove.
   keptEnd = entryEnd(session, Date.now());
   setMarker(keptEnd);
@@ -599,15 +609,14 @@ export function forgetOpenPasskey(token?: string): Promise<void> {
 function forget(token: string | undefined, held: boolean): Promise<void> {
   removals += 1;
   const marker = readMarker();
-  // lockOpenPasskey locks this page's own session first (the subscription of installReloadPersistence forgets it by its
-  // token, which clears `keptToken`) and then asks, in the same task, for a lock without a token. That second lock is
-  // still this page's: while the switch is on, a marker in the future is then not this page's (its own went with its
-  // session), so it stays with that entry and its time of activity (Invariant A), also when this page's keep gave up.
-  if (token === undefined && ownSessionLocked && passkeyOnOpen() && (marker ?? 0) > Date.now()) return queue;
-  if (token !== undefined && token === keptToken) {
-    ownSessionLocked = true;
-    queueMicrotask(() => (ownSessionLocked = false));
-  }
+  // A lock without a token after this page locked the session it held, while it holds none since (lockOpenPasskey after
+  // its subscription locked the session by its token, the back/forward cache lock of passkey-guard.ts after
+  // markOnPageHide, a later DFX logout): while the switch is on, a marker in the future is then not this page's (its own
+  // went with its session), so it stays with that entry and its time of activity, and no session ends (Invariants A and
+  // B), also when this page's keep gave up. A marker that is no time in the future names no kept entry and goes as
+  // before.
+  if (token === undefined && lockedOwnSession && passkeyOnOpen() && (marker ?? 0) > Date.now()) return queue;
+  if (token !== undefined && token === keptToken) lockedOwnSession = true;
   const own = token === undefined || token === keptToken;
   // The session this page kept: a lock ends it on wallet-api also when its write had not reached the store yet.
   const ownToken = token === undefined ? keptToken : undefined;
@@ -1107,7 +1116,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
   if (removals !== started) return undefined;
   // A restore is no activity (a browser restores tabs by itself): the entry keeps the time of the user's last activity.
   if (value.password) {
-    keptToken = session.token;
+    holdSession(session.token);
     keptEnd = value.expiresAt;
     removeAt(value.expiresAt, session.token);
     return session;
@@ -1135,7 +1144,7 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     keys.wipe();
     return undefined;
   }
-  keptToken = session.token;
+  holdSession(session.token);
   keptEnd = value.expiresAt;
   removeAt(value.expiresAt, session.token);
   return { ...session, keys };
@@ -1287,6 +1296,7 @@ export function installReloadPersistence(): () => void {
     unsubscribe = () => {
       stopSignal();
       unlisten();
+      lockedOwnSession = false;
       unsubscribe = undefined;
     };
     return unsubscribe;
@@ -1323,6 +1333,7 @@ export function installReloadPersistence(): () => void {
     window.removeEventListener('pagehide', markOnPageHide);
     window.removeEventListener('online', endUnendedSessions);
     clearTimeout(endTimer);
+    lockedOwnSession = false;
     unsubscribe = undefined;
   };
   return unsubscribe;
