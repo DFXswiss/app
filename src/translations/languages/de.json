@@ -521,7 +521,11 @@
     "Callback": "Callback",
     "Marked": "Markiert",
     "Deadline": "Frist",
-    "Returned to sender": "An Absender zurückgesendet"
+    "Returned to sender": "An Absender zurückgesendet",
+    "Sender": "Absender",
+    "Code in reference": "Code im Verwendungszweck",
+    "Sender IBAN": "Absender-IBAN",
+    "Sender IBAN, similar code": "Absender-IBAN, ähnlicher Code"
   },
   "screens/2fa": {
     "2FA": "2FA",

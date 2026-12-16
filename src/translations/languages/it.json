@@ -521,7 +521,11 @@
     "Callback": "Callback",
     "Marked": "Contrassegnato",
     "Deadline": "Scadenza",
-    "Returned to sender": "Restituito al mittente"
+    "Returned to sender": "Restituito al mittente",
+    "Sender": "Mittente",
+    "Code in reference": "Codice nel riferimento",
+    "Sender IBAN": "IBAN del mittente",
+    "Sender IBAN, similar code": "IBAN del mittente, codice simile"
   },
   "screens/2fa": {
     "2FA": "2FA",
