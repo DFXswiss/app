@@ -219,8 +219,8 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
   // Every reason wallet-api answers on a row, copied literally: on an outgoing row speedUpRefusal and the version limit
   // of outgoingView (src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts), on a history row historyWithSpeedUp
   // (src/bitcoin/bitcoin-speed-up.ts) - DFXswiss/wallet-api develop and the branch of DFXswiss/wallet-api#204, which adds
-  // ParentReplaced and AncestryUnknown to the history row. Each has its own sentence or is one the page shows itself, so a
-  // reason wallet-api adds fails here until the app knows it.
+  // ParentReplaced and AncestryUnknown to the history row. Each has its own sentence or is one the page shows itself. The
+  // list is a copy: a reason wallet-api adds later is not in it, and the copy must be brought up to date by hand.
   it('knows every reason wallet-api answers on a row', () => {
     setSpeedUp(true);
     const rowReasons = [
@@ -527,7 +527,7 @@ describe('the child of an incoming payment', () => {
   });
 });
 
-describe('the reads the mutant sweep found unpinned', () => {
+describe('the reads of the switch and of the rows: guards', () => {
   it('tells its listeners only of a change, never of a config read that keeps the switch as it is', () => {
     const listener = jest.fn();
     const stop = subscribeSpeedUp(listener);

@@ -752,7 +752,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     );
     expect(
       screen.getByText(
-        'This speed-up needs at least 2.1 sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+        'At 2 sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.1');
@@ -769,7 +769,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       expect.objectContaining({ feeRateSatPerVb: 30 }),
     );
     // A second refusal of the raised rate keeps the rate field with the lowest rate it names, prepares nothing more.
-    expect(screen.getByText(SPEED_UP_RATE_MIN.replace('{{rate}}', '40'))).toBeInTheDocument();
+    expect(
+      screen.getByText('At 30 sat/vB this speed-up is not possible. The next fee rate to try is 40 sat/vB.'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('40');
     expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
     expect(screen.queryByText(/figures below are prepared/)).not.toBeInTheDocument();
@@ -790,7 +792,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     const review = screen.getByTestId('passkey-speed-up');
     expect(
       within(review).getByText(
-        'This speed-up needs at least 1.1 sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+        'At 1 sat/vB this speed-up is not possible. The figures below are prepared at 1.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
       ),
     ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('1.1');
@@ -846,7 +848,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   // review, and the page shows its sentence. The table of the pull request text lists the same rows.
   const PREPARE_REFUSALS: [BitcoinSpeedUpTarget['direction'], string, number, 'rate' | 'end', string][] = [
     // Rate-dependent.
-    ['outgoing', 'FeeRateTooLow', 422, 'rate', SPEED_UP_RATE_MIN.replace('{{rate}}', '10')],
+    // FeeRateTooLow with its `min` has its own tests (the review prepares at `min`); here without one.
+    ['outgoing', 'FeeRateTooLow', 422, 'rate', SPEED_UP_RATE_TOO_LOW_TEXT],
     ['outgoing', 'FeeRateOutOfRange', 422, 'rate', PASSKEY_ERROR_FEE_RATE],
     ['outgoing', 'InsufficientFunds', 422, 'rate', SPEED_UP_RATE_FUNDS.replace('{{rate}}', '10')],
     ['outgoing', 'SpeedUpSendsEverything', 422, 'rate', SPEED_UP_RATE_EVERYTHING.replace('{{rate}}', '10')],
@@ -894,7 +897,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
           [
             'TooManyAddresses',
             409,
-            'This wallet has used more addresses than the service can follow for one account. Please contact support.',
+            'The service cannot follow more addresses for this wallet right now. Please try again later.',
           ],
           ['PrepareRateLimited', 429, 'Too many attempts in a short time. Please wait a few minutes and try again.'],
           ['FeeEstimatesUnavailable', 503, 'The data is being updated. Please try again in a minute.'],
@@ -932,7 +935,6 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
       // As wallet-api sends it: `retryable` from its error catalog (src/common/wallet-error-catalog.ts).
       mockPrepareSpeedUp.mockRejectedValueOnce(
         refusal(status, code, {
-          ...(code === 'FeeRateTooLow' ? { min: 10 } : {}),
           ...(WALLET_API_RETRYABLE.has(code) ? { retryable: true } : {}),
         }),
       );
@@ -987,8 +989,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
 
   // Every code the two prepare routes document (DFXswiss/wallet-api develop and the branch of DFXswiss/wallet-api#204,
   // src/bitcoin/bitcoin-speed-up.controller.ts: each route's own codes and COMMON_ERRORS), copied literally: each has
-  // its row in PREPARE_REFUSALS above (its sentence), or is one of the four that only ask to wait (their own test), so a
-  // code wallet-api adds to a route fails here until the app has a true sentence for it.
+  // its row in PREPARE_REFUSALS above (its sentence), or is one of the four that only ask to wait (their own test). The
+  // list is a copy: a code wallet-api adds later is not in it, and the copy must be brought up to date by hand.
   it('has a sentence for every code wallet-api documents for the two prepare routes', () => {
     const common = [
       'WalletFeatureDisabled',
@@ -1111,14 +1113,15 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
 
   it('names no lower rate of a new review from the rate an earlier review named', async () => {
     await renderPage();
+    // The suggested rate (10) is refused with `min` 12; the review prepares at 12, which is refused for the funds.
     mockPrepareSpeedUp
-      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 10 }))
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12 }))
       .mockRejectedValueOnce(refusal(422, 'InsufficientFunds'));
     await openReview();
-    expect(screen.getByText(SPEED_UP_RATE_MIN.replace('{{rate}}', '10'))).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await settle();
-    expect(screen.getByText(SPEED_UP_RATE_FUNDS_AT_MIN.replace('{{rate}}', '10'))).toBeInTheDocument();
+    expect(
+      screen.getByText('At 12 sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
     await settle();
     // A new review knows no named rate yet: InsufficientFunds at the fast rate may be helped by a lower one.
@@ -1128,16 +1131,17 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it.each([
-    ['the first prepare', [refusal(422, 'FeeRateTooLow', { min: 150 })], 1, '150'],
+    ['the first prepare', [refusal(422, 'FeeRateTooLow', { min: 150 })], 1, '10', '150'],
     [
       'the prepare at the lowest rate',
       [refusal(422, 'FeeRateTooLow', { min: 30 }), refusal(422, 'FeeRateTooLow', { min: 100.1 })],
       2,
+      '30',
       '100.1',
     ],
   ] as const)(
     'ends the review with a true sentence when wallet-api names a lowest rate above the highest one, at %s',
-    async (_case, refusals, calls, lowest) => {
+    async (_case, refusals, calls, requested, lowest) => {
       for (const answer of refusals) mockPrepareSpeedUp.mockRejectedValueOnce(answer);
       await renderPage();
       await openReview();
@@ -1147,13 +1151,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         expect.objectContaining({ feeRateSatPerVb: 150 }),
       );
       expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
-      // It names the lowest rate and the maximum the decision used (custom.max of GET fees here: 100), so it stays true
-      // whatever wallet-api's maximum did since.
+      // It names the rate asked, the next one to try and the maximum the decision used (custom.max of GET fees here:
+      // 100), so it stays true whatever wallet-api's maximum did since, and claims nothing of rates below the one asked.
       expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
-        `This speed-up needs at least ${lowest} sat/vB, more than 100 sat/vB, the highest fee rate offered here.`,
+        `At ${requested} sat/vB this speed-up is not possible, and the next fee rate to try, ${lowest} sat/vB, is above 100 sat/vB, the highest fee rate offered here.`,
       );
       expect(SPEED_UP_RATE_ABOVE_MAX).toBe(
-        'This speed-up needs at least {{rate}} sat/vB, more than {{max}} sat/vB, the highest fee rate offered here.',
+        'At {{requested}} sat/vB this speed-up is not possible, and the next fee rate to try, {{rate}} sat/vB, is above {{max}} sat/vB, the highest fee rate offered here.',
       );
     },
   );
@@ -1177,7 +1181,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
-    expect(screen.getByText(SPEED_UP_RATE_MIN.replace('{{rate}}', '100'))).toBeInTheDocument();
+    expect(
+      screen.getByText('At 30 sat/vB this speed-up is not possible. The next fee rate to try is 100 sat/vB.'),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('100');
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
@@ -1703,7 +1709,11 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   it('keeps the rate field for a suggested rate wallet-api refuses without a usable lowest rate', async () => {
     for (const [answer, text, value] of [
       [refusal(422, 'FeeRateTooLow'), PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW, '10'],
-      [refusal(422, 'FeeRateTooLow', { min: 5 }), SPEED_UP_RATE_MIN.replace('{{rate}}', '5'), '5'],
+      [
+        refusal(422, 'FeeRateTooLow', { min: 5 }),
+        'At 10 sat/vB this speed-up is not possible. The next fee rate to try is 5 sat/vB.',
+        '5',
+      ],
     ] as const) {
       mockPrepareSpeedUp.mockRejectedValueOnce(answer);
       const view = await renderPage();
@@ -1975,7 +1985,7 @@ describe('the guards of the page around the review', () => {
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
-      'This wallet has used more addresses than the service can follow for one account. Please contact support.',
+      'The service cannot follow more addresses for this wallet right now. Please try again later.',
     );
     expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
     expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
@@ -2024,7 +2034,7 @@ describe('the guards of the page around the review', () => {
   });
 });
 
-describe('the page: what the mutant sweep found unpinned', () => {
+describe('the page: guards of its reads, its pairs and its offers', () => {
   const X9 = '9'.repeat(64);
   const T7 = '7'.repeat(64);
   const cancel = (state: 'pending' | 'failed') => ({ txid: X9, state, fee: 2_000, refund: 56_336, reason: null });
@@ -2292,7 +2302,7 @@ describe('the guards of the review', () => {
   });
 });
 
-describe('the review: what the mutant sweep found unpinned', () => {
+describe('the review: guards of its steps, its focus and its prepares', () => {
   const waitAnswer = () =>
     new ApiException(409, 'AccountSyncPending', 'AccountSyncPending', undefined, true, undefined, 'Wait.');
   const title = () => screen.getByRole('heading', { name: SPEED_UP_TITLE_OUTGOING });
@@ -2374,7 +2384,16 @@ describe('the review: what the mutant sweep found unpinned', () => {
       expect.anything(),
       expect.objectContaining({ feeRateSatPerVb: 12 }),
     );
-    expect(screen.getByText(SPEED_UP_RATE_RAISED.replace('{{rate}}', '12'))).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'At 10 sat/vB this speed-up is not possible. The figures below are prepared at 12 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+      ),
+    ).toBeInTheDocument();
+    // The sentence names the rate asked and the one prepared at, never a lowest rate (DFXswiss/wallet-api#204's `min`
+    // is the next accepted rate from the one asked upward).
+    expect(SPEED_UP_RATE_RAISED).toBe(
+      'At {{requested}} sat/vB this speed-up is not possible. The figures below are prepared at {{rate}} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.',
+    );
   });
 
   it('shows the figures without the preparing sentence, with one Keep and without a high-fee box at a usual fee', async () => {
@@ -2601,8 +2620,7 @@ describe('the states of a speed-up on the transaction page', () => {
 
   // A cancellation of a sped-up payment competes with its live version (`currentTxid` S, still on its way): the fee of S
   // is paid if the cancellation loses, the replaced payment's in no outcome. So both pages show S's transaction ID, fee
-  // and total, and S stands first next to the cancellation. (This case once expected the payment P's figures: that fee is
-  // paid in no outcome, so that expectation was wrong.)
+  // and total, and S stands first next to the cancellation; P's fee is paid in no outcome.
   it('shows the live faster version while a cancellation of the sped-up payment waits, on both pages', async () => {
     const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
     mockReceiveAccount.mockResolvedValue(
@@ -3621,7 +3639,7 @@ describe('the incoming review shows the hint in every step, and a refusal that a
     }
   });
 
-  it('prepares the changed figures of the confirmation without waiting: a click and its confirmation stay at 8', async () => {
+  it('prepares the changed figures of the confirmation once more at once, and asks no more after a wait refusal there', async () => {
     jest.useFakeTimers();
     try {
       await renderPage();
@@ -4072,7 +4090,7 @@ function expectOffers([speedUp, cancel]: Offers, reason: string | null): void {
   else expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(reason);
 }
 
-// The title of each page of the two tables (finding: a child whose faster version is in a block read «Sent Bitcoin»).
+// The title of each page of the two tables (a child whose faster version is in a block reads «Sent to yourself»).
 // 'SENT': «Sent Bitcoin» for a payment, «Sent to yourself» for a child.
 const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child') => string)> = {
   queued: 'Being sent',

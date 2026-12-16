@@ -35,6 +35,7 @@ import { expectDesk } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo, receivedSats, receiverAddress } from './fixtures/regtest';
 import {
   applyReviewRate,
+  atAnyRate,
   CHF_PER_BTC,
   confirmSpeedUp,
   createWallet,
@@ -100,11 +101,11 @@ async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
   const field = review.getByLabel('Fee rate (sat/vB)');
   await field.fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
-  const note = review.getByText(/^This speed-up needs at least \d+(?:\.\d)? sat\/vB\. /);
+  const note = review.getByText(atAnyRate(TEXT.lowestRate));
   await expect(note).toBeVisible({ timeout: 30_000 });
   const floor = Number(await field.inputValue());
   expect(floor).toBeGreaterThan(rate);
-  await expect(note).toHaveText(TEXT.lowestRate(String(floor)));
+  await expect(note).toHaveText(TEXT.lowestRate(String(rate), String(floor)));
   await expectPreparedAt(review, floor);
   await expect(review.getByRole('alert')).toHaveCount(0);
   return floor;
@@ -258,11 +259,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // keeps the rate field and names the rate it asked for.
       const allReview = page.getByTestId('passkey-speed-up');
       const asked = allReview.getByLabel('Fee rate (sat/vB)');
-      await expect(
-        allReview.getByText(/^At .* sat\/vB this payment cannot be sped up: it sent everything/),
-      ).toBeVisible({
-        timeout: 30_000,
-      });
+      await expect(allReview.getByText(atAnyRate(TEXT.noFunds))).toBeVisible({ timeout: 30_000 });
       await expect(allReview.getByText(TEXT.noFunds(await asked.inputValue()))).toBeVisible();
       await allReview.getByRole('button', { name: TEXT.keep }).click();
       expect((await outbox(accountId)).filter((row) => row.replaces_txid === txid)).toHaveLength(0);

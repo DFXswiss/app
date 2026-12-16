@@ -101,7 +101,8 @@ export const PASSKEY_ERROR_CANCEL_MISMATCH =
   'The cancellation could not be verified on this device. Nothing was signed.';
 // Speed up (wallet-api's switch bitcoinSpeedUp, DFXswiss/wallet-api#172): wallet-api's refusals
 // of a speed-up and the device's own check (DFXswiss/packages#350). Each text is true in every case wallet-api answers
-// its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts).
+// its code (wallet-api src/bitcoin/bitcoin-speed-up.ts, bitcoin-send.service.ts, bitcoin-limits.ts), on develop and with
+// DFXswiss/wallet-api#204.
 // SpeedUpNotPossible (a replacement, a payment that is not broadcast, rejected or failed, more than 25 versions, versions
 // that cannot be read), PaymentNotReplaceable, ParentNotFound, OutputNotSpendable.
 export const PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE = 'This transaction cannot be sped up.';
@@ -147,11 +148,14 @@ export const PASSKEY_ERROR_SPEED_UP_ANCESTRY =
 // or cancellation), so the sentence names neither.
 export const PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT =
   'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.';
-// TooManyAddresses of a speed-up: the account asks for more addresses than wallet-api follows for one account (1,000);
-// waiting does not help. Only the speed-up names it (SPEED_UP_ERROR_TEXTS); send, sell and cancel keep their general
+// TooManyAddresses (409) of a speed-up, for either of its causes in wallet-api (src/bitcoin/bitcoin-limits.ts): the
+// account asked for more than 1,000 addresses within 30 days (an address leaves the count 30 days after its last
+// request), or new addresses of an account with a waiting request would take the requests of all accounts that wait for
+// their first sync over their cap (they leave it once synced). Either ends by itself, so the sentence asks to try again
+// later and names no cause. Only the speed-up names it (SPEED_UP_ERROR_TEXTS); send, sell and cancel keep their general
 // sentence, as before the speed-up.
 export const PASSKEY_ERROR_TOO_MANY_ADDRESSES =
-  'This wallet has used more addresses than the service can follow for one account. Please contact support.';
+  'The service cannot follow more addresses for this wallet right now. Please try again later.';
 // PsbtTooLarge of a speed-up: the coins it would add (outgoing) or the transaction it pays for (incoming) do not fit
 // the size of one prepared transaction.
 export const PASSKEY_ERROR_SPEED_UP_TOO_LARGE =

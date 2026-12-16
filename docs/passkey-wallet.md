@@ -393,11 +393,13 @@ kein Link, kein Parameter und nichts Gespeichertes tut es, und nichts davon blei
 
 **Speed up this payment?** (oder **Speed up this incoming payment?**) zeigt zuerst **Preparing the speed-up…**, dann
 **Current fee rate**, **New fee rate** (vorgeschlagen ist die schnelle Rate; liegt sie unter dem, was ein Ersatz
-mindestens zahlen muss, bereitet die Prüfung ohne Hinweis zur tiefsten möglichen Rate von wallet-api vor; liegt eine Rate,
-die du eingibst, darunter, sagt sie es: **This speed-up needs at least 2.1 sat/vB. The figures below are prepared at
-that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.** Liegt die tiefste mögliche Rate
-über der höchsten, die das Feld annimmt, endet die Prüfung mit **This speed-up needs a higher fee rate than the highest
-one this wallet accepts. It cannot be sped up now.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die
+mindestens zahlen muss, bereitet die Prüfung ohne Hinweis zur nächsten Rate vor, die wallet-api nennt (`min` von
+`FeeRateTooLow`: auf develop die eine Untergrenze, mit wallet-api#204 die erste mögliche Rate von der gewählten an
+aufwärts; eine tiefere kann dort auch gehen); lehnt wallet-api eine Rate ab, die du eingibst, sagt sie es: **At 2
+sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that
+is. Because fees are whole satoshis, the new fee rate can be slightly higher.** Liegt diese Rate über der höchsten, die
+das Feld annimmt, endet die Prüfung mit **At 10 sat/vB this speed-up is not possible, and the next fee rate to try,
+150 sat/vB, is above 100 sat/vB, the highest fee rate offered here.** **New fee rate** zeigt die Rate der vorbereiteten Gebühr, die
 wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über der gewählten Rate liegen. Zahlt die
 Zahlung für unbestätigte Vorgänger mit, ist **Current fee rate** die Rate, zu der ein Miner die laufende Version mit
 ihnen nimmt, und **New fee rate** dieselbe Rate der Beschleunigung (`packageFeeRate` von wallet-api#204), nicht die viel
@@ -438,9 +440,9 @@ und **Keep as it is**. Lehnt wallet-api die Beschleunigung bei der gewählten Ra
 (zu wenig bestätigte Coins, zu viele Coins für eine Transaktion, ein zu kleiner eingehender Betrag, eine Rate unter dem
 Minimum oder ausserhalb der Grenzen, eine Rate, die schon bezahlt ist), bleibt die Prüfung mit dem Feld der Rate offen und
 nennt die Ablehnung für diese Rate, zum Beispiel **At 3 sat/vB the higher network fee cannot be paid from the confirmed
-coins of this wallet. A lower fee rate, still above the current one, may be payable.** Bei der tiefsten Rate, die
-wallet-api genannt hat, rät kein Satz zu einer tieferen: **This speed-up needs at least 2.1 sat/vB, and at that rate the
-higher network fee cannot be paid from the confirmed coins of this wallet.** Jede andere Ablehnung beendet die
+coins of this wallet. A lower fee rate, still above the current one, may be payable.** Bei der Rate, die
+wallet-api genannt hat, rät kein Satz zu einer tieferen: **At 2.1 sat/vB the higher network fee cannot be paid from the
+confirmed coins of this wallet.** Jede andere Ablehnung beendet die
 Prüfung, und die Seite zeigt den Satz an ihrer Stelle; einen Button «Close» unten gibt es nicht, der Weg zurück ist oben
 links.
 

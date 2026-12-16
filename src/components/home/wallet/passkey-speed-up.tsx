@@ -49,12 +49,15 @@ export const SPEED_UP_MAY_BE_SENT = 'The speed-up may have been sent. Try again 
 export const SPEED_UP_NOT_SENT = 'The speed-up was not sent. Nothing changed for this transaction.';
 export const SPEED_UP_EXPIRED = 'This speed-up has expired. Nothing was sent. Speed up prepares a new one.';
 export const SPEED_UP_CHANGED = 'The figures of the speed-up changed. Check them and confirm again.';
-// A rate the customer applied below what a replacement must pay: wallet-api names the lowest one (`min` of FeeRateTooLow),
-// and the review prepares at it (the field shows it). The row «New fee rate» shows the rate wallet-api reports for the
-// prepared fee (newFeeRate), which it rounds up to whole satoshis and the rate to 0.1 again, so it may be a step above:
-// both are true.
+// What FeeRateTooLow's `min` means under both contracts of wallet-api: on develop the one floor of a replacement (every
+// lower rate is refused); with DFXswiss/wallet-api#204 the first 0.1 step from the rate asked upward that its rate guards
+// do not refuse (a lower rate that needs fewer coins may also be accepted: the accepted rates need not be one range). So
+// the sentences name the rate asked as not possible and `min` as the next rate from it upward, never as the lowest one.
+// A rate the customer applied that wallet-api refuses with FeeRateTooLow: the review prepares at `min` (the field shows
+// it). The row «New fee rate» shows the rate wallet-api reports for the prepared fee (newFeeRate), which it rounds up to
+// whole satoshis and the rate to 0.1 again, so it may be a step above: both are true.
 export const SPEED_UP_RATE_RAISED =
-  'This speed-up needs at least {{rate}} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.';
+  'At {{requested}} sat/vB this speed-up is not possible. The figures below are prepared at {{rate}} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.';
 // ParentFeeSufficient of a child: the review stays open with the rate field and prepares nothing until a higher rate is
 // applied. The sentence says only what holds under both rules of wallet-api: on develop it is answered when the parent
 // and its unconfirmed ancestors already pay the rate asked (`packageFeeDeficit` 0); DFXswiss/wallet-api#204 answers it
@@ -71,15 +74,17 @@ export const SPEED_UP_RATE_PAID =
 export const SPEED_UP_RATE_PAID_AT_MAX = 'No fee rate up to {{max}} sat/vB can speed up this transaction.';
 // The refusals of a prepare that depend on the rate asked for (rateRefusal): the review stays open with the rate field
 // and the sentence, which names that rate. Each says a lower rate may help only where a lower rate can.
-// FeeRateTooLow a second time (the first prepares at wallet-api's `min` by itself): the lowest rate it names.
-export const SPEED_UP_RATE_MIN = 'This speed-up needs at least {{rate}} sat/vB. Enter this fee rate or a higher one.';
+// FeeRateTooLow a second time (the first prepares at wallet-api's `min` by itself): the rate asked and the next one to
+// try, `min` (above).
+export const SPEED_UP_RATE_MIN =
+  'At {{requested}} sat/vB this speed-up is not possible. The next fee rate to try is {{rate}} sat/vB.';
 // InsufficientFunds (planSpeedUp): change and confirmed coins do not cover the fee at this rate; a lower rate costs less.
 export const SPEED_UP_RATE_FUNDS =
   'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.';
-// The same at the lowest rate wallet-api named (`min` of FeeRateTooLow, DFXswiss/wallet-api#204): the rates from the one
-// asked for up to it are too low, so the sentence advises no lower rate.
+// The same at the rate wallet-api named (`min` of FeeRateTooLow): the rates from the one asked for up to it are refused,
+// so the sentence advises no lower rate, and it claims nothing of rates below the one asked.
 export const SPEED_UP_RATE_FUNDS_AT_MIN =
-  'This speed-up needs at least {{rate}} sat/vB, and at that rate the higher network fee cannot be paid from the confirmed coins of this wallet.';
+  'At {{rate}} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet.';
 // SpeedUpSendsEverything: no change, and no confirmed coin worth more than its own network fee at this rate (wallet-api
 // leaves such coins out by the rate). Whether a lower rate helps depends on coins the customer cannot see: no advice.
 export const SPEED_UP_RATE_EVERYTHING =
@@ -87,15 +92,16 @@ export const SPEED_UP_RATE_EVERYTHING =
 // PsbtTooLarge of a payment's speed-up (planSpeedUp): the coins the fee at this rate needs do not fit one transaction.
 export const SPEED_UP_RATE_TOO_LARGE =
   'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet. A lower fee rate may need fewer coins.';
-// The same at the lowest rate wallet-api named: no lower rate is advised (as SPEED_UP_RATE_FUNDS_AT_MIN).
+// The same at the rate wallet-api named: no lower rate is advised (as SPEED_UP_RATE_FUNDS_AT_MIN).
 export const SPEED_UP_RATE_TOO_LARGE_AT_MIN =
-  'This speed-up needs at least {{rate}} sat/vB, and at that rate it would need more coins than fit into one transaction of this wallet.';
-// FeeRateTooLow whose `min` is above the highest rate the field accepts (`max`, fieldBounds): no rate the field accepts
-// is enough, so the review ends with this sentence instead of offering a rate it would refuse. It names both rates, so
-// it stays true when wallet-api's maximum has risen since its last answer (DFXswiss/wallet-api#204 names `min` only up
-// to its own current maximum and answers 409 SpeedUpNotPossible beyond it).
+  'At {{rate}} sat/vB the speed-up would need more coins than fit into one transaction of this wallet.';
+// FeeRateTooLow whose `min` is above the highest rate the field accepts (`max`, fieldBounds): no rate from the one asked
+// up to that maximum is possible, so the review ends with this sentence instead of offering a rate it would refuse. It
+// names the rates, so it stays true when wallet-api's maximum has risen since its last answer (DFXswiss/wallet-api#204
+// names `min` only up to its own current maximum and answers 409 SpeedUpNotPossible beyond it), and claims nothing of
+// rates below the one asked.
 export const SPEED_UP_RATE_ABOVE_MAX =
-  'This speed-up needs at least {{rate}} sat/vB, more than {{max}} sat/vB, the highest fee rate offered here.';
+  'At {{requested}} sat/vB this speed-up is not possible, and the next fee rate to try, {{rate}} sat/vB, is above {{max}} sat/vB, the highest fee rate offered here.';
 // OutputBelowCost of a child: the fee at this rate would leave less than the smallest output; a lower rate costs less.
 export const SPEED_UP_RATE_TOO_SMALL =
   'At {{rate}} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.';
@@ -508,6 +514,7 @@ export default function PasskeySpeedUp({
       const lowest = sendableFeeRate(min ?? 0);
       if (lowest > max) {
         onEndedRef.current(SPEED_UP_RATE_ABOVE_MAX, {
+          requested: feeRateText(rate, separator),
           rate: feeRateText(lowest, separator),
           max: feeRateText(max, separator),
         });
@@ -528,7 +535,11 @@ export default function PasskeySpeedUp({
       if (refusal) {
         const asked = min === undefined ? rate : sendableFeeRate(min);
         setEntry(feeRateText(asked, separator));
-        setNote(min === undefined ? refusal : { ...refusal, values: { rate: feeRateText(asked, separator) } });
+        setNote(
+          min === undefined
+            ? refusal
+            : { ...refusal, values: { requested: feeRateText(rate, separator), rate: feeRateText(asked, separator) } },
+        );
         setStep({ status: 'rate', rate: asked });
         return;
       }
@@ -581,7 +592,12 @@ export default function PasskeySpeedUp({
           await prepare(
             lowest,
             false,
-            suggested ? shownNote : { text: SPEED_UP_RATE_RAISED, values: { rate: feeRateText(lowest, separator) } },
+            suggested
+              ? shownNote
+              : {
+                  text: SPEED_UP_RATE_RAISED,
+                  values: { requested: feeRateText(rate, separator), rate: feeRateText(lowest, separator) },
+                },
             false,
             attempt,
           );

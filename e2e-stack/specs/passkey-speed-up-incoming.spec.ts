@@ -32,6 +32,7 @@ import { expectDesk } from './fixtures/passkey-wallet';
 import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
   applyReviewRate,
+  atAnyRate,
   clickSpeedUp,
   confirmSpeedUp,
   createWallet,
@@ -250,7 +251,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
         sats: 1_000,
       });
       await openIncoming(page);
-      await expectRefused(page, TEXT.tooSmallAt, reopenIncoming, 20);
+      await expectRefused(page, atAnyRate(TEXT.tooSmallNote), reopenIncoming, 20);
       expect(await livePrepares(accountId, parent)).toBe(0);
     });
 
@@ -265,9 +266,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // nothing is prepared.
       const review = await openSpeedUpReview(page, reopenIncoming);
       const field = review.getByLabel('Fee rate (sat/vB)');
-      const note = review.getByText(
-        /^At \d+(?:\.\d)? sat\/vB this transaction cannot be sped up: a speed-up needs a fee rate above /,
-      );
+      const note = review.getByText(atAnyRate(TEXT.ratePaidNote));
       await expect(note.or(review.getByText('New fee rate', { exact: true }))).toBeVisible({ timeout: 30_000 });
       if (await note.isVisible()) {
         await expect(note).toHaveText(TEXT.ratePaidNote(await field.inputValue()));
@@ -327,13 +326,30 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       const address = await receiveAddress(page);
       // Two unconfirmed transactions of the sender; only the second pays the wallet. wallet-api stores only that one
       // (its chain sync stores transactions of watched addresses), and Electrum's height -1 says it spends an unconfirmed
-      // output: mempoolAncestors cannot read the first (unknownParents), and the route answers 422 AncestryUnknown
-      // before any plan. wallet-api offers Speed up on the row (historyWithSpeedUp knows nothing of the ancestry).
+      // output: mempoolAncestors cannot read the first (unknownParents). wallet-api develop offers Speed up on the row
+      // (historyWithSpeedUp knows nothing of the ancestry) and its route answers 422 AncestryUnknown before any plan;
+      // DFXswiss/wallet-api#204 puts the reason AncestryUnknown on the history row, so no button shows. The case holds
+      // under both: the ancestry sentence as the row's reason, or as the refusal of the click, and nothing prepared.
       await buildUnconfirmedChain({ length: 2, feeRate: 1, to: { address, sats: INCOMING } });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncoming(page);
       // Of the sender's two transactions only the second pays the wallet: the one pending incoming payment.
-      await expectRefused(page, TEXT.ancestry, reopenIncoming, 6);
+      const reason = page.getByTestId('passkey-speed-up-reason');
+      const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
+      await expect(async () => {
+        try {
+          await expect(reason.or(button)).toBeVisible({ timeout: 10_000 });
+        } catch (error) {
+          await reopenIncoming(page);
+          throw error;
+        }
+      }).toPass({ timeout: 120_000 });
+      if (await reason.isVisible()) {
+        await expect(reason).toHaveText(TEXT.ancestry);
+        await expect(button).toHaveCount(0);
+      } else {
+        await expectRefused(page, TEXT.ancestry, reopenIncoming, 6);
+      }
       expect(await outbox(accountId)).toEqual([]);
     });
 

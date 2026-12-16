@@ -69,11 +69,12 @@ export const TEXT = {
     `At ${rate} sat/vB this payment cannot be sped up: it sent everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.`,
   insufficient: (rate: string) =>
     `At ${rate} sat/vB the higher network fee cannot be paid from the confirmed coins of this wallet. A lower fee rate, still above the current one, may be payable.`,
-  tooSmallAt: /^At \d+(?:\.\d)? sat\/vB the network fee would use up this incoming amount\. /,
+  tooSmallNote: (rate: string) =>
+    `At ${rate} sat/vB the network fee would use up this incoming amount. A lower fee rate, still above the rate it pays already, may speed it up.`,
   ancestry:
     'Not everything about this transaction or the unconfirmed transactions it depends on is known yet, so it cannot be sped up now. Please try again later.',
-  lowestRate: (rate: string) =>
-    `This speed-up needs at least ${rate} sat/vB. The figures below are prepared at that rate. Because fees are whole satoshis, the new fee rate can be slightly higher.`,
+  lowestRate: (requested: string, rate: string) =>
+    `At ${requested} sat/vB this speed-up is not possible. The figures below are prepared at ${rate} sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.`,
   applyHint: 'Apply the fee rate to update the payment.',
   testValue: 'Test value at the Bitcoin price',
   confirmed: 'This transaction is already confirmed. It does not need to be sped up.',
@@ -91,6 +92,16 @@ export const TEXT = {
   highFeeConfirm: 'I have checked the network fee and want to pay it.',
   notPossible: 'This transaction cannot be sped up.',
 } as const;
+
+/**
+ * A locator pattern for a sentence of TEXT that names rates, at any rate: built from the sentence itself (one source
+ * for sentence and locator), each rate a number with at most one decimal of 0.1 sat/vB.
+ */
+export function atAnyRate(sentence: (...rates: string[]) => string): RegExp {
+  const marks = Array.from({ length: sentence.length }, (_, index) => `\u0000${index}\u0000`);
+  const escaped = sentence(...marks).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  return new RegExp(`^${marks.reduce((text, mark) => text.split(mark).join('\\d+(?:\\.\\d)?'), escaped)}$`);
+}
 
 /** The total balance button for `sats`, as the desk shows it in CHF at the price mock's price. */
 export function totalBalance(page: Page, sats: number): Locator {
