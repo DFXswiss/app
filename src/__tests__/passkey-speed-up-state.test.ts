@@ -431,6 +431,16 @@ describe('the child of an incoming payment', () => {
     expect(childOf(P, [kid({ cancellation: cancellation('pending') })], [{ txid: X, confirmed: true }])?.state).toBe(
       'cancelled',
     );
+    // After a reorg the chain view may hold the child in a block while the outbox still says its cancellation is in one
+    // (the two follow in separate jobs): the chain row decides, so the page never says «cancelled» for a child that is
+    // confirmed.
+    expect(
+      childOf(
+        P,
+        [kid({ status: 'replaced', cancellation: cancellation('cancelled') })],
+        [{ txid: S1, confirmed: true }],
+      ),
+    ).toMatchObject({ state: 'confirmed', version: { txid: S1 } });
     expect(childOf(P, [kid({ cancellation: cancellation('pending') })], [{ txid: X, confirmed: false }])?.state).toBe(
       'cancelling',
     );

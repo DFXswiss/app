@@ -1689,6 +1689,53 @@ describe('PasskeyDesk', () => {
     },
   );
 
+  // Only a pending entry is handed over: one DFX already completed, failed or returned opens its own page, also while
+  // its Bitcoin transaction is still unconfirmed and wallet-api's bitcoinSpeedUp is on (that page has no Speed up).
+  it.each(['completed', 'failed', 'returned'] as const)(
+    'opens a %s entry of the merged history on its own page although its Bitcoin transaction is unconfirmed',
+    async (state) => {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { bitcoinSpeedUp: true },
+      });
+      try {
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+          ...(await account(2)(body)),
+          history: [{ txid: 'in1', confirmed: false, netAmount: 20000, direction: 'incoming' }],
+          outgoing: [],
+        }));
+        withBusinessHistory(
+          jest.fn().mockResolvedValue({
+            entries: [
+              {
+                id: 'c-bitcoin-in1',
+                kind: 'receive',
+                state,
+                time: '2026-12-08T00:00:01.000Z',
+                legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+                chainTxIds: [{ networkId: 'bitcoin', txId: 'in1' }],
+              },
+            ],
+            nextCursor: null,
+          }),
+        );
+        open();
+        await renderDesk();
+        const row = await waitFor(() => {
+          const found = screen.getAllByRole('button').find((button) => /0[.,]0002/.test(button.textContent ?? ''));
+          expect(found).toBeDefined();
+          return found as HTMLElement;
+        });
+        mockNavigate.mockClear();
+        fireEvent.click(row);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-in1');
+        expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/tx/in1', expect.anything());
+      } finally {
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
+
   it.each([
     ['an entry without chain transactions', 'answered'],
     ['an entry before the account answer is in', 'pending'],

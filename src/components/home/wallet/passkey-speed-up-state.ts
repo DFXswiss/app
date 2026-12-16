@@ -227,9 +227,10 @@ export const SPEED_UP_REASONS_SHOWN: readonly string[] = [
 type Row = Pick<WalletBitcoinOutgoing, 'replacesTxid' | 'replacementKind' | 'parentTxid'>;
 
 // A replacement that speeds its payment up: still a payment to the recipient, never a payment to the wallet itself. Read
-// from the row alone (`replacementKind` comes only while wallet-api's switch is on).
+// from the row alone (`replacementKind` comes only while wallet-api's switch is on, and only on a row with
+// `replacesTxid`; every use also matches `replacesTxid` against a payment, so a row without it would change nothing).
 export function isSpeedUpRow(row: Row): boolean {
-  return Boolean(row.replacesTxid) && row.replacementKind === 'speedUp';
+  return row.replacementKind === 'speedUp';
 }
 
 // A replacement that cancels its payment (today's behaviour): every replacement but a speed-up.
