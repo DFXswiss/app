@@ -5715,7 +5715,10 @@ describe('PasskeyDesk', () => {
       function withLink(state: string, save: () => Promise<unknown> = async () => ({ state: 'active' })) {
         const getDfxLink = jest.fn().mockResolvedValue({ state });
         const saveDfxLink = jest.fn(save);
-        withBusinessHistory(jest.fn().mockResolvedValue({ entries: [], nextCursor: null }), { getDfxLink, saveDfxLink });
+        withBusinessHistory(jest.fn().mockResolvedValue({ entries: [], nextCursor: null }), {
+          getDfxLink,
+          saveDfxLink,
+        });
         mockGrantHistory.mockResolvedValue({ credential: `dfxh_${'C'.repeat(43)}`, revoke: jest.fn() });
         return { getDfxLink, saveDfxLink };
       }
