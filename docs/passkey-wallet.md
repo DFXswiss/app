@@ -407,10 +407,12 @@ Rate einer eingehenden Zahlung mit `ParentFeeSufficient` ab (auf develop: die Za
 Vorgängern die Rate schon; mit wallet-api#204: die Rate liegt nicht über ihrer aktuellen Rate, auf 0,1 sat/vB
 aufgerundet, die Zahlung kann also etwas weniger zahlen), bleibt die Prüfung mit dem Feld der Rate offen: **At 3
 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.**, und erst eine höhere Rate bereitet
-etwas vor; gilt das sogar für die höchste Rate des Felds, endet die Prüfung mit **No fee rate this wallet accepts can
-speed up this transaction.** Die Grenzen des Felds sind auch für ein Kind die von wallet-api; eine untere Grenze aus
-seiner aktuellen Rate leitet die App nicht ab, wallet-api entscheidet. Es gelten die Grenzen der neuesten Vorbereitung
-(`feeRateLimits`), vor denen von `GET fees` beim Öffnen, auch im Feld nach einer Ablehnung und für die höchste Rate), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+etwas vor; gilt das sogar für die höchste Rate des Felds, endet die Prüfung mit **No fee rate up to 100 sat/vB can
+speed up this transaction.** (mit der höchsten Rate, nach der entschieden wurde). Die Grenzen des Felds sind auch für
+ein Kind die von wallet-api; eine untere Grenze aus seiner aktuellen Rate leitet die App nicht ab, wallet-api
+entscheidet. Es gilt das neueste Wort von wallet-api zu den Grenzen: die `feeRateLimits` einer Vorbereitung oder
+`min` und `max` einer Ablehnung `FeeRateOutOfRange`, was zuletzt kam, vor `GET fees` beim Öffnen, auch im Feld nach
+einer Ablehnung und für die höchste Rate), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
 **Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter
 `walletFiatValues` stehen die neue Gesamtgebühr und der Betrag auch in der Anzeigewährung, aber nur, wenn die Werte von
 wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Bereitet wallet-api beim Bestätigen

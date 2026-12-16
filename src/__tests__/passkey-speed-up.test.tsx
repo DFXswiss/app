@@ -146,6 +146,7 @@ import PasskeySpeedUp, {
   lowestReplacementRate,
   newFeeRate,
   rateRefusal,
+  refusedRateBounds,
   sameSpeedUp,
   shownFigures,
   SPEED_UP_ADDITIONAL_FEE,
@@ -1127,15 +1128,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it.each([
-    ['the first prepare', [refusal(422, 'FeeRateTooLow', { min: 150 })], 1],
+    ['the first prepare', [refusal(422, 'FeeRateTooLow', { min: 150 })], 1, '150'],
     [
       'the prepare at the lowest rate',
       [refusal(422, 'FeeRateTooLow', { min: 30 }), refusal(422, 'FeeRateTooLow', { min: 100.1 })],
       2,
+      '100.1',
     ],
   ] as const)(
     'ends the review with a true sentence when wallet-api names a lowest rate above the highest one, at %s',
-    async (_case, refusals, calls) => {
+    async (_case, refusals, calls, lowest) => {
       for (const answer of refusals) mockPrepareSpeedUp.mockRejectedValueOnce(answer);
       await renderPage();
       await openReview();
@@ -1145,7 +1147,14 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         expect.objectContaining({ feeRateSatPerVb: 150 }),
       );
       expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
-      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_RATE_ABOVE_MAX);
+      // It names the lowest rate and the maximum the decision used (custom.max of GET fees here: 100), so it stays true
+      // whatever wallet-api's maximum did since.
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+        `This speed-up needs at least ${lowest} sat/vB, more than 100 sat/vB, the highest fee rate offered here.`,
+      );
+      expect(SPEED_UP_RATE_ABOVE_MAX).toBe(
+        'This speed-up needs at least {{rate}} sat/vB, more than {{max}} sat/vB, the highest fee rate offered here.',
+      );
     },
   );
 
@@ -2903,8 +2912,10 @@ describe('the states of a speed-up on the transaction page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
     await settle();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    // It names the maximum the decision used (custom.max of GET fees here), so it stays true whatever wallet-api's
+    // maximum did since.
     expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
-      'No fee rate this wallet accepts can speed up this transaction.',
+      'No fee rate up to 100 sat/vB can speed up this transaction.',
     );
     // Just below it the rate field stays.
     mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
@@ -2955,7 +2966,119 @@ describe('the states of a speed-up on the transaction page', () => {
     fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
     await settle();
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
-    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_RATE_PAID_AT_MAX);
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+      SPEED_UP_RATE_PAID_AT_MAX.replace('{{max}}', '80'),
+    );
+  });
+
+  // FeeRateOutOfRange names wallet-api's bounds as of that request (its maximum, a multiple of the live fast estimate,
+  // fell here): they are the newest word, ahead of the prepare's, so the field shows and checks them and the sentence
+  // "within the limits shown" is true. The decision at the highest rate uses them too.
+  it('takes the bounds a FeeRateOutOfRange names as the field’s, ahead of the prepare’s', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: { min: 2, max: 80 } }));
+    await renderPage(PARENT);
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText('2 to 80 sat/vB')).toBeInTheDocument();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'FeeRateOutOfRange', { min: 2, max: 60 }));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '70' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+    expect(within(review).getByText('2 to 60 sat/vB')).toBeInTheDocument();
+    expect(within(review).queryByText('2 to 80 sat/vB')).not.toBeInTheDocument();
+    // 70, accepted by the prepare's limits, is now refused at the field with the named ones; nothing is prepared.
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '70' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    expect(within(review).getByRole('alert')).toHaveTextContent('Enter a fee rate from 2 to 60 sat/vB.');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    // At the named maximum a ParentFeeSufficient ends the review, naming that maximum.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '60' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+      'No fee rate up to 60 sat/vB can speed up this transaction.',
+    );
+  });
+
+  // The suggested rate (the fast estimate) may lie above the field's maximum when wallet-api caps it; a refusal there
+  // names the field's maximum, the one the decision used, not the rate asked.
+  it('names the field’s maximum, not the rate asked, when the suggested rate above it is refused as sufficient', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockFees.mockResolvedValue({ rates: { fast: 120, normal: 60, slow: 1 }, custom: { min: 1, max: 100 } });
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    await renderPage(PARENT);
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 120 }),
+    );
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+      'No fee rate up to 100 sat/vB can speed up this transaction.',
+    );
+  });
+
+  // A newer prepare's limits replace the bounds a FeeRateOutOfRange named (whichever came last wins); a prepare without
+  // limits (an older wallet-api) keeps them.
+  it('takes the newest of a prepare’s limits and a refusal’s bounds, and keeps them over a prepare without limits', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: { min: 2, max: 80 } }));
+    await renderPage(PARENT);
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'FeeRateOutOfRange', { min: 2, max: 60 }));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '70' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: undefined }, 'cp-2'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText('2 to 60 sat/vB')).toBeInTheDocument();
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: { min: 1, max: 90 } }, 'cp-3'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '30' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText('1 to 90 sat/vB')).toBeInTheDocument();
+  });
+
+  // Without a usable pair (an older wallet-api, or values that are no bounds) the field keeps the limits it has.
+  it.each([
+    ['without bounds', {}],
+    ['with a minimum only', { min: 2 }],
+    ['with a maximum below the minimum', { min: 9, max: 3 }],
+    ['with a minimum of 0', { min: 0, max: 60 }],
+    ['with bounds that are no finite numbers', { min: 2, max: Infinity }],
+    ['with bounds that are no numbers', { min: '2', max: '60' }],
+  ] as const)('keeps the field’s limits for a FeeRateOutOfRange %s', async (_case, extra) => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: { min: 2, max: 80 } }));
+    await renderPage(PARENT);
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'FeeRateOutOfRange', extra));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '70' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(within(review).getByText(PASSKEY_ERROR_FEE_RATE)).toBeInTheDocument();
+    expect(within(review).getByText('2 to 80 sat/vB')).toBeInTheDocument();
+  });
+
+  it('reads the bounds only of a FeeRateOutOfRange', () => {
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: 2, max: 60 }))).toEqual({ min: 2, max: 60 });
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: 2, max: 2 }))).toEqual({ min: 2, max: 2 });
+    expect(refusedRateBounds(refusal(422, 'FeeRateTooLow', { min: 2, max: 60 }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: 2, max: NaN }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: -1, max: 60 }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { max: 60 }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: '2', max: 60 }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: 2, max: '60' }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: Infinity, max: Infinity }))).toBeUndefined();
+    expect(refusedRateBounds(refusal(422, 'FeeRateOutOfRange', { min: NaN, max: 60 }))).toBeUndefined();
+    expect(refusedRateBounds(null)).toBeUndefined();
+    expect(refusedRateBounds('FeeRateOutOfRange')).toBeUndefined();
   });
 
   it('keeps the rate field for another rate refusal at the highest rate the field accepts', async () => {
@@ -3645,30 +3768,16 @@ describe('the helpers of the review', () => {
   });
 
   it('bounds the rate by wallet-api’s limits, the fees, or the package limits, with no floor of its own', () => {
-    // A replacement's floor (current rate + 0.1) is wallet-api's word (FeeRateTooLow), not the app's arithmetic.
-    expect(speedUpRateBounds(prepared({ currentFeeRate: 50 }) as never, undefined)).toEqual({ min: 1, max: 100 });
-    // Both present and different: the prepare's limits win over those of GET fees, read when the review opened.
-    expect(
-      speedUpRateBounds(prepared({ feeRateLimits: { min: 2, max: 80 } }) as never, { custom: { min: 3, max: 50 } }),
-    ).toEqual({ min: 2, max: 80 });
+    // wallet-api's newest word on the limits (a prepare's `feeRateLimits` or a FeeRateOutOfRange's bounds) as it is: a
+    // replacement's floor (current rate + 0.1) is wallet-api's word (FeeRateTooLow), and a child's lowest rate too
+    // (ParentFeeSufficient), never derived from `currentFeeRate`, which on wallet-api develop may lie far above a rate it
+    // accepts (the function takes no prepare at all).
+    expect(speedUpRateBounds({ min: 1, max: 100 }, undefined)).toEqual({ min: 1, max: 100 });
+    // Both present and different: wallet-api's newest word wins over GET fees, read when the review opened.
+    expect(speedUpRateBounds({ min: 2, max: 80 }, { custom: { min: 3, max: 50 } })).toEqual({ min: 2, max: 80 });
     expect(speedUpRateBounds(undefined, { custom: { min: 3, max: 50 } })).toEqual({ min: 3, max: 50 });
-    expect(speedUpRateBounds(prepared({ feeRateLimits: undefined }) as never, { custom: { min: 3, max: 50 } })).toEqual(
-      {
-        min: 3,
-        max: 50,
-      },
-    );
-    expect(speedUpRateBounds(prepared({ feeRateLimits: undefined }) as never, undefined)).toEqual({
-      min: 0.1,
-      max: 1000,
-    });
-    expect(speedUpRateBounds(preparedChild() as never, undefined)).toEqual({ min: 1, max: 100 });
-    // A child's lowest rate is wallet-api's word too (ParentFeeSufficient): none derived from its `currentFeeRate`,
-    // which on wallet-api develop may lie far above a rate it accepts.
-    expect(speedUpRateBounds(preparedChild({ currentFeeRate: 26, feeRate: 10 }) as never, undefined)).toEqual({
-      min: 1,
-      max: 100,
-    });
+    expect(speedUpRateBounds(undefined, undefined)).toEqual({ min: 0.1, max: 1000 });
+    expect(speedUpRateBounds(undefined, {} as never)).toEqual({ min: 0.1, max: 1000 });
   });
 
   it('binds wallet-api’s values to the checked sats: the proven amount or the child’s output, and the new fee', () => {
@@ -3974,6 +4083,7 @@ const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child')
   'broadcast, cancellation waits, the cancellation in a block (outbox behind)': (kind) =>
     kind === 'child' ? 'Cancelled' : 'Cancelling…',
   'replaced, cancellation confirmed': 'Cancelled',
+  'replaced, cancellation confirmed, the payment in a block (after a reorg)': 'SENT',
   'confirmed before its cancellation': 'SENT',
   'broadcast, cancellation refused': 'SENT',
   'broadcast, cancellation refused, the payment in a block (outbox behind)': 'SENT',
@@ -3984,6 +4094,8 @@ const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child')
   'broadcast, one faster version waits, cancellation waits, the faster version in a block (outbox behind)': 'SENT',
   'broadcast, one faster version waits, cancellation waits, the cancellation in a block (outbox behind)': 'Cancelled',
   'replaced, the faster version replaced, cancellation confirmed': 'Cancelled',
+  'replaced, the faster version replaced, cancellation confirmed, the faster version in a block (after a reorg)':
+    'SENT',
   'broadcast, one faster version waits, cancellation refused': 'Speeding up…',
   'broadcast, one faster version waits, cancellation refused, the faster version in a block (outbox behind)': 'SENT',
   'replaced, one faster version confirmed': 'SENT',
@@ -3997,6 +4109,7 @@ const OUTGOING_PAGE_TITLES: Record<string, string | ((kind: 'payment' | 'child')
   'broadcast, the faster version refused, cancellation waits': 'Cancelling…',
   'broadcast, the faster version refused, cancellation waits, the payment in a block (outbox behind)': 'SENT',
   'replaced, the faster version refused, cancellation confirmed': 'Cancelled',
+  'replaced, the faster version refused, cancellation confirmed, the payment in a block (after a reorg)': 'SENT',
   'confirmed, the faster version refused, before the cancellation': 'SENT',
   'broadcast, the faster version refused, cancellation refused': 'SENT',
   confirmed: 'SENT',
@@ -4695,6 +4808,7 @@ const SALE_PAGE_STATUS: Record<string, string> = {
   'broadcast, cancellation waits, the payment in a block (outbox behind)': SALE_CONFIRMED,
   'broadcast, cancellation waits, the cancellation in a block (outbox behind)': SALE_CANCELLING,
   'replaced, cancellation confirmed': SALE_OUTGOING_TITLES.replaced,
+  'replaced, cancellation confirmed, the payment in a block (after a reorg)': SALE_CONFIRMED,
   'confirmed before its cancellation': SALE_CONFIRMED,
   'broadcast, cancellation refused': SALE_UNCONFIRMED,
   'broadcast, cancellation refused, the payment in a block (outbox behind)': SALE_CONFIRMED,
@@ -4707,6 +4821,8 @@ const SALE_PAGE_STATUS: Record<string, string> = {
   'broadcast, one faster version waits, cancellation waits, the cancellation in a block (outbox behind)':
     SALE_OUTGOING_TITLES.replaced,
   'replaced, the faster version replaced, cancellation confirmed': SALE_OUTGOING_TITLES.replaced,
+  'replaced, the faster version replaced, cancellation confirmed, the faster version in a block (after a reorg)':
+    SALE_CONFIRMED,
   'broadcast, one faster version waits, cancellation refused': SALE_SPEEDING_UP,
   'broadcast, one faster version waits, cancellation refused, the faster version in a block (outbox behind)':
     SALE_CONFIRMED,
@@ -4722,6 +4838,8 @@ const SALE_PAGE_STATUS: Record<string, string> = {
   'broadcast, the faster version refused, cancellation waits, the payment in a block (outbox behind)':
     SALE_CONFIRMED_WITHOUT_SPEED_UP,
   'replaced, the faster version refused, cancellation confirmed': SALE_OUTGOING_TITLES.replaced,
+  'replaced, the faster version refused, cancellation confirmed, the payment in a block (after a reorg)':
+    SALE_CONFIRMED_WITHOUT_SPEED_UP,
   'confirmed, the faster version refused, before the cancellation': SALE_CONFIRMED_WITHOUT_SPEED_UP,
   'broadcast, the faster version refused, cancellation refused': SALE_UNCONFIRMED,
   confirmed: SALE_CONFIRMED,
@@ -4885,6 +5003,20 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         null,
       ],
+      // After a reorg: the payment's chain row in a block while the outbox still answers the cancellation `cancelled`. A
+      // child follows the chain row (as liveChild); a payment never sped up reads wallet-api's answer as on develop.
+      [
+        'replaced, cancellation confirmed, the payment in a block (after a reorg)',
+        [pay({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...CANCELLED }), cancelRow('confirmed')],
+        [chainP(120)],
+        null,
+        null,
+        child ? 'confirmedFirst' : 'cancelled',
+        child ? [P, 'Confirmed'] : [P, 'Cancelled'],
+        [0, 0],
+        null,
+        own('confirmed'),
+      ],
       [
         'confirmed before its cancellation',
         [
@@ -5024,6 +5156,24 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         'cancelled',
         [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      // After a reorg the chain view may hold a version in a block while wallet-api's outbox still answers the
+      // cancellation `cancelled` (the two follow in separate jobs): the version's chain row decides, as for liveChild.
+      [
+        'replaced, the faster version replaced, cancellation confirmed, the faster version in a block (after a reorg)',
+        [
+          pay({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...CANCELLED }),
+          fast({ status: 'replaced' }),
+          cancelRow('confirmed'),
+        ],
+        [chainS(121)],
+        SPEED_UP_TEXTS.spedUp,
+        [S, 'Confirmed', S_FEE],
+        'confirmedFirst',
+        [S, 'Confirmed'],
         [0, 0],
         null,
         null,
@@ -5208,6 +5358,22 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         'cancelled',
         [P, 'Cancelled'],
+        [0, 0],
+        null,
+        null,
+      ],
+      [
+        'replaced, the faster version refused, cancellation confirmed, the payment in a block (after a reorg)',
+        [
+          pay({ status: 'replaced', cancellation: cancellationOf('cancelled'), ...CANCELLED }),
+          fast({ status: 'rejected' }),
+          cancelRow('confirmed'),
+        ],
+        [chainP(120)],
+        SPEED_UP_TEXTS.confirmedFirst,
+        [S, 'Not confirmed', S_FEE],
+        'confirmedFirst',
+        [P, 'Confirmed'],
         [0, 0],
         null,
         null,

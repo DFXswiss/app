@@ -276,8 +276,10 @@ function shownCancellation(
   const versionInBlock = confirmedVersion(payment, payments, history) ?? (row?.confirmed ? row.txid : undefined);
   // The shown state of the cancellation: a chain row in a block decides before wallet-api's outbox, which may lag
   // behind it (the two are updated by separate jobs), as for a child (liveChild). The cancellation in a block is
-  // `cancelled`; a version of the payment in a block (the payment or a faster version) beats a cancellation that waits
-  // or was refused: `confirmedFirst`, as wallet-api answers once its outbox follows (cancellationState).
+  // `cancelled`; a version of the payment in a block (the payment or a faster version) beats a cancellation that waits,
+  // was refused, or that wallet-api answers `cancelled` while the cancellation itself is in no block (after a reorg the
+  // chain view may hold the version first): `confirmedFirst`, as wallet-api answers once its outbox follows
+  // (cancellationState).
   // These rules apply only to a payment with a faster version (a speed-up row of it, read from the rows' own fields): a
   // cancellation of a payment never sped up shows exactly as before the speed-up, also while wallet-api's switch is off:
   // only the payment's own chain row in a block while the cancellation waits says `confirmedFirst`.
@@ -296,7 +298,9 @@ function shownCancellation(
       : answered
     : cancelInBlock
       ? 'cancelled'
-      : versionInBlock !== undefined && (answered === 'pending' || answered === 'failed')
+      : // Also over an answered `cancelled` while the cancellation itself is in no block: after a reorg the chain view
+        // may hold a version in a block before the outbox follows (as liveChild).
+        versionInBlock !== undefined && (answered === 'pending' || answered === 'failed' || answered === 'cancelled')
         ? 'confirmedFirst'
         : answered;
   const cancelling = shown === 'pending' || shown === 'cancelled';
@@ -375,7 +379,7 @@ export default function PasskeyTxDetail({
   const [cancelNote, setCancelNote] = useState<string>();
   // The refusal that ended the review of Speed up (its onEnded): shown on the page in the review's place, until the
   // next click on Speed up or Cancel payment.
-  const [speedUpEnd, setSpeedUpEnd] = useState<string>();
+  const [speedUpEnd, setSpeedUpEnd] = useState<{ text: string; values?: Record<string, string> }>();
   const heading = useRef<HTMLHeadingElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
   const speedUpButton = useRef<HTMLButtonElement>(null);
@@ -824,7 +828,7 @@ export default function PasskeyTxDetail({
       )}
       {speedUpEnd && (
         <p role="alert" className="mt-4 text-dfxRed-150" data-testid="passkey-speed-up-end">
-          {t(speedUpEnd)}
+          {t(speedUpEnd.text, speedUpEnd.values)}
         </p>
       )}
       {/* Only from an answer read after the last close or send: a reload still on its way offers nothing. */}
@@ -926,10 +930,10 @@ export default function PasskeyTxDetail({
             setCancelNote(SPEED_UP_SENT);
             setAttempt((n) => n + 1);
           }}
-          onEnded={(message) => {
+          onEnded={(message, values) => {
             setSpeedUpTarget(undefined);
             setRefocus(true);
-            setSpeedUpEnd(message);
+            setSpeedUpEnd({ text: message, values });
             setAttempt((n) => n + 1);
           }}
         />
