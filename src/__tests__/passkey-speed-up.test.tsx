@@ -205,6 +205,20 @@ const S = 'b'.repeat(64);
 const PARENT = 'c'.repeat(64);
 const CHILD = 'd'.repeat(64);
 const DEST = 'bcrt1qdestination';
+// The refusals wallet-api marks `retryable: true` in its error catalog (DFXswiss/wallet-api develop,
+// src/common/wallet-error-catalog.ts); the codes it does not list there carry no `retryable`.
+const WALLET_API_RETRYABLE = new Set([
+  'PaymentNotBroadcast',
+  'TooManyUnconfirmedAncestors',
+  'AncestryUnknown',
+  'PaymentUnresolved',
+  'PrepareRateLimited',
+  'FeeEstimatesUnavailable',
+  'AccountSyncPending',
+  'ChainSyncStale',
+  'FeeEstimatesStale',
+  'SpendLockBusy',
+]);
 const OWN = 'bcrt1qown';
 
 // `GET /v1/wallet/config` of wallet-api with the given `features` (none: a wallet-api without them).
@@ -393,6 +407,17 @@ async function renderPage(id = P) {
   const view = render(<PasskeyTxDetail id={id} onBack={jest.fn()} onUnknown={jest.fn()} />);
   await settle();
   return view;
+}
+
+// The review on its own, with the send of the mocked wallet client and a spy for each callback of the page.
+async function renderReview(target: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P }) {
+  const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+  const send = (createWalletClient() as unknown as { bitcoinSend: () => unknown }).bitcoinSend();
+  const view = render(
+    <PasskeySpeedUp target={target} send={send as never} t={(text) => text} locale="en-US" online {...callbacks} />,
+  );
+  await settle();
+  return { view, ...callbacks };
 }
 
 async function openReview(name = SPEED_UP): Promise<void> {
@@ -814,51 +839,56 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     ['outgoing', 'SpeedUpNotPossible', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
     ['outgoing', 'PaymentAlreadyConfirmed', 409, 'end', PASSKEY_ERROR_SPEED_UP_CONFIRMED],
     ['outgoing', 'PaymentCancelled', 409, 'end', 'This payment was cancelled. The amount is back in your wallet.'],
-    ['outgoing', 'PaymentNotBroadcast', 409, 'end', speedUpErrorMessage({ code: 'PaymentNotBroadcast' })],
-    ['outgoing', 'CancelPending', 409, 'end', speedUpErrorMessage({ code: 'CancelPending' })],
+    ['outgoing', 'PaymentNotBroadcast', 409, 'end', 'This payment is still being sent. Please try again in a minute.'],
+    ['outgoing', 'CancelPending', 409, 'end', 'A cancellation of this payment is already being sent.'],
     ['outgoing', 'PaymentSpentOnward', 409, 'end', PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD],
     ['outgoing', 'PaymentNotReplaceable', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
     ['outgoing', 'TooManyUnconfirmedAncestors', 422, 'end', PASSKEY_ERROR_SPEED_UP_CHAIN],
     ['incoming', 'ParentNotFound', 404, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
     ['incoming', 'ParentConfirmed', 409, 'end', PASSKEY_ERROR_SPEED_UP_CONFIRMED],
-    ['incoming', 'ParentReplaced', 409, 'end', speedUpErrorMessage({ code: 'ParentReplaced' })],
+    [
+      'incoming',
+      'ParentReplaced',
+      409,
+      'end',
+      'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.',
+    ],
     ['incoming', 'ParentIsOutgoingPayment', 409, 'end', PASSKEY_ERROR_SPEED_UP_OWN_PAYMENT],
     ['incoming', 'OutputNotSpendable', 409, 'end', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
     ['incoming', 'OutputAlreadySpent', 409, 'end', PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT],
     ['incoming', 'AncestryUnknown', 422, 'end', PASSKEY_ERROR_SPEED_UP_ANCESTRY],
     ['incoming', 'PsbtTooLarge', 422, 'end', PASSKEY_ERROR_SPEED_UP_TOO_LARGE],
     ['incoming', 'TooManyUnconfirmedAncestors', 422, 'end', PASSKEY_ERROR_SPEED_UP_CHAIN],
-    // Common to both routes.
+    // Common to both routes (the four that only ask to wait, AccountSyncPending, ChainSyncStale, FeeEstimatesStale and
+    // SpendLockBusy, are asked again: their own test below).
     ...(['outgoing', 'incoming'] as const).flatMap((direction) =>
       (
         [
-          ['PaymentUnresolved', 409],
-          ['AccountSyncPending', 409],
-          ['TooManyAddresses', 409],
-          ['PrepareRateLimited', 429],
-          ['ChainSyncStale', 503],
-          ['FeeEstimatesStale', 503],
-          ['FeeEstimatesUnavailable', 503],
-          ['SpendLockBusy', 503],
-          ['WalletFeatureDisabled', 403],
-          ['WalletFamilyDisabled', 403],
-          ['SessionRequired', 401],
-          ['SessionInvalid', 401],
-          ['FeeRateChoiceInvalid', 400],
-          ['AddressInvalid', 400],
-          ['AddressesOfSeveralWallets', 400],
-          ['DerivationUnknown', 422],
-          ['BadRequest', 400],
+          [
+            'PaymentUnresolved',
+            409,
+            'Another payment from your account is still being sent. Please wait until it is sent or has failed.',
+          ],
+          [
+            'TooManyAddresses',
+            409,
+            'This wallet has used more addresses than the service can follow for one account. Please contact support.',
+          ],
+          ['PrepareRateLimited', 429, 'Too many attempts in a short time. Please wait a few minutes and try again.'],
+          ['FeeEstimatesUnavailable', 503, 'The data is being updated. Please try again in a minute.'],
+          ['WalletFeatureDisabled', 403, 'This part of the wallet is not available right now. Please try again later.'],
+          ['WalletFamilyDisabled', 403, 'This part of the wallet is not available right now. Please try again later.'],
+          ['SessionRequired', 401, 'Your wallet session has ended. Please log in again.'],
+          ['SessionInvalid', 401, 'Your wallet session has ended. Please log in again.'],
+          ['FeeRateChoiceInvalid', 400, 'Something went wrong. Your bitcoin is safe. Please try again.'],
+          ['AddressInvalid', 400, 'Something went wrong. Your bitcoin is safe. Please try again.'],
+          ['AddressesOfSeveralWallets', 400, 'Something went wrong. Your bitcoin is safe. Please try again.'],
+          ['DerivationUnknown', 422, 'Something went wrong. Your bitcoin is safe. Please try again.'],
+          ['BadRequest', 400, 'Something went wrong. Your bitcoin is safe. Please try again.'],
         ] as const
       ).map(
-        ([code, status]) =>
-          [direction, code, status, 'end', speedUpErrorMessage({ code })] as [
-            BitcoinSpeedUpTarget['direction'],
-            string,
-            number,
-            'end',
-            string,
-          ],
+        ([code, status, text]) =>
+          [direction, code, status, 'end', text] as [BitcoinSpeedUpTarget['direction'], string, number, 'end', string],
       ),
     ),
   ];
@@ -877,7 +907,13 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
         speedUp: { possible: true },
       };
       if (direction === 'incoming') mockReceiveAccount.mockResolvedValue(account([incoming], []));
-      mockPrepareSpeedUp.mockRejectedValueOnce(refusal(status, code, code === 'FeeRateTooLow' ? { min: 10 } : {}));
+      // As wallet-api sends it: `retryable` from its error catalog (src/common/wallet-error-catalog.ts).
+      mockPrepareSpeedUp.mockRejectedValueOnce(
+        refusal(status, code, {
+          ...(code === 'FeeRateTooLow' ? { min: 10 } : {}),
+          ...(WALLET_API_RETRYABLE.has(code) ? { retryable: true } : {}),
+        }),
+      );
       await renderPage(direction === 'incoming' ? PARENT : P);
       await openReview();
       expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
@@ -964,13 +1000,16 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await act(async () => answerFees({ rates: { fast: 10, normal: 5, slow: 1 } }));
     expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
 
+    // A failed read after the review was left ends nothing: no callback of the page is answered.
     let fail: (reason: unknown) => void = () => undefined;
-    const again = await renderPage();
     mockFees.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
-    await openReview();
-    again.unmount();
+    const review = await renderReview();
+    review.view.unmount();
     await act(async () => fail(new Error('late')));
-    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    await settle();
+    for (const callback of [review.onEnded, review.onRefused, review.onSent, review.onClose]) {
+      expect(callback).not.toHaveBeenCalled();
+    }
   });
 
   it('releases the preview when the customer keeps it or leaves the page', async () => {
@@ -1002,15 +1041,17 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     await settle();
     expect(mockRelease).toHaveBeenCalledWith('late');
 
-    // A refusal that arrives after the page was left shows nothing.
+    // A refusal that arrives after the review was left answers no callback of the page (neither the read again of a
+    // stale refusal nor the end).
     mockPrepareSpeedUp.mockReset();
     let refuse: (reason: unknown) => void = () => undefined;
     mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
-    const second = await renderPage();
-    await openReview();
-    second.unmount();
+    const review = await renderReview();
+    review.view.unmount();
     await act(async () => refuse(refusal(409, 'PaymentAlreadyConfirmed')));
     await settle();
+    expect(review.onRefused).not.toHaveBeenCalled();
+    expect(review.onEnded).not.toHaveBeenCalled();
   });
 
   it('declines the confirmation when the page is left while the speed-up is prepared again', async () => {
@@ -1028,27 +1069,30 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(mockHoldRelease).toHaveBeenCalledTimes(1);
   });
 
-  it('ends quietly when the speed-up finishes or fails after the page was left', async () => {
+  it('answers no callback when the speed-up finishes or fails after the review was left, and lets the lock go', async () => {
     let signed: (value: unknown) => void = () => undefined;
     mockSign.mockImplementationOnce(() => new Promise((resolve) => (signed = resolve)));
-    const view = await renderPage();
-    await openReview();
+    const first = await renderReview();
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
-    view.unmount();
+    first.view.unmount();
     await act(async () => signed({ txid: S }));
+    await settle();
+    expect(first.onSent).not.toHaveBeenCalled();
     expect(mockHoldRelease).toHaveBeenCalledTimes(1);
 
     let failed: (reason: unknown) => void = () => undefined;
     mockSign.mockImplementationOnce(() => new Promise((_resolve, reject) => (failed = reject)));
-    const again = await renderPage();
-    await openReview();
+    const second = await renderReview();
     mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-4'));
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
     await settle();
-    again.unmount();
-    await act(async () => failed(submitError('submit-unknown')));
+    second.view.unmount();
+    await act(async () => failed(submitError('submit-refused', prepared(), { code: 'PaymentAlreadyConfirmed' })));
+    await settle();
+    expect(second.onEnded).not.toHaveBeenCalled();
+    expect(second.onRefused).not.toHaveBeenCalled();
     expect(mockHoldRelease).toHaveBeenCalledTimes(2);
   });
 
@@ -2331,20 +2375,38 @@ describe('the incoming review shows the hint in every step, and a refusal that a
   });
 
   it('names the refusals that only ask to wait, by wallet-api code and its retryable flag', () => {
-    for (const code of SPEED_UP_WAIT_CODES) {
-      expect(isWaitRefusal(waitRefusal(code))).toBe(true);
-      expect(isWaitRefusal(refusal(409, code))).toBe(false);
+    // wallet-api's RETRY_LATER_CODES with `retryable: true` (the sync of the addresses, the chain view, the fee
+    // estimates, the spend lock), written out: a code dropped from the list fails here.
+    const waits = [
+      ['AccountSyncPending', 409],
+      ['ChainSyncStale', 503],
+      ['FeeEstimatesStale', 503],
+      ['SpendLockBusy', 503],
+    ] as const;
+    expect([...SPEED_UP_WAIT_CODES].sort()).toEqual(waits.map(([code]) => code).sort());
+    for (const [code, status] of waits) {
+      expect(isWaitRefusal(waitRefusal(code, status))).toBe(true);
+      expect(isWaitRefusal(refusal(status, code))).toBe(false);
+    }
+    // Retryable for wallet-api, but no wait the review asks again for.
+    for (const code of ['PaymentUnresolved', 'PrepareRateLimited', 'FeeEstimatesUnavailable', 'PaymentNotBroadcast']) {
+      expect(isWaitRefusal(waitRefusal(code))).toBe(false);
     }
     expect(isWaitRefusal(waitRefusal('InsufficientFunds'))).toBe(false);
     expect(isWaitRefusal(null)).toBe(false);
     expect(SPEED_UP_WAIT_RETRIES).toBe(3);
   });
 
-  it('prepares again by itself after a pause, and shows the figures once wallet-api has read the addresses', async () => {
+  it.each([
+    ['AccountSyncPending', 409],
+    ['ChainSyncStale', 503],
+    ['FeeEstimatesStale', 503],
+    ['SpendLockBusy', 503],
+  ] as const)('prepares again by itself after a pause on %s (%s), then shows the figures', async (code, status) => {
     jest.useFakeTimers();
     try {
       mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
-      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal()).mockResolvedValueOnce(preparedChild());
+      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal(code, status)).mockResolvedValueOnce(preparedChild());
       await renderPage(PARENT);
       await openReview();
       // Still the preparing step, with Keep and the hint; no sentence, nothing ended.
@@ -2623,8 +2685,15 @@ describe('the helpers of the review', () => {
   });
 
   it('reads the display currency as the receipt does', async () => {
+    // walletDataCentral off: the device's choice, CHF without one.
     flags.walletDataCentral = false;
-    expect(['CHF', 'EUR', 'USD']).toContain(await speedUpCurrency());
+    localStorage.setItem('dfx.wallet.currency', 'EUR');
+    expect(await speedUpCurrency()).toBe('EUR');
+    localStorage.setItem('dfx.wallet.currency', 'USD');
+    expect(await speedUpCurrency()).toBe('USD');
+    localStorage.removeItem('dfx.wallet.currency');
+    expect(await speedUpCurrency()).toBe('CHF');
+    expect(mockWalletSettings).not.toHaveBeenCalled();
     flags.walletDataCentral = true;
     mockWalletSettings.mockResolvedValueOnce({ currency: 'EUR' });
     expect(await speedUpCurrency()).toBe('EUR');
@@ -2689,6 +2758,7 @@ describe('the helpers of the review', () => {
         onClose={onClose}
         onSent={jest.fn()}
         onRefused={jest.fn()}
+        onEnded={jest.fn()}
       />,
     );
     await settle();
