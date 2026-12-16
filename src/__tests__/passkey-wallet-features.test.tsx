@@ -12,6 +12,7 @@ import {
   loadWalletFeatures,
   resetWalletFeatures,
   subscribeWalletFeatures,
+  TRANSACTION_CONFIRMATION_FEATURE,
   useWalletFeature,
 } from '../components/home/wallet/passkey-wallet-features';
 
@@ -25,8 +26,9 @@ describe('passkey-wallet-features', () => {
     resetWalletFeatures();
   });
 
-  it('names the feature of the e-mail account', () => {
+  it('names the features of the e-mail account and of the payment confirmation', () => {
     expect(EMAIL_LOGIN_FEATURE).toBe('emailPasswordLogin');
+    expect(TRANSACTION_CONFIRMATION_FEATURE).toBe('transactionPasskeyConfirmation');
   });
 
   it('is off before the config is in, then follows `features`', async () => {

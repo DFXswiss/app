@@ -2701,8 +2701,38 @@
     {
       "id": "email-confirm-password",
       "source": "src/components/home/wallet/passkey-confirm-password.tsx",
-      "unreachable": "Shown only by the password gate of packages#356 when an e-mail account confirms a payment; the installed @dfx.swiss/wallet has no such gate, so no visitor reaches it until the version bump, which brings its baseline.",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
       "description": "The password prompt of an e-mail account's payment confirmation"
+    },
+    {
+      "id": "email-confirm-password-refused",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-refused",
+      "description": "The password prompt of a payment after a wrong password (slot-auth-failed)"
+    },
+    {
+      "id": "email-confirm-password-address",
+      "source": "src/components/home/wallet/passkey-confirm-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-address",
+      "description": "The password prompt of a payment with the address field: a reopened account signs in again after 409 ConfirmationKeyMissing"
+    },
+    {
+      "id": "email-start",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-start",
+      "description": "The /wallet start screen with Use e-mail and password while wallet-api offers it"
+    },
+    {
+      "id": "email-welcome",
+      "source": "src/components/home/wallet/passkey-welcome.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-welcome",
+      "description": "The welcome step with Use e-mail and password instead"
+    },
+    {
+      "id": "email-password-change-address",
+      "source": "src/components/home/wallet/passkey-password.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-password-change-address",
+      "description": "The password change of a reopened e-mail account, which asks for its address"
     }
   ]
 }

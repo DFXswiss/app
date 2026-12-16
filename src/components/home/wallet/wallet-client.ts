@@ -33,7 +33,11 @@ import {
 import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
-import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled } from './passkey-wallet-features';
+import {
+  EMAIL_LOGIN_FEATURE,
+  isLoadedWalletFeatureEnabled,
+  TRANSACTION_CONFIRMATION_FEATURE,
+} from './passkey-wallet-features';
 import { requestConfirmationPassword } from './passkey-confirm-request';
 import { passkeyErrorCode, passkeyPasswordWrong } from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
@@ -90,6 +94,13 @@ export type BitcoinConfirmer = ReturnType<typeof emailPasswordConfirmer>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
+
+// The new sign-in of a payment confirmation reached another account than the open one: refused like wallet-api refuses a
+// wrong address or password (401 EmailLoginFailed), so the prompt shows "The e-mail address or the password is not
+// correct." and asks again.
+function otherAccountRefusal(): Error {
+  return Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' });
+}
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
@@ -447,16 +458,15 @@ export function createWalletClient() {
 
   // wallet-api holds no confirmation key of an account from before the key existed (409 ConfirmationKeyMissing): a new
   // sign-in sends it. The prompt asks for the password (and the address, which a session a reload reopened does not
-  // know); a wrong one is asked again with wallet-api's refusal. The extra session ends at once. Answers the password,
-  // which then confirms the payment without a second prompt.
-  async function signInForConfirmationKey(session: OpenPasskey): Promise<string> {
+  // know); a wrong one is asked again with wallet-api's refusal. The extra session ends at once. A sign-in into another
+  // account (an address typed after a reload that is not this wallet's) sends that account's key, never this one's: it
+  // ends as well and the prompt asks again as for a wrong password, so the payment is never confirmed with another
+  // account's password. Answers the password, which then confirms the payment without a second prompt.
+  async function signInForConfirmationKey(session: OpenPasskey, email: { address?: string }): Promise<string> {
     let refusal: unknown;
     for (;;) {
-      const answer = await requestConfirmationPassword({
-        error: refusal,
-        askAddress: session.email?.address === undefined,
-      });
-      const address = (answer.address ?? session.email?.address) as string;
+      const answer = await requestConfirmationPassword({ error: refusal, askAddress: email.address === undefined });
+      const address = (answer.address ?? email.address) as string;
       let signedIn: EmailWalletSignIn;
       try {
         signedIn = await emailWallet().login({ email: address, password: answer.password });
@@ -468,6 +478,10 @@ export function createWalletClient() {
       signedIn.keys.wipe();
       signedIn.wallet.lock();
       api.logout(signedIn.token).catch(() => undefined);
+      if (signedIn.accountId !== session.accountId) {
+        refusal = otherAccountRefusal();
+        continue;
+      }
       return answer.password;
     }
   }
@@ -480,7 +494,11 @@ export function createWalletClient() {
   // prompt that shows the refusal. A cancelled prompt rejects (`send-cancelled`): BitcoinSend releases the prepared
   // payment. On 409 ConfirmationKeyMissing the account signs in again (signInForConfirmationKey), once per payment, and
   // the run starts again with the password just entered.
-  function emailConfirmation(session: OpenPasskey, wallet: PasswordWallet): BitcoinConfirmer {
+  function emailConfirmation(
+    session: OpenPasskey,
+    email: { address?: string },
+    wallet: PasswordWallet,
+  ): BitcoinConfirmer {
     return async (payment) => {
       let refusal: unknown;
       // A password entered for this payment already (the sign-in above), used once without asking again.
@@ -505,18 +523,20 @@ export function createWalletClient() {
           if (!isConfirmationKeyMissing(error) || signedInAgain) throw error;
           signedInAgain = true;
           refusal = undefined;
-          known = await signInForConfirmationKey(session);
+          known = await signInForConfirmationKey(session, email);
         }
       }
     };
   }
 
-  // The gate option of a BitcoinSend: only for an e-mail session, with the password wallet of the session. A passkey
-  // session confirms with its passkey as before.
+  // The gate option of a BitcoinSend: only for an e-mail session, with the password wallet of the session, and only while
+  // wallet-api's config names its feature `transactionPasskeyConfirmation` as on (wallet-api#176). Without it wallet-api
+  // has no `confirm/begin` (or answers 403 WalletFeatureDisabled) and checks no confirmation at submit, so the payment
+  // goes out as before, with no prompt. A passkey session confirms with its passkey as before.
   function confirmationOf(session: OpenPasskey): { confirmTransaction?: BitcoinConfirmer } {
-    return session.email && session.password
-      ? { confirmTransaction: emailConfirmation(session, session.password) }
-      : {};
+    const confirms = isLoadedWalletFeatureEnabled(TRANSACTION_CONFIRMATION_FEATURE);
+    if (!session.email || !session.password || !confirms) return {};
+    return { confirmTransaction: emailConfirmation(session, session.email, session.password) };
   }
 
   return {

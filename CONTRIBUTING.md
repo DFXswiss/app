@@ -1904,8 +1904,11 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   The device keeps neither the address nor the password.
 - Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
   its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
-  answer `credential-required`). It confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet` (packages#356,
-  from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
+  answer `credential-required`). Only while wallet-api's config names its feature `transactionPasskeyConfirmation` as
+  on (wallet-api#176; `TRANSACTION_CONFIRMATION_FEATURE` in `passkey-wallet-features.ts`) does an e-mail session get a
+  gate; without it wallet-api has no `confirm/begin` or answers 403 and checks no confirmation at submit, so the
+  payment goes out as before, without a prompt. It confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
+  (packages#356, from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
   the wallet password through the prompt (`src/components/home/wallet/passkey-confirm-password.tsx`, request in
   `passkey-confirm-request.ts`), checks it against the seed's password slot on the device, signs the challenge with an
   Ed25519 key it derives from the password and answers `{ challengeId, signature }`. The package asks once per run: a
@@ -1914,7 +1917,8 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   cancels it, and the gate's rejection releases the prepared payment, nothing signed. On 409 `ConfirmationKeyMissing`
   (`isConfirmationKeyMissing` of `@dfx.swiss/core`) the wallet client asks for the password (and the address when the
   tab knows none, again after 401 `EmailLoginFailed`), signs the account in again, which sends the key, ends that
-  extra session at once and confirms once more with that password, once per payment (`wallet-client.ts`,
+  extra session at once and confirms once more with that password, once per payment; a sign-in into another account
+  than the open one ends as well and is asked again as a wrong address or password (`wallet-client.ts`,
   `emailConfirmation`). The passkey on every opening (DFXswiss/app#2033) and per transaction (DFXswiss/app#2035) are
   not on `develop`; whichever of them and this change merges later lets an e-mail account use its wallet password
   there (`confirmWithPassword` of the package) instead.

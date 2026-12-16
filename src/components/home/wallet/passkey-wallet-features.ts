@@ -19,6 +19,10 @@ export function isWalletFeatureEnabled(config: unknown, name: string): boolean {
 // (DFXswiss/wallet-api#183).
 export const EMAIL_LOGIN_FEATURE = 'emailPasswordLogin';
 
+// wallet-api's confirmation of a prepared payment (`confirm/begin`, checked at submit; DFXswiss/wallet-api#176): only
+// while it is on does an e-mail session confirm its payments with its password.
+export const TRANSACTION_CONFIRMATION_FEATURE = 'transactionPasskeyConfirmation';
+
 let loaded: unknown;
 let loading: Promise<void> | undefined;
 const listeners = new Set<() => void>();

@@ -33,14 +33,12 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
 }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { loadWalletFeatures, resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import PasskeyEmailStep, {
   lastEmailAccountOfTab,
   PASSKEY_EMAIL_FEATURE_OFF,
   PASSKEY_EMAIL_LOGIN_FAILED,
   PASSKEY_EMAIL_TAKEN,
   passkeyEmailErrorText,
-  passkeyEmailLoginOn,
   passkeyEmailRetryAfter,
   rememberEmailAccount,
   type PasskeyEmailStepProps,
@@ -85,37 +83,6 @@ describe('passkey-email', () => {
   afterEach(() => {
     Object.assign(FeatureFlags, flags);
     rememberEmailAccount(undefined);
-  });
-
-  describe('passkeyEmailLoginOn', () => {
-    afterEach(() => {
-      resetWalletFeatures();
-    });
-
-    it("is off until wallet-api's config is in", () => {
-      FeatureFlags.passwordWallet = true;
-      expect(passkeyEmailLoginOn()).toBe(false);
-    });
-
-    it.each([
-      [{ features: { emailPasswordLogin: true } }, true, true],
-      [{ features: { emailPasswordLogin: true } }, false, false],
-      [{ features: { emailPasswordLogin: false } }, true, false],
-      [{ features: {} }, true, false],
-      [{ families: {} }, true, false],
-    ])('config %j and passwordWallet %s: %s', async (config, password, on) => {
-      FeatureFlags.passwordWallet = password;
-      mockWalletConfig.mockResolvedValue(config);
-      await loadWalletFeatures();
-      expect(passkeyEmailLoginOn()).toBe(on);
-    });
-
-    it('stays off when the config fails', async () => {
-      FeatureFlags.passwordWallet = true;
-      mockWalletConfig.mockRejectedValue(new Error('network'));
-      await loadWalletFeatures();
-      expect(passkeyEmailLoginOn()).toBe(false);
-    });
   });
 
   it('keeps the last e-mail account of the tab in memory only', () => {
@@ -175,7 +142,11 @@ describe('passkey-email', () => {
       ],
       [
         { statusCode: 429, code: 'EmailLoginRateLimited', retryAfter: 5 },
-        { key: 'Too many attempts. Please try again in {{minutes}} minutes.', values: { minutes: '1' } },
+        { key: 'Too many attempts. Please try again in 1 minute.' },
+      ],
+      [
+        { statusCode: 429, code: 'EmailLoginRateLimited', retryAfter: 60 },
+        { key: 'Too many attempts. Please try again in 1 minute.' },
       ],
       [{ statusCode: 429, code: 'EmailLoginRateLimited' }, { key: PASSKEY_ERROR_RATE_LIMITED }],
       [{ statusCode: 403, code: 'WalletFeatureDisabled' }, { key: PASSKEY_EMAIL_FEATURE_OFF }],

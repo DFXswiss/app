@@ -35,7 +35,7 @@ import {
   passkeyWalletNameRejected,
   PASSKEY_WALLET_NAME_REJECTED,
 } from './passkey-wallet-name';
-import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled, useWalletFeature } from './passkey-wallet-features';
+import { EMAIL_LOGIN_FEATURE, useWalletFeature } from './passkey-wallet-features';
 import { PASSKEY_CREATE_WALLET, PASSKEY_WALLET_NAME_HINT, PASSKEY_WALLET_NAME_LABEL } from './passkey-welcome';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin,
@@ -58,6 +58,8 @@ export const PASSKEY_EMAIL_CHECKING = 'Checking your password. This can take a f
 // wallet-api's answers of the e-mail routes (DFXswiss/wallet-api#183).
 export const PASSKEY_EMAIL_LOGIN_FAILED = PASSKEY_ERROR_EMAIL_LOGIN_FAILED;
 export const PASSKEY_EMAIL_RATE_LIMITED_IN = 'Too many attempts. Please try again in {{minutes}} minutes.';
+// The same for a wait of at most one minute: "1 minutes" is no sentence in any of the languages.
+export const PASSKEY_EMAIL_RATE_LIMITED_MINUTE = 'Too many attempts. Please try again in 1 minute.';
 export const PASSKEY_EMAIL_TAKEN = PASSKEY_ERROR_EMAIL_TAKEN;
 export const PASSKEY_EMAIL_FEATURE_OFF =
   'Signing in with e-mail and password is not available right now. Please try again later.';
@@ -65,12 +67,8 @@ export const PASSKEY_EMAIL_FEATURE_OFF =
 // The e-mail sign-in shows only while wallet-api's config names its feature `emailPasswordLogin` as on (the effective
 // state: true only while its e-mail routes work) and the app's password wallet it builds on is on: an e-mail account is a
 // password account. Before the config is in, when it fails or does not name the feature, nothing of it shows. The app has
-// no switch of its own for it (owner rule of 2026-12-15).
-export function passkeyEmailLoginOn(): boolean {
-  return isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) && FeatureFlags.passwordWallet;
-}
-
-// The same for a screen: it loads wallet-api's config on mount and renders again once the answer is in.
+// no switch of its own for it (owner rule of 2026-12-15). The screen loads wallet-api's config on mount and renders again
+// once the answer is in; the wallet client checks the same before every request of the e-mail routes (`emailWallet`).
 export function usePasskeyEmailLogin(): boolean {
   return useWalletFeature(EMAIL_LOGIN_FEATURE) && FeatureFlags.passwordWallet;
 }
@@ -118,7 +116,9 @@ export function passkeyEmailErrorText(error: unknown): PasskeyEmailErrorText {
   if (code === 'EmailLoginRateLimited') {
     const seconds = passkeyEmailRetryAfter(error);
     if (seconds === undefined) return { key: PASSKEY_ERROR_RATE_LIMITED };
-    return { key: PASSKEY_EMAIL_RATE_LIMITED_IN, values: { minutes: String(Math.max(1, Math.ceil(seconds / 60))) } };
+    const minutes = Math.ceil(seconds / 60);
+    if (minutes <= 1) return { key: PASSKEY_EMAIL_RATE_LIMITED_MINUTE };
+    return { key: PASSKEY_EMAIL_RATE_LIMITED_IN, values: { minutes: String(minutes) } };
   }
   if (code === 'WalletFeatureDisabled') return { key: PASSKEY_EMAIL_FEATURE_OFF };
   if (passkeyWalletNameRejected(error)) return { key: PASSKEY_WALLET_NAME_REJECTED };

@@ -1,6 +1,14 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './visual/fixtures';
-import { fulfillJson, installPasskeySpecHooks, openDesk, openSettings } from './helpers/passkey-spec';
+import {
+  fulfillJson,
+  installPasskeySpecHooks,
+  openCameraFixture,
+  openDesk,
+  openSend,
+  openSendAmount,
+  openSettings,
+} from './helpers/passkey-spec';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin, which the
 // app reads from `features` of GET /v1/wallet/config; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
@@ -134,6 +142,69 @@ async function createAccount(page: Page, keepUnlocked = true): Promise<void> {
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60000 });
 }
 
+// The payment confirmation of an e-mail account (wallet-api#176): wallet-api's prepare and confirm/begin answer a
+// payment of the wallet's own keys, which this spec has no funds for. So the desk's send callback of the handbook
+// (`__dfxHandbookPasskeySend`) stands for the wallet package's BitcoinSend, and asks for the password where the package's
+// gate (emailPasswordConfirmer) does: through the app's real request (`__dfxHandbookConfirmationPassword`, set outside
+// production), so the real prompt shows over the real desk. `askAddress` is the prompt of a session a reload reopened
+// after wallet-api answered 409 ConfirmationKeyMissing; `refused` the prompt after a wrong password (slot-auth-failed).
+// Each answer the prompt gives is kept in `__dfxConfirmAnswers`.
+type ConfirmMode = { askAddress?: boolean; refused?: boolean };
+
+async function installConfirmSend(page: Page, options: ConfirmMode = {}): Promise<void> {
+  await page.addInitScript((next: ConfirmMode) => {
+    type Answer = { password: string; address?: string };
+    const target = window as unknown as {
+      __dfxConfirmAnswers?: Answer[];
+      __dfxHandbookConfirmationPassword?: (options: { error?: unknown; askAddress?: boolean }) => Promise<Answer>;
+      __dfxHandbookPasskeySend?: (
+        input: { destination: string; amount: string },
+        confirm: (review: Record<string, unknown>) => Promise<boolean>,
+      ) => Promise<{ txid: string }>;
+    };
+    target.__dfxConfirmAnswers = [];
+    target.__dfxHandbookPasskeySend = async (input, confirm) => {
+      const accepted = await confirm({
+        destination: input.destination,
+        amount: Number(input.amount),
+        fee: 213,
+        feeRate: 3,
+        change: 0,
+      });
+      if (!accepted) throw new Error('Payment cancelled');
+      const ask = target.__dfxHandbookConfirmationPassword;
+      if (!ask) throw new Error('The confirmation request is not on window');
+      const error = next.refused ? { code: 'encrypted-secret-unreadable', reason: 'slot-auth-failed' } : undefined;
+      target.__dfxConfirmAnswers?.push(await ask({ askAddress: next.askAddress === true, error }));
+      return { txid: 'a'.repeat(64) };
+    };
+  }, options);
+}
+
+// What the prompt answered, in order.
+function confirmAnswers(page: Page): Promise<unknown> {
+  return page.evaluate(() => (window as unknown as { __dfxConfirmAnswers?: unknown[] }).__dfxConfirmAnswers);
+}
+
+// From the desk to the prompt: Send, an address, 0.00015 BTC, Confirm and send.
+async function sendToPrompt(page: Page): Promise<void> {
+  await openSend(page);
+  const amount = await openSendAmount(page);
+  await amount.getByLabel('Amount (BTC)').fill('0.00015');
+  await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' }).click();
+  await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toBeVisible();
+}
+
+// A reload of an e-mail account without the device unlock, opened again with the password: the tab knows no address.
+async function reloadAndUnlock(page: Page): Promise<void> {
+  await page.goto('/wallet?lang=en');
+  await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Unlock' }).click();
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60000 });
+}
+
 async function logIn(page: Page, password = PASSWORD): Promise<void> {
   await page.getByLabel('E-mail address').fill(ADDRESS);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -150,6 +221,88 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByText('Log in with your passkey')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toHaveCount(0);
     expect(emailRequests).toEqual([]);
+  });
+
+  test('offers the e-mail account on the start screen and in the welcome step', async ({ page }) => {
+    // 10:00 in the browser's time zone (Europe/Zurich, UTC+1 in December): the default wallet name of the welcome step.
+    await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
+    await openDesk(page, 'unlocked', true, { features: { emailPasswordLogin: true } });
+    await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-email-start.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
+    await page.getByRole('button', { name: 'Create a new wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Welcome to your DFX wallet' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Use e-mail and password instead' })).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-email-welcome.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Use e-mail and password instead' }).click();
+    await expect(page.getByRole('heading', { name: 'Create a wallet with e-mail and password' })).toBeVisible();
+  });
+
+  test('confirms a payment with the wallet password', async ({ page }) => {
+    await openCameraFixture(page);
+    await installConfirmSend(page);
+    await openEmail(page);
+    await createAccount(page);
+    await sendToPrompt(page);
+    const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
+    await expect(prompt.getByText('Enter the password of your wallet to confirm this payment.')).toBeVisible();
+    await expect(prompt.getByLabel('E-mail address')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('passkey-email-confirm-password.png', { fullPage: true });
+    await prompt.getByRole('button', { name: 'Confirm' }).click();
+    await expect(prompt.getByText('Please enter the password.')).toBeVisible();
+    await prompt.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await prompt.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText('Payment sent');
+    expect(await confirmAnswers(page)).toEqual([{ password: PASSWORD }]);
+  });
+
+  test('shows the refusal of a wrong password on the prompt', async ({ page }) => {
+    await openCameraFixture(page);
+    await installConfirmSend(page, { refused: true });
+    await openEmail(page);
+    await createAccount(page);
+    await sendToPrompt(page);
+    const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
+    await expect(prompt.getByRole('alert')).toHaveText('This password is not correct.');
+    await expect(page).toHaveScreenshot('passkey-email-confirm-password-refused.png', { fullPage: true });
+  });
+
+  test('asks for the address as well when a reopened account signs in again for a payment', async ({ page }) => {
+    await openCameraFixture(page);
+    await installConfirmSend(page, { askAddress: true });
+    await openEmail(page);
+    await createAccount(page, false);
+    await reloadAndUnlock(page);
+    await sendToPrompt(page);
+    const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
+    await expect(
+      prompt.getByText('Your wallet signs in again to confirm payments. Enter its e-mail address as well.'),
+    ).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-email-confirm-password-address.png', { fullPage: true });
+    await prompt.getByLabel('E-mail address').fill(ADDRESS);
+    await prompt.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await prompt.getByRole('button', { name: 'Confirm' }).click();
+    await expect(page.getByTestId('passkey-send-done').getByRole('status')).toHaveText('Payment sent');
+    expect(await confirmAnswers(page)).toEqual([{ password: PASSWORD, address: ADDRESS }]);
+  });
+
+  test('asks for the address in the password change of a reopened account', async ({ page }) => {
+    const state = await openEmail(page);
+    await createAccount(page, false);
+    await reloadAndUnlock(page);
+    await openSettings(page);
+    await page.getByRole('button', { name: 'Change password' }).click();
+    const sheet = page.getByRole('dialog', { name: 'Change password' });
+    await expect(sheet.getByLabel('E-mail address')).toBeVisible();
+    await expect(page).toHaveScreenshot('passkey-email-password-change-address.png', { fullPage: true });
+    await sheet.getByLabel('E-mail address').fill(ADDRESS);
+    await sheet.getByLabel('Current password').fill(PASSWORD);
+    await sheet.getByLabel('New password').fill('another horse battery');
+    await sheet.getByLabel('Confirm password').fill('another horse battery');
+    await sheet.getByRole('button', { name: 'Change password' }).click();
+    await expect(sheet.getByText('The password was changed.')).toBeVisible({ timeout: 60000 });
+    expect(state.passwordChanges).toBe(1);
   });
 
   test('shows the login step beside the passkey login and refuses what is not an address', async ({ page }) => {

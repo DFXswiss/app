@@ -78,3 +78,25 @@ export function subscribeConfirmationRequest(listener: () => void): () => void {
 export function currentConfirmationRequest(): ConfirmationRequest | undefined {
   return pending;
 }
+
+declare global {
+  interface Window {
+    __dfxHandbookConfirmationPassword?: typeof requestConfirmationPassword;
+  }
+}
+
+/**
+ * Outside production the request is also on `window`, beside the handbook's send callback
+ * (`__dfxHandbookPasskeySend`, connect-passkey.tsx): the handbook and the mocked specs (e2e/passkey-email.spec.ts) let
+ * that callback ask for the password through the real prompt, as the package's gate does, without a payment wallet-api
+ * prepared. A production build never sets it.
+ */
+export function exposeConfirmationRequest(
+  nodeEnv: string | undefined = process.env.NODE_ENV,
+  target: Window = window,
+): void {
+  if (nodeEnv === 'production') return;
+  target.__dfxHandbookConfirmationPassword = requestConfirmationPassword;
+}
+
+exposeConfirmationRequest();

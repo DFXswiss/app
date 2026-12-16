@@ -26,6 +26,7 @@ import {
   cancelConfirmationPassword,
   confirmationCancelled,
   currentConfirmationRequest,
+  exposeConfirmationRequest,
   PASSKEY_CONFIRM_CANCELLED,
   requestConfirmationPassword,
   subscribeConfirmationRequest,
@@ -54,6 +55,16 @@ describe('the confirmation request', () => {
     answerConfirmationPassword({ password: 'late' });
     cancelConfirmationPassword();
     expect(listener).toHaveBeenCalledTimes(2);
+  });
+
+  it('is on window outside production only, for the handbook and the mocked specs', () => {
+    expect(window.__dfxHandbookConfirmationPassword).toBe(requestConfirmationPassword);
+    const production = {} as Window;
+    exposeConfirmationRequest('production', production);
+    expect(production.__dfxHandbookConfirmationPassword).toBeUndefined();
+    const development = {} as Window;
+    exposeConfirmationRequest('development', development);
+    expect(development.__dfxHandbookConfirmationPassword).toBe(requestConfirmationPassword);
   });
 
   it('cancels with send-cancelled, also an open request a newer one replaces', async () => {

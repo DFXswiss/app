@@ -71,6 +71,7 @@ describe('password errors', () => {
     expect(passkeyPasswordWrong({ code: 'encrypted-secret-unreadable', reason: 'no-slot' })).toBe(false);
     expect(passkeyPasswordWrong(new Error('x'))).toBe(false);
     expect(passkeyPasswordWrong(undefined)).toBe(false);
+    expect(passkeyPasswordWrong(null)).toBe(false);
     expect(passkeyPasswordWrong('slot-auth-failed')).toBe(false);
   });
 

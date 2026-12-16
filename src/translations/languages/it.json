@@ -1439,6 +1439,7 @@
     "Checking your password. This can take a few seconds…": "Verifica della password in corso. Può richiedere alcuni secondi…",
     "The e-mail address or the password is not correct.": "L'indirizzo e-mail o la password non sono corretti.",
     "Too many attempts. Please try again in {{minutes}} minutes.": "Troppi tentativi. Riprova tra {{minutes}} minuti.",
+    "Too many attempts. Please try again in 1 minute.": "Troppi tentativi. Riprova tra 1 minuto.",
     "There is already a wallet with this e-mail address. Log in instead.": "Esiste già un wallet con questo indirizzo e-mail. Accedi invece.",
     "Signing in with e-mail and password is not available right now. Please try again later.": "L'accesso con e-mail e password non è disponibile al momento. Riprova più tardi.",
     "Your current password confirms the change.": "La tua password attuale conferma la modifica.",

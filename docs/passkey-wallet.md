@@ -129,6 +129,21 @@ und **Sign out**; Passkey-Einträge wie **Use another passkey** und **Block pass
 
 ![Entsperren nach dem Neuladen der Seite](../screenshots/baseline/passkey-email.spec.ts-passkey-email-reload-unlock-chromium-linux.png)
 
+Eine Zahlung bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort statt mit einem Passkey, aber nur, solange
+der Wallet-Server die Bestätigung von Zahlungen anbietet (seine Funktion `transactionPasskeyConfirmation`). Ohne sie geht
+die Zahlung wie bisher ohne Abfrage hinaus. Nach **Confirm and send** fragt die Wallet **Enter the password of your
+wallet to confirm this payment.**; das Passwort prüft das Gerät, es verlässt das Gerät nicht. Ein falsches Passwort
+zeigt **This password is not correct.** und fragt erneut; **X**, Escape oder ein Klick neben die Abfrage brechen die
+Zahlung ab, und nichts wird gesendet. Fehlt dem Server noch der Bestätigungsschlüssel einer älteren Wallet, meldet sich
+die Wallet einmal neu an; nach dem Neuladen der Seite fragt sie dafür auch die E-Mail-Adresse. Eine Anmeldung bei
+einer anderen Wallet zählt nicht und ergibt **The e-mail address or the password is not correct.**
+
+![Passwortabfrage beim Bestätigen einer Zahlung](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-chromium-linux.png)
+
+![Passwortabfrage nach einem falschen Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-refused-chromium-linux.png)
+
+![Passwortabfrage mit E-Mail-Adresse nach dem Neuladen](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-address-chromium-linux.png)
+
 Szenarien der Wallet mit E-Mail und Passwort und ihre Tests (wie die PW-Szenarien der Passwort-Wallet; der
 Szenarienkatalog aus DFXswiss/app#1964 ist noch nicht auf `develop`, deshalb stehen sie hier):
 
@@ -146,6 +161,8 @@ Szenarienkatalog aus DFXswiss/app#1964 ist noch nicht auf `develop`, deshalb ste
 | EM-10 | Wiederherstellungswörter mit dem Passwort, sie ergeben die angezeigte Adresse          | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
 | EM-11 | Einstellungen ohne Passkey-Einträge                                                    | `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-email-screens.test.tsx`, `src/__tests__/passkey-desk.test.tsx`   |
 | EM-12 | Schalter aus: kein Eintrag, keine Anfrage an die E-Mail-Routen                         | `src/__tests__/connect-passkey-email.test.tsx`, `src/__tests__/wallet-client-email.test.ts`                          |
+| EM-13 | Zahlung mit dem Passwort bestätigen, nur mit `transactionPasskeyConfirmation`          | `e2e/passkey-email.spec.ts`, `src/__tests__/wallet-client-confirm.test.ts`                                           |
+| EM-14 | Bestätigungsschlüssel fehlt (409): neu anmelden, andere Wallet abgelehnt               | `e2e/passkey-email.spec.ts`, `src/__tests__/wallet-client-confirm.test.ts`                                           |
 
 ## Guthaben und Verlauf ansehen
 
