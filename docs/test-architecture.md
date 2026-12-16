@@ -2933,7 +2933,17 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `context.setOffline(true)` and then `false` fires one `online` event in the page. With the back/forward cache allowed
   (`channel: 'chromium'` without `--disable-back-forward-cache`), Back after a load of another origin brings the same
   document back with `pageshow` `persisted` true, also while a request of the page was held by a route when it left,
-  and also with the clock installed as above. Not probed: the app itself, the virtual authenticator, the app-shell
+  and also with the clock installed as above. The time of the tab mark (a probe on the same plain pages, a
+  mark written at `pagehide` as `performance.timeOrigin + performance.now()` and as `Date.now()`, read by the next
+  document): over two runs of 20 reloads the mark lay 2.3 to 6.5 ms after the start of the reload's navigation
+  (`performance.timeOrigin`) and from 0.1 ms after to 0.7 ms before the end of the unload of the document it replaced
+  (`timeOrigin + unloadEventEnd`); after leaving to another site, Back with a page whose script did not run, and a
+  reload at once, the mark of the first `pagehide` lay 20.5 to 26.4 ms before the start of the reload's navigation (75
+  and 522 ms with a wait of 50 and 500 ms). With the clock installed, `Date.now()` was 242 s ahead after two
+  `runFor('02:01')`, and the fake `performance` had no usable time origin; with the real time origin and
+  `performance.now` kept and answered again as `installClock` does since Review 2 on `3a631c3b`, a reload's mark lay
+  inside its navigation as without the clock, also after `runFor`, the gap above lay 29 ms before the start, and a
+  two-minute `setTimeout` still ran forward. Not probed: the app itself, the virtual authenticator, the app-shell
   worker offline, wallet-api, and the session restore of a browser.
 - **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab
   shows "Your wallet is open in another tab.", the tab that held the wallet is closed (a close, no lock), and Use here

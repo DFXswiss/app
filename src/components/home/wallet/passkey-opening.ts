@@ -9,12 +9,15 @@
 // - the navigation timing of this document says `reload`;
 // - the previous document of this tab was of this origin and was unloaded right before this one (`unloadEventEnd` of
 //   the navigation timing is above 0; a new, duplicated or restored tab has no previous document and reports 0);
-// - this tab wrote its mark at `pagehide` while it held the open wallet (or the password step or offline view of a
-//   kept entry), no longer than RELOAD_WINDOW_MS ago. The mark is read and removed when the app starts, so it never
-//   outlives the load that follows it, and a tab duplicated or restored later finds none.
-// The mark holds the time of that `pagehide` and the end of the kept entry the tab held (the value of the reload
-// marker), nothing else (CONTRIBUTING.md, "The device never stores wallet data", item 4). A reload opens only that
-// entry: an entry another tab kept since is no entry of this tab.
+// - this tab wrote its mark at the `pagehide` of exactly the document this navigation replaced, while it held the open
+//   wallet (or the password step or offline view of a kept entry): the time of the mark lies inside this navigation,
+//   between its start (`performance.timeOrigin`) and the end of the unload of the document it replaced
+//   (`timeOrigin + unloadEventEnd`), within MARK_TOLERANCE_MS. A mark written before this navigation started (a tab
+//   that left, came back with Back and was reloaded before the app's script ran and took the mark) is an opening. The
+//   mark is read and removed when the app starts, and a tab duplicated or restored later finds none.
+// The mark holds the time of that `pagehide` on the browser's performance timeline and the end of the kept entry the
+// tab held (the value of the reload marker), nothing else (CONTRIBUTING.md, "The device never stores wallet data",
+// item 4). A reload opens only that entry: an entry another tab kept since is no entry of this tab.
 import { FEATURE_ENVIRONMENT, FeatureFlags } from '../../../config/feature-flags';
 
 export const RELOAD_TAB_MARK = 'dfx.wallet.reload.tab.v1';
@@ -36,11 +39,25 @@ export function passkeyOnOpen(
   const overridable = nodeEnv !== 'production' || environment === 'test';
   return !(overridable && window.__dfxWalletPasskeyOnOpenOff === true);
 }
-// How long after the `pagehide` of the tab that held the wallet its next load still counts as a reload of it. A reload
-// that needs longer before the app's script runs (a very slow network) asks for the passkey: the stricter rule wins.
-export const RELOAD_WINDOW_MS = 15_000;
+// How far the time of the mark may lie outside the navigation that replaced the document which wrote it. Both times come
+// from the browser's performance timeline (`performance.timeOrigin` + `performance.now()` at the `pagehide`, and the
+// time origin and unload timing of the next document); measured in Chromium 141 (Playwright 1.56.0, plain pages, two
+// runs of 20 reloads): the mark lay 2.3 to 6.5 ms after the start of the navigation and at most 0.1 ms after the end of the
+// unload, while a mark of an earlier document (leave, Back, reload at once) lay 20 ms and more before the start.
+export const MARK_TOLERANCE_MS = 2;
 
 type NavigationOfLoad = { type?: string; unloadEventEnd?: number } | undefined;
+
+// A time on the browser's performance timeline (milliseconds since the epoch): the time origin of this document plus
+// `elapsed` (`performance.now()` when absent); undefined where the browser has none.
+function timeline(elapsed?: number): number | undefined {
+  try {
+    const at = performance.timeOrigin + (elapsed ?? performance.now());
+    return Number.isFinite(at) && at > 0 ? at : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // What the navigation timing of this document says, or nothing where the browser has none.
 function navigationOfThisLoad(): NavigationOfLoad {
@@ -62,16 +79,22 @@ function takeTabMark(): string | null {
   }
 }
 
-const MARK_PATTERN = /^(\d+):(\d+)$/;
+const MARK_PATTERN = /^(\d+(?:\.\d{1,3})?):(\d+)$/;
 
-// The end of the kept entry this load reloads, when a load with this navigation timing and this mark, at `now`, is a
-// reload of the tab that held the wallet; undefined for an opening.
-export function reloadedEntryOf(navigation: NavigationOfLoad, mark: string | null, now: number): number | undefined {
-  if (navigation?.type !== 'reload' || !((navigation.unloadEventEnd ?? 0) > 0)) return undefined;
+// The end of the kept entry this load reloads, when a load with this navigation timing, this mark and this time origin
+// (`performance.timeOrigin` of this document) is a reload of the tab that held the wallet; undefined for an opening.
+export function reloadedEntryOf(
+  navigation: NavigationOfLoad,
+  mark: string | null,
+  timeOrigin: number | undefined,
+): number | undefined {
+  const unloadEnd = navigation?.unloadEventEnd ?? 0;
+  if (navigation?.type !== 'reload' || !(unloadEnd > 0) || timeOrigin === undefined) return undefined;
   const parts = mark === null ? null : MARK_PATTERN.exec(mark);
   if (!parts) return undefined;
   const at = Number(parts[1]);
-  return at <= now && now - at <= RELOAD_WINDOW_MS ? Number(parts[2]) : undefined;
+  const written = at >= timeOrigin - MARK_TOLERANCE_MS && at <= timeOrigin + unloadEnd + MARK_TOLERANCE_MS;
+  return written ? Number(parts[2]) : undefined;
 }
 
 // The answer for this document, decided once, at the first call (the start of the app, installReloadPersistence): the
@@ -81,7 +104,7 @@ let decided: number | null | undefined;
 
 // The end of the kept entry this document may open without the passkey: only after a reload of the tab that held it.
 export function reloadedEntry(): number | undefined {
-  if (decided === undefined) decided = reloadedEntryOf(navigationOfThisLoad(), takeTabMark(), Date.now()) ?? null;
+  if (decided === undefined) decided = reloadedEntryOf(navigationOfThisLoad(), takeTabMark(), timeline(0)) ?? null;
   return decided ?? undefined;
 }
 
@@ -90,11 +113,13 @@ export function forgetReloadedEntry(): void {
   decided = null;
 }
 
-// Writes the mark of this tab at its `pagehide` while it holds the kept entry that ends at `end`. A failing store
-// writes nothing, so the next load asks for the passkey.
-export function markOpenTab(end: number, now = Date.now()): void {
+// Writes the mark of this tab at its `pagehide` while it holds the kept entry that ends at `end`, with the time `at` on
+// the performance timeline. A failing store, or a browser without that timeline, writes nothing, so the next load asks
+// for the passkey.
+export function markOpenTab(end: number, at = timeline()): void {
+  if (at === undefined) return;
   try {
-    window.sessionStorage.setItem(RELOAD_TAB_MARK, `${now}:${end}`);
+    window.sessionStorage.setItem(RELOAD_TAB_MARK, `${at.toFixed(3)}:${end}`);
   } catch {
     void 0;
   }

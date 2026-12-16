@@ -2698,9 +2698,14 @@ all three hold, because no single value of the browser tells a reload from a reo
 - the navigation timing of the load says `reload`;
 - the previous document of the tab was of this origin and was unloaded right before (`unloadEventEnd` above 0; a new,
   duplicated or restored tab has no previous document);
-- the tab wrote its mark at `pagehide` while it held the kept entry (also in its password step or the offline view of
-  that entry), no longer than `RELOAD_WINDOW_MS` (15 seconds) before, and the mark names exactly the entry that is kept
-  now. The mark is read and removed when the app starts.
+- the tab wrote its mark at the `pagehide` of exactly the document this navigation replaced, while it held the kept
+  entry (also in its password step or the offline view of that entry): the time of the mark, on the browser's
+  performance timeline (`performance.timeOrigin` + `performance.now()`), lies between the start of this navigation
+  (`performance.timeOrigin` of the new document) and the end of the unload of the document it replaced (`timeOrigin +
+unloadEventEnd`), within `MARK_TOLERANCE_MS` (2 ms); and the mark names exactly the entry that is kept now. The mark is
+  read and removed when the app starts. A mark written before this navigation started is an opening: a tab that left
+  to another site, came back with Back (an opening whose script did not run and so did not take the mark) and was
+  reloaded at once finds the mark of its first `pagehide`, which lies before the reload's navigation.
 
 Measured in a work VM with Playwright 1.56.0 and its Chromium 141, on plain pages (`docs/test-architecture.md`): a
 reload reports `reload` with an unload time above 0; a new page reports `navigate` without one; Back from another page
@@ -2708,7 +2713,12 @@ without the back/forward cache reports `back_forward` without one, while the pag
 there (so the mark alone would not be enough); typing the same address reports `navigate`. Not measured: Firefox,
 WebKit, a tab opened by a script, a duplicated tab and a browser's session restore. They are treated by the rule that
 the stricter behaviour wins: a load that is not proven to be the reload of that tab is an opening and asks for the
-passkey.
+passkey. The time of the mark against the reload's navigation was measured the same way (two runs of 20 reloads): the mark lay
+2.3 to 6.5 ms after the start of the navigation and from 0.1 ms after to 0.7 ms before the end of the unload; the mark of a
+tab that left, came back with Back without its script and was reloaded at once lay 20.5 to 26.4 ms before the start of
+the reload's navigation (500 ms and more when the reload came later). With Playwright's clock installed, `Date.now()` is
+fake and minutes ahead after `runFor`, which is why the mark uses the performance timeline, which the full-stack spec
+answers with the real one.
 
 What an opening does: at the start of the app it removes the kept entry, its display copy and its reload marker, and
 ends its session on wallet-api `REPLACED_SESSION_DELAY_MS` later (Invariant B below), unless a tab of this browser
@@ -2791,16 +2801,19 @@ opens an entry or its display copy keeps C (Review 2 on `dfa12e69`):
   left the store alone or failed gives up its marker; it keeps its token and its end, and every reader of that end
   compares it with the marker, so its `pagehide` writes no mark for an entry it did not write; the token stays, so the
   lock of its open wallet still ends that session at once. A lock without a token in a page that keeps its own session
-  clears only its own marker, and so does the lock without a token that `lockOpenPasskey` asks for right after the lock
-  of the page's own session: a marker in the future then stays with its entry and time. This is a limit: the entry is identified by its end
+  clears only its own marker, and so does every lock without a token of a page that locked the session it held and holds
+  none since (`lockedOwnSession`, a state that ends only when the page holds a session again, not a timer: the
+  back/forward cache runs two `pagehide` listeners, `markOnPageHide` and the lock of `passkey-guard.ts`, with a
+  microtask checkpoint between them): a marker in the future then stays with its entry and time, and that session is
+  not ended. This is a limit: the entry is identified by its end
   alone, so an entry of another session with exactly the same end would pass the comparison. It cannot happen in
   practice: two entries share an end only when two sign-ins in one browser got tokens with the same expiry second (the
   end is the token's `exp`, in seconds); the later sign-in replaces the earlier entry and marker; a tab writes its mark
   only while the marker is the end of the session it still keeps, and a tab whose wallet another tab took locks and
   ends its own session first; and the restore runs only after the tab claim, so while the tab that signed in later
   still holds the wallet the reload shows "Your wallet is open in another tab." and opens nothing. It would take the
-  `pagehide` of the reload to come before the lock of the first tab, and the second tab to be closed within the 15
-  seconds of the reload window. A per-entry random value in the entry, the marker and the tab mark would close it, but
+  `pagehide` of the reload to come before the lock of the first tab, and the second tab to be closed while that reload is
+  under way (its mark must lie inside the reload's own navigation). A per-entry random value in the entry, the marker and the tab mark would close it, but
   would change the form of the marker, which the start of the app and a DFX logout read as a time; it is not made.
 - The time of activity (`dfx.wallet.reload.active.v1`) exists only together with a marker: every path that clears the
   marker clears the time in the same step, unless a marker in the future of another kept entry remains after it, or
@@ -2833,8 +2846,8 @@ with 500 and the in-app return to the wallet afterwards.
 The ways of opening, each with the passkey: a closed and reopened tab (also with its sessionStorage restored), a new tab,
 a closed and reopened browser with its session restore, the installed app started again (also swiped away on a phone),
 a link into the wallet in the same or a new tab, and Back from another site. The cases where the browser sets a limit:
-a reload that takes longer than 15 seconds from the `pagehide` of the tab to the start of the app (a very slow network
-before the app's script runs) asks for the passkey; a browser without Web Locks counts no tab as holding the wallet, so
+a browser without the performance timeline (no `performance.timeOrigin` or no navigation timing) writes or proves no
+mark, so its reload asks for the passkey; a browser without Web Locks counts no tab as holding the wallet, so
 an opening there ends the session of a tab that may still hold the wallet, whose requests wallet-api then refuses; and
 a reload whose restore could not reach wallet-api and shows no offline view does not hold the entry, so its `pagehide`
 writes no mark and the next reload of that tab is an opening. In each case the customer sees the passkey sign-in.
@@ -2897,7 +2910,7 @@ of the tab that held the wallet opens a password wallet as above (the data key, 
 What remains on the device between the closing and the next start of the app: the kept entry, its display copy and its
 reload marker, because a closing tab cannot tell whether it is being reloaded or closed, and the tab's mark in its
 sessionStorage (which the browser removes with the tab, or restores with it). The entry opens nothing by itself: only the
-reload of that tab within 15 seconds opens it, and every other start of the app removes it first and ends its session
+reload of that tab whose mark the document it replaced wrote during that reload opens it, and every other start of the app removes it first and ends its session
 after the delay of Invariant B; until then what "What remains" above says applies to it unchanged (a script on the origin, a copy of the profile). The
 data key of "Keep the wallet unlocked on this device" stays for its 7 days, as without the switch; it opens no wallet
 without a session of a passkey sign-in. The app-shell cache holds no wallet data.

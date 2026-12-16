@@ -1,6 +1,6 @@
 // Whether a load is the reload of the tab that held the open passkey wallet or an opening (passkey-opening.ts, switch
-// walletPasskeyOnOpen): the navigation timing of the load, the mark the tab wrote at `pagehide`, its time window, and
-// whether a tab of this browser holds the wallet's Web Lock.
+// walletPasskeyOnOpen): the navigation timing of the load, the mark the tab wrote at `pagehide` and whether its time
+// lies inside this navigation, and whether a tab of this browser holds the wallet's Web Lock.
 import { FeatureFlags } from '../config/feature-flags';
 import { passkeyOnOpen } from '../components/home/wallet/passkey-opening';
 
@@ -15,11 +15,20 @@ function freshOpening(): Opening {
   return loaded as Opening;
 }
 
-const { RELOAD_TAB_MARK, RELOAD_WINDOW_MS, WALLET_TAB_LOCK, reloadedEntryOf } = freshOpening();
+const { MARK_TOLERANCE_MS, RELOAD_TAB_MARK, WALLET_TAB_LOCK, reloadedEntryOf } = freshOpening();
 
 const RELOAD = { type: 'reload', unloadEventEnd: 12.5 };
-const NOW = 1_800_000_000_000;
-const END = NOW + 3_600_000;
+// The time origin of the reloaded document (the start of its navigation) on the performance timeline.
+const ORIGIN = 1_800_000_000_000.25;
+const END = 1_800_003_600_000;
+// A mark at `offset` ms after the start of this navigation.
+const markAt = (offset: number) => `${(ORIGIN + offset).toFixed(3)}:${END}`;
+
+// The time origin and `performance.now()` of the jsdom document, as a case needs them.
+function timelineIs(origin: number | undefined, now = 0): void {
+  Object.defineProperty(performance, 'timeOrigin', { value: origin, configurable: true });
+  jest.spyOn(performance, 'now').mockReturnValue(now);
+}
 
 // jsdom has no navigation timing: each case gives the page the one it needs.
 function setEntriesByType(implementation: ((type: string) => unknown[]) | undefined): void {
@@ -43,13 +52,19 @@ describe('passkey-opening', () => {
     jest.restoreAllMocks();
     setLocks(undefined);
     setEntriesByType(undefined);
+    delete (performance as unknown as { timeOrigin?: number }).timeOrigin;
   });
 
   describe('reloadedEntryOf', () => {
-    it('is the end of the entry the tab held for a reload with a previous document and a fresh mark', () => {
-      expect(reloadedEntryOf(RELOAD, `${NOW - 1000}:${END}`, NOW)).toBe(END);
-      expect(reloadedEntryOf(RELOAD, `${NOW}:${END}`, NOW)).toBe(END);
-      expect(reloadedEntryOf(RELOAD, `${NOW - RELOAD_WINDOW_MS}:${END}`, NOW)).toBe(END);
+    it('is the end of the entry the tab held when its mark lies inside this navigation', () => {
+      // After the start of the navigation and no later than the end of the unload of the document it replaced.
+      expect(reloadedEntryOf(RELOAD, markAt(3), ORIGIN)).toBe(END);
+      expect(reloadedEntryOf(RELOAD, markAt(12.5), ORIGIN)).toBe(END);
+      // Within the stated tolerance on both sides.
+      expect(reloadedEntryOf(RELOAD, markAt(-MARK_TOLERANCE_MS), ORIGIN)).toBe(END);
+      expect(reloadedEntryOf(RELOAD, markAt(12.5 + MARK_TOLERANCE_MS), ORIGIN)).toBe(END);
+      // A mark of whole milliseconds (an earlier build) inside the navigation.
+      expect(reloadedEntryOf(RELOAD, `${Math.ceil(ORIGIN)}:${END}`, ORIGIN)).toBe(END);
     });
 
     it.each([
@@ -60,39 +75,51 @@ describe('passkey-opening', () => {
       ['a reload without unload timing', { type: 'reload' }],
       ['no navigation timing', undefined],
     ])('is an opening for %s', (_name, navigation) => {
-      expect(reloadedEntryOf(navigation, `${NOW - 1000}:${END}`, NOW)).toBeUndefined();
+      expect(reloadedEntryOf(navigation, markAt(3), ORIGIN)).toBeUndefined();
     });
 
+    // Review 2 on 3a631c3b, defect 2: the tab left to another site, came back with Back (an opening whose script did
+    // not run and so did not take the mark) and was reloaded at once; the mark is the one of the first pagehide, written
+    // before this navigation started (measured: 20 ms and more before it).
     it.each([
+      ['written before this navigation started (leave, Back, reload)', markAt(-MARK_TOLERANCE_MS - 0.001)],
+      ['written 20 ms before this navigation', markAt(-20)],
+      ['written seconds before', markAt(-10_000)],
+      ['written after the unload of the replaced document ended', markAt(12.5 + MARK_TOLERANCE_MS + 0.001)],
       ['no mark', null],
-      ['a mark older than the window', `${NOW - RELOAD_WINDOW_MS - 1}:${END}`],
-      ['a mark from the future (a clock set back)', `${NOW + 1}:${END}`],
-      ['a mark without the end of the entry', `${NOW - 1000}`],
-      ['a mark of another form', `${NOW - 1000}:${END}:x`],
+      ['a mark without the end of the entry', `${ORIGIN + 3}`],
+      ['a mark of another form', `${markAt(3)}:x`],
+      ['a mark with more than three decimals', `${ORIGIN + 3}000:${END}`],
       ['a mark that is no number', 'reload'],
-    ])('is an opening with %s', (_name, mark) => {
-      expect(reloadedEntryOf(RELOAD, mark, NOW)).toBeUndefined();
+    ])('is an opening with a mark %s', (_name, mark) => {
+      expect(reloadedEntryOf(RELOAD, mark, ORIGIN)).toBeUndefined();
+    });
+
+    it('is an opening without a time origin of this document', () => {
+      expect(reloadedEntryOf(RELOAD, markAt(3), undefined)).toBeUndefined();
     });
   });
 
   describe('reloadedEntry', () => {
+    beforeEach(() => timelineIs(ORIGIN));
+
     it('takes the mark of this tab once, at the first call, and keeps its answer for the document', () => {
       const opening = freshOpening();
       navigationIs(RELOAD);
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now() - 100}:${END}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, markAt(3));
 
       expect(opening.reloadedEntry()).toBe(END);
       // The mark is gone: a tab duplicated or restored later finds none.
       expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBeNull();
       // A mark written later (the next pagehide) does not change the answer of this document.
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now()}:${END + 1}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${(ORIGIN + 4).toFixed(3)}:${END + 1}`);
       expect(opening.reloadedEntry()).toBe(END);
     });
 
     it('is an opening for a new tab, also when its sessionStorage carries a mark (a duplicated tab)', () => {
       const opening = freshOpening();
       navigationIs({ type: 'navigate', unloadEventEnd: 0 });
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now() - 100}:${END}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, markAt(3));
       expect(opening.reloadedEntry()).toBeUndefined();
       expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBeNull();
     });
@@ -100,14 +127,14 @@ describe('passkey-opening', () => {
     it('is an opening where the browser has no navigation timing or it throws', () => {
       const none = freshOpening();
       navigationIs(undefined);
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now() - 100}:${END}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, markAt(3));
       expect(none.reloadedEntry()).toBeUndefined();
 
       const throwing = freshOpening();
       setEntriesByType(() => {
         throw new Error('no timing');
       });
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now() - 100}:${END}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, markAt(3));
       expect(throwing.reloadedEntry()).toBeUndefined();
     });
 
@@ -123,12 +150,12 @@ describe('passkey-opening', () => {
     it('counts as an opening once the page went into the back/forward cache', () => {
       const opening = freshOpening();
       navigationIs(RELOAD);
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now() - 100}:${END}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, markAt(3));
       expect(opening.reloadedEntry()).toBe(END);
       opening.forgetReloadedEntry();
       expect(opening.reloadedEntry()).toBeUndefined();
       // A mark written afterwards does not turn this document into a reload again.
-      window.sessionStorage.setItem(RELOAD_TAB_MARK, `${Date.now()}:${END}`);
+      window.sessionStorage.setItem(RELOAD_TAB_MARK, markAt(4));
       expect(opening.reloadedEntry()).toBeUndefined();
       expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).not.toBeNull();
     });
@@ -141,7 +168,7 @@ describe('passkey-opening', () => {
       expect(opening.reloadedEntry()).toBeUndefined();
       expect(entries).toHaveBeenCalledTimes(1);
       // The next pagehide of this tab writes its mark; this document stays an opening and leaves the mark alone.
-      const mark = `${Date.now()}:${END}`;
+      const mark = markAt(4);
       window.sessionStorage.setItem(RELOAD_TAB_MARK, mark);
       expect(opening.reloadedEntry()).toBeUndefined();
       expect(opening.reloadedEntry()).toBeUndefined();
@@ -153,18 +180,44 @@ describe('passkey-opening', () => {
   describe('the mark of the tab', () => {
     it('holds the time of the pagehide and the end of the entry, nothing else, and goes again', () => {
       const { markOpenTab, clearOpenTabMark } = freshOpening();
-      markOpenTab(END, NOW);
-      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBe(`${NOW}:${END}`);
+      markOpenTab(END, ORIGIN + 3);
+      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBe(markAt(3));
       expect(Object.keys(window.sessionStorage)).toEqual([RELOAD_TAB_MARK]);
       clearOpenTabMark();
       expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBeNull();
     });
 
-    it('takes the time of now by default', () => {
+    it('takes the time of now on the performance timeline by default', () => {
       const { markOpenTab } = freshOpening();
-      jest.spyOn(Date, 'now').mockReturnValue(NOW);
+      timelineIs(ORIGIN, 3);
       markOpenTab(END);
-      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBe(`${NOW}:${END}`);
+      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBe(markAt(3));
+    });
+
+    it.each([
+      ['no time origin', () => timelineIs(undefined, 3)],
+      ['a time origin of 0', () => timelineIs(0, 0)],
+      [
+        'a timeline that throws',
+        () =>
+          jest.spyOn(performance, 'now').mockImplementation(() => {
+            throw new Error('no timeline');
+          }),
+      ],
+    ])('writes no mark with %s, so the next load is an opening', (_name, given) => {
+      const { markOpenTab } = freshOpening();
+      given();
+      markOpenTab(END);
+      expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBeNull();
+    });
+
+    it('a mark it writes is a reload for the next document only when that navigation started before it', () => {
+      const { markOpenTab } = freshOpening();
+      timelineIs(ORIGIN, 3);
+      markOpenTab(END);
+      const mark = window.sessionStorage.getItem(RELOAD_TAB_MARK);
+      expect(reloadedEntryOf(RELOAD, mark, ORIGIN)).toBe(END);
+      expect(reloadedEntryOf(RELOAD, mark, ORIGIN + 3 + MARK_TOLERANCE_MS + 1)).toBeUndefined();
     });
 
     it('writes and removes nothing when sessionStorage fails, without throwing', () => {
@@ -175,7 +228,7 @@ describe('passkey-opening', () => {
       jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
         throw new Error('denied');
       });
-      expect(() => markOpenTab(END, NOW)).not.toThrow();
+      expect(() => markOpenTab(END, ORIGIN)).not.toThrow();
       expect(() => clearOpenTabMark()).not.toThrow();
       expect(window.sessionStorage.getItem(RELOAD_TAB_MARK)).toBeNull();
     });
