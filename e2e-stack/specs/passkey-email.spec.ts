@@ -14,7 +14,9 @@
  * Owns no route: the e-mail steps live on /wallet, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *
  * Covered: a visitor creates a wallet with an e-mail address and a password; wallet-api keeps its seed as the password
- * wallet's ciphertext; it receives a payment on regtest and sends one, which the sync service broadcasts; its recovery
+ * wallet's ciphertext; it receives a payment on regtest and sends one, which the sync service broadcasts (confirmed with
+ * its wallet password in the prompt while wallet-api's transactionPasskeyConfirmation is on, without a prompt while it
+ * is off); its recovery
  * words open with the password and derive the address it shows; Sign out shows the e-mail step again and the password
  * opens it; a reload without "Keep the wallet unlocked on this device" asks for the password; a second browser opens
  * the same wallet with the address and the password; a wrong password is refused with wallet-api's answer; a password
@@ -190,9 +192,22 @@ test.describe('Wallet with e-mail and password', () => {
     await amount.getByRole('button', { name: 'Continue', exact: true }).click();
     const review = page.getByTestId('passkey-send-review');
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+    // wallet-api's switch transactionPasskeyConfirmation decides the confirmation (wallet-api#176): on, the e-mail wallet
+    // has no passkey and confirms the payment with its wallet password in the app's prompt; off, no prompt shows.
+    const config = await walletApiGet('/v1/wallet/config', ENV);
+    const features = (config.body as { features?: { transactionPasskeyConfirmation?: unknown } }).features;
+    const confirmationOn = features?.transactionPasskeyConfirmation === true;
     await review.getByRole('button', { name: 'Confirm and send' }).click();
+    const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
     const done = page.getByTestId('passkey-send-done');
+    if (confirmationOn) {
+      await expect(prompt).toBeVisible({ timeout: 30_000 });
+      await prompt.getByLabel('Password', { exact: true }).fill(PASSWORD);
+      await prompt.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await expect(prompt).toBeHidden({ timeout: 60_000 });
+    }
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+    if (!confirmationOn) await expect(prompt).toHaveCount(0);
     const [sent] = await waitFor(
       'the payment of the e-mail wallet to be broadcast',
       () => outgoingTransactions(walletAccountId, ENV),

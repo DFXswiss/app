@@ -9,6 +9,7 @@ import {
   PASSKEY_APP_ERROR_TEXTS,
   PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   PASSKEY_ERROR_DESTINATION,
   PASSKEY_ERROR_DID_NOT_UNLOCK,
   PASSKEY_ERROR_EXPIRED,
@@ -509,6 +510,8 @@ describe('texts', () => {
         'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
       ],
     ],
+    // The password gate of an e-mail session while the state of the switch cannot be read (emailTransactionGate).
+    ['wallet-client.ts', [PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE]],
   ];
 
   it.each(SOURCES)('repeats the texts of %s exactly', (file, texts) => {

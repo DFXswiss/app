@@ -12,6 +12,7 @@ import {
   isWalletFeatureEnabled,
   loadWalletFeatures,
   resetWalletFeatures,
+  RETRY_DELAYS_MS,
   subscribeWalletFeatures,
   useWalletFeature,
 } from '../components/home/wallet/passkey-wallet-features';
@@ -104,6 +105,90 @@ describe('the loaded wallet features', () => {
     stop();
     resetWalletFeatures();
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  describe('while a screen stays mounted', () => {
+    // The load goes through a dynamic import and promises: let them settle.
+    async function settle(): Promise<void> {
+      for (let step = 0; step < 20; step += 1) await Promise.resolve();
+    }
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('tries a failed load again by itself and shows the feature without a remount', async () => {
+      mockWalletConfig
+        .mockRejectedValueOnce(new Error('network'))
+        .mockRejectedValueOnce(new Error('network'))
+        .mockResolvedValue({ features: { emailPasswordLogin: true } });
+      const { result, unmount } = renderHook(() => useWalletFeature('emailPasswordLogin'));
+      await act(settle);
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+      expect(result.current).toBe(false);
+      // First wait, then a second failure; the wait doubles.
+      await act(async () => {
+        jest.advanceTimersByTime(RETRY_DELAYS_MS[0]);
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(2);
+      expect(result.current).toBe(false);
+      await act(async () => {
+        jest.advanceTimersByTime(RETRY_DELAYS_MS[0]);
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        jest.advanceTimersByTime(RETRY_DELAYS_MS[1] - RETRY_DELAYS_MS[0]);
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(3);
+      expect(result.current).toBe(true);
+      // Answered: no further try.
+      await act(async () => {
+        jest.advanceTimersByTime(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1] * 2);
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(3);
+      unmount();
+    });
+
+    it('tries again at once when the browser is online again', async () => {
+      mockWalletConfig
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue({ features: { emailPasswordLogin: true } });
+      const { result, unmount } = renderHook(() => useWalletFeature('emailPasswordLogin'));
+      await act(settle);
+      expect(result.current).toBe(false);
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+        await settle();
+      });
+      expect(mockWalletConfig).toHaveBeenCalledTimes(2);
+      expect(result.current).toBe(true);
+      unmount();
+    });
+
+    it('keeps the delays bounded', () => {
+      expect(Math.max(...RETRY_DELAYS_MS)).toBeLessThanOrEqual(30_000);
+    });
+
+    it('stops trying when the last screen leaves', async () => {
+      mockWalletConfig.mockRejectedValue(new Error('network'));
+      const { unmount } = renderHook(() => useWalletFeature('emailPasswordLogin'));
+      await act(settle);
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+      unmount();
+      jest.advanceTimersByTime(RETRY_DELAYS_MS[RETRY_DELAYS_MS.length - 1] * 4);
+      await settle();
+      window.dispatchEvent(new Event('online'));
+      await settle();
+      expect(mockWalletConfig).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('renders a screen again once the config is in', async () => {

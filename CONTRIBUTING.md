@@ -2006,6 +2006,11 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
    wiped at once and never sent), and a password account's texts name its passkey because the passkey is the factor
    here.
 
+   Decision of the owner of 2026-12-15 for e-mail accounts: an account of an e-mail address and a password has no
+   passkey, so it confirms a transaction with its wallet password where a passkey account uses the passkey ceremony
+   above, and its settings show no passkey entries (no passkey status, "Use another passkey" or Block passkey). See
+   [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin).
+
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
@@ -2059,11 +2064,12 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   feature is on it confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
   (packages#356, from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
   the wallet password through the prompt (`src/components/home/wallet/passkey-confirm-password.tsx`, request in
-  `passkey-confirm-request.ts`), checks it against the seed's password slot on the device, signs the challenge with an
+  `passkey-confirm-request.ts`; mounted once by `App.tsx` through `passkey-confirm-host.tsx`, so a sale from `/sell`
+  asks through it as well as a send from the wallet, and it loads only once a request is open), checks it against the seed's password slot on the device, signs the challenge with an
   Ed25519 key it derives from the password and answers `{ challengeId, signature }`. The package asks once per run: a
   wrong password (`slot-auth-failed`) rejects the run with nothing signed, and the wallet client runs it again with a
-  new challenge and the refusal on the prompt. Closing the prompt (X, Escape, a click beside it), a lock or a sign-out
-  cancels it, and the gate's rejection releases the prepared payment, nothing signed. On 409 `ConfirmationKeyMissing`
+  new challenge and the refusal on the prompt. Closing the prompt (X, Escape, a click beside it), a lock, a sign-out or
+  another sign-in (a subscription on the open session, `cancelConfirmationOnSessionEnd`) cancels it, and the gate's rejection releases the prepared payment, nothing signed. On 409 `ConfirmationKeyMissing`
   (`isConfirmationKeyMissing` of `@dfx.swiss/core`) the wallet client asks for the password (and the address when the
   tab knows none, again after 401 `EmailLoginFailed`), signs the account in again, which sends the key, ends that
   extra session at once and confirms once more with that password, once per payment; a sign-in into another account
@@ -2074,8 +2080,11 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   its e-mail login step (see "E-mail accounts" in [Passkey on every opening](#passkey-on-every-opening)).
 - Before the config is in, when it fails or does not name the feature, and while the feature or the app's
   `passwordWallet` is off: nothing of it shows, the wallet client builds no e-mail account and no request goes to the
-  e-mail routes.
-- Tests: `src/__tests__/passkey-wallet-features.test.ts` (the config), `src/__tests__/passkey-email.test.tsx`,
+  e-mail routes. A failed load of the config is tried again while a screen reads it (after 1, 2, 4, 8, 16 and then
+  every 30 seconds, and at once when the browser is online again), so a mounted screen shows the feature once
+  wallet-api answers; a call of the wallet client loads a config that is not in yet before it refuses.
+- Tests: `src/__tests__/passkey-wallet-features.test.ts` (the config and its retry),
+  `src/__tests__/passkey-confirm-host.test.tsx` (the prompt in App, cancelled by a lock), `src/__tests__/passkey-email.test.tsx`,
   `src/__tests__/connect-passkey-email.test.tsx` and `src/__tests__/wallet-client-email.test.ts` (both states of the
   feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps

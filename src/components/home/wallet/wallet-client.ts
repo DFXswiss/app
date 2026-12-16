@@ -49,14 +49,9 @@ import {
   transactionGateFeatureOff,
   type TransactionGateAuth,
 } from './passkey-transaction-gate';
-import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled } from './passkey-wallet-features';
+import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled, loadWalletFeatures } from './passkey-wallet-features';
 import { requestConfirmationPassword } from './passkey-confirm-request';
-import {
-  markPasswordConfirmation,
-  PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
-  passkeyErrorCode,
-  passkeyPasswordWrong,
-} from './passkey-error-text';
+import { markPasswordConfirmation, passkeyErrorCode, passkeyPasswordWrong } from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
@@ -133,9 +128,14 @@ function otherAccountRefusal(): Error {
 // The refusal of the e-mail gate while the state of wallet-api's feature cannot be read (the gate fails closed): a text
 // that names no passkey (an e-mail account has none), without a code, so the screen shows it itself
 // (PASSKEY_APP_ERROR_TEXTS). Every other failure of an e-mail session's confirmation is marked
-// (markPasswordConfirmation), so a code whose text speaks of the passkey reads without it.
+// (markPasswordConfirmation), so a code whose text speaks of the passkey reads without it. The text stands here as this
+// module throws it; passkey-error-text.ts repeats it (PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE) and a test pins
+// both.
+export const PASSWORD_CONFIRMATION_UNAVAILABLE =
+  'The payment cannot be confirmed right now. Nothing was sent. Please try again in a moment.';
+
 function passwordConfirmationUnavailable(): Error {
-  return new Error(PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE);
+  return new Error(PASSWORD_CONFIRMATION_UNAVAILABLE);
 }
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
@@ -544,8 +544,12 @@ export function createWalletClient() {
   // PasswordWallet. This app passes the e-mail address and the password through and keeps neither: the address stays in
   // the tab's memory with the open session (`email`), the password nowhere.
   // While wallet-api's config does not name the feature as on (not loaded yet, failed, absent, off), or the app's
-  // password wallet it builds on is off, nothing of it is built and no request goes to the e-mail routes.
-  function emailWallet(): EmailPasswordWallet {
+  // password wallet it builds on is off, nothing of it is built and no request goes to the e-mail routes. A config that is
+  // not in yet (a first load that failed, or one still on its way) is awaited once before the refusal, so a call never
+  // refuses only because the screen asked before wallet-api answered.
+  async function emailWallet(): Promise<EmailPasswordWallet> {
+    if (!FeatureFlags.passwordWallet) throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
+    if (!isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE)) await loadWalletFeatures();
     if (!isLoadedWalletFeatureEnabled(EMAIL_LOGIN_FEATURE) || !FeatureFlags.passwordWallet) {
       throw new Error(EMAIL_LOGIN_SWITCHED_OFF);
     }
@@ -590,7 +594,8 @@ export function createWalletClient() {
       const address = (answer.address ?? email.address) as string;
       let signedIn: EmailWalletSignIn;
       try {
-        signedIn = await emailWallet().login({ email: address, password: answer.password });
+        const wallet = await emailWallet();
+        signedIn = await wallet.login({ email: address, password: answer.password });
       } catch (error) {
         if (passkeyErrorCode(error) !== 'EmailLoginFailed' && !passkeyPasswordWrong(error)) throw error;
         refusal = error;
@@ -763,12 +768,16 @@ export function createWalletClient() {
       password: string,
       walletName: string,
       remember: boolean,
-    ): Promise<OpenPasskey> =>
-      openEmailSession(await emailWallet().register({ email: address, password, walletName }), address, remember),
+    ): Promise<OpenPasskey> => {
+      const wallet = await emailWallet();
+      return openEmailSession(await wallet.register({ email: address, password, walletName }), address, remember);
+    },
     // An e-mail sign-in (prelogin, login, GET wallet/seed, unwrap): a wrong password and an unknown address both answer
     // 401 EmailLoginFailed, too many attempts 429 EmailLoginRateLimited.
-    emailLogin: async (address: string, password: string, remember: boolean): Promise<OpenPasskey> =>
-      openEmailSession(await emailWallet().login({ email: address, password }), address, remember),
+    emailLogin: async (address: string, password: string, remember: boolean): Promise<OpenPasskey> => {
+      const wallet = await emailWallet();
+      return openEmailSession(await wallet.login({ email: address, password }), address, remember);
+    },
     // The password change of an e-mail account (POST wallet/email/password): the current password confirms it instead of
     // a passkey, every passphrase slot is re-wrapped and the login proof replaced in one step. The package needs the
     // address for the current sign-in parameters; it is the one of the session, or the one typed after a reload (the
@@ -781,7 +790,8 @@ export function createWalletClient() {
     ): Promise<void> => {
       const password = session.password;
       if (!password || !session.email) throw new Error('The wallet is not an e-mail wallet');
-      await emailWallet().changePassword({ wallet: password, email: address, currentPassword, newPassword });
+      const wallet = await emailWallet();
+      await wallet.changePassword({ wallet: password, email: address, currentPassword, newPassword });
       renewWalletsAfterChange(session, password);
     },
     // The imported seeds of a password session after its password key changed (a password change) or came back (the

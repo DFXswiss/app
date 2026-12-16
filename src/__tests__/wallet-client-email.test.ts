@@ -182,13 +182,25 @@ describe('the e-mail account of the wallet client', () => {
     await expect(createWalletClient().walletConfig()).resolves.toEqual({ families: {} });
   });
 
+  it('loads a config that is not in yet before it refuses, and then signs in', async () => {
+    resetWalletFeatures();
+    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
+    mockAccount.login.mockResolvedValue(signedIn());
+    const opened = await createWalletClient().emailLogin('person@example.com', 'correct horse battery', true);
+    expect(mockConfig).toHaveBeenCalledTimes(2);
+    expect(opened.email).toEqual({ address: 'person@example.com' });
+  });
+
   it.each([
-    ['wallet-api has not answered its config', 'emailLogin'],
+    ['wallet-api does not answer its config', 'emailLogin'],
     ['wallet-api has the feature off', 'emailLogin'],
     ['the password wallet is off', 'emailLogin'],
-    ['wallet-api has not answered its config', 'emailRegister'],
+    ['wallet-api does not answer its config', 'emailRegister'],
   ] as const)('builds nothing and sends nothing while %s (%s)', async (reason, call) => {
-    if (reason === 'wallet-api has not answered its config') resetWalletFeatures();
+    if (reason === 'wallet-api does not answer its config') {
+      resetWalletFeatures();
+      mockConfig.mockRejectedValue(new Error('offline'));
+    }
     if (reason === 'wallet-api has the feature off') {
       resetWalletFeatures();
       mockConfig.mockResolvedValue({ features: { emailPasswordLogin: false } });
