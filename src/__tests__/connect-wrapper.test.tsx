@@ -179,7 +179,7 @@ import { Suspense, createRef } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { ConnectWrapper, walletTrade } from '../components/home/connect-wrapper';
 import { WalletTrade } from '../components/home/wallet-trade';
-import { FeatureFlags } from '../config/feature-flags';
+import { setInviteSwitches } from '../util/invite-switches';
 import { WalletType } from '../contexts/wallet.context';
 import { appOrigin } from '../util/app-origin';
 
@@ -238,24 +238,18 @@ function renderConnect(wallet: WalletType) {
   );
 }
 
-const invitationSwitches = {
-  walletInvitation: FeatureFlags.walletInvitation,
-  walletPendingInvite: FeatureFlags.walletPendingInvite,
-};
-
 beforeEach(() => {
   jest.clearAllMocks();
   mockIsEmbedded = false;
   mockInvite = undefined;
   mockInvitePending = false;
   localStorage.removeItem('dfx.srv.deliveredInvite');
-  // the device keeps the invite itself unless a test switches walletPendingInvite on
-  FeatureFlags.walletInvitation = true;
-  FeatureFlags.walletPendingInvite = false;
+  // the device keeps the invite itself unless a test switches the DFX API's pendingInvite on
+  setInviteSwitches({ invitation: true, pendingInvite: false });
 });
 
 afterAll(() => {
-  Object.assign(FeatureFlags, invitationSwitches);
+  setInviteSwitches(undefined);
 });
 
 describe('ConnectWrapper', () => {
@@ -363,9 +357,9 @@ require(path);`,
     expect(mockPasskeyProps).toHaveBeenLastCalledWith(expect.objectContaining({ invitation: true }));
   });
 
-  describe('while the DFX API keeps the invite (walletPendingInvite)', () => {
+  describe('while the DFX API keeps the invite (pendingInvite)', () => {
     beforeEach(() => {
-      FeatureFlags.walletPendingInvite = true;
+      setInviteSwitches({ invitation: true, pendingInvite: true });
     });
 
     it('tells the passkey connector that an invitation is pending while the DFX API reports it pending', async () => {
@@ -399,8 +393,8 @@ require(path);`,
       getItem.mockRestore();
     });
 
-    it('keeps the earlier answer while walletInvitation is off', async () => {
-      FeatureFlags.walletInvitation = false;
+    it('keeps the earlier answer while invitation is off', async () => {
+      setInviteSwitches({ invitation: false, pendingInvite: true });
       mockInvite = 'Partner';
       mockInvitePending = true;
       renderConnect(WalletType.PASSKEY);

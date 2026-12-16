@@ -11,6 +11,8 @@ it('keeps the home translation keys aligned across German, French and Italian', 
 });
 
 const addedHomeKeys = [
+  // The Copy tile of Receive after a refused copy (DFXswiss/app#2111).
+  'Not copied',
   'EVM',
   'Bitcoin',
   'Spark',
@@ -492,6 +494,13 @@ const walletApiRefusalKeys = [
   'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
   'This imported wallet is not known. Please reload the wallet.',
   'This wallet cannot be shown this way. Please reload the wallet.',
+  // FeeExceedsAmount with a share for an unconfirmed parent (packageFee, DFXswiss/wallet-api#197).
+  'The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.',
+  // The fee choice and Change amount after a refused prepare (DFXswiss/app#2110).
+  'Nothing was sent. Choose another network fee below or change the amount.',
+  'Nothing was sent. Choose another network fee below.',
+  '{{from}} is not possible for this amount, so {{to}} is selected.',
+  'Change amount',
 ];
 
 it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {

@@ -13,14 +13,14 @@ import test from './features/test.json';
 // bundles this package, uses prd, so no build ships a feature that is only on locally. Every file defines
 // every switch as true or false and nothing else: a missing, unknown or non-boolean switch fails the type
 // check of the build and the Jest suite, and the app refuses to load such a file. Code reads a switch only
-// through FeatureFlags below, never a file directly.
+// through FeatureFlags below, never a file directly. A feature that spans the DFX API and the app has its switch
+// only in the API, and the app follows it: the invitation flow reads GET auth/invite/config (src/util/invite-switches.ts).
 export const FEATURE_FLAG_NAMES = [
   'serviceNotice', // service notice banner (on /sell and /swap only) — remove when the old deposit addresses need no warning
   'passwordWallet', // passkey wallet: a passkey without PRF opens the wallet with a personal password (wallet-api passwordWallet)
   'walletManagement', // passkey wallet: wallet list and import of addresses, xpubs and private keys (wallet-api walletManagement)
   'walletBusinessHistory', // passkey wallet: merged business history of wallet-api, its detail page, receipts and CoinTracking
   'debugQuery', // staff page /support/debug: structured queries to POST /v1/support/debug; off means no route and no sitemap entry
-  'walletInvitation', // invitation link ?invite=<wallet name>: the DFX sign-in sends that wallet, the passkey wallet signs in at once
   'pwaAppShell', // installable app: service worker for the static app shell, no input zoom on iOS (src/pwa/)
   'ultra', // DFX Ultra in the passkey wallet: the route /wallet/ultra and its Settings entry
   'walletExit', // passkey wallet settings: "Open your wallet outside DFX" (M-04); off means no row and no sheet
@@ -41,7 +41,6 @@ export const FEATURE_FLAG_NAMES = [
   'walletOfflineView', // passkey wallet: offline, the last synced state read-only with "Last synchronized on"; off keeps nothing
   'walletOpaqueTxIds', // passkey wallet: a transaction opens as /wallet/tx/<opaque history id>, never with its txid (wallet-api opaqueHistoryIds)
   'lastPasskeyWarning', // passkey wallet: the block sheet warns for the last passkey and sends confirmLast (M-05)
-  'walletPendingInvite', // with walletInvitation: the DFX API keeps the invite until the first sign-in, the device only its key dfx.srv.inviteKey
   'optionalMails', // Emails section of /settings (GET/PUT /v1/mailPreference) — needs the backend endpoint deployed
   'complianceOrganizationEdit', // compliance dossier: "Edit organization data" of a linked organization; off means read only, no request
   'complianceCustomerBankData', // compliance BankData Review: approve or reject a customer-entered bank data row without status
