@@ -360,7 +360,15 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
-- `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
+- The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
+  links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
+  before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
+  `src/contexts/app-handling.context.tsx` before init, which waits at most `INVITE_SWITCHES_TIMEOUT_MS` for it). While
+  that answer is missing, comes too late or the request fails, both count as off and the switches delete nothing the
+  app keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`, `dfx.srv.deliveredInvite`); a
+  change of the DFX session still ends it (SEC-275, below). `src/__tests__/invite-switches.test.ts` tests the unknown
+  state.
+- `invitation` off: the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions. When it is on, an invitation belongs to the browser before the sign-in that carries it, never
@@ -376,21 +384,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
   signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
-  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it.
-  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `walletPendingInvite` in both positions,
+  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it. These ends follow the change
+  of the session, not the switches: they also happen while the switches are unknown.
+  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
   `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
-- `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
+- `pendingInvite` (only together with `invitation`; DFXswiss/backend#6886):
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
   The key outlives a reload and a launch without any stored session token, but no change of the DFX session and no
-  launch over a stored token, also an expired one (SEC-275, see `walletInvitation`); a
+  launch over a stored token, also an expired one (SEC-275, see `invitation`); a
   sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
   `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
   failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
   the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
   expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
-  `walletInvitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  `invitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
   page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
   `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
   `src/__tests__/safe-storage.test.ts` test both positions.
@@ -1478,7 +1487,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
      KYC step); they hold no wallet datum, and a logout or a launch removes them as today.
-   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
+   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, DFX API switch `pendingInvite`): only the
      random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
      Required, because the invitation must be found again from the link to the first sign-in, before any account
      exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
@@ -1520,7 +1529,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
      `walletSettings`, `walletNames`) and DFXswiss/packages#334;
    - language: #1927 (switch `languageFromAccount`);
-   - invitation: #1933 (switch `walletPendingInvite`), on DFXswiss/backend#6886;
+   - invitation: #1933 (DFX API switch `pendingInvite`), on DFXswiss/backend#6886;
    - transaction id: #1931 (switch `walletOpaqueTxIds`), on DFXswiss/wallet-api#146 (switch `opaqueHistoryIds`) and
      DFXswiss/packages#334;
    - offline display cache (item 5): #1928 (switch `walletOfflineView`).
@@ -1781,9 +1790,10 @@ A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
-launch while `walletInvitation` is on and no session token is stored at all, so that the launch's own sign-in carries
-it and then ends it; a stored token, also an expired one, or a switch to another account through the gate ends it
-together with the key of a pending invite, SEC-275) and the
+launch while the DFX API has invitation links on and keeps no pending invites, or has not answered yet, and no
+session token is stored at all, so that the launch's own sign-in carries it and then ends it; a stored token, also an
+expired one, or a switch to another account through the gate ends it together with the key of a pending invite,
+whatever the switches say, SEC-275) and the
 redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
 A load that brings only `redirect-uri` is not a launch: it replaces the stored

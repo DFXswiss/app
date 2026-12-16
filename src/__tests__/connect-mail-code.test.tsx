@@ -140,17 +140,13 @@ import ConnectMailCode from '../components/home/wallet/connect-mail-code';
 const MAX_CODE_ATTEMPTS = 5;
 const CODE_VALIDITY_MS = 10 * 60 * 1000;
 import ConnectMail from '../components/home/wallet/connect-mail';
-import { FeatureFlags } from '../config/feature-flags';
 import type { WalletType } from '../contexts/wallet.context';
+import { setInviteSwitches } from '../util/invite-switches';
 
 const INVITE_KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
-const invitationSwitches = {
-  walletInvitation: FeatureFlags.walletInvitation,
-  walletPendingInvite: FeatureFlags.walletPendingInvite,
-};
 
 afterAll(() => {
-  Object.assign(FeatureFlags, invitationSwitches);
+  setInviteSwitches(undefined);
 });
 
 interface Deferred<T> {
@@ -464,8 +460,7 @@ describe('ConnectMail widget code login', () => {
     mockSetSession.mockResolvedValue(undefined);
     mockLogout.mockResolvedValue(undefined);
     mockInviteKey = undefined;
-    FeatureFlags.walletInvitation = true;
-    FeatureFlags.walletPendingInvite = true;
+    setInviteSwitches({ invitation: true, pendingInvite: true });
   });
 
   afterEach(() => {
@@ -643,7 +638,7 @@ describe('ConnectMail widget code login', () => {
     ).toBeInTheDocument();
   });
 
-  // walletPendingInvite: the DFX API keeps the invite, and a mail sign-in sends its key (DFXswiss/backend#6886)
+  // pendingInvite: the DFX API keeps the invite, and a mail sign-in sends its key (DFXswiss/backend#6886)
   describe('with the key of a pending invite', () => {
     beforeEach(() => {
       mockInviteKey = INVITE_KEY;
@@ -713,8 +708,11 @@ describe('ConnectMail widget code login', () => {
       expect(mockInviteRedeemed).not.toHaveBeenCalled();
     });
 
-    it('sends no key and deletes none while walletPendingInvite is off', async () => {
-      FeatureFlags.walletPendingInvite = false;
+    it.each([
+      ['while pendingInvite is off', { invitation: true, pendingInvite: false }],
+      ['while the switches of the DFX API are unknown', undefined],
+    ])('sends no key and deletes none %s', async (_, switches) => {
+      setInviteSwitches(switches);
       renderMail();
       await requestCode();
 
