@@ -2,7 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { useClipboard } from '../../../hooks/clipboard.hook';
+import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import {
@@ -802,7 +802,9 @@ export function PasskeyReceivePanel({
   dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { copy, isCopying } = useClipboard();
+  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
+  const resetCopiedRef = useRef(resetCopied);
+  resetCopiedRef.current = resetCopied;
   const [family, setFamily] = useState<ReceiveFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
@@ -833,6 +835,12 @@ export function PasskeyReceivePanel({
     received !== undefined && received.family === family && received.index === receiveIndex
       ? received.address
       : undefined;
+
+  // Another address (family, receive index) is not on the clipboard: its tile and line start without the feedback of
+  // the address copied before, before the new address paints.
+  useLayoutEffect(() => {
+    resetCopiedRef.current();
+  }, [address]);
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
@@ -906,7 +914,11 @@ export function PasskeyReceivePanel({
           data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
         >
           {address !== undefined ? (
-            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+            <button
+              type="button"
+              onClick={() => void copy(address, ADDRESS_COPIED)}
+              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            >
               <svg
                 viewBox="0 0 24 24"
                 className={TILE_ICON}
@@ -919,7 +931,8 @@ export function PasskeyReceivePanel({
               >
                 <path d="M9 9h10v10H9zM5 15V5h10" />
               </svg>
-              {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+              {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
+              {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
             </button>
           ) : null}
           {address !== undefined && typeof share === 'function' ? (
@@ -953,8 +966,42 @@ export function PasskeyReceivePanel({
             {translate('screens/home', 'Bank purchase')}
           </button>
         </div>
+        {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
+        <CopyStatus
+          feedback={copied}
+          text={(key) => translate('screens/home', key)}
+          testId="passkey-receive-copy-status"
+          className="sr-only"
+        />
       </div>
     </div>
+  );
+}
+
+// The line under a copy control that says what was copied, or that the clipboard refused it (useCopyFeedback). It is
+// always in the page, so a screen reader announces each new text (a polite live region; no role status, which "Payment
+// sent" already is), and it keeps its height while empty, so the page does not jump.
+export function CopyStatus({
+  feedback,
+  text,
+  testId,
+  className = '',
+}: {
+  feedback: CopyFeedback | undefined;
+  text: (key: string) => string;
+  testId: string;
+  className?: string;
+}): JSX.Element {
+  return (
+    <p
+      aria-live="polite"
+      data-testid={testId}
+      className={`min-h-[1.25rem] text-center text-sm leading-[1.43] ${
+        feedback?.ok === false ? 'text-dfxRed-100' : 'text-dfxBlue-800'
+      } ${className}`}
+    >
+      {feedback ? text(feedback.text) : ''}
+    </p>
   );
 }
 
@@ -1573,7 +1620,7 @@ export function PasskeySendPanel({
   fiat?: SendFiat;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
-  const { copy, isCopying } = useClipboard();
+  const { copy, feedback: copied } = useCopyFeedback();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   // The reason of a refused submit is a text of the code table, translated like the rest of the notice.
   const translatedRefusal = (failure: unknown): string | undefined => {
@@ -2226,8 +2273,8 @@ export function PasskeySendPanel({
                     </span>
                     <button
                       type="button"
-                      aria-label={t(isCopying ? 'Copied' : 'Copy transaction ID')}
-                      onClick={() => copy(result.txid)}
+                      aria-label={t('Copy transaction ID')}
+                      onClick={() => void copy(result.txid, TXID_COPIED)}
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
                     >
                       <svg
@@ -2239,15 +2286,12 @@ export function PasskeySendPanel({
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
+                        data-testid={copied?.ok ? 'passkey-send-copied-icon' : undefined}
                       >
-                        <path d="M9 9h10v10H9zM5 15V5h10" />
+                        {/* A check while the copy is confirmed, the copy mark otherwise. */}
+                        <path d={copied?.ok ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
                       </svg>
                     </button>
-                    {isCopying ? (
-                      <span className="sr-only" role="status">
-                        {t('Copied')}
-                      </span>
-                    ) : null}
                   </span>,
                 ],
               ] as [string, JSX.Element][]
@@ -2261,6 +2305,7 @@ export function PasskeySendPanel({
               </div>
             ))}
           </dl>
+          <CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />
         </div>
         <div className={`passkey-send-done-actions ${actions}`}>
           <button type="button" className={primary} onClick={onDone}>

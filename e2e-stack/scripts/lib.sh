@@ -24,7 +24,7 @@ compose() {
 
 # `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
 # workflow, whose job logs are public) the services of the private API and its database (`api`, `api-webauthn`,
-# `api-switch-off`, `db`) are left out; when no service is left, nothing is printed. In that mode the arguments are an allowlist:
+# `api-switch-off`, `api-dev-login`, `db`) are left out; when no service is left, nothing is printed. In that mode the arguments are an allowlist:
 # options only in the `--name=value` form, and service names of compose.yml other than those; anything else (for
 # example the value of `--tail 200`) prints nothing, because `logs` without a service name prints every service.
 service_logs() {
@@ -33,13 +33,13 @@ service_logs() {
     return
   fi
   local args=() names=() arg services
-  services="$(compose config --services 2>/dev/null | grep -vxE 'api|api-webauthn|api-switch-off|db' || true)"
+  services="$(compose config --services 2>/dev/null | grep -vxE 'api|api-webauthn|api-switch-off|api-dev-login|db' || true)"
   for arg in "$@"; do
     if [[ "$arg" == --*=* ]]; then
       args+=("$arg")
     elif [[ "$arg" != -* ]] && grep -Fxq -- "$arg" <<< "$services"; then
       names+=("$arg")
-    elif [[ "$arg" == "api" || "$arg" == "api-webauthn" || "$arg" == "api-switch-off" || "$arg" == "db" ]]; then
+    elif [[ "$arg" == "api" || "$arg" == "api-webauthn" || "$arg" == "api-switch-off" || "$arg" == "api-dev-login" || "$arg" == "db" ]]; then
       log_warn "The logs of the private API and its database are not printed here (E2E_PUBLIC_LOGS=1)."
     else
       log_warn "service_logs: '${arg}' is no --name=value option and no public service; no log is printed."

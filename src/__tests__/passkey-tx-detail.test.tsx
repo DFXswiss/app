@@ -32,6 +32,10 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 import PasskeyTxDetail, {
   outgoingRow,
   TX_LOAD_ERROR,
@@ -173,6 +177,21 @@ describe('PasskeyTxDetail', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading transaction…');
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Transaction');
     expect(mockGetConfig).not.toHaveBeenCalled();
+  });
+
+  // A cancellation from this page passes the passkey gate, which follows wallet-api's transactionPasskeyConfirmation of
+  // the config this page loads anyway, without a config request of its own (passkey-transaction-gate.ts).
+  it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
+    forgetTransactionConfirmationState('wallet-token');
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { transactionPasskeyConfirmation: on } });
+    open();
+    await renderDetail('in1');
+    const load = jest.fn(async () => {
+      throw new Error('the gate asked for a config of its own');
+    });
+    await expect(transactionConfirmationOn('wallet-token', load)).resolves.toBe(on);
+    expect(load).not.toHaveBeenCalled();
+    forgetTransactionConfirmationState('wallet-token');
   });
 
   it('shows a confirmed incoming payment with every wallet-api field and a mainnet explorer link', async () => {

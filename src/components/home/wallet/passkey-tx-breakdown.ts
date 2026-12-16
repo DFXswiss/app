@@ -1,6 +1,7 @@
 import type { WalletBitcoinCancellation, WalletBitcoinCancellationState, WalletBitcoinOutgoing } from '@dfx.swiss/core';
 import type { PasskeyBitcoinHistoryRow } from './passkey-bitcoin';
 import { CANCELLING_TITLE, OUTGOING_TITLES } from './passkey-outgoing';
+import { SALE_CANCELLING, SALE_OUTGOING_TITLES, saleOf } from './passkey-sale';
 
 // What the transaction page shows of a payment beyond its status: the payment amount, the network fee and the total as
 // rows of their own, the recipient with the exact amount it got, and for a cancelled payment both transactions. Every
@@ -79,6 +80,14 @@ const ORIGINAL_STATUS: Record<WalletBitcoinCancellationState, string | undefined
   failed: undefined,
 };
 
+// The same for the original payment of a sale.
+const SALE_ORIGINAL_STATUS: Record<WalletBitcoinCancellationState, string | undefined> = {
+  pending: SALE_CANCELLING,
+  cancelled: SALE_OUTGOING_TITLES.replaced,
+  confirmedFirst: SALE_OUTGOING_TITLES.confirmed,
+  failed: undefined,
+};
+
 // The status of the cancelling replacement per state: unconfirmed while it waits, confirmed in a block, never sent when
 // the payment was confirmed first, refused by the node.
 const REPLACEMENT_STATUS: Record<WalletBitcoinCancellationState, string> = {
@@ -136,12 +145,16 @@ export function cancelPair(
     replacement = payments.find((candidate) => candidate.txid === txid);
   }
   const state = shownState ?? cancellation.state;
+  // The original payment of a sale is named in the words of a sale (passkey-sale.ts).
+  const sale = saleOf(original) !== undefined;
+  const titles = sale ? SALE_OUTGOING_TITLES : OUTGOING_TITLES;
+  const own = sale ? SALE_ORIGINAL_STATUS[state] : ORIGINAL_STATUS[state];
   return {
     state,
     original: {
       txid: originalTxid,
       fee: original?.fee,
-      status: ORIGINAL_STATUS[state] ?? OUTGOING_TITLES[original?.status ?? 'broadcast'],
+      status: own ?? titles[original?.status ?? 'broadcast'],
       sent: sentAt(original),
     },
     replacement: {

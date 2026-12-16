@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * E2E Visual Regression: Waiting-for-payment transaction invoice
@@ -73,6 +74,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   const unexpectedRequests: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
 
