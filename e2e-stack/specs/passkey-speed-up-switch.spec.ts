@@ -8,11 +8,17 @@
  *   history state or stored value opens the review or prepares a speed-up; only the click on Speed up does, and nothing
  *   of it is stored on the device. If that wallet-api answers off, the case checks the off position instead.
  * - Off (the STG pair: the STG build and `wallet-api-stg`, ENVIRONMENT stg, whose `bitcoinSpeedUp` is off in wallet-api
- *   `develop`, with Bitcoin and its own sync service, as passkey-transaction-confirmation.spec.ts uses it): a real
- *   unconfirmed outgoing payment and a real unconfirmed incoming one show no Speed up, no reason and nothing of a
- *   speed-up; their rows and pages read as on `develop`; links and stored values open nothing; and the page sends no
- *   request to wallet-api's speed-up routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`). It skips,
- *   saying so, when that wallet-api has the switch on.
+ *   `develop`, with Bitcoin and its own sync service, as passkey-transaction-confirmation.spec.ts uses it). Both builds
+ *   of the harness use test.json (merged history on); wallet-api in stg has `dfxHistory` on and `opaqueHistoryIds` off.
+ *   A real unconfirmed outgoing payment: its history row reads «Sent, waiting for confirmation», never «Speeding up…»,
+ *   and opens its Bitcoin page (the hand-off of a payment wallet-api still sends), which shows its transaction ID and
+ *   nothing of a speed-up, also after a reload with a history state and stored values that name one and after a link
+ *   with such parameters. A real unconfirmed incoming one: its pending entry opens the merged history's own page
+ *   («Received», the txid under «Chain transactions»), because with the switch off nothing is handed to the Bitcoin
+ *   page; and its txid route falls back to the Bitcoin page («Received Bitcoin», that transaction ID). Neither page
+ *   shows Speed up, a reason, a state, a pair of transactions, a review or the incoming hint, nothing of a speed-up is
+ *   stored, and no request goes to wallet-api's speed-up routes (`.../outgoing/:txid/speed-up`,
+ *   `.../incoming/:txid/speed-up`). It skips, saying so, when that wallet-api has the switch on.
  *
  * An absent switch, a config not read yet and a failed read are tested by Jest (src/__tests__/passkey-speed-up.test.tsx,
  * passkey-speed-up-state.test.ts, passkey-outgoing.test.tsx, passkey-desk.test.tsx; docs/test-architecture.md,
@@ -39,9 +45,9 @@ import {
   ENV,
   fact,
   fundConfirmed,
+  incomingRow,
   kindName,
   livePrepares,
-  openIncoming,
   openOutgoing,
   openSpeedUpReview,
   PASSWORD,
@@ -49,6 +55,7 @@ import {
   receiveAddress,
   reopenOutgoing,
   sendAtRate,
+  showHistoryRow,
   signInAfterOpening,
   TEXT,
   WALLET_KINDS,
@@ -97,18 +104,27 @@ const SPEED_UP_TEST_IDS = [
 ];
 
 /**
- * The open transaction page has read wallet-api's answer (its transaction ID shows) and shows nothing of a speed-up, also
- * a moment later: no Speed up, no reason, no state, no pair of transactions, no review; and no request has gone to the
- * speed-up routes.
+ * The open page, which has read its answer, shows nothing of a speed-up, also a moment later: no Speed up, no reason, no
+ * state, no pair of transactions, no review, no hint of the incoming review, no «Speeding up…»; and no request has gone
+ * to the speed-up routes.
  */
-async function expectNoSpeedUp(page: Page, requests: () => number): Promise<void> {
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
-  await expect(fact(page, 'Transaction ID')).toContainText(/[0-9a-f]{64}/, { timeout: 60_000 });
+async function expectNothingOfSpeedUp(page: Page, requests: () => number): Promise<void> {
   await page.waitForTimeout(3_000);
   await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
   for (const id of SPEED_UP_TEST_IDS) await expect(page.getByTestId(id)).toHaveCount(0);
   await expect(page.getByText(TEXT.speedingUp, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(TEXT.hint, { exact: true })).toHaveCount(0);
   expect(requests()).toBe(0);
+}
+
+/**
+ * The open Bitcoin page (passkey-tx-detail.tsx) has read wallet-api's answer, its transaction ID `txid` shows, and it
+ * shows nothing of a speed-up (expectNothingOfSpeedUp).
+ */
+async function expectNoSpeedUp(page: Page, requests: () => number, txid?: string): Promise<void> {
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
+  await expect(fact(page, 'Transaction ID')).toContainText(txid ?? /[0-9a-f]{64}/, { timeout: 60_000 });
+  await expectNothingOfSpeedUp(page, requests);
 }
 
 test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard of the review", () => {
@@ -276,12 +292,32 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
           sessionStorage.removeItem('speedUp');
         });
 
-        // The incoming payment's page: no Speed up, no reason, no hint; nothing asked.
+        // The incoming payment, opened as on develop. The STG build has the merged history on (test.json's
+        // walletBusinessHistory, wallet-api's dfxHistory in stg): with the switch off its pending entry hands nothing to
+        // the Bitcoin page (pendingBitcoinRow, passkey-desk.tsx openHistoryRow) and opens the merged history's own page
+        // of the entry (passkey-business-detail.tsx): «Received», the parent under «Chain transactions».
         await page.getByRole('button', { name: 'Back', exact: true }).click();
         await expectDesk(page);
-        await openIncoming(page);
-        await expectNoSpeedUp(page, speedUpRequests);
-        await expect(page.getByText(TEXT.hint, { exact: true })).toHaveCount(0);
+        const incoming = incomingRow(page);
+        await showHistoryRow(page, incoming, 180_000);
+        await incoming.first().click();
+        await expect(page.getByRole('heading', { level: 1, name: 'Received', exact: true })).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(
+          page.getByRole('region', { name: 'Chain transactions' }).getByText(parent, { exact: true }),
+        ).toBeVisible({ timeout: 30_000 });
+        await expectNothingOfSpeedUp(page, speedUpRequests);
+
+        // Its txid route: the merged history holds no such id (its chain entries are `c-<network>-<txid>`), and the STG
+        // pair has no opaque links (wallet-api's opaqueHistoryIds off in stg), so the page falls back to the Bitcoin page
+        // of the incoming payment (connect-passkey.tsx): there, too, nothing of a speed-up.
+        await page.goto(`${url.origin}/wallet/tx/${parent}`);
+        await signInAfterOpening(page);
+        await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({
+          timeout: 60_000,
+        });
+        await expectNoSpeedUp(page, speedUpRequests, parent);
 
         // Nothing of a speed-up is stored on the device.
         const stored = await page.evaluate(() =>

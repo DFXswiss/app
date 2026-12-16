@@ -1501,9 +1501,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
   replacement reaches the same state); the off position of wallet-api's switch runs on the harness's STG pair
   (`passkey-speed-up-switch.spec.ts`: the STG build against `wallet-api-stg`, ENVIRONMENT stg, where wallet-api
-  `develop` has it off, with Bitcoin and its own sync service: a real unconfirmed outgoing and incoming transaction show
-  no Speed up, no reason and nothing of a speed-up, links and stored values open nothing, and no request goes to the
-  speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
+  `develop` has it off, with Bitcoin and its own sync service, `dfxHistory` on and `opaqueHistoryIds` off; the build
+  uses test.json, merged history on: a real unconfirmed outgoing payment's row and Bitcoin page, also after a reload
+  and a link that name a speed-up, and a real unconfirmed incoming one's two pages, the merged history's own entry page
+  its pending entry opens («Received», with the switch off nothing is handed to the Bitcoin page) and the Bitcoin page
+  its txid route falls back to («Received Bitcoin»), show no Speed up, no reason and nothing of a speed-up, nothing is
+  stored, and no request goes to the speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
   only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`, `passkey-outgoing.test.tsx`,
   `passkey-desk.test.tsx`); the visual states
   answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both

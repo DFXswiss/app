@@ -78,16 +78,17 @@ async function walletWithSlowIncoming(
 
 /**
  * The page offers no speed-up: the sentence `text` stands instead of Speed up (wallet-api's `speedUp.reason` on the
- * row), and no Speed up button is shown. The page is opened again until wallet-api's answer names the reason (its sync
- * may still answer the state before), but a button that stays is a failure.
+ * row), and no Speed up button is shown. The page is opened again with `reopen`, which opens this same transaction,
+ * until wallet-api's answer names the reason (its sync may still answer the state before), but a button that stays is a
+ * failure.
  */
-async function expectNoOffer(page: Page, text: string | RegExp): Promise<void> {
+async function expectNoOffer(page: Page, text: string | RegExp, reopen: (page: Page) => Promise<void>): Promise<void> {
   const reason = page.getByTestId('passkey-speed-up-reason');
   await expect(async () => {
     try {
       await expect(reason).toHaveText(text, { timeout: 10_000 });
     } catch (error) {
-      await reopenIncoming(page);
+      await reopen(page);
       throw error;
     }
   }).toPass({ timeout: 120_000 });
@@ -97,16 +98,22 @@ async function expectNoOffer(page: Page, text: string | RegExp): Promise<void> {
 /**
  * The page offers Speed up (no reason line) and wallet-api refuses it on the click: a refusal that depends on the rate
  * stays in the review above its rate field (at `rate` when the fast rate prepared), every other one ends the review and
- * the page shows it in its place (`passkey-speed-up-end`).
+ * the page shows it in its place (`passkey-speed-up-end`). Until Speed up shows, the page is opened again with `reopen`,
+ * which opens this same transaction.
  */
-async function expectRefused(page: Page, text: string | RegExp, rate?: number): Promise<void> {
+async function expectRefused(
+  page: Page,
+  text: string | RegExp,
+  reopen: (page: Page) => Promise<void>,
+  rate?: number,
+): Promise<void> {
   const reason = page.getByTestId('passkey-speed-up-reason');
   const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
   await expect(async () => {
     try {
       await expect(button).toBeVisible({ timeout: 10_000 });
     } catch (error) {
-      await reopenIncoming(page);
+      await reopen(page);
       throw error;
     }
   }).toPass({ timeout: 120_000 });
@@ -118,8 +125,9 @@ async function expectRefused(page: Page, text: string | RegExp, rate?: number): 
   // A refusal that ends the review shows in `end` as well; clickSpeedUp clicks again only while it is the sync note. The
   // review may also open with the rate field alone: with figures at the suggested rate, or without them when the parent
   // already pays that rate (ParentFeeSufficient; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
-  // harness). Then the rate asked for is applied.
-  await clickSpeedUp(page, field.or(refusal).or(review.getByRole('alert')));
+  // harness). Then the rate asked for is applied. (No `role="alert"` shows in the review right after the click: a rate
+  // refusal is a status note, `refusal` here.)
+  await clickSpeedUp(page, field.or(refusal));
   if (rate !== undefined && !(await end.isVisible()) && !(await refusal.isVisible())) {
     await field.fill(String(rate));
     await review.getByRole('button', { name: 'Apply' }).click();
@@ -136,6 +144,15 @@ async function openIncomingOf(page: Page, amount: string): Promise<void> {
   await showHistoryRow(page, row, 180_000);
   await row.first().click();
   await expect(page.getByRole('heading', { level: 1, name: 'Received Bitcoin' })).toBeVisible({ timeout: 30_000 });
+}
+
+/** From the transaction page back to the desk and to the page of the incoming payment that shows `amount` again. */
+function reopenIncomingOf(amount: string): (page: Page) => Promise<void> {
+  return async (page) => {
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+    await openIncomingOf(page, amount);
+  };
 }
 
 test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
@@ -218,7 +235,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // rest goes to a change output of the new payment, which is no output of the parent.
       await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.001', rate: 3 });
       await openIncoming(page);
-      await expectNoOffer(page, TEXT.alreadySpent);
+      await expectNoOffer(page, TEXT.alreadySpent, reopenIncoming);
       expect((await outbox(accountId)).filter((row) => row.parent_txid === parent)).toHaveLength(0);
     });
 
@@ -228,7 +245,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
         sats: 1_000,
       });
       await openIncoming(page);
-      await expectRefused(page, TEXT.tooSmallAt, 20);
+      await expectRefused(page, TEXT.tooSmallAt, reopenIncoming, 20);
       expect(await livePrepares(accountId, parent)).toBe(0);
     });
 
@@ -288,7 +305,8 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncomingOf(page, '0.002');
-      await expectRefused(page, TEXT.chain, 6);
+      // The account holds about 26 pending incoming payments: a retry opens this one again, never the first row.
+      await expectRefused(page, TEXT.chain, reopenIncomingOf('0.002'), 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 
@@ -306,7 +324,8 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await buildUnconfirmedChain({ length: 2, feeRate: 1, to: { address, sats: INCOMING } });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncoming(page);
-      await expectRefused(page, TEXT.ancestry, 6);
+      // Of the sender's two transactions only the second pays the wallet: the one pending incoming payment.
+      await expectRefused(page, TEXT.ancestry, reopenIncoming, 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 
