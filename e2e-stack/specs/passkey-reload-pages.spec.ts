@@ -16,9 +16,25 @@
  *
  * A load that is no reload of the tab that held the wallet (page.goto in the tab, a new tab) follows the switch
  * walletPasskeyOnOpen of the set of the run (CONTRIBUTING.md, "Passkey on every opening"; passkey-opening.ts counts only
- * a reload): while it is on such a load is an opening, which shows the passkey sign-in and removes the kept entry; while
- * it is off it opens the kept wallet as before (loadOpen). A reload of that tab keeps the wallet in both positions.
- * passkey-open.spec.ts covers the openings themselves.
+ * a reload), recorded on the case; no case pins it:
+ * - a load of a wallet page: while the switch is on it is an opening, which asks for the passkey, removes the kept entry
+ *   and ends its session, and the ceremony opens the wallet on that page (expectAsksForPasskey, signInWithPasskey of
+ *   fixtures/passkey-open.ts); while it is off the load opens the kept wallet as before (loadOpen). A reload of that tab
+ *   keeps the wallet in both positions;
+ * - a reload of a password wallet not kept unlocked while wallet-api cannot be reached or the browser is offline: while
+ *   the switch is on that restore gets no answer and shows no offline view, so it spends the reload proof, the entry goes
+ *   (offline at the latest once the browser is back online), and the next load asks for the passkey before the password
+ *   step (CONTRIBUTING.md, "Passkey on every opening": the reload proof, the limits of the browser, and the removal whose
+ *   device part cannot run); while it is off the entry stays and the next reload asks for the password;
+ * - a new tab after the last one closed (PW-RL-010): while the switch is on it is an opening that shows the passkey
+ *   sign-in with the kept entry gone; while it is off it opens the kept wallet. The ceremony in a new tab with a copied
+ *   passkey, the second tab and a reopened tab of a password wallet not kept unlocked with the switch on are the cases of
+ *   passkey-open.spec.ts ("a closed and reopened tab asks for the passkey ...", "a new tab asks for the passkey ...", "a
+ *   reopened tab asks for the passkey first, then its password step follows"). Not covered with the switch on: the same
+ *   receive address after the passkey sign-in in a new tab.
+ * A run proves only the position its switch set holds. Playwright's clock alone empties the navigation timing, which
+ * makes every load an opening, so a case that installs the clock before a reload uses installClock of
+ * fixtures/page-clock.ts, which keeps the real navigation timing.
  *
  * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 (a reload of /wallet,
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
@@ -76,6 +92,7 @@ import {
   openWalletAt,
 } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/page-clock';
+import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './fixtures/passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -89,6 +106,7 @@ import {
 } from './fixtures/passkey-wallet';
 import {
   expectWalletApiRefuses,
+  KEEP_UNLOCKED,
   LOC_WALLET_API_URL,
   PASSWORD,
   PASSWORD_ENV,
@@ -244,34 +262,34 @@ async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Pro
 }
 
 /**
- * A load of `path` in the open tab (page.goto, no reload), as the switch walletPasskeyOnOpen of the set of the run
- * says (`opening`, followed by the case): while it is on the load is an opening (passkey-opening.ts counts only a reload
- * of the tab that held the wallet), so the passkey sign-in shows and nothing opens before it, the kept entry is gone, and
- * the passkey ceremony opens the wallet on that page; while it is off the kept wallet opens on that page without a
- * passkey prompt, as before the switch. A password wallet not kept unlocked asks for its password in either position
- * (after the ceremony while the switch is on). The case counts the passkey sign-ins itself.
+ * A load of `path` in the open tab (page.goto, no reload) of a PRF or a kept password wallet, as the switch
+ * walletPasskeyOnOpen of the set of the run says (`opening`, followed by the case): while it is on the load is an
+ * opening (passkey-opening.ts counts only a reload of the tab that held the wallet), so the passkey sign-in shows and
+ * nothing opens before it, the kept entry goes and its session ends (expectAsksForPasskey, run forward with the page
+ * clock the case installed), and the passkey ceremony opens the wallet on that page without the password
+ * (signInWithPasskey, one ceremony); while it is off the kept wallet opens on that page without a passkey prompt, as
+ * before the switch. The case counts its passkey sign-ins itself.
  */
 async function loadOpen(
   page: Page,
   url: string,
   path: string,
   shows: (page: Page) => Promise<void>,
-  kind: Kind,
+  kind: 'prf' | 'password kept',
   opening: boolean,
+  accountId: string,
 ): Promise<void> {
+  const signIns = countPasskeySignIns(page);
   await page.goto(url);
-  if (opening) {
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
-    await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeUndefined();
-    await page.getByRole('button', { name: 'Log in' }).click();
+  if (!opening) {
+    await expectOpenOn(page, path, shows);
+    expect(signIns()).toBe(0);
+    return;
   }
-  if (kind === 'password not kept') {
-    await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
-    await submitPassword(page, PASSWORD);
-  }
-  await expectOpenOn(page, path, shows);
+  await expectAsksForPasskey(page, accountId, signIns);
+  await signInWithPasskey(page, kind === 'prf' ? PRF : PASSWORD_KEPT, signIns, (open) =>
+    expectOpenOn(open, path, shows),
+  );
 }
 
 /**
@@ -352,14 +370,18 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         group === 1 ? ' and a transaction page' : ''
       } keeps the open wallet on that page without a passkey prompt; a load of it follows walletPasskeyOnOpen`, async ({
         page,
+        context,
       }) => {
         test.setTimeout(600_000);
         // A load (no reload) asks for the passkey while walletPasskeyOnOpen is on, and opens the kept wallet while it is
         // off (loadOpen); a reload keeps the wallet in both positions. Recorded before any other switch.
         const opening = switchOn('walletPasskeyOnOpen');
+        // On: Playwright's clock with the real navigation timing kept (installClock), so each opening can run the delay
+        // after which it ends the session it removed (expectAsksForPasskey), and every reload stays a reload.
+        if (opening) await installClock(context);
         const opened = await openWalletOf(page, kind, `E2E reload pages ${kind} ${group}`);
         if (!opened) return;
-        const { origin, address } = opened;
+        const { origin, accountId, address } = opened;
         let shownAddress = address;
         const visits = [...pages];
         if (group === 1) {
@@ -379,7 +401,7 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         }
         const signIns = countPasskeySignIns(page);
         for (const { path, shows } of visits) {
-          await loadOpen(page, `${origin}${path}`, path, shows, kind, opening);
+          await loadOpen(page, `${origin}${path}`, path, shows, kind, opening, accountId);
           const before = signIns();
           await page.reload();
           await expectOpenOn(page, path, shows);
@@ -389,7 +411,8 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         // One passkey sign-in per load while the switch is on, none while it is off.
         expect(signIns()).toBe(opening ? visits.length : 0);
         // The receive address after all of it is the wallet's own: the keys came back with the restore or the sign-in.
-        await loadOpen(page, `${origin}/wallet`, '/wallet', PAGES[0].shows, kind, opening);
+        await loadOpen(page, `${origin}/wallet`, '/wallet', PAGES[0].shows, kind, opening, accountId);
+        expect(signIns()).toBe(opening ? visits.length + 1 : 0);
         expect(await openReceiveAddress(page)).toBe(shownAddress);
       });
     }
@@ -428,11 +451,12 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    // The load of /wallet at the end follows walletPasskeyOnOpen (loadOpen); the reload asks for the password in both.
-    const opening = switchOn('walletPasskeyOnOpen');
+    // Recorded on the case: the case loads nothing but reloads of this tab, which are no opening in either position of
+    // walletPasskeyOnOpen (passkey-opening.ts).
+    switchOn('walletPasskeyOnOpen');
     const opened = await openWalletOf(page, 'password not kept', 'E2E reload password step');
     if (!opened) return;
-    const { origin, address } = opened;
+    const { address } = opened;
     // Within the open page (a load of its own would ask for the password, as the reload below does).
     await page.getByRole('button', { name: 'Send', exact: true }).click();
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
@@ -460,15 +484,25 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     await page.reload();
     await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
     expect(signIns()).toBe(0);
+    // The unlock step proposes "Keep the wallet unlocked on this device" ticked (connect-passkey.tsx, rememberDevice),
+    // and the case leaves it so: from now on this device keeps the data key of the account.
+    await expect(page.getByLabel(KEEP_UNLOCKED)).toBeChecked();
     await submitPassword(page, PASSWORD);
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
-    // A load of /wallet (no reload): the passkey sign-in and then the password while walletPasskeyOnOpen is on, the
-    // password step alone while it is off.
-    await loadOpen(page, `${origin}/wallet`, '/wallet', PAGES[0].shows, 'password not kept', opening);
-    expect(signIns()).toBe(opening ? 1 : 0);
+    // The next load of this tab, a reload (no opening with walletPasskeyOnOpen on, CONTRIBUTING.md "Passkey on every
+    // opening"), opens the kept entry with the data key the device now keeps: the same page, no password step and no
+    // passkey ceremony (CONTRIBUTING.md, "Reload of the passkey wallet").
+    const reloadSignIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
+    expect(reloadSignIns()).toBe(0);
+    expect(signIns()).toBe(0);
+    await backToDesk(page, 'Send');
     expect(await openReceiveAddress(page)).toBe(address);
   });
 
+  // A new tab follows walletPasskeyOnOpen: while it is on the new tab is an opening (its ceremony with a copied passkey
+  // is passkey-open.spec.ts, see the header); while it is off it opens the kept wallet.
   for (const kind of ['prf', 'password kept', 'password not kept'] as const) {
     test(`${kind}: a new tab after the last one closed follows walletPasskeyOnOpen (the passkey sign-in, or the kept wallet while it is off); a second tab while it is open shows the other-tab view`, async ({
       page,
@@ -645,7 +679,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
   for (const kind of ['prf', 'password kept'] as const) {
     test(`${kind}: the idle lock removes the kept entry, and a reload after it shows the login`, async ({ page }) => {
       test.setTimeout(240_000);
-      await page.clock.install();
+      // The clock with the real navigation timing kept: the reload below stays the reload of this tab, so the login it
+      // shows comes from the idle lock, not from an opening.
+      await installClock(page.context());
       const opened = await openWalletOf(page, kind, `E2E reload idle ${kind}`);
       if (!opened) return;
       const { accountId } = opened;
@@ -674,14 +710,23 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     });
   }
 
+  // Each kind follows walletPasskeyOnOpen of the set of the run (see the header): while it is on, a restore that got no
+  // answer and shows no offline view spends the reload proof.
   for (const kind of ['password kept', 'password not kept'] as const) {
     test(`${kind}: a reload while wallet-api cannot be reached shows ${
       kind === 'password kept' ? 'the kept copy read-only' : 'the login and no copy'
-    }, and once it answers the wallet opens`, async ({ page }) => {
+    }, and once it answers the wallet opens (the passkey first where walletPasskeyOnOpen spends the reload proof)`, async ({
+      page,
+    }) => {
       test.setTimeout(300_000);
       // Recorded in every position, also where the wallet of `kind` cannot be kept (no short circuit).
       const offlineView = switchOn('walletOfflineView');
+      const onOpen = switchOn('walletPasskeyOnOpen');
       if (!(await openWalletOf(page, kind, `E2E reload outage ${kind}`))) return;
+      // With walletPasskeyOnOpen on, a restore that got no answer and shows no offline view spends the reload proof: its
+      // entry goes, and the next load is an opening (CONTRIBUTING.md, "Passkey on every opening"). While it is off the
+      // entry stays.
+      const spent = onOpen && (kind === 'password not kept' || !offlineView);
       await setWalletApiReachable(false, ENV);
       try {
         await page.reload();
@@ -700,34 +745,47 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
           await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
           await expect(notice).toHaveCount(0);
         }
-        // The entry stays for the next load.
-        expect(await keptEntry(page)).toBeDefined();
+        // Off, or with the offline view shown: the entry stays for the next load. Spent: the entry is gone.
+        if (spent) await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeUndefined();
+        else expect(await keptEntry(page)).toBeDefined();
       } finally {
         await setWalletApiReachable(true, ENV);
       }
+      const signIns = countPasskeySignIns(page);
       await page.reload();
+      if (spent) {
+        // An opening: the passkey sign-in first, nothing opens before it; the ceremony then opens the wallet.
+        await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
+        expect(signIns()).toBe(0);
+        await page.getByRole('button', { name: 'Log in' }).click();
+      }
       if (kind === 'password not kept') {
         await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
         await submitPassword(page, PASSWORD);
       }
       await expectDesk(page);
       await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      expect(signIns()).toBe(spent ? 1 : 0);
     });
   }
 
   // A reload while the browser itself is offline, under the app-shell worker (switch pwaAppShell): the app starts
   // (DFXswiss/app#1995), and the wallet shows what its factor allows. offline-start.spec.ts covers the PRF account. The
-  // kept copy shows since DFXswiss/app#2084 fixed DFXswiss/app#2085, for PRF and password alike.
+  // kept copy shows since DFXswiss/app#2084 fixed DFXswiss/app#2085, for PRF and password alike. Each kind follows
+  // walletPasskeyOnOpen of the set of the run (see the header): while it is on, the restore of a wallet not kept unlocked
+  // spends the reload proof.
   for (const kind of ['password kept', 'password not kept'] as const) {
     test(`${kind}: a reload while the browser is offline shows ${
       kind === 'password kept'
         ? 'the kept copy read-only, and back online the wallet opens without a reload'
-        : 'the login and no copy, and back online the password opens the wallet'
+        : 'the login and no copy, and back online the password opens the wallet (the passkey first where walletPasskeyOnOpen spends the reload proof)'
     }`, async ({ page, context }) => {
       test.setTimeout(300_000);
       // Recorded in every position, also where the wallet of `kind` cannot be kept (no short circuit).
       const shell = switchOn('pwaAppShell');
       const offlineView = switchOn('walletOfflineView');
+      const onOpen = switchOn('walletPasskeyOnOpen');
       const opened = await openWalletOf(page, kind, `E2E reload offline ${kind}`);
       if (!opened) return;
       const { origin } = opened;
@@ -779,18 +837,34 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
         await expect(notice).toHaveCount(0);
       }
       await expect(page.getByText('Loading ...')).toHaveCount(0);
-      expect(await keptEntry(page)).toBeDefined();
+      // With the switch on, the restore of a wallet not kept unlocked got no answer and shows no offline view: it spends
+      // the reload proof and its entry goes, offline at the latest once the browser is back online (CONTRIBUTING.md,
+      // "Passkey on every opening"). Otherwise the entry stays for the next load.
+      const spent = onOpen && kind === 'password not kept';
+      if (!spent) expect(await keptEntry(page)).toBeDefined();
 
       await context.setOffline(false);
       if (kind === 'password kept') {
         // Back online without a reload: the restore runs again and the wallet opens from wallet-api.
         await expect(notice).toHaveCount(0, { timeout: 60_000 });
       } else {
-        // Nothing of the device unlock was kept: the reload asks for the password again.
+        if (spent) await expect.poll(() => keptEntry(page), { timeout: 30_000 }).toBeUndefined();
+        const signIns = countPasskeySignIns(page);
         await page.reload();
+        if (spent) {
+          // The tab held nothing of the entry, so this reload is an opening: the passkey sign-in first.
+          await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+          await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
+          expect(signIns()).toBe(0);
+          await page.getByRole('button', { name: 'Log in' }).click();
+        }
+        // Nothing of the device unlock was kept: the password is asked again.
         await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toBeVisible({ timeout: 30_000 });
         await setKeepUnlocked(page, false);
         await submitPassword(page, PASSWORD);
+        await expectDesk(page);
+        expect(signIns()).toBe(spent ? 1 : 0);
+        return;
       }
       await expectDesk(page);
     });

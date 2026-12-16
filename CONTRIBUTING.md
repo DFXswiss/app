@@ -662,6 +662,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
+- `buyPriceEstimate` (price on the buy page while verification is required): when it is on and the account's quote is
+  refused with a quote error that verification, personal data, a limit request, a recommendation or an email lifts
+  (`ESTIMATE_QUOTE_ERRORS` in `src/hooks/buy-estimate.hook.ts`), the buy page still shows "You get about", the rate and
+  the fee details next to the unchanged notice and its button. Both a refusal (HTTP 400, for example `KycRequired` of a
+  bank transfer below KYC 50) and an answer of the account's quote with such an error show the answer of the public
+  quote `PUT /v1/buy/quote` for the same pair and amount, asked without a token, so with the standard fee and never
+  the account's own or a special fee; the account's quote then asks no exact price. The price is display only: no
+  payment details show and nothing can be confirmed. When it is off, no request goes to the public quote: a refusal
+  shows the notice without amount and rate, and an answer with such an error shows its own amount in "You get about"
+  without rate and fees. It has no route and no menu entry; `src/__tests__/buy-price-estimate.test.tsx` tests both
+  positions.
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
+  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
+  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
+  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
+  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
 - `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
   settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
   visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
@@ -760,7 +776,11 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
   and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
   signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
-  it signs and sends the confirmation to a wallet-api route that checks it.
+  it signs and sends the confirmation to a wallet-api route that checks it. An e-mail account has no passkey: its
+  sends carry the password gate instead (`emailTransactionGate`, see
+  [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin)), on the same
+  state of the switch; a new rail asks it for its password with the package's `emailPasswordConfirmer` or, for a
+  confirmation that is not a payment, `confirmWithPassword`.
   - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
     (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
     own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
@@ -793,7 +813,8 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
     for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
     sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
-    absent switch and the config that is not loaded or cannot be loaded; `src/__tests__/passkey-payment.test.ts` and
+    absent switch and the config that is not loaded or cannot be loaded, and `src/__tests__/wallet-client-confirm.test.ts`
+    the same for an e-mail session and that it never reaches the passkey ceremony; `src/__tests__/passkey-payment.test.ts` and
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
     `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it on the build and wallet-api pair of the switch set
     of the run (`featurePair()`) in the position that wallet-api reports, and proves the other switches it passes
@@ -1727,8 +1748,8 @@ the review. It allows the wallet files only a fixed list of named imports from `
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
 wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
-`walletApiBitcoinNetwork`, `WalletManagement`, and `ImportedWallets` for the imported seeds of M-03 part B on the same
-`WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
+`walletApiBitcoinNetwork`, `WalletManagement`, `ImportedWallets` for the imported seeds of M-03 part B and
+`EmailPasswordWallet` for the e-mail account of wallet-api's feature `emailPasswordLogin`, both on the same `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
 kept (`KeyRing`, see [Reload of the passkey wallet](#reload-of-the-passkey-wallet)), `passkey-guard.ts` the guards of
 the open wallet (`IdleLock`, `TabLock`: a timer, activity and visibility events and a Web Lock of this browser, no
 service), the name of the environment the build chose (`FEATURE_ENVIRONMENT`, for the runtime switch-off of
@@ -2028,6 +2049,11 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
    wiped at once and never sent), and a password account's texts name its passkey because the passkey is the factor
    here.
 
+   Decision of the owner of 2026-12-15 for e-mail accounts: an account of an e-mail address and a password has no
+   passkey, so it confirms a transaction with its wallet password where a passkey account uses the passkey ceremony
+   above, and its settings show no passkey entries (no passkey status, "Use another passkey" or Block passkey). See
+   [E-mail and password account](#e-mail-and-password-account-wallet-api-feature-emailpasswordlogin).
+
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
@@ -2037,6 +2063,77 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
    sections of this file that describe them ([Reload of the passkey wallet](#reload-of-the-passkey-wallet)) describe
    today's state, not an exception. No new one may be added; a pull request that changes such a place brings it in
    line or declares the deviation (see [Deviating from these guidelines](#deviating-from-these-guidelines)).
+
+## E-mail and password account (wallet-api feature `emailPasswordLogin`)
+
+The wallet of an e-mail address and a password, without a passkey (DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
+DFXswiss/packages#356), is a wallet-api feature, and this app has no switch of its own for it (owner rule of
+2026-12-15: a feature switch never exists twice across repositories; the switch of a wallet feature lives only in
+wallet-api). The app reads wallet-api's effective state from `features.emailPasswordLogin` of the public
+`GET /v1/wallet/config` (`isLoadedWalletFeatureEnabled` in `src/components/home/wallet/passkey-wallet-features.ts`,
+which answers through `isWalletFeatureEnabled` from the config it loads once per page and keeps in the tab's memory,
+since the sign-in screens have no config of their own); wallet-api reports it true only while its e-mail routes work. It builds
+on the app's password wallet (switch `passwordWallet`), because an e-mail account is a password account.
+
+- While wallet-api offers it: the passkey login of `/wallet` and the welcome step offer "Use e-mail and password",
+  which opens a login step (address, password) and a create step (address, password, repeat, wallet name). The wallet
+  package (`EmailPasswordWallet`) derives the login proof and the seed's password key on the device and sends only the
+  proof to `POST /v1/wallet/email/prelogin`, `/register` and `/login`; the session that opens is a password wallet's
+  session. Lock, idle lock and Sign out show the login step again, a reload keeps the wallet as it keeps a password
+  wallet (the reload entry is unchanged; wallet-api listing no passkey for the session, while it lists revoked ones
+  too, names the account), and the settings of such an account show "Change password" through
+  `POST /v1/wallet/email/password` and Sign out, without the passkey status, "Use another passkey" and Block passkey.
+  The device keeps neither the address nor the password.
+- Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
+  its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
+  answer `credential-required`). So wherever the transaction gate of DFXswiss/app#2035 asks a passkey session for its
+  passkey (a send from the desk or an imported wallet, a sale, the replacement that cancels a payment: every
+  `BitcoinSend` of `wallet-client.ts`), an e-mail session gets the password gate instead (owner decision of
+  2026-12-15): `transactionGate` gives it `emailTransactionGate`, and it never reaches the passkey ceremony. That gate
+  reads wallet-api's feature `transactionPasskeyConfirmation` for each payment from the same state as the passkey gate
+  (`transactionConfirmationOn` of `passkey-transaction-gate.ts`: the last config this tab saw for the session, else
+  `GET /v1/wallet/config`) and answers no confirmation while it is off, so the payment goes out as before, without a
+  prompt. While the state cannot be read it fails closed: "The payment cannot be confirmed right now. Nothing was sent.
+  Please try again in a moment.", the payment is released, and the next payment reads the config again; a refusal that
+  says the feature is off now forgets the kept state, as for the passkey gate. An e-mail user never reads "confirm
+  with your passkey" (owner decision of 2026-12-15): every failure of the e-mail gate and every refused submit of an
+  e-mail session is marked (`markPasswordConfirmation` of `passkey-error-text.ts`, put on by `emailTransactionGate` and
+  `gatedSend`), and a marked error whose code's text speaks of the passkey (the package's `confirmation-mismatch`,
+  `confirmation-required`, `confirmation-unavailable`, `credential-required`, wallet-api's
+  `TransactionConfirmationRequired` and `TransactionConfirmationInvalid`) shows "The payment could not be confirmed.
+  Nothing was sent. Please try again.", which also replaces wallet-api's own sentence of such a refusal. The codes
+  stay, so the retry of a kept payment and the state of the switch work as for a passkey session, and a passkey
+  session keeps the sentences of the section above. While the
+  feature is on it confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
+  (packages#356, from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
+  the wallet password through the prompt (`src/components/home/wallet/passkey-confirm-password.tsx`, request in
+  `passkey-confirm-request.ts`; mounted once by `App.tsx` through `passkey-confirm-host.tsx`, so a sale from `/sell`
+  asks through it as well as a send from the wallet, and it loads only once a request is open), checks it against the seed's password slot on the device, signs the challenge with an
+  Ed25519 key it derives from the password and answers `{ challengeId, signature }`. The package asks once per run: a
+  wrong password (`slot-auth-failed`) rejects the run with nothing signed, and the wallet client runs it again with a
+  new challenge and the refusal on the prompt. Closing the prompt (X, Escape, a click beside it), a lock, a sign-out or
+  another sign-in (a subscription on the open session, `cancelConfirmationOnSessionEnd`) cancels it, and the gate's rejection releases the prepared payment, nothing signed. On 409 `ConfirmationKeyMissing`
+  (`isConfirmationKeyMissing` of `@dfx.swiss/core`) the wallet client asks for the password (and the address when the
+  tab knows none, again after 401 `EmailLoginFailed`), signs the account in again, which sends the key, ends that
+  extra session at once and confirms once more with that password, once per payment; a sign-in into another account
+  than the open one ends as well and is asked again as a wrong address or password (`wallet-client.ts`,
+  `emailConfirmation`). The passkey confirmation of DFXswiss/app#2035 asks only for payments, so the package's
+  `confirmWithPassword` (for a confirmation that is not a payment) has no place in the wallet yet. The passkey on every
+  opening (DFXswiss/app#2033, switch `walletPasskeyOnOpen`) asks no passkey of an e-mail account either: it opens through
+  its e-mail login step (see "E-mail accounts" in [Passkey on every opening](#passkey-on-every-opening)).
+- Before the config is in, when it fails or does not name the feature, and while the feature or the app's
+  `passwordWallet` is off: nothing of it shows, the wallet client builds no e-mail account and no request goes to the
+  e-mail routes. A failed load of the config is tried again while a screen reads it (after 1, 2, 4, 8, 16 and then
+  every 30 seconds, and at once when the browser is online again), so a mounted screen shows the feature once
+  wallet-api answers; a call of the wallet client loads a config that is not in yet before it refuses.
+- Tests: `src/__tests__/passkey-wallet-features.test.ts` (the config and its retry),
+  `src/__tests__/passkey-confirm-host.test.tsx` (the prompt in App, cancelled by a lock), `src/__tests__/passkey-email.test.tsx`,
+  `src/__tests__/connect-passkey-email.test.tsx` and `src/__tests__/wallet-client-email.test.ts` (both states of the
+  feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
+  and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps
+  with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against the
+  wallet-api of the pair of the switch set of the run, `featurePair()`; each case follows the app's `passwordWallet`
+  and that wallet-api's `emailPasswordLogin` and, while either is off, proves that the login offers no e-mail account).
 
 ## Installable app
 
@@ -3047,20 +3144,29 @@ device may open an e-mail account's wallet at an opening without the password: n
 copy, not the data key of "Keep the wallet unlocked on this device", nothing else the e-mail login keeps. The removal of
 an opening does not look at the kind of account: it removes whatever reload entry is kept and ends its session, so an
 e-mail session falls to the sign-in and its password like any other, and a kept data key opens nothing without a
-session. A reload of the still open tab keeps an e-mail session like any other, by the same reload proof. The e-mail
-login (DFXswiss/app#2065) is not on `develop` while this section is written; the pull request of the two that merges
-second adds these lines and tests:
+session. A reload of the still open tab keeps an e-mail session like any other, by the same reload proof (it comes back
+locked with `email`: with "Keep the wallet unlocked on this device" the kept data key opens it, otherwise it asks for
+the password, "Enter the password of your e-mail wallet.").
+
+The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself: it removes the
+kept entry and shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no
+address and no mark of the account kind, by the rules of this section). Inside a tab, an e-mail account goes back to its
+e-mail login step and never to the passkey login (`connect-passkey.tsx`): after every lock of an open e-mail session,
+also the lock without a sentence before the back/forward cache (`lockForBackForwardCache`), the e-mail step shows with
+the address the tab knows; the password step of an e-mail session a reload reopened, which the same page leaves when it
+goes into the back/forward cache, leaves to the e-mail step without an address (`rememberEmailAccount` of the session's
+`email`). Its tests:
 
 - `src/__tests__/passkey-reload.test.ts`, "switch walletPasskeyOnOpen": an opening removes the entry of an e-mail session
-  (a password entry whose token check lists no passkey) and ends its session, and the restore of an opening returns no
-  session for it; the reload of the tab that held it returns it with `email` set, as for every other reload.
-- `src/__tests__/connect-passkey.test.tsx` (or `connect-passkey-email.test.tsx`): after an opening of an e-mail account
-  kept unlocked on this device, the sign-in shows and the wallet opens only after the e-mail login with the password;
-  the kept data key alone opens nothing.
+  and ends its session without a token check, and the restore of an opening returns no session for it; the reload of
+  the tab that held it returns it locked with `email` set, as for every other reload.
+- `src/__tests__/connect-passkey-email.test.tsx`, "the passkey on every opening": after an opening of an e-mail account
+  kept unlocked on this device, the sign-in shows and the wallet opens only after the e-mail login with the password
+  (the kept data key alone opens nothing, no passkey ceremony runs); the lock without a sentence and the back/forward
+  cache lead an e-mail session to its e-mail step and a passkey session to the passkey login.
 - `e2e-stack/specs/passkey-open.spec.ts`: an e-mail account kept unlocked, a closed and reopened tab asks for the e-mail
   login with the password (the entry gone from IndexedDB, its session ended on wallet-api), and a reload of the open tab
   keeps the wallet without the password.
-- This section: the e-mail login named as merged, and the sentence about the pull request that merges second removed.
 
 ## Handbook
 
@@ -3553,7 +3659,8 @@ checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a ro
 there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
 stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
 `Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
-49740268281). The navigation half runs in
+49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
+the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
@@ -3589,9 +3696,10 @@ pair of the switch set of the run, `featurePair()`, DEV with the set `test` and 
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`, `passkey-tx-links.spec.ts`,
 `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `offline-start.spec.ts` and
-`passkey-transaction-confirmation.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts` and
-`passkey-business-history-cases.spec.ts`;
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `offline-start.spec.ts`,
+`passkey-email.spec.ts` and
+`passkey-transaction-confirmation.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts`,
+`passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

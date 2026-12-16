@@ -259,7 +259,7 @@ export async function expectAsksForPasskey(
  * (the closed tab's) is not ended at once; the page ends it REPLACED_SESSION_DELAY_MS (two minutes) later, run forward
  * with the page clock, unless a tab keeps it by then.
  */
-async function endedLater(page: Page, accountId: string): Promise<void> {
+export async function endedLater(page: Page, accountId: string): Promise<void> {
   // The removal schedules the delayed end right after it removed the entry.
   await page.waitForTimeout(1_000);
   expect(await liveSessions(accountId)).toBe(1);

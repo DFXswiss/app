@@ -49,6 +49,16 @@
  * sign-in of a password account. One case runs a password wallet that is not kept unlocked: after the ceremony its
  * password step follows.
  *
+ * An e-mail account (wallet-api feature `emailPasswordLogin`, DFXswiss/app#2065; owner decision of 2026-12-15) has no
+ * passkey: kept unlocked on this device, a reload of its open tab keeps the wallet, and a closed and reopened tab shows
+ * the start screen with "Use e-mail and password", opens nothing before the e-mail login with the password and asks for
+ * no passkey; the entry is gone from IndexedDB and its session is ended on wallet-api. No authenticator is installed for
+ * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony. Its case follows the switches of the
+ * e-mail account (the app's `passwordWallet` and the pair's wallet-api feature `emailPasswordLogin`, emailLoginOn of
+ * fixtures/email-login.ts), `walletReload` and `walletPasskeyOnOpen` (emailOpeningOn): while the e-mail account is off
+ * it proves that the login form offers none; while `walletReload` is off, that a reload of the open tab keeps nothing;
+ * while `walletPasskeyOnOpen` is off, that the reopened tab opens the kept wallet without the e-mail login.
+ *
  * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
  * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app; the positions of that wallet-api's features
  * are read at runtime from its GET /v1/wallet/config, never assumed per environment.
@@ -73,10 +83,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium, devices, type Page } from '@playwright/test';
 import { expect, isolateContextFromExternalHosts, test } from './fixtures';
+import { emailLoginOn, USE_EMAIL } from './fixtures/email-login';
 import { appSwitch, followSwitch, switchSet } from './fixtures/feature-switches';
-import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { installClock } from './fixtures/page-clock';
 import {
   deviceOn,
+  endedLater,
   ENV,
   expectAsksForPasskey,
   expectReopenedTabKeeps,
@@ -86,6 +99,7 @@ import {
   nextPage,
   openingOn,
   openNewWallet,
+  PASSWORD,
   PASSWORD_KEPT,
   PASSWORD_NOT_KEPT,
   PRF,
@@ -571,6 +585,143 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
     }
   });
 }
+
+/** A new address per run: wallet-api keeps one account per address (as passkey-email.spec.ts). */
+function newEmailAddress(): string {
+  return `e2e-open-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
+}
+
+type OpenedEmail = { origin: string; accountId: string; address: string };
+
+/**
+ * A new e-mail wallet, kept unlocked on this device, open on `page`: /wallet of the build of the pair, "Use e-mail and
+ * password", then the create step (as passkey-email.spec.ts creates one). No authenticator: the page has no passkey.
+ */
+async function openNewEmailWallet(page: Page): Promise<OpenedEmail> {
+  await installClock(page.context());
+  await allowHostedNames(page);
+  const origin = await ensureLocalBuildPage(ENV);
+  await page.goto(`${origin}/wallet?lang=en`);
+  await page.getByRole('button', { name: USE_EMAIL }).click({ timeout: 30_000 });
+  await page.getByRole('button', { name: 'Create a new wallet' }).click();
+  const address = newEmailAddress();
+  await page.getByLabel('E-mail address').fill(address);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Confirm password').fill(PASSWORD);
+  await page.getByLabel('Wallet name').fill('E2E open e-mail');
+  await page.getByLabel('Keep the wallet unlocked on this device for 7 days.').check();
+  const registered = page.waitForResponse((response) => response.url().endsWith('/v1/wallet/email/register'));
+  await page.getByRole('button', { name: 'Create wallet' }).click();
+  const answer = await registered;
+  expect(answer.status()).toBeLessThan(300);
+  const { accountId } = (await answer.json()) as { accountId: string };
+  await expectDesk(page);
+  return { origin, accountId, address };
+}
+
+/**
+ * The switches the e-mail case depends on, each recorded on the case before any of them ends it (no short circuit):
+ * the e-mail account (emailLoginOn of fixtures/email-login.ts: the app's passwordWallet and the pair's wallet-api
+ * emailPasswordLogin), walletReload and walletPasskeyOnOpen of the switch set of the run. Returns true while all are on,
+ * and the case runs. Otherwise it proves on `page` the position it found and returns false, and the case ends there:
+ * - the e-mail account off: emailLoginOn proves that the login form offers none and no e-mail route is asked;
+ * - walletReload off: the open e-mail wallet keeps no entry in the browser, and a reload of its tab shows the start
+ *   screen with "Use e-mail and password" and opens nothing;
+ * - walletPasskeyOnOpen off: a closed and reopened tab opens the kept wallet without the e-mail login and without the
+ *   password (kept unlocked), the kept entry and its session stay, and no passkey is asked.
+ */
+async function emailOpeningOn(page: Page): Promise<boolean> {
+  const opening = followSwitch('walletPasskeyOnOpen');
+  const reload = followSwitch('walletReload');
+  if (!(await emailLoginOn(page, ENV))) return false;
+  if (!reload) {
+    await openNewEmailWallet(page);
+    expect(await keptToken(page)).toBeUndefined();
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expect(page.getByRole('button', { name: USE_EMAIL })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(await keptToken(page)).toBeUndefined();
+    expect(signIns()).toBe(0);
+    return false;
+  }
+  if (!opening) {
+    const context = page.context();
+    const { origin, accountId } = await openNewEmailWallet(page);
+    await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeDefined();
+    const token = await keptToken(page);
+    await page.close();
+    const reopened = await context.newPage();
+    await isolateContextFromExternalHosts(context);
+    await allowHostedNames(reopened);
+    const signIns = countPasskeySignIns(reopened);
+    await reopened.goto(`${origin}/wallet?lang=en`);
+    await expectDesk(reopened);
+    await expect(reopened.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+    expect(signIns()).toBe(0);
+    expect(await keptToken(reopened)).toBe(token);
+    expect(await liveSessions(accountId)).toBe(1);
+    return false;
+  }
+  return true;
+}
+
+test.describe('Passkey on every opening, an e-mail account kept unlocked', () => {
+  test.beforeEach(async () => {
+    await setWalletApiReachable(true, ENV);
+  });
+
+  test('a reload keeps the open wallet; a closed and reopened tab asks for the e-mail login with the password', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(300_000);
+    if (!(await emailOpeningOn(page))) return;
+    const { origin, accountId, address } = await openNewEmailWallet(page);
+    // The browser keeps the entry a reload opens, and wallet-api has the live session of this tab.
+    await expect.poll(() => keptToken(page), { timeout: 30_000 }).toBeDefined();
+    expect(await liveSessions(accountId)).toBe(1);
+    const signIns = countPasskeySignIns(page);
+
+    // A reload of the open tab keeps the wallet: the kept data key opens it without the password.
+    await page.reload();
+    await expectDesk(page);
+    await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+    expect(signIns()).toBe(0);
+    expect(await keptToken(page)).toBeDefined();
+    expect(await liveSessions(accountId)).toBe(1);
+    const end = (await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_MARKER)) as string;
+    expect(end).toMatch(/^\d+$/);
+    await page.close();
+
+    // The tab closed and opened again, with its sessionStorage restored: an opening.
+    const reopened = await context.newPage();
+    await isolateContextFromExternalHosts(context);
+    await allowHostedNames(reopened);
+    await restoreTabMark(reopened, end);
+    const reopenedSignIns = countPasskeySignIns(reopened);
+    await reopened.goto(`${origin}/wallet?lang=en`);
+    const useEmail = reopened.getByRole('button', { name: USE_EMAIL });
+    await expect(useEmail).toBeVisible({ timeout: 30_000 });
+    // Nothing opened: no wallet, no password step, and the kept data key alone opened nothing.
+    await expect(reopened.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await expect(reopened.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+    // The entry is gone from IndexedDB, and wallet-api ends its session after the delay of Invariant B.
+    await expect.poll(() => keptToken(reopened), { timeout: 30_000 }).toBeUndefined();
+    expect(await reopened.evaluate((key) => window.localStorage.getItem(key), RELOAD_MARKER)).toBeNull();
+    await endedLater(reopened, accountId);
+
+    // The e-mail login with the password opens it; no passkey was asked at any point.
+    await useEmail.click();
+    await expect(reopened.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
+    await reopened.getByLabel('E-mail address').fill(address);
+    await reopened.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await reopened.getByRole('button', { name: 'Log in', exact: true }).click();
+    await expectDesk(reopened);
+    expect(reopenedSignIns()).toBe(0);
+    await expect.poll(() => liveSessions(accountId), { timeout: 30_000 }).toBe(1);
+  });
+});
 
 test.describe(`Passkey on every opening, ${PASSWORD_NOT_KEPT.name}`, () => {
   test.beforeEach(async () => {
