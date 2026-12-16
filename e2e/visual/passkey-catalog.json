@@ -2146,6 +2146,18 @@
       "description": "The prepared speed-up expired before its submit: the review ends, the page says nothing was sent"
     },
     {
+      "id": "tx-speed-up-not-confirmed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-not-confirmed",
+      "description": "The passkey confirmation of the speed-up was cancelled: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "tx-speed-up-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-confirmation-failed",
+      "description": "The passkey could not confirm the speed-up: the review ends, nothing was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
       "id": "tx-speed-up-error",
       "source": "src/components/home/wallet/passkey-speed-up.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-error",

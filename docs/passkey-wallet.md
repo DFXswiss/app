@@ -268,7 +268,14 @@ etwas anderes vor als gezeigt (irgendeine der gezeigten Zahlen), zeigt die Prüf
 den angezeigten Grenzen ändern (**Apply** bereitet neu vor); eine hohe Gebühr muss eigens bestätigt werden. **Speed up**
 signiert und sendet (**Sending the speed-up…**): das Gerät signiert nie mehr als die angezeigte Gebühr, und bereitet
 wallet-api inzwischen andere Zahlen vor (auch eine höhere Gebühr), zeigt die Prüfung sie zuerst an (**The figures of the speed-up changed. Check
-them and confirm again.**). **Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
+them and confirm again.**). Solange wallet-api sein Merkmal `transactionPasskeyConfirmation` eingeschaltet hat,
+bestätigst du die Beschleunigung nach **Speed up** und vor dem Signieren mit deinem Passkey, genau wie eine Zahlung oder
+eine Stornierung, bei einer Passwort-Wallet ebenso mit dem Passkey allein; die Vorbereitungen der Prüfung fragen nie nach
+dem Passkey. Brichst du die Abfrage ab, steht **Not confirmed with your passkey. Nothing was sent.** an der Stelle der
+Prüfung, kann der Passkey nicht bestätigen, **Your passkey could not confirm this. Nothing was sent. Please try again.**;
+in beiden Fällen ist die vorbereitete Beschleunigung freigegeben und nichts signiert. **Try again** nach einem
+Einreichen ohne Antwort reicht dieselbe signierte Beschleunigung mit derselben Bestätigung ein, ohne neue Abfrage.
+**Keep as it is** schliesst die Prüfung und gibt die vorbereitete Beschleunigung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The speed-up may have been sent. Try again
 submits this same speed-up again.** mit **Try again**, das dieselbe signierte Beschleunigung noch einmal einreicht,
 und **Keep as it is**. Lehnt wallet-api die Beschleunigung bei der gewählten Rate ab und kann eine andere Rate helfen

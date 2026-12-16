@@ -1,4 +1,4 @@
-import type { WalletBitcoinFees } from '@dfx.swiss/core';
+import type { WalletBitcoinFees, WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -13,6 +13,7 @@ import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-val
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
 import { getOpenPasskey } from './passkey-session';
+import { retryKeptPayment } from './passkey-submit';
 import {
   applicableCustomFeeRate,
   CUSTOM_APPLY_HINT,
@@ -93,6 +94,9 @@ type SubmitFailure = {
   prepared: PreparedBitcoinSpeedUp;
   signed: Parameters<BitcoinSend['submit']>[1];
   refusal?: { retryable?: boolean };
+  // The passkey confirmation the speed-up was signed after (wallet-api transactionPasskeyConfirmation), as for Cancel
+  // payment: Try again sends the same one, so the same signed speed-up needs no second ceremony.
+  confirmation?: WalletTransactionConfirmation;
 };
 
 // wallet-api's refusals that say the shown state of the transaction is old (confirmed meanwhile, replaced by the
@@ -305,7 +309,11 @@ interface Context {
 // and shows what is paid now, the new rate and fee, the recipient and amount (read from the checked transaction) and
 // what stays in the wallet. A changed rate prepares anew. Speed up signs only through BitcoinSend.speedUp, the
 // confirmation point of sending and cancelling, with the fee shown as maxFee: the shown preview is released, the
-// confirmation prepares again, and only the same speed-up is confirmed, so the device never signs more than shown. The
+// confirmation prepares again, and only the same speed-up is confirmed, so the device never signs more than shown.
+// Between that confirmation and the signature the BitcoinSend of the page (wallet-client.ts, gatedSend) runs the passkey
+// gate of every transaction (passkey-transaction-gate.ts, wallet-api's transactionPasskeyConfirmation), exactly as for a
+// payment and a cancellation: no prompt of its own, none for a prepare (the review's prepares and the waits never ask
+// the passkey), and a declined or failed ceremony releases the speed-up and signs nothing (its text ends the review). The
 // wallet lock is held from the click to the end of the submit. Keep, leaving the page and a closed review release every
 // prepare. A submit without an outcome keeps the signed speed-up and submits that same one again. Nothing is stored.
 export default function PasskeySpeedUp({
@@ -544,9 +552,9 @@ export default function PasskeySpeedUp({
     const hold = holdWalletLock();
     setStep({ status: 'sending', prepared: failure.prepared, rate: failure.prepared.feeRate });
     try {
-      await sendRef.current.submit(failure.prepared, failure.signed, {
-        outcomeUnknown: failure.code === 'submit-unknown',
-      });
+      // The same signed speed-up with its confirmation; a refused confirmation after a lost answer asks wallet-api for the
+      // outcome first (retryKeptPayment, as Cancel payment).
+      await retryKeptPayment(sendRef.current, failure);
       if (alive.current) onSentRef.current();
     } catch (error) {
       if (alive.current) failed(error);

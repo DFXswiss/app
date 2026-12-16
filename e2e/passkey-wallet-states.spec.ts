@@ -1990,6 +1990,32 @@ test.describe('Passkey speed up', () => {
     });
   }
 
+  // The speed-up is a transaction of its own and is confirmed with the passkey like a payment and a cancellation
+  // (wallet-api transactionPasskeyConfirmation, on in DESK_CONFIG): a cancelled ceremony, or one that could not start
+  // (wallet-api refused its begin), signs and sends nothing, and the review ends with the gate's sentence.
+  for (const [name, text, options] of [
+    ['passkey-tx-speed-up-not-confirmed.png', 'Not confirmed with your passkey. Nothing was sent.', {}],
+    [
+      'passkey-tx-speed-up-confirmation-failed.png',
+      'Your passkey could not confirm this. Nothing was sent. Please try again.',
+      { confirmBegin: { statusCode: 503, code: 'ChallengeLockBusy', message: 'ChallengeLockBusy' } },
+    ],
+  ] as const) {
+    test(`shows a speed-up the passkey did not confirm (${name})`, async ({ page }) => {
+      await openPayment(page, { speedUp: 'ok', submit: 'ok', ...options });
+      await page.getByRole('button', { name: 'Speed up', exact: true }).click();
+      await expect(review(page).getByText('New fee rate', { exact: true })).toBeVisible();
+      if (name === 'passkey-tx-speed-up-not-confirmed.png') await cancelNextPasskey(page);
+      await review(page).getByRole('button', { name: 'Speed up', exact: true }).click();
+      const end = page.getByTestId('passkey-speed-up-end');
+      await expect(end).toHaveText(text);
+      await expect(review(page)).toHaveCount(0);
+      await end.scrollIntoViewIfNeeded();
+      await expect(end).toBeInViewport();
+      await shot(page, name);
+    });
+  }
+
   // The fixture payment has change: wallet-api's refusal for a fee neither the change nor further coins pay is
   // InsufficientFunds (SpeedUpSendsEverything only comes for a payment without change). It depends on the rate: the
   // review keeps the rate field with the refusal for the rate asked (the fast rate, 3 sat/vB).

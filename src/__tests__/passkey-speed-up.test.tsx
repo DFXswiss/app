@@ -9,6 +9,8 @@ const mockRelease = jest.fn();
 const mockWalletSettings = jest.fn();
 const mockHold = jest.fn();
 const mockHoldRelease = jest.fn();
+const mockGate = jest.fn();
+const mockOutcome = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: () => ({ getConfig: mockGetConfig }),
@@ -46,9 +48,20 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
           await mockRelease(prepared.prepare.prepareId);
           throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
         }
-        return mockSign(prepared);
+        // The passkey gate of the BitcoinSend the wallet client builds (gatedSend, wallet-api's
+        // transactionPasskeyConfirmation), after the confirmation and before the signature: a rejection releases the
+        // prepared speed-up and nothing is signed.
+        let confirmation: unknown;
+        try {
+          confirmation = await mockGate(prepared);
+        } catch (error) {
+          await mockRelease(prepared.prepare.prepareId);
+          throw error;
+        }
+        return confirmation === undefined ? mockSign(prepared) : mockSign(prepared, confirmation);
       },
       submit: mockSubmit,
+      outcome: mockOutcome,
       cancel: mockRelease,
     }),
   }),
@@ -100,6 +113,11 @@ import {
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  PASSKEY_CONFIRMATION_CANCELLED,
+  PASSKEY_CONFIRMATION_FAILED,
+  PASSKEY_CONFIRMATION_NO_PASSKEY,
+} from '../components/home/wallet/passkey-transaction-gate';
 import PasskeySpeedUp, {
   isWaitRefusal,
   lowestReplacementRate,
@@ -382,9 +400,13 @@ beforeEach(() => {
     mockWalletSettings,
     mockHold,
     mockHoldRelease,
+    mockGate,
+    mockOutcome,
   ]) {
     mock.mockReset();
   }
+  // wallet-api's transactionPasskeyConfirmation off: the gate answers no confirmation (passkey-transaction-gate.ts).
+  mockGate.mockResolvedValue(undefined);
   // wallet-api's config with its switch bitcoinSpeedUp on; the app has none of its own.
   mockGetConfig.mockResolvedValue(speedUpConfig({ bitcoinSpeedUp: true }));
   mockReceiveAccount.mockResolvedValue(account([outRow()], [payment()]));
@@ -998,6 +1020,171 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(mockHold).toHaveBeenCalledTimes(3);
     expect(mockHoldRelease).toHaveBeenCalledTimes(3);
     expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+  });
+
+  describe("the passkey confirmation of every transaction (wallet-api's transactionPasskeyConfirmation)", () => {
+    const CONFIRMATION = { challengeId: 'c', response: { id: 'AQID' } };
+
+    async function confirmSpeedUp(): Promise<void> {
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+    }
+
+    it('asks the passkey only after the click on Speed up, then signs and submits with its confirmation', async () => {
+      mockGate.mockResolvedValue(CONFIRMATION);
+      await renderPage();
+      await openReview();
+      expect(mockGate).not.toHaveBeenCalled();
+      await confirmSpeedUp();
+      // The order of the one confirmation point: the shown figures confirmed, then the passkey, then the signature.
+      expect(mockGate).toHaveBeenCalledTimes(1);
+      expect(mockGate).toHaveBeenCalledWith(
+        expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }),
+      );
+      expect(mockSign).toHaveBeenCalledWith(
+        expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }),
+        CONFIRMATION,
+      );
+      expect(mockSpeedUp.mock.invocationCallOrder[0]).toBeLessThan(mockGate.mock.invocationCallOrder[0]);
+      expect(mockGate.mock.invocationCallOrder[0]).toBeLessThan(mockSign.mock.invocationCallOrder[0]);
+      expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    });
+
+    it('signs as before while the gate answers no confirmation (feature off)', async () => {
+      await renderPage();
+      await openReview();
+      await confirmSpeedUp();
+      expect(mockGate).toHaveBeenCalledTimes(1);
+      expect(mockSign.mock.calls[0]).toHaveLength(1);
+      expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    });
+
+    it('never asks the passkey for a prepare: not for a wait, a raised rate or changed figures', async () => {
+      mockGate.mockResolvedValue(CONFIRMATION);
+      mockPrepareSpeedUp
+        .mockRejectedValueOnce(refusal(409, 'AccountSyncPending', { retryable: true }))
+        .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12 }))
+        .mockResolvedValueOnce(prepared({}, 'su-1'));
+      jest.useFakeTimers();
+      try {
+        await renderPage();
+        await openReview();
+        await act(async () => jest.advanceTimersByTime(SPEED_UP_WAIT_MS));
+        await settle();
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
+      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+      // The confirmation's own prepare answers other figures: declined on the device, prepared again, no passkey.
+      mockPrepareSpeedUp
+        .mockResolvedValueOnce(prepared({ fee: 1_400, additionalFee: 1_118 }, 'su-2'))
+        .mockResolvedValueOnce(prepared({ fee: 1_400, additionalFee: 1_118 }, 'su-3'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+      expect(mockGate).not.toHaveBeenCalled();
+      expect(mockSign).not.toHaveBeenCalled();
+      // Confirmed again: now the passkey is asked, once.
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ fee: 1_400, additionalFee: 1_118 }, 'su-4'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockGate).toHaveBeenCalledTimes(1);
+      expect(mockSign).toHaveBeenCalledWith(expect.anything(), CONFIRMATION);
+    });
+
+    it.each([
+      ['declined', PASSKEY_CONFIRMATION_CANCELLED],
+      ['failed', PASSKEY_CONFIRMATION_FAILED],
+      ['without the passkey of the session', PASSKEY_CONFIRMATION_NO_PASSKEY],
+    ])('ends the review when the passkey confirmation is %s: released, nothing signed', async (_name, text) => {
+      mockGate.mockRejectedValueOnce(new Error(text));
+      await renderPage();
+      await openReview();
+      await confirmSpeedUp();
+      expect(mockRelease).toHaveBeenCalledWith('su-2');
+      expect(mockSign).not.toHaveBeenCalled();
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(text);
+      expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+      expect(mockHoldRelease).toHaveBeenCalledTimes(1);
+    });
+
+    it('submits the kept speed-up again with the confirmation it was signed after, without a second passkey', async () => {
+      mockGate.mockResolvedValue(CONFIRMATION);
+      await renderPage();
+      await openReview();
+      mockSign.mockRejectedValueOnce(
+        Object.assign(submitError('submit-unknown', prepared({}, 'su-2')), { confirmation: CONFIRMATION }),
+      );
+      await confirmSpeedUp();
+      expect(screen.getByRole('alert')).toHaveTextContent(SPEED_UP_MAY_BE_SENT);
+      mockSubmit.mockResolvedValueOnce({ txid: S });
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+      await settle();
+      expect(mockSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ prepare: expect.objectContaining({ prepareId: 'su-2' }) }),
+        SIGNED,
+        { outcomeUnknown: true, confirmation: CONFIRMATION },
+      );
+      expect(mockGate).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    });
+
+    it('asks for the outcome instead of a second submit after a refused confirmation that followed a lost answer', async () => {
+      const lost = () =>
+        Object.assign(
+          submitError('submit-unknown', prepared({}, 'su-2'), {
+            code: 'TransactionConfirmationInvalid',
+            userMessage: 'The confirmation of this payment is not valid. Nothing was sent.',
+            retryable: false,
+          }),
+          { confirmation: CONFIRMATION },
+        );
+      for (const outcome of ['sent', 'not-sent', 'unknown'] as const) {
+        mockGate.mockResolvedValue(CONFIRMATION);
+        const view = await renderPage();
+        await openReview();
+        mockSign.mockRejectedValueOnce(lost());
+        await confirmSpeedUp();
+        // wallet-api's sentence ("Nothing was sent") is not true after a lost answer: the outcome is unknown.
+        expect(screen.getByRole('alert')).toHaveTextContent(SPEED_UP_MAY_BE_SENT);
+        if (outcome === 'sent') mockOutcome.mockResolvedValueOnce({ txid: S });
+        else if (outcome === 'not-sent') mockOutcome.mockRejectedValueOnce(refusal(409, 'PaymentNotSubmitted'));
+        else mockOutcome.mockRejectedValueOnce(new Error('offline'));
+        fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+        await settle();
+        expect(mockOutcome).toHaveBeenLastCalledWith('su-2');
+        expect(mockSubmit).not.toHaveBeenCalled();
+        if (outcome === 'sent') expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+        if (outcome === 'not-sent') {
+          expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_SENT);
+          expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+        }
+        if (outcome === 'unknown') {
+          expect(screen.getByRole('alert')).toHaveTextContent(SPEED_UP_MAY_BE_SENT);
+          expect(screen.getByRole('button', { name: SPEED_UP_RETRY })).toBeInTheDocument();
+        }
+        expect(mockGate).toHaveBeenCalledTimes(1);
+        mockGate.mockClear();
+        view.unmount();
+      }
+    });
+
+    it.each(['TransactionConfirmationRequired', 'TransactionConfirmationInvalid'])(
+      'ends with "not sent" when wallet-api refuses the confirmation at submit (%s), as Cancel payment',
+      async (code) => {
+        await renderPage();
+        await openReview();
+        mockSign.mockRejectedValueOnce(
+          submitError('submit-refused', prepared({}, 'su-2'), { code, userMessage: 'x', retryable: false }),
+        );
+        await confirmSpeedUp();
+        expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_NOT_SENT);
+        expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
+      },
+    );
   });
 
   it('names a refused submit, offers Try again only when it may help, and reads the page again for stale data', async () => {
