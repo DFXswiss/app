@@ -464,10 +464,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/passkey-open-bfcache.spec.ts` (the back/forward cache cases) follow it in the switch set of the run:
   every way of opening while it is on, also while wallet-api cannot be reached, and a reopened tab with it off, in a
   set that holds it off or, in the test switch set, through `window.__dfxWalletPasskeyOnOpenOff`.
-  `e2e-stack/specs/passkey-reload.spec.ts` and `e2e-stack/specs/passkey-reload-pages.spec.ts` test `walletReload` in
-  the position of `walletPasskeyOnOpen` the switch set of the run holds, which each case records: a reload of the tab
-  that held the wallet keeps it in both positions, and every other load follows the switch (an opening that asks for
-  the passkey while it is on, the kept wallet while it is off).
+  `e2e-stack/specs/passkey-reload.spec.ts` and `e2e-stack/specs/passkey-reload-pages.spec.ts` test `walletReload`
+  under `walletPasskeyOnOpen`: a reload of the tab that held the wallet keeps it in both positions, and every other
+  load follows the switch (an opening that asks for the passkey while it is on, the kept wallet while it is off). Every
+  case of both files that loads the app (all but the configuration check of `passkey-reload.spec.ts`) records the
+  position of the switch set of the run (`followSwitch`). Every such case of `passkey-reload.spec.ts`, and the cases of
+  `passkey-reload-pages.spec.ts` whose outcome the switch decides (a load of each wallet page, a new tab, a new tab past
+  the idle limit, a reload while wallet-api cannot be reached and while the browser is offline), run in the test switch
+  set twice: with the switch on, and with `window.__dfxWalletPasskeyOnOpenOff` (`followPasskeyOnOpen` in
+  `e2e-stack/specs/fixtures/feature-switches.ts`, recorded as the annotation `runtime-switch-off`
+  `walletPasskeyOnOpen=off`); in a set that holds the switch off, and in a build of `prd.json`, which reads no
+  override, they run once, in the position of the set.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,

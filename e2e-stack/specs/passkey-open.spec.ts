@@ -84,7 +84,7 @@ import path from 'node:path';
 import { chromium, devices, type Page } from '@playwright/test';
 import { expect, isolateContextFromExternalHosts, test } from './fixtures';
 import { emailLoginOn, USE_EMAIL } from './fixtures/email-login';
-import { appSwitch, followSwitch, switchSet } from './fixtures/feature-switches';
+import { appSwitch, followPasskeyOnOpen, followSwitch, switchSet } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/page-clock';
 import {
@@ -572,12 +572,8 @@ for (const kind of [PRF, PASSWORD_KEPT]) {
       }) => {
         test.setTimeout(240_000);
         // Recorded in the position of the set; while the set has it on (the test switch set), the case switches it off
-        // itself for every page of this browser, before the first load.
-        if (followSwitch('walletPasskeyOnOpen')) {
-          await context.addInitScript(() => {
-            (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
-          });
-        }
+        // itself for every page of this browser, before the first load, and records that (followPasskeyOnOpen).
+        await followPasskeyOnOpen(context, appSwitch('walletPasskeyOnOpen') ? 'runtime off' : 'set');
         // The other switches of the case, followed as in every case (walletPasskeyOnOpen is the position this case is).
         if (!(await openingOn(page, kind, { passkeyOnOpen: 'ignore' }))) return;
         await expectReopenedTabKeeps(page, kind);

@@ -154,7 +154,7 @@ test.describe('Passkey wallet: fiat values with wallet-api', () => {
         // the chip offers CHF, EUR and USD before BTC again, and the way back gives the same sats; while it is off the
         // chip switches BTC and sats only.
         const units = fiatAmount
-          ?['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
+          ? ['sats, switch to CHF', 'CHF, switch to EUR', 'EUR, switch to USD', 'USD, switch to BTC']
           : ['sats, switch to BTC'];
         for (const name of units) {
           await amount.getByRole('button', { name }).click();

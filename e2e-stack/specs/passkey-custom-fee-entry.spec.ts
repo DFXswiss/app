@@ -218,8 +218,10 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await expect(custom).not.toContainText('15 sat/vB');
     await expect(inline).toHaveCount(0);
     await expect(confirm).toBeEnabled();
-    const afterFraction = await waitFor('the payment to be prepared at 1.5 sat/vB', preparedRates, (rates) =>
-      Number(rates.at(-1)) === 1.5,
+    const afterFraction = await waitFor(
+      'the payment to be prepared at 1.5 sat/vB',
+      preparedRates,
+      (rates) => Number(rates.at(-1)) === 1.5,
     );
     expect(afterFraction.map(Number), 'no payment prepared at the rate 15').not.toContain(15);
 

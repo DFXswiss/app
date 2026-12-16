@@ -15,6 +15,7 @@
  * the frontend images build; from a repository checkout the helper reads src/config/features.
  */
 
+import type { BrowserContext } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { test } from '@playwright/test';
@@ -78,6 +79,63 @@ export function followSwitch(name: string): boolean {
   const on = appSwitch(name);
   test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `${name}=${on ? 'on' : 'off'}` });
   return on;
+}
+
+/**
+ * Runs every page of `context` as a build with the switch `walletPasskeyOnOpen` off has it, as the stg and prd builds do:
+ * the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, set before the first load of each page, which only a
+ * development build and a build of the test switch set read (`passkeyOnOpen` in
+ * src/components/home/wallet/passkey-opening.ts; CONTRIBUTING.md, "Feature switches"). It can only switch off, never on.
+ */
+export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
+  });
+}
+
+/**
+ * The annotation type of a switch a case switched off at runtime (`<name>=off`), beside the position of the set that
+ * followSwitch records as `switch`: the switch report checks `switch` against the set, so the runtime position has a
+ * type of its own.
+ */
+export const RUNTIME_SWITCH_OFF_ANNOTATION = 'runtime-switch-off';
+
+/**
+ * One run of a case whose outcome `walletPasskeyOnOpen` decides: `set`, the position of the switch set of the run, or
+ * `runtime off`, the position off through switchPasskeyOnOpenOff.
+ */
+export type PasskeyOnOpenRun = 'set' | 'runtime off';
+
+/**
+ * The runs of such a case: while the build's switch is on and the build reads the runtime switch-off (the test switch
+ * set), the position of the set and a second run with the switch off at runtime, so both positions run; otherwise the
+ * position of the set alone (a set that holds the switch off; a build of prd.json reads no override). Call it where
+ * the cases are declared.
+ */
+export function passkeyOnOpenRuns(): readonly PasskeyOnOpenRun[] {
+  return appSwitch('walletPasskeyOnOpen') && switchSet() === 'test' ? ['set', 'runtime off'] : ['set'];
+}
+
+/** The part of a case's title that names its run of `walletPasskeyOnOpen` (none for the position of the set). */
+export function passkeyOnOpenRunTitle(run: PasskeyOnOpenRun): string {
+  return run === 'runtime off' ? ' [walletPasskeyOnOpen switched off at runtime]' : '';
+}
+
+/**
+ * Follows `walletPasskeyOnOpen` for one run of the running case and returns whether the switch is on for its pages. The
+ * position of the set is recorded in either run (followSwitch); the run `runtime off` switches it off for every page of
+ * `context` before their first load (switchPasskeyOnOpenOff) and records that as `walletPasskeyOnOpen=off` of type
+ * RUNTIME_SWITCH_OFF_ANNOTATION.
+ */
+export async function followPasskeyOnOpen(context: BrowserContext, run: PasskeyOnOpenRun): Promise<boolean> {
+  const on = followSwitch('walletPasskeyOnOpen');
+  if (run === 'set') return on;
+  if (!on || switchSet() !== 'test') {
+    throw new Error('The run "runtime off" of walletPasskeyOnOpen needs the test switch set with the switch on');
+  }
+  await switchPasskeyOnOpenOff(context);
+  test.info().annotations.push({ type: RUNTIME_SWITCH_OFF_ANNOTATION, description: 'walletPasskeyOnOpen=off' });
+  return false;
 }
 
 /**

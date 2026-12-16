@@ -172,7 +172,9 @@ async function paidWallet(
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
     const registryRefused = () =>
       portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
-    await expect.poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' }).toBe(true);
+    await expect
+      .poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' })
+      .toBe(true);
     await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
   }
   return { accountId: account!.wallet_account_id, address, on: history && assets };

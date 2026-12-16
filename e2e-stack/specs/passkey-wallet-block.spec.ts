@@ -191,7 +191,9 @@ test.describe('Passkey wallet: blocking the last passkey (M-05)', () => {
     await page.getByRole('button', { name: 'Block', exact: true }).click();
     expect(((await finish).postDataJSON() as RevokeFinishBody).confirmLast).toBe(true);
     await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
-    expect(statuses, `finish statuses (wallet-api lastPasskeyConfirmation ${confirmation ? 'on' : 'off'})`).toEqual([200]);
+    expect(statuses, `finish statuses (wallet-api lastPasskeyConfirmation ${confirmation ? 'on' : 'off'})`).toEqual([
+      200,
+    ]);
     expect((await walletAccountOfCredential(credentialId))?.revoked_at).not.toBeNull();
   });
 
