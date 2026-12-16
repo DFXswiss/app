@@ -9,9 +9,10 @@
  *   opens the words sheet, which asks for the passkey; the 12 words it shows are those of this wallet (the first
  *   receive address derived from them is the address the wallet shows), nothing is blocked on the way, and the
  *   passkey stays active;
- * - PW-LP-006 (password wallet, a passkey without PRF): the same way leads to a words sheet that asks for the
- *   password of the wallet instead of the passkey; a wrong password shows no word, the right one shows this wallet's
- *   words; the block then sends the confirmation and wallet-api revokes the passkey. It runs on the DEV build
+ * - PW-LP-006 (its only case; password wallet, a passkey without PRF): the warning names no PRF, and the same way
+ *   leads to a words sheet that asks for the password of the wallet instead of the passkey; a wrong password shows "This
+ *   password is not correct." and no word, the right one shows this wallet's words; the block then sends the
+ *   confirmation and wallet-api revokes the passkey. It runs on the DEV build
  *   (test.json) on http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying
  *   parties").
  *
@@ -50,7 +51,7 @@ import {
   registerPasswordWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
-import { LOC_WALLET_API_URL, passwordWalletOn, walletApiFeatureOn } from './fixtures/password-wallet';
+import { LOC_WALLET_API_URL, passwordWalletOn, walletApiFeatureOn, WRONG_PASSWORD } from './fixtures/password-wallet';
 import { followAppSwitch } from './fixtures/switch-positions';
 import { setPriceMockMode, setWalletApiReachable, waitFor, walletAccountOfCredential } from './fixtures/wallet-api';
 import type { WalletApiEnv } from './fixtures/wallet-api';
@@ -99,6 +100,8 @@ async function expectNoWarning(page: Page): Promise<void> {
   });
   await expect(dialog.getByTestId('passkey-revoke-last')).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
+  // The sheet names no PRF, for a PRF wallet and for a password wallet alike.
+  await expect(dialog).not.toContainText(/PRF/);
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   expect(listed, 'requests for the credential list').toEqual([]);
@@ -299,6 +302,9 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
 
     const rows = await openBlockSheet(page);
     expect(rows.map((row) => [row.id, row.lastActive])).toEqual([[credentialId, true]]);
+    // The warning of a password wallet names no PRF.
+    await expect(page.getByTestId('passkey-revoke-last')).toContainText(ONLY_ONE, { timeout: 30_000 });
+    await expect(page.getByRole('dialog', { name: 'Block passkey' })).not.toContainText(/PRF/);
     await wordsFromWarning(page);
     // The texts name the password of the wallet, never the passkey's confirmation.
     await expect(page.getByText(PASSWORD_HINT)).toBeVisible();
@@ -310,6 +316,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await page.getByLabel('Password', { exact: true }).fill('not the password 1');
     await reveal.click();
     await expect(page.getByRole('alert')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(WRONG_PASSWORD)).toBeVisible();
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await reveal.click();

@@ -9,9 +9,9 @@
  *   (no opener), and the sheet stays open in the wallet's tab;
  * - PW-EX-003: on a phone (390 pixels) and a desktop (1280 pixels) the sheet closes with Escape, with its one Close
  *   button at the top left and with a tap on the shade beside it, and the wallet stays open;
- * - PW-EX-004: a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its first address is the
- *   receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet watch-only from the
- *   descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api behind front-api-dev
+ * - PW-EX-004 (its only case): a password wallet (a passkey without PRF) shows the same data as a PRF wallet: its
+ *   first address is the receive address and the address wallet-api registered, and Bitcoin Core opens the same wallet
+ *   watch-only from the descriptor. It runs on the DEV build (test.json) on http://localhost:3003 against wallet-api behind front-api-dev
  *   (compose.yml, "The hosted relying parties"); both wallet-apis of the harness read the same regtest chain.
  *
  * Every case follows the switch `walletExit` of the switch set the harness builds with (fixtures/switch-positions.ts),

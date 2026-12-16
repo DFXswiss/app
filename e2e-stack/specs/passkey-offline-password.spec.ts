@@ -12,26 +12,31 @@
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
  * `sessionReloadSecret` does not decide these cases.
  *
- * Covered:
- * - kept: the copy lies beside the reload entry; a reload while wallet-api cannot be reached shows it read-only; once
- *   wallet-api answers a reload opens the wallet without the password; Sign out removes the copy;
- * - not kept: no copy is written, also after Reload data; offline (the browser) the open wallet shows its last state
- *   from memory; a reload while wallet-api cannot be reached shows no copy; once it answers a reload asks for the
- *   password, and the password opens the wallet.
+ * Covered (the only cases of PW-OF-007):
+ * - kept: exactly one copy lies beside the reload entry; while the browser is offline the open wallet shows its last
+ *   state from memory, Send opens nothing and no request goes to wallet-api; a reload while wallet-api cannot be
+ *   reached shows the copy read-only; once wallet-api answers a reload opens the wallet without the password; Sign out
+ *   removes the copy;
+ * - not kept: no copy is written, also after Reload data; while the browser is offline the open wallet shows its last
+ *   state from memory, Send opens nothing, no request goes to wallet-api and still no copy is written; a reload while
+ *   wallet-api cannot be reached shows no copy; once it answers a reload asks for the password, and the password opens
+ *   the wallet.
  *
  * Both cases follow the password wallet on both sides (the app switch and wallet-api's feature `passwordWallet`,
  * passwordWalletOn of fixtures/password-wallet.ts) and the switches `walletOfflineView` and `walletReload` of the switch
  * set the harness builds with (fixtures/switch-positions.ts): while one is off they prove that a passkey without PRF
- * holds no wallet, that no offline view shows, or that nothing is kept for a reload and a reload asks for the passkey
- * without a password step.
+ * holds no wallet, that no copy lies on the device and no offline view shows, or that nothing is kept for a reload and
+ * a reload asks for the passkey without a password step (the kept case shows the offline view from memory first, which
+ * needs no reload).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts). Outcomes are
+ * What the tests plant: the outage of front-api-dev's link to its wallet-api (fixtures/wallet-api.ts) and of the
+ * browser's network (Playwright's `setOffline`). Outcomes are
  * checked on the screen first, then in the browser's storage (fixtures/wallet-device.ts).
  */
 
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page, Request } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
@@ -68,6 +73,71 @@ async function passwordWallet(page: Page, name: string, keepUnlocked: boolean): 
   return true;
 }
 
+/** How many display copies of the offline view the wallet's IndexedDB holds (entries with `syncedAt` and `accountId`). */
+async function displayCopies(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const open = indexedDB.open('dfx-wallet');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const names = Array.from(db.objectStoreNames);
+          if (names.length === 0) return resolve(0);
+          let count = 0;
+          let pending = names.length;
+          for (const name of names) {
+            const all = db.transaction(name, 'readonly').objectStore(name).getAll();
+            all.onerror = () => reject(all.error);
+            all.onsuccess = () => {
+              for (const item of all.result as unknown[]) {
+                const value = ((item as { value?: unknown })?.value ?? item) as Record<string, unknown> | undefined;
+                if (typeof value?.syncedAt === 'number' && typeof value?.accountId === 'string') count += 1;
+              }
+              pending -= 1;
+              if (pending === 0) resolve(count);
+            };
+          }
+        };
+      }),
+  );
+}
+
+/** No display copy at all on the device: undefined, else the number of copies (for expectNoOfflineView). */
+async function noDisplayCopy(page: Page): Promise<number | undefined> {
+  const count = await displayCopies(page);
+  return count === 0 ? undefined : count;
+}
+
+/**
+ * The open wallet keeps its last state in memory: while the browser is offline it shows read-only with the time of
+ * its sync, Send opens nothing, and no request goes to wallet-api; back online the desk loads again. `whileOffline` runs
+ * once the offline view shows, before the browser is back online.
+ */
+async function expectOfflineFromMemory(
+  page: Page,
+  context: BrowserContext,
+  whileOffline?: () => Promise<void>,
+): Promise<void> {
+  let sent = 0;
+  const count = (request: Request) => {
+    if (new URL(request.url()).pathname.includes('/v1/wallet/')) sent += 1;
+  };
+  page.on('request', count);
+  await context.setOffline(true);
+  const notice = page.getByTestId('passkey-offline');
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  expect(new URL(page.url()).pathname).toBe('/wallet');
+  expect(sent).toBe(0);
+  if (whileOffline) await whileOffline();
+  page.off('request', count);
+  await context.setOffline(false);
+  await expect(notice).toHaveCount(0, { timeout: 30_000 });
+  await expectDesk(page);
+}
+
 /** Settings › Help › Reload data, and waits until the desk loaded from wallet-api again. */
 async function reloadData(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();
@@ -90,18 +160,26 @@ test.describe('Offline view of a password wallet', () => {
 
   test('kept unlocked on this device: the copy is kept, a reload while wallet-api cannot be reached shows it read-only', async ({
     page,
+    context,
   }) => {
     test.setTimeout(300_000);
     const reload = followAppSwitch('walletReload');
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
-    if (!offline) return expectNoOfflineView(page, () => keptDisplayCopy(page));
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
+    // The copy on the device lies beside the reload entry: exactly one while walletReload is on, none while it is off.
+    if (reload) await expect.poll(() => displayCopies(page), { timeout: 30_000 }).toBe(1);
+    else expect(await displayCopies(page)).toBe(0);
+    // In either position of walletReload, the open wallet shows its last state from memory while the browser is offline.
+    await expectOfflineFromMemory(page, context);
     // Switch walletReload off: nothing is kept for a reload (no reload entry, no marker, no copy), and a
     // reload asks for the passkey without a password step.
     if (!reload) {
       expect(await keptReloadEntry(page)).toBeUndefined();
       expect(await reloadMarker(page)).toBeNull();
       expect(await keptDisplayCopy(page)).toBeUndefined();
+      expect(await displayCopies(page)).toBe(0);
       await page.reload();
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
@@ -146,20 +224,19 @@ test.describe('Offline view of a password wallet', () => {
     test.setTimeout(300_000);
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password not kept', false))) return;
-    if (!offline) return expectNoOfflineView(page, () => keptDisplayCopy(page));
+    await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
+    if (!offline) return expectNoOfflineView(page, () => noDisplayCopy(page));
+    expect(await displayCopies(page)).toBe(0);
     await reloadData(page);
     expect(await keptDisplayCopy(page)).toBeUndefined();
 
-    // The open wallet keeps its last state in memory: offline it shows read-only.
-    await context.setOffline(true);
+    // The open wallet keeps its last state in memory: offline it shows read-only, and nothing is written to the device.
+    await expectOfflineFromMemory(page, context, async () => {
+      expect(await keptDisplayCopy(page)).toBeUndefined();
+    });
+    expect(await keptDisplayCopy(page)).toBeUndefined();
+    expect(await displayCopies(page)).toBe(0);
     const notice = page.getByTestId('passkey-offline');
-    await expect(notice).toBeVisible({ timeout: 30_000 });
-    await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
-    expect(await keptDisplayCopy(page)).toBeUndefined();
-    await context.setOffline(false);
-    await expect(notice).toHaveCount(0, { timeout: 30_000 });
-    await expectDesk(page);
-    expect(await keptDisplayCopy(page)).toBeUndefined();
 
     // A reload while wallet-api cannot be reached has no copy to show.
     await setWalletApiReachable(false, ENV);

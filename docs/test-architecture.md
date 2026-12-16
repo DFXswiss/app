@@ -1198,7 +1198,9 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   sign-in open its DFX account, then sets KYC level 50, a deposit limit and complete personal data on it by SQL (no
   public endpoint sets them), for the sell cases also a mail address by SQL (`addSellMail`: a sell quote needs every
   KYC data field, the mail among them, and a passkey wallet signs in by its address without one; the cases that need a
-  sell quote are the tiles case, the paid sell, the sell above the wallet balance and the kept sell), adds the IBANs
+  sell quote are the tiles case, its password twin, the paid sell, the sell above the wallet balance and the kept
+  sell; the password twin of the tiles case, PW-TR-006, is a password account on the loc build against the wallet-api
+  of the loc build that follows the password wallet on both sides and `walletTradePages`), adds the IBANs
   through `POST /v1/bankAccount` before a reload, and inserts one unused
   `BitcoinRegtest` deposit (an address of the regtest receiver wallet), because the stack seeds EVM deposits only. Two
   failures are planted in the browser: the DFX sign-in gets a 503 for its message to sign (`page.route`), first
@@ -1697,7 +1699,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   keeps the invite and the sign-in sends its key). Outside the last position each case first asks the DFX API's invite
   routes itself: with `pendingInvite` off both answer 404, with `pendingInvite` on and `invitation` off the POST is
   refused with 400 `INVITE_INVALID` (the route checks `pendingInvite` first). A green run does not prove a pending invite
-  that ran out by itself. The invitation of a password wallet (PW-IN-007) runs on the loc build against the wallet-api
+  that ran out by itself. The invitation of a password wallet (PW-IN-007, also PW-XI-006) runs on the loc build against the wallet-api
   of the loc build, so its DFX login is signed with the `loc` login text of the harness's `api`; it follows the
   password wallet on both sides of that build (`passwordWalletOn` with the loc wallet-api) and the DFX API's switches
   like the other invitation cases.

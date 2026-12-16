@@ -20,10 +20,10 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  *
  * The harness runs the password wallet on two builds: mostly on the DEV build of the app (http://localhost:3003)
  * against wallet-api in DEV behind front-api-dev (the password pair, PASSWORD_ENV), and in some cases on the loc build
- * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`), among them every
- * case of this pull request that needs the DFX sign-in of the wallet: the loc build signs the `loc` login text of the
- * harness's `api`, while the DEV build signs in only through `api-dev-login` once the harness's API image has
- * DFXswiss/backend#6964 (compose.yml).
+ * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`). The password cases
+ * that need the DFX sign-in of the wallet run there: PW-IN-007 / PW-XI-006 in passkey-invitation.spec.ts and PW-TR-006
+ * in passkey-wallet.spec.ts. The loc build signs the `loc` login text of the harness's `api`, while the DEV build signs
+ * in only through `api-dev-login` once the harness's API image has DFXswiss/backend#6964 (compose.yml).
  *
  * The cases follow every switch they depend on: the app switches as the harness builds hold them
  * (fixtures/feature-switches.ts, testSwitch), the wallet-api features as that wallet-api's GET /v1/wallet/config names
@@ -72,8 +72,9 @@ export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wall
 const PASSWORD_WALLET_API_URL = process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000';
 
 /**
- * The position of a wallet-api feature in the wallet-api of the password pair, read from its GET /v1/wallet/config (the
- * set it really runs with) and recorded on the running case (`wallet-api:<name>=on|off`).
+ * The position of a wallet-api feature in the wallet-api at `url`, read from its GET /v1/wallet/config (the set it
+ * really runs with) and recorded on the running case (`wallet-api:<name>=on|off`): by default the wallet-api of the
+ * password pair, with LOC_WALLET_API_URL the wallet-api of the loc build.
  */
 export async function walletApiFeatureOn(name: string, url = PASSWORD_WALLET_API_URL): Promise<boolean> {
   const response = await fetch(`${url}/v1/wallet/config`);
