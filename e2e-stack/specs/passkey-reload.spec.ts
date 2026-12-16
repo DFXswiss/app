@@ -29,14 +29,18 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The idle limit of a reload (SEC-260, 15 minutes without activity of the user): the app alone removes a kept entry
- * whose last activity is 15 minutes old before it asks wallet-api anything (the page clock jumps ahead); wallet-api
+ * whose last activity is 15 minutes old before it asks wallet-api anything (the page clock jumps ahead; a reload under
+ * the same clock within the limit keeps the wallet first, so the Log in comes from the idle limit and not from an
+ * opening of switch `walletPasskeyOnOpen`); wallet-api
  * alone refuses the reload of a session it found idle for 15 minutes, for a PRF wallet (no reload secret) and for a
  * password wallet kept with "Keep the wallet unlocked" (no seed), and the reload shows Log in without an alert; the
  * activity signal of a key within the limit keeps the wallet over a reload. Each case follows the switches it needs
  * (the app's `walletReload` and `passwordWallet` from the switch set of the build, wallet-api's `sessionReloadSecret`
  * and `passwordWallet` from its `GET /v1/wallet/config`) and never skips: while one is off it proves what the position
  * means instead (a reload keeps nothing, or, with the password wallet off on one side, that a passkey without PRF holds
- * no wallet, passwordWalletOn).
+ * no wallet, passwordWalletOn). The two cases that run Playwright's clock install it with the real navigation timing
+ * kept (installNavigationClock of fixtures/navigation-clock.ts): the clock alone hides every reload from the app, which
+ * then takes it for an opening while `walletPasskeyOnOpen` is on; they record that switch's position.
  *
  * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
@@ -66,6 +70,7 @@ import {
   registerWallet,
   signOutWallet,
 } from './fixtures/passkey-wallet';
+import { installNavigationClock } from './fixtures/navigation-clock';
 import { expectWalletApiRefuses, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setWalletApiReachable, waitFor, walletAccountOfCredential, walletDb } from './fixtures/wallet-api';
 
@@ -543,10 +548,25 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   test('a kept wallet reloaded 15 minutes after the last activity shows Log in, and the kept entry is gone', async ({
     page,
   }) => {
-    test.setTimeout(240_000);
-    await page.clock.install();
+    test.setTimeout(300_000);
+    // The clock with the real navigation timing kept (installNavigationClock): the clock alone hides every reload from
+    // the app, which then takes it for an opening while the switch walletPasskeyOnOpen is on, so Log in would show
+    // whatever the time of the last activity. With the timing kept, a reload of this tab is a reload in either position
+    // of that switch, and the outcome below is the same in both; the position is recorded on the case.
+    switchOn('walletPasskeyOnOpen');
+    await installNavigationClock(page.context());
     const secrets = recordReloadSecrets(page);
     if (!(await reloadWallet(page, 'E2E idle reload wallet'))) return;
+    await waitForKeptEntry(page);
+
+    // Within the limit, under the same clock, a reload of this tab keeps the wallet without a passkey sign-in: the app
+    // takes the load for the reload it is, in either position of walletPasskeyOnOpen (while it is on, through the tab
+    // mark and the navigation timing, passkey-opening.ts). So the Log in below comes from the idle limit alone, not from
+    // an opening.
+    const signIns = countPasskeySignIns(page);
+    await page.reload();
+    await expectDesk(page);
+    expect(signIns()).toBe(0);
     await waitForKeptEntry(page);
     const last = Number(await page.evaluate((key) => window.localStorage.getItem(key), RELOAD_ACTIVE));
     expect(last).toBeGreaterThan(0);
@@ -628,7 +648,11 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   // wallet over a reload, also 16 minutes after its sign-in.
   test('activity within the limit keeps the wallet across a reload', async ({ page }) => {
     test.setTimeout(240_000);
-    await page.clock.install();
+    // The clock with the real navigation timing kept (installNavigationClock): the clock alone hides the reload from the
+    // app, which then takes it for an opening while the switch walletPasskeyOnOpen is on and asks for the passkey. With
+    // the timing kept, the reload of this tab keeps the wallet in either position of that switch (recorded on the case).
+    switchOn('walletPasskeyOnOpen');
+    await installNavigationClock(page.context());
     const wallet = await reloadWallet(page, 'E2E active reload wallet');
     if (!wallet) return;
     const { accountId, address } = wallet;

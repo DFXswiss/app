@@ -1486,7 +1486,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   covered only by the unit tests of `passkey-reload.ts` and `connect-passkey.tsx` (DFXswiss/app#2108). The idle limit
   of a reload (SEC-260) runs in `passkey-reload.spec.ts` in four DEV cases: the app alone jumps the page clock 15
   minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
-  waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
+  waiting, after a reload under the same clock within the limit kept the wallet, so the Log in comes from the idle
+  limit and not from an opening (switch `walletPasskeyOnOpen`; the clock is installed with the real navigation timing
+  kept, `installNavigationClock` of `e2e-stack/specs/fixtures/navigation-clock.ts`, as in the activity case); wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
   `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
   minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
   15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
@@ -1963,12 +1965,18 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   The read-only case counts every request the page sends to the API origin while the browser is offline (none) and,
   while wallet-api cannot be reached, every request other than a GET (none). The kept cases run on the DEV build like
   `passkey-reload.spec.ts`. The end of the offline view when its entry becomes idle (SEC-260: 15 minutes after the last
-  activity with the open wallet before the reload; a key in the view is no activity) runs on Playwright's clock, as in
-  `passkey-wallet-lock.spec.ts`; the other tab that ends the view is a second page of the same browser context that
-  signs out of DFX, whose removal of the reload marker reaches the first page as the browser's storage event; the
-  installed app is the page started again under the app-shell worker it registered, as in `pwa-shell.spec.ts`. That
-  case (PW-XI-003) guards the fix #2084 of #2085, before which such a start showed the login form instead of the
-  offline view. A green run does not prove a real quarter of
+  activity with the open wallet before the reload; a key in the view is no activity) runs on Playwright's clock,
+  installed with the real navigation timing kept (`installNavigationClock` of `e2e-stack/specs/fixtures/navigation-clock.ts`,
+  as `installClock` of `passkey-open.spec.ts`): Playwright 1.56.0 replaces `performance` with the clock, and its
+  `getEntriesByType('navigation')` answers an empty list, so with the clock alone `passkey-opening.ts` would take the
+  reload for an opening (switch `walletPasskeyOnOpen`) and show no offline view; the two clock cases of
+  `passkey-reload.spec.ts` install it the same way. The other tab that ends the view is a second page of the same
+  browser context that signs out of DFX, whose removal of the reload marker reaches the first page as the browser's
+  storage event; the installed app is the page started again under the app-shell worker it registered, as in
+  `pwa-shell.spec.ts`. That start is an opening, so the case (PW-XI-003) follows `walletPasskeyOnOpen`: while it is on,
+  the start shows the passkey sign-in only and removes the kept entry, its display copy and the reload marker at once
+  (CONTRIBUTING.md, "Passkey on every opening"); while it is off, it shows the offline view and guards the fix #2084 of
+  #2085, before which such a start showed the login form instead. A green run does not prove a real quarter of
   an hour, a background tab whose timers the browser throttles, two windows of a real browser profile, or an app
   installed to a real home screen.
 - **The CSP report function test calls the Pages Function by hand.**
@@ -2934,7 +2942,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only `passkey-reload-pages.spec.ts` and the PRF
   wallet case of `offline-start.spec.ts` (each waits until the DEV build's worker controls the page and reloads offline
   under it) and the app-shell case of `passkey-offline-kept.spec.ts` (PW-XI-003, a start while the browser is offline,
-  checking that the document came from the worker) use the worker; none checks an update of the worker or its removal.
+  checking that the document came from the worker; the start is an opening and shows the passkey sign-in or, with
+  `walletPasskeyOnOpen` off, the offline view) use the worker; none checks an update of the worker or its removal.
   The update from one build to the next and the removal of the worker by a build with `pwaAppShell` off are the cases
   of `pwa-update.spec.ts` (below).
 - **`e2e-stack/specs/pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on wrangler's local Pages runtime, not on

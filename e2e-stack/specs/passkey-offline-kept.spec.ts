@@ -1,8 +1,8 @@
 /**
  * The offline view of a kept passkey wallet (switches `walletOfflineView`, `walletReload` and `pwaAppShell`, their values
  * in `src/config/features/`; scenario IDs PW-OF-004, PW-OF-005 and PW-XI-003 of the passkey wallet catalogue, #1964): a
- * reload or a new start while wallet-api cannot be reached shows the display copy kept beside the reload entry,
- * read-only, without an open session.
+ * reload while wallet-api cannot be reached shows the display copy kept beside the reload entry, read-only, without an
+ * open session; a new start does so only while the switch `walletPasskeyOnOpen` is off (PW-XI-003 below).
  *
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"), as
@@ -18,12 +18,20 @@
  * - PW-OF-005: another tab of the same browser signs out of DFX: its logout locks the passkey wallet and removes the
  *   reload entry and marker, and the offline view in this tab ends at once (the storage event of the marker), without
  *   a reload of this tab;
- * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document,
- *   the app starts, the restore cannot reach wallet-api and the offline view shows the kept state; back online Try
- *   again opens the wallet with the same address. Such a start showed the login form instead of the offline view until
- *   #2084 fixed it (#2085); the case guards that fix.
+ * - PW-XI-003: the app started under its app-shell worker with the browser offline: the worker serves the document and
+ *   the app starts. Such a start is an opening (a new load, no reload of the tab), so it follows the switch
+ *   `walletPasskeyOnOpen` (CONTRIBUTING.md, "Passkey on every opening"): while it is on, the start shows the passkey
+ *   sign-in only, no offline view, and the kept entry, its display copy and the reload marker are gone at once; back
+ *   online the passkey opens the wallet with the same address. While it is off, the restore cannot reach wallet-api and
+ *   the offline view shows the kept state; back online Try again opens the wallet with the same address. Such a start
+ *   showed the login form instead of the offline view until #2084 fixed it (#2085); the case guards that fix while the
+ *   switch is off.
  *
- * Every case follows the app switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell`) of the
+ * PW-OF-004 runs Playwright's clock with the real navigation timing kept (installNavigationClock of
+ * fixtures/navigation-clock.ts): the clock alone hides the reload from the app, which then takes it for an opening.
+ *
+ * Every case follows the app switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell` and
+ * `walletPasskeyOnOpen`) of the
  * switch set the harness builds with (fixtures/switch-positions.ts) and wallet-api's feature `sessionReloadSecret` as
  * the GET /v1/wallet/config of the wallet-api behind front-api-dev names it (walletApiFeatureOn of
  * fixtures/password-wallet.ts): while one is off it proves that nothing is kept for the offline view (with the feature
@@ -51,10 +59,12 @@ import {
   backToDesk,
   expectDesk,
   installPrfAuthenticator,
+  loginWallet,
   openReceiveAddress,
   registerWallet,
 } from './fixtures/passkey-wallet';
 import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
+import { installNavigationClock } from './fixtures/navigation-clock';
 import { followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -146,7 +156,9 @@ test.describe('Offline view of a kept passkey wallet', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    await page.clock.install();
+    // The clock with the real navigation timing kept (installNavigationClock): the clock alone hides the reload from the
+    // app, which then takes it for an opening while the switch walletPasskeyOnOpen is on and shows no offline view.
+    await installNavigationClock(page.context());
     const { kept } = await keptWallet(page, 'E2E offline idle wallet');
     if (!kept) return expectNoKeptOfflineView(page);
     await reloadIntoOfflineView(page);
@@ -237,7 +249,7 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
   });
 
-  test('the app started offline under its app-shell worker shows the kept wallet read-only, and online opens it again', async ({
+  test('the app started offline under its app-shell worker asks for the passkey and removes the kept wallet, or with passkey on opening off shows it read-only; online the wallet opens again', async ({
     page,
     context,
   }) => {
@@ -264,12 +276,32 @@ test.describe('Offline view of a kept passkey wallet', () => {
     await expectDesk(page);
     expect(await page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? null)).toBe(worker);
 
+    // A new start of the app (page.goto, no reload of the tab) is an opening; walletPasskeyOnOpen decides what it shows.
+    const passkeyOnOpen = followAppSwitch('walletPasskeyOnOpen');
     await context.setOffline(true);
     const started = await page.goto(`${origin}/wallet?lang=en`);
     expect(started?.status()).toBe(200);
     expect(started?.fromServiceWorker()).toBe(true);
     const notice = page.getByTestId('passkey-offline');
-    // The offline view, not the login form: before #2084 (the fix of #2085) such a start showed the login form.
+    if (passkeyOnOpen) {
+      // Switch walletPasskeyOnOpen on: the opening asks for the passkey, also offline (CONTRIBUTING.md, "Passkey on
+      // every opening"): the sign-in shows and nothing else, no offline view, and the kept entry, its display copy and
+      // the reload marker are gone from the browser at once.
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(notice).toHaveCount(0);
+      await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      await expect.poll(async () => (await keptReloadEntry(page)) === undefined, { timeout: 30_000 }).toBe(true);
+      await expect.poll(async () => (await keptDisplayCopy(page)) === undefined, { timeout: 30_000 }).toBe(true);
+      expect(await reloadMarker(page)).toBeNull();
+      // Back online: the passkey opens the same wallet.
+      await context.setOffline(false);
+      await loginWallet(page);
+      expect(await openReceiveAddress(page)).toBe(address);
+      return;
+    }
+    // Switch walletPasskeyOnOpen off: the offline view, not the login form; before #2084 (the fix of #2085) such a start
+    // showed the login form.
     await expect(notice).toBeVisible({ timeout: 60_000 });
     await expect(notice.getByText(OFFLINE_LINE)).toBeVisible();
     // Read-only: Receive opens nothing.

@@ -73,7 +73,7 @@ import {
   registerPasswordWallet,
   registerWallet,
 } from './fixtures/passkey-wallet';
-import { passwordWalletOn } from './fixtures/password-wallet';
+import { LOC_WALLET_API_URL, passwordWalletOn, switchOn, walletApiFeatureOn } from './fixtures/password-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -304,12 +304,17 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     }
     await expectWalletInvitation(await accountOf(signIns[0].address), referrer.userDataId);
 
-    // A reload neither hands the invite to the DFX API again nor signs in again for it.
+    // A reload neither hands the invite to the DFX API again nor signs in again for it. Whether the reload keeps this PRF
+    // wallet follows the app switch walletReload (the switch set the harness builds with) and the feature
+    // sessionReloadSecret of the loc build's wallet-api (its GET /v1/wallet/config), both recorded on the case: while both
+    // are on the wallet opens again, otherwise Log in shows. The reload is one of the same tab (no clock, the real
+    // navigation timing), so the switch walletPasskeyOnOpen leaves that alone; its position is recorded too.
+    const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
+    switchOn('walletPasskeyOnOpen');
     const before = inviteRequests.length;
     await page.reload();
-    await expect(
-      page.getByRole('button', { name: 'Settings' }).or(page.getByText('Log in with your passkey')),
-    ).toBeVisible({ timeout: 30_000 });
+    if (kept) await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+    else await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     expect(inviteRequests.filter((request) => request.method === 'POST')).toHaveLength(mode === 'pending' ? 1 : 0);
     expect(inviteRequests.length).toBe(before);
     expect(signIns).toHaveLength(1);
