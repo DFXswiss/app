@@ -145,6 +145,8 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
     expect(isChildRow(row({ parentTxid: null }))).toBe(false);
     expect(isChildRow(row({ txid: S1, replacesTxid: P, parentTxid: P }))).toBe(false);
     expect(isCancellationRow(row())).toBe(false);
+    // `replacementKind` without `replacesTxid` (an inconsistent answer): no faster version.
+    expect(isSpeedUpRow(row({ txid: S1, replacementKind: 'speedUp' }))).toBe(false);
 
     // A failed or off read re-labels nothing of an answer already read.
     for (const read of [() => setSpeedUp(false), () => followWalletConfig(undefined)]) {

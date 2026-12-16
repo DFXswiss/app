@@ -175,6 +175,16 @@ describe('wallet-api payments in the history', () => {
     expect(outgoingOfHistoryRow(queued, outgoing, page, 'page-x', ['x'])).toBeUndefined();
     expect(outgoingOfHistoryRow(undefined, [], page, 'page-b')).toBeUndefined();
   });
+
+  it('reads no row without replacesTxid as a faster version, even one marked replacementKind speedUp', () => {
+    // An inconsistent answer: X carries `replacementKind: 'speedUp'` without `replacesTxid` (wallet-api sends the kind
+    // only together with `replacesTxid`). It comes first, and the entry names both X and the real speed-up S of P.
+    const inconsistent = { ...payment('x', 'confirmed'), replacementKind: 'speedUp' } as Payment;
+    const fasterOfP = { ...payment('s', 'broadcast'), replacesTxid: 'p', replacementKind: 'speedUp' } as Payment;
+    const outgoing = [inconsistent, fasterOfP, payment('p', 'broadcast')];
+    const page = (row: { txid: string }) => `page-${row.txid}`;
+    expect(outgoingOfHistoryRow(undefined, outgoing as never, page, 'c-bitcoin-x', ['x', 's'])?.txid).toBe('p');
+  });
 });
 
 describe('wallet-api payments with Cancel payment (walletBitcoinCancel)', () => {
