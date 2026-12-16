@@ -107,7 +107,8 @@ export default function StickersScreen(): JSX.Element {
     if (language && validateConfig(stickerType, language.toUpperCase())) setLanguageParam(language.toUpperCase());
 
     trigger();
-    setUrlParams(new URLSearchParams());
+    // replaces the entry: a second history entry of this page would make its way back lead to the page itself
+    setUrlParams(new URLSearchParams(), { replace: true });
   }, []);
 
   useEffect(() => {
