@@ -32,6 +32,7 @@ import {
   openSpeedUpReview,
   reopenOutgoing,
   sendAtRate,
+  signInAfterOpening,
   TEXT,
   WALLET_KINDS,
 } from './fixtures/speed-up';
@@ -107,7 +108,9 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       };
       await page.reload();
       await reenter();
+      // A link loads the page: an opening, which asks for the passkey first (walletPasskeyOnOpen, DFXswiss/app#2033).
       await page.goto(`${url.origin}${url.pathname}?speedUp=1&review=1&feeRate=99#speed-up`);
+      await signInAfterOpening(page);
       await reenter();
 
       // Only the click prepares; the device stores nothing of it (the values planted above are the only ones).

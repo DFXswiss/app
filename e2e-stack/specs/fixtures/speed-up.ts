@@ -169,6 +169,26 @@ export async function createWallet(page: Page, kind: WalletKind, name: string): 
   return account!.wallet_account_id;
 }
 
+/**
+ * Every opening of the app asks for the passkey (switch walletPasskeyOnOpen, DFXswiss/app#2033): a link into the wallet
+ * that loads the page shows the passkey sign-in first, and the device's authenticator answers it. The password wallet of
+ * these cases is kept unlocked on this device, so no password follows; one that is not kept shows its password step.
+ */
+export async function signInAfterOpening(page: Page): Promise<void> {
+  const logIn = page.getByRole('button', { name: 'Log in' });
+  // The sign-in page shows its heading before its button: only another page's heading means the wallet is open.
+  const opened = page.getByRole('heading', { level: 1 }).filter({ hasNotText: 'Connect your wallet' });
+  await expect(logIn.or(opened).first()).toBeVisible({ timeout: 60_000 });
+  if (!(await logIn.isVisible())) return;
+  await logIn.click();
+  const unlock = page.getByRole('heading', { name: 'Unlock your wallet' });
+  await expect(unlock.or(opened).first()).toBeVisible({ timeout: 60_000 });
+  if (await unlock.isVisible()) {
+    await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+    await page.getByRole('button', { name: 'Unlock' }).click();
+  }
+}
+
 /** The receive address of the open wallet (Receive, then back to the desk). */
 export async function receiveAddress(page: Page): Promise<string> {
   const address = await openReceiveAddress(page);
