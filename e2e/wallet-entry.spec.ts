@@ -236,7 +236,8 @@ test.describe('/wallet passkey entry', () => {
     const notice = page.getByText('This browser has no passkey support');
     await expect(notice).toBeVisible();
     // On a wallet page Close would only start the wallet over on this same notice, so it is not offered; the way back
-    // at the top left leads to the start of DFX (owner order of 2026-12-15: no page the customer cannot get out of).
+    // at the top left leads to the start of DFX (no page the customer cannot get out of: a decision of 2026-12-15 under
+    // the owner's mandate, reversible by the owner).
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
@@ -316,8 +317,8 @@ test.describe('/wallet passkey entry', () => {
 
     await back.click();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
-    // The login card's one control at the top left is "Back to DFX" (owner order of 2026-12-15: no page the customer
-    // cannot get out of), the second step out of the wallet.
+    // The login card's one control at the top left is "Back to DFX" (no page the customer cannot get out of: a decision
+    // of 2026-12-15 under the owner's mandate, reversible by the owner), the second step out of the wallet.
     const loginBack = page.getByTestId('passkey-flow-back');
     await expect(loginBack.getByRole('button')).toHaveCount(1);
     await expect(loginBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();

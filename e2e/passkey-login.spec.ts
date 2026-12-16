@@ -239,7 +239,8 @@ test.describe('Passkey login', () => {
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     // no Close of its own: Back at the top left returns to the login card and leaves the wallet to the other tab
-    // (owner decision of 2026-12-15: the navigation rule of the sign-in wins on this view)
+    // (decision of 2026-12-15 under the owner's mandate, reversible by the owner: the navigation rule of the sign-in
+    // wins on this view)
     await expect(second.getByRole('button', { name: 'Close' })).toHaveCount(0);
     const back = second.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true });
     await expect(back).toBeVisible();
@@ -288,8 +289,9 @@ test.describe('Passkey login', () => {
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
-    // Back at the top left returns to the login card in place (the navigation rule of the sign-in, owner decision of
-    // 2026-12-15), and the login card's "Back to DFX" is the second step out of the wallet.
+    // Back at the top left returns to the login card in place (the navigation rule of the sign-in, decision of
+    // 2026-12-15 under the owner's mandate, reversible by the owner), and the login card's "Back to DFX" is the second
+    // step out of the wallet.
     const back = page.getByTestId('passkey-flow-back');
     await expect(back.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
     await back.getByRole('button', { name: 'Back', exact: true }).click();

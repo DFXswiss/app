@@ -227,8 +227,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
   // The wallet is a product of its own (owner decision of 2026-12-10): neither the unlock form nor the open wallet
   // offers a link or a menu into the main app, and the logo of the wallet card stays in the wallet. The one way out of
-  // the unlock form is its "Back to DFX" at the top left (owner order of 2026-12-15: no page the customer cannot get out
-  // of); the open wallet has none.
+  // the unlock form is its "Back to DFX" at the top left (no page the customer cannot get out of: a decision of
+  // 2026-12-15 under the owner's mandate, reversible by the owner); the open wallet has none.
   test('the wallet shows no way into the main app, before and after the unlock', async ({ page }) => {
     test.setTimeout(180_000);
     // Every link of the page into the app (this origin or an app host, which the header builds links on) that

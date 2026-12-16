@@ -698,7 +698,8 @@ describe('ConnectPasskey', () => {
       await renderReady(report);
       expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'start');
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
-      // Nothing of the wallet follows these views: the way back (owner order of 2026-12-15) opens the start of DFX.
+      // Nothing of the wallet follows these views: the way back (a decision of 2026-12-15 under the owner's mandate,
+      // reversible by the owner) opens the start of DFX.
       const back = screen.getByRole('button', { name: 'Back to DFX' });
       expect(screen.getByTestId('passkey-flow-back')).toContainElement(back);
       fireEvent.click(back);
@@ -718,8 +719,9 @@ describe('ConnectPasskey', () => {
     });
 
     // The wallet pages show no app header: a sign-in screen after the first step has its way back at the top left
-    // (CONTRIBUTING.md, "Navigation: the way back"; owner decision of 2026-12-15: this rule wins on the choice, the
-    // unknown passkey, the error card and another tab that holds the wallet). It is Back, not "Back to DFX".
+    // (CONTRIBUTING.md, "Navigation: the way back"; decision of 2026-12-15 under the owner's mandate, reversible by the
+    // owner: this rule wins on the choice, the unknown passkey, the error card and another tab that holds the wallet).
+    // It is Back, not "Back to DFX".
     function pressBack(): void {
       const back = screen.getByTestId('passkey-flow-back');
       // the first row of the screen, before its content
@@ -729,7 +731,8 @@ describe('ConnectPasskey', () => {
     }
 
     // Back returns to the login card in place: the wallet is not started over, so no restore runs again. The login card
-    // keeps its "Back to DFX" (owner order of 2026-12-15), the second step out of the wallet; Back itself leaves nothing.
+    // keeps its "Back to DFX" (a decision of 2026-12-15 under the owner's mandate, reversible by the owner), the second
+    // step out of the wallet; Back itself leaves nothing.
     function expectLoginCard(): void {
       expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument();
       expect(
@@ -858,7 +861,8 @@ describe('ConnectPasskey', () => {
   });
 
   // Outside a wallet page (/login) the arrow of the app header is the way back: the sign-in views show no control of
-  // their own at the top left, so a view never shows two (owner decision of 2026-12-15).
+  // their own at the top left, so a view never shows two (decision of 2026-12-15 under the owner's mandate, reversible
+  // by the owner).
   describe('outside a wallet page', () => {
     it('shows no Close, Cancel or control of its own at the top left on the platform screens (the header leads back)', async () => {
       mockPathname = '/login';

@@ -1939,10 +1939,10 @@ exit guide on docs.dfx.swiss of "Open your wallet outside DFX" and the DFX FAQ o
 Support row; and "Back to DFX", the way back at the top left of the views of the wallet's sign-in that would otherwise
 have no way out of `/wallet` at all (the platform check, a browser without passkey support, an in-app browser, an
 operating system too old, a host that is not the passkey host, and the login card with its notices: signed out,
-revoked, locked), which opens the start of the main app (owner order of 2026-12-15: no page the customer cannot get
-out of). The screens after the login card (another tab that holds the wallet, the choice after a dismissed passkey
-prompt, the unknown passkey and the error card) follow the navigation rule of the sign-in instead (owner decision of
-2026-12-15): their Back at the top left returns to the login card in place (no new start of the wallet), whose "Back
+revoked, locked), which opens the start of the main app (no page the customer cannot get out of: a decision of
+2026-12-15 under the owner's mandate, reversible by the owner). The screens after the login card (another tab that
+holds the wallet, the choice after a dismissed passkey prompt, the unknown passkey and the error card) follow the
+navigation rule of the sign-in instead (decision of 2026-12-15 under the owner's mandate, reversible by the owner): their Back at the top left returns to the login card in place (no new start of the wallet), whose "Back
 to DFX" then leads out, so every view has a way out in at most two steps. A running passkey ceremony keeps its Cancel, the welcome
 and password steps their Back, and the open wallet has no way into the main app. With an integrator's return (`redirect-uri`) the app
 offers no entry into the wallet at all (home Wallet tile, menu entry Wallet, DFX Wallet of the wallet selection,
