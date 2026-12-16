@@ -117,8 +117,10 @@ export const SPEED_UP_STALE_CODES = [
 // one sync pass later they are read), the chain view or the fee estimates are a moment old, or another prepare of the
 // wallet holds the spend lock. The review prepares again by itself after a short pause, a bounded number of times,
 // before it shows the sentence. wallet-api's `Retry-After` (5 s) does not reach this page (the SDK's refusal carries no
-// headers), so the pause is fixed; with the first prepare the review asks at most 1 + SPEED_UP_WAIT_RETRIES times,
-// well within wallet-api's 10 prepares per account and minute.
+// headers), so the pause is fixed. The tries count across the one prepare at wallet-api's lowest rate (FeeRateTooLow):
+// one click on Speed up or Apply asks at most 4 times at one rate, 5 with wallet-api's lowest rate. The confirmation
+// asks once (BitcoinSend.speedUp), and once or twice more after changed figures without waiting, so a click and its
+// confirmation stay at 8, below wallet-api's 10 prepares per account and minute.
 export const SPEED_UP_WAIT_CODES = ['AccountSyncPending', 'ChainSyncStale', 'FeeEstimatesStale', 'SpendLockBusy'];
 export const SPEED_UP_WAIT_RETRIES = 3;
 export const SPEED_UP_WAIT_MS = 2_000;
@@ -404,7 +406,7 @@ export default function PasskeySpeedUp({
   // prepares once more at the lowest rate it names: silently for the app's suggestion (`suggested`), with a note that
   // names it for a rate the customer applied. Only once: a second FeeRateTooLow is shown as the refusal it is. A refusal
   // that only asks to wait (isWaitRefusal) prepares again after SPEED_UP_WAIT_MS, at most SPEED_UP_WAIT_RETRIES times
-  // (`attempt` counts them); nothing after Keep or after the page was left.
+  // (`attempt` counts them, also across the prepare at the lowest rate); nothing after Keep or after the page was left.
   async function prepare(rate: number, suggested: boolean, shownNote?: Note, raise = true, attempt = 0): Promise<void> {
     const ctx = context.current as Context;
     setStep({ status: 'preparing', waiting: attempt > 0 });
@@ -444,6 +446,7 @@ export default function PasskeySpeedUp({
           false,
           suggested ? shownNote : { text: SPEED_UP_RATE_RAISED, values: { rate: feeRateText(lowest, separator) } },
           false,
+          attempt,
         );
         return;
       }
@@ -527,7 +530,8 @@ export default function PasskeySpeedUp({
         // above the shown one, `maxFee`, or a real mismatch); either way it is released and nothing was signed. Prepare
         // once more at the same rate: what the device accepts is shown with its new figures and signed only after the
         // customer confirms them (with `maxFee` the newly shown fee); a real mismatch is refused again and named.
-        await prepare(rate, false, { text: SPEED_UP_CHANGED });
+        // Without waiting (the tries are used up), so a click and its confirmation stay within wallet-api's budget.
+        await prepare(rate, false, { text: SPEED_UP_CHANGED }, true, SPEED_UP_WAIT_RETRIES);
         return;
       }
       failed(error, rate);

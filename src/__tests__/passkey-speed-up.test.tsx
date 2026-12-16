@@ -1935,6 +1935,51 @@ describe('the incoming review shows the hint in every step, and a refusal that a
     }
   });
 
+  it('counts the tries across the prepare at the lowest rate: at most 5 prepares for one click', async () => {
+    jest.useFakeTimers();
+    try {
+      mockPrepareSpeedUp
+        .mockRejectedValueOnce(waitRefusal())
+        .mockRejectedValueOnce(waitRefusal())
+        .mockRejectedValueOnce(waitRefusal())
+        .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 12 }))
+        .mockRejectedValue(waitRefusal());
+      await renderPage();
+      await openReview();
+      for (let attempt = 1; attempt <= SPEED_UP_WAIT_RETRIES; attempt += 1) await pause();
+      await pause();
+      await pause();
+      const rates = mockPrepareSpeedUp.mock.calls.map(([, options]) => options.feeRateSatPerVb);
+      expect(rates).toEqual([10, 10, 10, 10, 12]);
+      const review = screen.getByTestId('passkey-speed-up');
+      expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+      expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('prepares the changed figures of the confirmation without waiting: a click and its confirmation stay at 8', async () => {
+    jest.useFakeTimers();
+    try {
+      await renderPage();
+      await openReview();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      // The confirmation's own prepare answers other figures; the review prepares once more, and wallet-api asks to wait.
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ fee: 1_300 }, 'su-3')).mockRejectedValue(waitRefusal());
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      await pause();
+      await pause();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(3);
+      expect(screen.getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+      expect(mockSign).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('asks nothing more after Keep during the pause', async () => {
     jest.useFakeTimers();
     try {
