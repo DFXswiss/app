@@ -108,6 +108,7 @@ import {
   whileSubmitUnreachable,
   outgoingTransactions,
   registeredAddresses,
+  REGTEST,
   waitFor,
   waitForAccountSynced,
   waitForChainTip,
@@ -128,67 +129,308 @@ import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from 
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 /**
- * Whether `request` is one of the background loads of the open desk, in its exact shape: method, path, query keys and
- * body keys, each free value an address of the wallet, a number, a currency or period of the desk, or a cursor that is
- * no word of `phrase`. The open wallet keeps loading behind a sheet (switch walletLiveUpdates, on in test.json): every
- * `ready` or `changed` event of wallet-api's stream, a new stream after one ended, the window focus, a visible tab and
- * the 60 s poll while the stream is down raise the live version (src/components/home/wallet/passkey-live.ts), on which
- * the desk loads config, account, portfolio and registry again (liveRefresh in passkey-desk.tsx) and the merged history
- * its first page (passkey-business-history.tsx); while wallet-api answers the account as incomplete, the desk asks again
- * every 5 s (ACCOUNT_RETRY_MS). The routes are those of WalletApi in @dfx.swiss/core and the stream of
- * src/util/wallet-event-stream.ts, below the versioned API URL. None of these shapes can carry a word of the phrase.
+ * wallet-api as the page reaches it: front-api at REACT_APP_API_URL of the stack's frontend build
+ * (images/frontend/Dockerfile), which forwards /v1/wallet and below to wallet-api (compose.yml). No request during the
+ * self-check may go to another origin.
  */
-function backgroundLoadOfTheDesk(request: Request, phrase: ReadonlySet<string>): boolean {
+const PAGE_WALLET_API_ORIGIN = 'http://localhost:3000';
+
+/** HISTORY_PAGE_SIZE of src/components/home/wallet/passkey-business.ts: the limit of every page of the merged history. */
+const HISTORY_PAGE_SIZE = 20;
+
+/**
+ * RECEIVE_ADDRESS_COUNT of @dfx.swiss/wallet 1.1.0-beta.2 (dist/session/bitcoin-send.js): the receive addresses that
+ * BitcoinSend.receiveAccount() sends, which the desk calls without a history limit.
+ */
+const RECEIVE_ADDRESS_COUNT = 50;
+
+/** A regtest address (bech32 with the prefix bcrt) as a whole token. */
+const REGTEST_ADDRESS = /\bbcrt1[02-9ac-hj-np-z]{8,87}\b/g;
+
+/**
+ * The headers Chromium puts on a cross-origin fetch of the page by itself, as Playwright's allHeaders() reads them from
+ * the network stack: host and connection of HTTP/1.1, the defaults of fetch (accept, accept-encoding, accept-language),
+ * the length of a body, the CORS origin and the referrer, the client hints, the fetch metadata, the priority, and the
+ * cache headers of a fetch with cache 'no-store' (the event stream).
+ */
+const BROWSER_HEADERS: readonly string[] = [
+  'accept',
+  'accept-encoding',
+  'accept-language',
+  'cache-control',
+  'connection',
+  'content-length',
+  'host',
+  'origin',
+  'pragma',
+  'priority',
+  'referer',
+  'sec-ch-ua',
+  'sec-ch-ua-mobile',
+  'sec-ch-ua-platform',
+  'sec-fetch-dest',
+  'sec-fetch-mode',
+  'sec-fetch-site',
+  'user-agent',
+];
+
+/** The one header whose value follows the body, so it may differ between two requests of the same kind. */
+const VOLATILE_HEADERS: readonly string[] = ['content-length'];
+
+type HeaderRule = (value: string | undefined) => boolean;
+const json: HeaderRule = (value) => value === 'application/json';
+const bearer: HeaderRule = (value) => value !== undefined && /^Bearer \S+$/.test(value);
+// useWalletApi of @dfx.swiss/react 1.13.0-beta.2 (dist/hooks/api.hook.js) sends `Authorization: ''` on a public call.
+const noToken: HeaderRule = (value) => value === undefined || value === '';
+const absent: HeaderRule = (value) => value === undefined;
+
+/**
+ * One request the open wallet sends during the self-check without any part of the check in it, in its exact shape:
+ * method, full path, the query keys (each exactly once) and body keys (all of them), the value each may have, and the
+ * headers the app's client sets on top of BROWSER_HEADERS with the value each must have.
+ */
+interface QuietRequest {
+  method: 'GET' | 'POST';
+  path: string;
+  headers: Record<string, HeaderRule>;
+  query?: Record<string, (value: string) => boolean>;
+  body?: Record<string, (value: unknown) => boolean>;
+}
+
+/**
+ * The requests the open wallet keeps sending behind the sheet of the self-check. The desk keeps loading (switch
+ * walletLiveUpdates, on in test.json): every `ready` or `changed` event of wallet-api's stream, a new stream after one
+ * ended, the window focus, a visible tab and the 60 s poll while the stream is down raise the live version
+ * (src/components/home/wallet/passkey-live.ts), on which the desk loads config, account, portfolio, its history and the
+ * registry again (liveRefresh and its effects in passkey-desk.tsx), the balance chart where it is read, and the merged
+ * history its first page (passkey-business-history.tsx, never with a cursor: only "Show more" sends one); while
+ * wallet-api answers the account as incomplete, the desk asks again every 5 s (ACCOUNT_RETRY_MS). Besides the desk, a
+ * click of the user sends wallet-api the activity signal of the session at most every 30 s (noteActivity in
+ * passkey-reload.ts, RELOAD_ACTIVE_STEP_MS), without query or body. The routes are those of WalletApiUrl of
+ * @dfx.swiss/core 1.1.0-beta.2 (the stream: src/util/wallet-event-stream.ts; the activity signal: reloadDevice in
+ * wallet-client.ts), below the versioned API URL; the chain segment is the blockchain the app uses on the loc relying
+ * party (REGTEST). Every address must be one the page sent before the check opened (`known`). Currencies go out in lower
+ * case (fiatKey in passkey-price.ts), periods as WALLET_PERIODS of passkey-chart.ts.
+ */
+function quietRequests(known: ReadonlySet<string>): QuietRequest[] {
   const currency = (value: unknown) => typeof value === 'string' && ['chf', 'eur', 'usd'].includes(value);
   const period = (value: unknown) => typeof value === 'string' && ['1d', '1w', '1m', '1y', 'all'].includes(value);
-  const count = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value);
-  const cursor = (value: unknown) =>
-    typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value) && !phrase.has(value.toLowerCase());
-  const addresses = (value: unknown) =>
+  const knownAddresses = (count?: number) => (value: unknown) =>
     Array.isArray(value) &&
     value.length > 0 &&
-    value.every((address) => typeof address === 'string' && /^bcrt1[02-9ac-hj-np-z]{8,87}$/.test(address));
-  type Check = (value: unknown) => boolean;
-  const shapes: { method: string; path: RegExp; query?: Record<string, Check>; body?: Record<string, Check> }[] = [
-    { method: 'GET', path: /\/v1\/wallet\/config$/ },
-    { method: 'GET', path: /\/v1\/wallet\/assets$/ },
-    { method: 'GET', path: /\/v1\/wallet\/events$/ },
-    { method: 'GET', path: /\/v1\/wallet\/portfolio$/, query: { currency } },
-    { method: 'GET', path: /\/v1\/wallet\/portfolio\/history$/, query: { currency, period } },
-    { method: 'GET', path: /\/v1\/wallet\/prices\/btc\/history$/, query: { currency, period } },
-    { method: 'GET', path: /\/v1\/wallet\/history$/, query: { limit: count, cursor } },
+    (count === undefined || value.length === count) &&
+    value.every((address) => typeof address === 'string' && known.has(address));
+  const hookPublic = { 'content-type': json, authorization: noToken };
+  const session = { 'content-type': json, authorization: bearer };
+  const wallet = '/v1/wallet';
+  return [
+    { method: 'GET', path: `${wallet}/config`, headers: hookPublic },
+    { method: 'GET', path: `${wallet}/assets`, headers: hookPublic },
     {
-      method: 'POST',
-      path: /\/v1\/wallet\/bitcoin\/[A-Za-z]+\/account$/,
-      body: { receiveAddresses: addresses, historyLimit: (value) => Number.isInteger(value) },
+      method: 'GET',
+      path: `${wallet}/events`,
+      headers: { authorization: bearer, accept: (value) => value === 'text/event-stream', 'content-type': absent },
+    },
+    { method: 'GET', path: `${wallet}/portfolio`, headers: session, query: { currency } },
+    { method: 'GET', path: `${wallet}/portfolio/history`, headers: session, query: { currency, period } },
+    { method: 'GET', path: `${wallet}/prices/btc/history`, headers: hookPublic, query: { currency, period } },
+    {
+      method: 'GET',
+      path: `${wallet}/history`,
+      headers: session,
+      query: { limit: (value) => value === String(HISTORY_PAGE_SIZE) },
     },
     {
       method: 'POST',
-      path: /\/v1\/wallet\/bitcoin\/[A-Za-z]+\/balance-history$/,
-      body: { addresses, currency, period },
+      path: `${wallet}/bitcoin/${REGTEST}/account`,
+      headers: session,
+      body: { receiveAddresses: knownAddresses(RECEIVE_ADDRESS_COUNT) },
     },
+    {
+      method: 'POST',
+      path: `${wallet}/bitcoin/${REGTEST}/balance-history`,
+      headers: session,
+      body: { addresses: knownAddresses(), currency, period },
+    },
+    { method: 'POST', path: `${wallet}/session/activity`, headers: session },
   ];
-  const url = new URL(request.url());
-  const method = request.method();
-  const shape = shapes.find((candidate) => candidate.method === method && candidate.path.test(url.pathname));
-  if (!shape || url.hash !== '') return false;
-  const query = shape.query ?? {};
-  let queryKnown = true;
-  url.searchParams.forEach((value, key) => {
-    if (!Object.keys(query).includes(key) || !query[key](value)) queryKnown = false;
-  });
-  if (!queryKnown) return false;
-  const postData = request.postData();
-  if (!shape.body) return postData === null || postData === '';
-  let body: unknown;
-  try {
-    body = JSON.parse(postData ?? '');
-  } catch {
-    return false;
+}
+
+/** Every string inside a JSON value, recursively; the value of a key in `skip` is left out. */
+function jsonStrings(value: unknown, skip: readonly string[] = []): string[] {
+  if (typeof value === 'string') return [value];
+  if (Array.isArray(value)) return value.flatMap((item) => jsonStrings(item, skip));
+  if (typeof value === 'object' && value !== null) {
+    return Object.entries(value).flatMap(([key, item]) => (skip.includes(key) ? [] : jsonStrings(item, skip)));
   }
-  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
-  const keys = shape.body;
-  return Object.entries(body).every(([key, value]) => Object.keys(keys).includes(key) && keys[key](value));
+  return [];
+}
+
+/** The body of a request as JSON; `parsed` is false when it has none or one that does not parse. */
+function jsonBody(request: Request): { parsed: true; value: unknown } | { parsed: false } {
+  const postData = request.postData();
+  if (postData === null || postData === '') return { parsed: false };
+  try {
+    return { parsed: true, value: JSON.parse(postData) };
+  } catch {
+    return { parsed: false };
+  }
+}
+
+/** The values of a URL's query, decoded, in order (lib ES2021 of this harness: no iteration of URLSearchParams). */
+function queryEntries(url: URL): [string, string][] {
+  const entries: [string, string][] = [];
+  url.searchParams.forEach((value, key) => entries.push([key, value]));
+  return entries;
+}
+
+/** The kind of a request, by which requests are compared: its source (page or service worker), method, origin, path. */
+function kindOf(request: Request): string {
+  const url = new URL(request.url());
+  return `${request.serviceWorker() ? 'service worker' : 'page'} ${request.method()} ${url.origin}${url.pathname}`;
+}
+
+/**
+ * The addresses the page sent to wallet-api before the check opened: every regtest address in a query value or in a
+ * string of a JSON body (the desk's account request sends the wallet's receive addresses).
+ */
+function sentAddresses(requests: readonly Request[]): Set<string> {
+  const known = new Set<string>();
+  for (const request of requests) {
+    const url = new URL(request.url());
+    if (url.origin !== PAGE_WALLET_API_ORIGIN) continue;
+    const body = jsonBody(request);
+    const texts = [...queryEntries(url).map(([, value]) => value), ...(body.parsed ? jsonStrings(body.value) : [])];
+    for (const text of texts) {
+      for (const match of text.match(REGTEST_ADDRESS) ?? []) known.add(match);
+    }
+  }
+  return known;
+}
+
+/** The shown words that occur as a whole token (\b<word>\b, any case) in `text`. */
+function wordsIn(text: string, words: readonly string[]): string[] {
+  return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
+}
+
+/**
+ * Every request of `during` that is not one of the quiet requests of the open wallet in its exact shape, with what is
+ * wrong with it. `before` are the requests of the same context from the start of the test until the check opened: they
+ * give the addresses the wallet already sent and, per kind, the header values a request of the check must keep.
+ *
+ * On top of the shape, a word scan as a safety net: no shown word may occur as a whole token (any case) in the decoded
+ * URL without its fixed path, without the query keys the shape fixes and without the value of `period` (the path has
+ * `account`, `balance` and `history`, the query key `limit` and the period `all`, all of them words of the recovery
+ * list), in a JSON string of the body (again without the value of `period`), or in a header value that is not the same
+ * as the one the same kind of request carried before the check (the user agent says `like`, the client hints `Brand`).
+ */
+async function requestsOutsideTheWallet(
+  before: readonly Request[],
+  during: readonly Request[],
+  words: readonly string[],
+): Promise<string[]> {
+  const known = sentAddresses(before);
+  const shapes = quietRequests(known);
+  const earlier = new Map<string, Request>();
+  for (const request of before) earlier.set(kindOf(request), request);
+  const found: string[] = [];
+  for (const request of during) {
+    const problems: string[] = [];
+    const url = new URL(request.url());
+    const method = request.method();
+    const shape = shapes.find((candidate) => candidate.method === method && candidate.path === url.pathname);
+    const body = jsonBody(request);
+    const postData = request.postData();
+
+    if (url.origin !== PAGE_WALLET_API_ORIGIN) problems.push(`origin ${url.origin} is not ${PAGE_WALLET_API_ORIGIN}`);
+    if (url.username !== '' || url.password !== '' || url.hash !== '') {
+      problems.push('credentials or a fragment in the URL');
+    }
+    if (!shape) problems.push(`no quiet request is ${method} ${url.pathname}`);
+    if (shape) {
+      const query = shape.query ?? {};
+      const seen: string[] = [];
+      for (const [key, value] of queryEntries(url)) {
+        if (!Object.keys(query).includes(key)) problems.push(`query key ${key} is not allowed`);
+        else if (seen.includes(key)) problems.push(`query key ${key} twice`);
+        else if (!query[key](value)) problems.push(`query ${key}=${value} is not allowed`);
+        seen.push(key);
+      }
+      for (const key of Object.keys(query)) {
+        if (!seen.includes(key)) problems.push(`query key ${key} is missing`);
+      }
+      if (!shape.query && url.search !== '') problems.push('a query on a route without one');
+      const value: unknown = body.parsed ? body.value : undefined;
+      if (!shape.body) {
+        if (postData !== null && postData !== '') problems.push('a body on a route without one');
+      } else if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        problems.push('the body is no JSON object');
+      } else {
+        const entries = Object.entries(value);
+        const keys = shape.body;
+        for (const [key, item] of entries) {
+          if (!Object.keys(keys).includes(key)) problems.push(`body key ${key} is not allowed`);
+          else if (!keys[key](item)) problems.push(`body ${key} is not allowed`);
+        }
+        for (const key of Object.keys(keys)) {
+          if (!entries.some(([name]) => name === key)) problems.push(`body key ${key} is missing`);
+        }
+      }
+    }
+
+    // Every address in a query value or a string of the body is one the wallet sent before the check opened.
+    const texts = [...queryEntries(url).map(([, value]) => value), ...(body.parsed ? jsonStrings(body.value) : [])];
+    for (const text of texts) {
+      for (const address of text.match(REGTEST_ADDRESS) ?? []) {
+        if (!known.has(address)) problems.push(`address ${address} was not sent before the check`);
+      }
+    }
+
+    const headers = await request.allHeaders();
+    const allowed = [...BROWSER_HEADERS, ...Object.keys(shape?.headers ?? {})];
+    for (const name of Object.keys(headers)) {
+      if (!allowed.includes(name)) problems.push(`header ${name} is not allowed`);
+    }
+    for (const [name, rule] of Object.entries(shape?.headers ?? {})) {
+      if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
+    }
+    const previous = earlier.get(kindOf(request));
+    const previousHeaders = previous ? await previous.allHeaders() : undefined;
+    if (!previousHeaders) problems.push('no request of this kind before the check to compare its headers with');
+    if (previousHeaders) {
+      const names = [...Object.keys(headers), ...Object.keys(previousHeaders)];
+      for (const name of names.filter((item, index) => names.indexOf(item) === index)) {
+        if (VOLATILE_HEADERS.includes(name)) continue;
+        if (headers[name] !== previousHeaders[name]) problems.push(`header ${name} differs from before the check`);
+      }
+    }
+
+    // The safety net.
+    let pathOfUrl = url.pathname;
+    try {
+      pathOfUrl = decodeURIComponent(url.pathname);
+    } catch {
+      // A path that does not decode is scanned as it is.
+    }
+    const scanned = [
+      url.origin,
+      url.username,
+      url.password,
+      url.hash,
+      ...(shape ? [] : [pathOfUrl]),
+      ...queryEntries(url)
+        .filter(([key]) => !(shape && key === 'period'))
+        .map(([key, value]) => (shape?.query && Object.keys(shape.query).includes(key) ? value : `${key} ${value}`)),
+      ...(body.parsed ? jsonStrings(body.value, shape ? ['period'] : []) : postData ? [postData] : []),
+      ...Object.entries(headers)
+        .filter(([name, value]) => previousHeaders?.[name] !== value)
+        .map(([, value]) => value),
+    ];
+    for (const word of wordsIn(scanned.join('\n'), words)) problems.push(`the shown word "${word}" goes out`);
+
+    if (problems.length > 0) found.push(`${kindOf(request)}${url.search}: ${problems.join('; ')}`);
+  }
+  return found;
 }
 
 test.describe('Passkey wallet with wallet-api', () => {
@@ -1273,13 +1515,34 @@ test.describe('Passkey wallet with wallet-api', () => {
     page,
   }) => {
     test.setTimeout(180_000);
+    // Every request of the browser context from the start: those of the page and of its workers, and those of the
+    // app-shell service worker (src/pwa/installable-app.ts registers it on this production build), which page.on does
+    // not see. The requests until the check opens give the addresses the wallet sent and the headers of each kind of
+    // request (requestsOutsideTheWallet); the requests from the check's start until Done has closed the sheet are those
+    // the check is judged by. Every frame a WebSocket of the page sends in that time is kept as well.
+    const context = page.context();
+    let phase: 'before' | 'check' | 'after' = 'before';
+    const before: Request[] = [];
+    const during: Request[] = [];
+    const framesDuring: string[] = [];
+    context.on('request', (request) => {
+      if (phase === 'before') before.push(request);
+      else if (phase === 'check') during.push(request);
+    });
+    page.on('websocket', (socket) => {
+      socket.on('framesent', ({ payload }) => {
+        if (phase !== 'check') return;
+        framesDuring.push(`${socket.url()} ${typeof payload === 'string' ? payload : payload.toString('utf8')}`);
+      });
+    });
+
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E self-check wallet');
 
-    // Requests in flight, followed from here on: the desk's own loading (config, accounts, address sync, chart) and
-    // the reveal may still be running when the words appear.
-    // Keyed by the request object, so two parallel requests to the same URL are two entries.
+    // Requests in flight, followed from here on in the whole context: the desk's own loading (config, accounts, address
+    // sync, chart), the service worker's first copy of the app shell and the reveal may still be running when the words
+    // appear. Keyed by the request object, so two parallel requests to the same URL are two entries.
     const inFlight = new Set<object>();
     let lastActivity = Date.now();
     const started = (request: object): void => {
@@ -1290,9 +1553,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       inFlight.delete(request);
       lastActivity = Date.now();
     };
-    page.on('request', started);
-    page.on('requestfinished', ended);
-    page.on('requestfailed', ended);
+    context.on('request', started);
+    context.on('requestfinished', ended);
+    context.on('requestfailed', ended);
 
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
@@ -1305,13 +1568,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(items).toHaveCount(12, { timeout: 30_000 });
     const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
 
-    // The check runs on the device only: once nothing has been in flight for a second, every request until the check is
-    // over is a background load of the open desk in its exact shape (backgroundLoadOfTheDesk), never one of the check.
-    // The desk keeps following wallet-api behind the sheet; its event stream opened before these listeners, so it is
-    // not counted as in flight here.
+    // The check runs on the device only: once nothing has been in flight for a second, every request from here until
+    // Done has closed the sheet is one the open wallet sends anyway, in its exact shape (requestsOutsideTheWallet),
+    // never one of the check. The desk keeps following wallet-api behind the sheet; its event stream opened before the
+    // in-flight listeners, so it is not counted as in flight here.
     await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
-    const requests: Request[] = [];
-    page.on('request', (request) => requests.push(request));
+    phase = 'check';
 
     await page.getByRole('button', { name: 'Check my words' }).click();
     await expect(page.getByRole('heading', { name: 'Check your words' })).toBeVisible();
@@ -1370,16 +1632,24 @@ test.describe('Passkey wallet with wallet-api', () => {
     }
     expect(askedAgain).toHaveLength(3);
     await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText('All words you checked are correct.');
-    const phrase = new Set(words.map((word) => word.toLowerCase()));
-    const unexpected = requests
-      .filter((request) => !backgroundLoadOfTheDesk(request, phrase))
-      .map((request) => `${request.method()} ${request.url()}`);
-    expect(unexpected, 'requests during the check that are no background load of the desk').toEqual([]);
 
     // Done closes the sheet without any further step.
     await page.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByRole('heading', { name: 'Check your words' })).toHaveCount(0);
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
+
+    // The recording ends once Done has closed the sheet. The app opens no WebSocket at all
+    // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every frame sent is listed, with the shown words
+    // it carries.
+    phase = 'after';
+    expect(
+      await requestsOutsideTheWallet(before, during, words),
+      'requests from the start of the check until Done closed the sheet that the open wallet does not send anyway',
+    ).toEqual([]);
+    expect(
+      framesDuring.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
+      'WebSocket frames sent from the start of the check until Done closed the sheet',
+    ).toEqual([]);
   });
 
   test('the data of "Open your wallet outside DFX" opens the same wallet as a watch-only wallet in Bitcoin Core', async ({
