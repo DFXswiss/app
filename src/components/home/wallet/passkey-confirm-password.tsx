@@ -7,6 +7,7 @@ import {
   subscribeConfirmationRequest,
   type ConfirmationRequest,
 } from './passkey-confirm-request';
+import { PASSKEY_ERROR_EMAIL_LOGIN_FAILED, passkeyErrorCode } from './passkey-error-text';
 import { PasskeyFlowButton, PasskeyFlowNotice } from './passkey-login-frame';
 import {
   PASSKEY_EMAIL_LABEL,
@@ -32,6 +33,11 @@ export const PASSKEY_CONFIRM_PASSWORD_ADDRESS =
   'Your wallet signs in again to confirm payments. Enter its e-mail address as well.';
 export const PASSKEY_CONFIRM_PASSWORD_SUBMIT = 'Confirm';
 
+function refusalText(error: unknown): string | undefined {
+  if (passkeyErrorCode(error) === 'EmailLoginFailed') return PASSKEY_ERROR_EMAIL_LOGIN_FAILED;
+  return passkeyPasswordError(error);
+}
+
 /** The prompt, shown over the wallet while the gate waits for the password. */
 export default function PasskeyConfirmPassword(): JSX.Element | null {
   const request = useSyncExternalStore(subscribeConfirmationRequest, currentConfirmationRequest);
@@ -48,9 +54,9 @@ function ConfirmPasswordSheet({ request }: { request: ConfirmationRequest }): JS
   const [touched, setTouched] = useState(false);
   const addressError = request.askAddress ? passkeyEmailError(address) : undefined;
   const passwordError = password === '' ? PASSKEY_PASSWORD_EMPTY : undefined;
-  // The package's refusal of the previous password (`slot-auth-failed`, or wallet-api's rate limit), as the password
-  // steps show it.
-  const previous = request.error === undefined ? undefined : passkeyPasswordError(request.error);
+  // The refusal of the previous try, as the password steps show it: the package's (`slot-auth-failed`, or wallet-api's
+  // rate limit), or wallet-api's of the new sign-in that sends the confirmation key (EmailLoginFailed).
+  const previous = request.error === undefined ? undefined : refusalText(request.error);
 
   function submit(): void {
     setTouched(true);

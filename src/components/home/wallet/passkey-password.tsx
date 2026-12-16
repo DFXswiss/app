@@ -2,7 +2,7 @@ import { checkNewPassword, normalizeEmail, PASSWORD_MIN_LENGTH } from '@dfx.swis
 import { useEffect, useRef, useState, type Ref } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
-import { PASSKEY_ERROR_FALLBACK } from './passkey-error-text';
+import { PASSKEY_ERROR_FALLBACK, passkeyPasswordWrong } from './passkey-error-text';
 import { passkeyMessage } from './passkey-host';
 import PasskeySheet from './passkey-sheet';
 
@@ -70,11 +70,8 @@ function errorRecord(error: unknown): Record<string, unknown> | undefined {
   return typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : undefined;
 }
 
-// A password the wallet package could not open the seed with (EncryptedSecretUnreadableError `slot-auth-failed`).
-export function passkeyPasswordWrong(error: unknown): boolean {
-  const record = errorRecord(error);
-  return record?.code === 'encrypted-secret-unreadable' && record.reason === 'slot-auth-failed';
-}
+// A password the wallet package could not open the seed with (passkey-error-text.ts).
+export { passkeyPasswordWrong };
 
 // wallet-api limits reads and writes of the seed per account (429 WalletSeedRateLimited).
 export function passkeyPasswordRateLimited(error: unknown): boolean {

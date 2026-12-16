@@ -587,6 +587,13 @@ export function passkeyErrorCode(error: unknown): string | undefined {
   return chosenCode(codes) ?? codes[0];
 }
 
+// A password the wallet package could not open the seed with (EncryptedSecretUnreadableError `slot-auth-failed`). Here
+// rather than in passkey-password.tsx, so the wallet client reads it without the screens.
+export function passkeyPasswordWrong(error: unknown): boolean {
+  const record = typeof error === 'object' && error !== null ? (error as Record<string, unknown>) : undefined;
+  return record?.code === 'encrypted-secret-unreadable' && record.reason === 'slot-auth-failed';
+}
+
 // The text for one error, or undefined when it has none of its own (the caller shows its fallback).
 export function passkeyErrorText(error: unknown): string | undefined {
   const links = chain(error);

@@ -1,9 +1,11 @@
-import { DfxHttpClient, WalletApi, type WalletSessionReloadSecret } from '@dfx.swiss/core';
+import { DfxHttpClient, isConfirmationKeyMissing, WalletApi, type WalletSessionReloadSecret } from '@dfx.swiss/core';
 import {
   BitcoinSend,
   createDefaultKeyValueStore,
   CredentialCache,
+  emailPasswordConfirmer,
   EmailPasswordWallet,
+  type EmailWalletSignIn,
   IMPORT_SEND_SCAN,
   ImportedWallets,
   KeyRing,
@@ -32,8 +34,8 @@ import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled } from './passkey-wallet-features';
-import { requestConfirmationPassword, type ConfirmationPassword } from './passkey-confirm-request';
-import { passkeyErrorCode } from './passkey-error-text';
+import { requestConfirmationPassword } from './passkey-confirm-request';
+import { passkeyErrorCode, passkeyPasswordWrong } from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
@@ -82,31 +84,9 @@ function passwordDeviceStore(): KeyValueStore {
 // the passkey sign-in of the account first.
 export const PASSWORD_DEVICE_UNLOCK_DAYS = 7;
 
-// The payment a confirmation gate of BitcoinSend gets (`ConfirmableBitcoinPayment` of @dfx.swiss/wallet from packages#351
-// on) and what it answers (the `confirmation` wallet-api checks at submit).
-export type BitcoinConfirmer = (payment: { blockchain: string; prepareId: string; txid: string }) => Promise<unknown>;
-
-// The password gate of an e-mail session (packages#356): built per payment with the wallet's dependencies and the
-// session, it asks the password through `password` (again with the refusal of a wrong one) and answers the confirmation.
-export type EmailConfirmationGate = (
-  deps: { api: WalletApi; bitcoinNetwork: PasskeyBitcoinNetwork; env: ReturnType<typeof walletEnvForHost> },
-  session: { token: string; password: (error?: unknown) => Promise<string> },
-) => BitcoinConfirmer;
-
-// TEMPORARY until the release of packages#356 is pinned: the installed @dfx.swiss/wallet has no password gate, so an
-// e-mail session signs its payments as before. The version bump replaces this line with the package's gate:
-//   import { <gate> } from '@dfx.swiss/wallet'; ... let emailConfirmationGate: EmailConfirmationGate | undefined = <gate>;
-// and `provideEmailConfirmationGate` goes. Tests hand a gate in through it.
-let emailConfirmationGate: EmailConfirmationGate | undefined;
-
-export function provideEmailConfirmationGate(gate: EmailConfirmationGate | undefined): void {
-  emailConfirmationGate = gate;
-}
-
-// wallet-api holds no confirmation key of the e-mail account yet (409 ConfirmationKeyMissing): a new sign-in sends it.
-export function confirmationKeyMissing(error: unknown): boolean {
-  return passkeyErrorCode(error) === 'ConfirmationKeyMissing';
-}
+// The confirmation gate of BitcoinSend for an e-mail session: the package's `emailPasswordConfirmer` (packages#356). It
+// gets the prepared payment (`ConfirmableBitcoinPayment`) and answers the `confirmation` wallet-api checks at submit.
+export type BitcoinConfirmer = ReturnType<typeof emailPasswordConfirmer>;
 
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
@@ -445,7 +425,7 @@ export function createWalletClient() {
   // this device with `remember`, and the password key opens the imported seeds and the further wallets. A session that
   // does not open (a seed mismatch, the network) ends on wallet-api at once: the screen never saw it.
   async function openEmailSession(
-    signedIn: Awaited<ReturnType<EmailPasswordWallet['login']>>,
+    signedIn: EmailWalletSignIn,
     address: string,
     remember: boolean,
   ): Promise<OpenPasskey> {
@@ -465,50 +445,78 @@ export function createWalletClient() {
     }
   }
 
-  // The confirmation of one payment by an e-mail session (wallet-api#176, packages#358, packages#356): the password gate
-  // of the wallet package begins the confirmation (`bitcoinConfirmBegin`), asks the wallet password through the prompt of
-  // passkey-confirm-password.tsx, signs the challenge with the key it derives from the password and answers
-  // `{ challengeId, signature }`. A cancelled prompt or a wrong password rejects the gate: BitcoinSend releases the
-  // prepared payment and nothing is signed. wallet-api answers 409 `ConfirmationKeyMissing` while it holds no confirmation
-  // key of the account (an account from before the key existed): the account then signs in again with its address and
-  // the password just entered (the sign-in sends the key), that extra session ends at once, and the gate runs once more.
-  function emailConfirmation(session: OpenPasskey, gate: EmailConfirmationGate): BitcoinConfirmer {
-    return async (payment) => {
-      let entered: ConfirmationPassword | undefined;
-      // The password of the new sign-in, handed to the second run of the gate without asking again.
-      let reuse: string | undefined;
-      const password = async (error?: unknown): Promise<string> => {
-        if (reuse !== undefined && error === undefined) {
-          const known = reuse;
-          reuse = undefined;
-          return known;
-        }
-        entered = await requestConfirmationPassword({ error });
-        return entered.password;
-      };
-      const confirm = () => gate({ api, bitcoinNetwork, env }, { token: session.token, password })(payment);
+  // wallet-api holds no confirmation key of an account from before the key existed (409 ConfirmationKeyMissing): a new
+  // sign-in sends it. The prompt asks for the password (and the address, which a session a reload reopened does not
+  // know); a wrong one is asked again with wallet-api's refusal. The extra session ends at once. Answers the password,
+  // which then confirms the payment without a second prompt.
+  async function signInForConfirmationKey(session: OpenPasskey): Promise<string> {
+    let refusal: unknown;
+    for (;;) {
+      const answer = await requestConfirmationPassword({
+        error: refusal,
+        askAddress: session.email?.address === undefined,
+      });
+      const address = (answer.address ?? session.email?.address) as string;
+      let signedIn: EmailWalletSignIn;
       try {
-        return await confirm();
+        signedIn = await emailWallet().login({ email: address, password: answer.password });
       } catch (error) {
-        if (!confirmationKeyMissing(error) || entered === undefined) throw error;
-        // A session a reload reopened knows no address: the prompt asks for it (and the password once more).
-        const again =
-          session.email?.address === undefined ? await requestConfirmationPassword({ askAddress: true }) : undefined;
-        const address = (again?.address ?? session.email?.address) as string;
-        reuse = again?.password ?? entered.password;
-        const signedIn = await emailWallet().login({ email: address, password: reuse });
-        signedIn.keys.wipe();
-        signedIn.wallet.lock();
-        api.logout(signedIn.token).catch(() => undefined);
-        return confirm();
+        if (passkeyErrorCode(error) !== 'EmailLoginFailed' && !passkeyPasswordWrong(error)) throw error;
+        refusal = error;
+        continue;
+      }
+      signedIn.keys.wipe();
+      signedIn.wallet.lock();
+      api.logout(signedIn.token).catch(() => undefined);
+      return answer.password;
+    }
+  }
+
+  // The confirmation of one payment by an e-mail session (wallet-api#176, packages#358, packages#356): the package's
+  // `emailPasswordConfirmer` begins the confirmation (`confirm/begin`), asks the wallet password through the prompt of
+  // passkey-confirm-password.tsx, checks it against the seed's password slot on this device, signs the challenge with the
+  // key it derives from the password and answers `{ challengeId, signature }`. The package asks once per run: a wrong
+  // password rejects the run (`slot-auth-failed`) with nothing signed, and the run starts again with a new challenge and a
+  // prompt that shows the refusal. A cancelled prompt rejects (`send-cancelled`): BitcoinSend releases the prepared
+  // payment. On 409 ConfirmationKeyMissing the account signs in again (signInForConfirmationKey), once per payment, and
+  // the run starts again with the password just entered.
+  function emailConfirmation(session: OpenPasskey, wallet: PasswordWallet): BitcoinConfirmer {
+    return async (payment) => {
+      let refusal: unknown;
+      // A password entered for this payment already (the sign-in above), used once without asking again.
+      let known: string | undefined;
+      const askPassword = async (): Promise<string> => {
+        if (known !== undefined) {
+          const password = known;
+          known = undefined;
+          return password;
+        }
+        return (await requestConfirmationPassword({ error: refusal })).password;
+      };
+      let signedInAgain = false;
+      for (;;) {
+        try {
+          return await emailPasswordConfirmer({ api, wallet, token: session.token, askPassword })(payment);
+        } catch (error) {
+          if (passkeyPasswordWrong(error)) {
+            refusal = error;
+            continue;
+          }
+          if (!isConfirmationKeyMissing(error) || signedInAgain) throw error;
+          signedInAgain = true;
+          refusal = undefined;
+          known = await signInForConfirmationKey(session);
+        }
       }
     };
   }
 
-  // The gate option of a BitcoinSend: only for an e-mail session, and only once the wallet package offers the gate.
+  // The gate option of a BitcoinSend: only for an e-mail session, with the password wallet of the session. A passkey
+  // session confirms with its passkey as before.
   function confirmationOf(session: OpenPasskey): { confirmTransaction?: BitcoinConfirmer } {
-    const gate = emailConfirmationGate;
-    return session.email && gate ? { confirmTransaction: emailConfirmation(session, gate) } : {};
+    return session.email && session.password
+      ? { confirmTransaction: emailConfirmation(session, session.password) }
+      : {};
   }
 
   return {

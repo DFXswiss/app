@@ -110,6 +110,17 @@ describe('PasskeyConfirmPassword', () => {
     expect(screen.getByLabelText('Password')).toHaveValue('');
   });
 
+  it("shows wallet-api's refusal of the sign-in that sends the confirmation key", () => {
+    render(<PasskeyConfirmPassword />);
+    act(() => {
+      void requestConfirmationPassword({
+        askAddress: true,
+        error: Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' }),
+      }).catch(() => undefined);
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('The e-mail address or the password is not correct.');
+  });
+
   it('shows nothing for a refusal it has no sentence for', () => {
     render(<PasskeyConfirmPassword />);
     act(() => {
