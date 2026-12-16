@@ -87,8 +87,8 @@ import {
   openWalletAt,
 } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/page-clock';
-import { expectPasswordAccountRefused, recordPasswordAnswers } from './fixtures/further-wallets';
-import { expectWalletApiSideOff, recordRequests, WALLET_API_FEATURES_OF } from './fixtures/switch-off';
+import { passwordWalletOn } from './fixtures/password-wallet';
+import { expectWalletApiSideOff, WALLET_API_FEATURES_OF } from './fixtures/switch-off';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -321,38 +321,25 @@ async function startRegistration(page: Page, name: string): Promise<void> {
  * is true while the app switches passwordWallet and walletReload in the set of the run and the pair's wallet-api
  * feature passwordWallet (read at runtime) are on; otherwise this proves the off position before it returns `on`
  * false, and a case goes on only while `on` is true:
- * - app passwordWallet off: a passkey without PRF holds no wallet; the registration ends on the old answer with no
- *   password step, the page asks wallet-api for no seed, and wallet-api refuses the seed where its own feature is off;
- * - wallet-api passwordWallet off: wallet-api refuses the password account (expectPasswordAccountRefused);
+ * - passwordWallet off in the app or in the pair's wallet-api: passwordWalletOn of fixtures/password-wallet.ts proves on
+ *   the build of the pair, as develop's case does, that a passkey without PRF holds no wallet (expectNoPasswordWallet:
+ *   the sentence "This passkey cannot hold a wallet on this device.", no password step, no request for the seed, no
+ *   wallet-api account for the passkey the ceremony created, and wallet-api's refusal of the seed where its own feature
+ *   is off), registered as `offName`;
  * - walletReload off: the password wallet opens, the browser keeps no reload entry, and a reload shows the login form.
  */
-async function newPasswordWallet(page: Page, name: string): Promise<{ accountId: string; on: boolean }> {
+async function newPasswordWallet(
+  page: Page,
+  name: string,
+  offName = 'E2E idle password switched off',
+): Promise<{ accountId: string; on: boolean }> {
+  // Recorded in every position, before the password wallet can end the case (no short circuit).
+  const reload = followSwitch('walletReload');
+  if (!(await passwordWalletOn(page, offName, ENV))) return { accountId: '', on: false };
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
-  const seeds = recordRequests(page, ['/v1/wallet/seed']);
-  const passwordAnswers = recordPasswordAnswers(page);
   const origin = await ensureLocalBuildPage(ENV);
   await openWalletAt(page, origin);
-  // All three recorded in every position, before any of them ends the case (no short circuit).
-  const appPassword = followSwitch('passwordWallet');
-  const apiPassword = followWalletApiFeature(await walletApiFeatures(ENV), 'passwordWallet');
-  const reload = followSwitch('walletReload');
-  if (!appPassword) {
-    await startRegistration(page, name);
-    await expect(page.getByRole('alert')).toHaveText('This passkey cannot hold a wallet on this device.', {
-      timeout: 30_000,
-    });
-    await expect(page.getByRole('heading', { name: 'Set your wallet password' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-    expect(seeds, 'requests to the seed route').toEqual([]);
-    await expectWalletApiSideOff('passwordWallet', ENV);
-    return { accountId: '', on: false };
-  }
-  if (!apiPassword) {
-    await startRegistration(page, name);
-    await expectPasswordAccountRefused(page, passwordAnswers, ENV, PASSWORD);
-    return { accountId: '', on: false };
-  }
   if (reload) {
     await registerPasswordWallet(page, name, PASSWORD, true);
   } else {

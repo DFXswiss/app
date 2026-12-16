@@ -164,7 +164,7 @@ export async function followInviteSwitches(): Promise<{
 }> {
   const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
   const response = await fetch(`${base}/v1/auth/invite/config`);
-  if (!response.ok) throw new Error(`GET /v1/auth/invite/config of the DFX API: HTTP ${response.status}`);
+  if (response.status !== 200) throw new Error(`GET /v1/auth/invite/config of the DFX API: HTTP ${response.status}`);
   const body = (await response.json()) as Record<string, unknown>;
   const read = (name: 'invitation' | 'pendingInvite'): boolean => {
     const value = body[name];

@@ -1548,8 +1548,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     const restores = reloadSwitch && reloadSecret;
     const signIns = countPasskeySignIns(page);
     await page.reload();
-    if (restores) await expectDesk(page);
-    else await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    if (restores) {
+      await expectDesk(page);
+      await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
+    } else {
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    }
     const headers = await sample.allHeaders();
     let status = 0;
     for (let attempt = 0; attempt < 80 && status !== 429; attempt++) {
@@ -2233,6 +2237,9 @@ test.describe('Passkey wallet with wallet-api', () => {
     // it does not know (featureRoute), and wallet-api refuses DFX Ultra where its own switch is off.
     if (!followSwitch('ultra')) {
       await expectNoSettingsEntry(page, ['DFX Ultra']);
+      // Settings closed (expectNoSettingsEntry presses Escape): the open wallet stays on its desk.
+      await expectDesk(page);
+      await expect(page).toHaveURL(/\/wallet(\?|$)/);
       await expectUnknownPage(page, PASSKEY_PAGE_ORIGIN, '/wallet/ultra');
       // The wallet's error page with its way back to the wallet, no DFX Ultra page.
       await expect(page.getByRole('button', { name: 'Back to wallet', exact: true })).toBeVisible({ timeout: 30_000 });
@@ -3062,7 +3069,7 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
 
       // Buy: the tile signs in and opens the page, which says so instead of an empty form.
       await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
-      await expect(page).toHaveURL(/\/wallet\/buy(\?|$)/, { timeout: 60_000 });
+      await expectBuyOpen(page, true);
       const buy = walletPage(page, 'Buy');
       await expect(buy.getByTestId('wallet-trade-unavailable')).toHaveText(
         'Buying into this wallet is not available yet.',
