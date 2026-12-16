@@ -105,7 +105,8 @@ there.
 The ownership half of the gate needs neither the stack nor a browser. The lint job of the PR workflow
 runs it with the light checks (CI start rule in `CONTRIBUTING.md`) (`npx playwright test --project=coverage-gate --no-deps` in `e2e-stack/`,
 without `E2E_FULL_RUN`), so a route without a claim, a second claim or a claim naming a missing suite
-fails before the stack is up. Whether each claimed route was opened is checked in `Full-stack E2E`.
+fails before the stack is up. The same run loads every spec file of the harness (`playwright test --list` over every
+project, with the two synthetic IBANs the fixtures need), so a file Playwright refuses to load fails there too. Whether each claimed route was opened is checked in `Full-stack E2E`.
 
 That gate is the pattern the reality declaration follows: **measure the run, do not trust the
 declaration.** Anything its parser cannot resolve is a hard failure rather than a silent omission.
@@ -1497,7 +1498,7 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   is answered with 500 (the reload proof spent: the sign-in, also after an in-app return to the wallet), a closed and reopened tab, a
   new tab (also one whose holding tab is closed before Use here, which ends that tab's session), a reopened browser
   with its profile, the installed app started again, a link into the wallet, Back from
-  another site (also out of the back/forward cache), the idle lock, the switch off, and an opening while wallet-api
+  another site (also out of the back/forward cache, in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), the idle lock, the switch off, and an opening while wallet-api
   cannot be reached (front-api answers 503, and the installed app started offline from the app-shell worker): the
   sign-in only, no offline view, the kept entry and its display copy gone from IndexedDB, and the sign-out of the
   session sent again once the browser is online or a sign-in on the page shows that wallet-api answers. It also runs an
@@ -2955,9 +2956,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   (`passkey-opening.ts` reads it only in a development build and a build of the test switch set). A green run does not
   prove a build whose file holds the switch off; the unit tests of `passkey-opening.ts` and `passkey-reload.ts` cover
   that position.
-- **`e2e-stack/specs/passkey-open.spec.ts` uses the full Chromium build with the back/forward cache allowed for its
-  cache case.** Playwright starts Chromium with `--disable-back-forward-cache`; that case runs `channel: 'chromium'`
-  without it and fails unless the page really came back from the cache. The other Back case loads the page again.
+- **`e2e-stack/specs/passkey-open-bfcache.spec.ts` uses the full Chromium build with the back/forward cache allowed
+  for its cache cases.** Playwright starts Chromium with `--disable-back-forward-cache`; that file runs
+  `channel: 'chromium'` without it and its first case fails unless the page really came back from the cache. Playwright
+  takes `channel` and `launchOptions` only at the top level of a file, so these cases are a file of their own, with the
+  helpers they share with `passkey-open.spec.ts` in `e2e-stack/specs/fixtures/passkey-open.ts`. The Back case of
+  `passkey-open.spec.ts` loads the page again.
   The case of a reload whose restore still waits for wallet-api holds the token check with the page's route while the
   visitor leaves and comes back; Chromium may keep no page in its cache while a request is still out, so that case
   does not require the cache and records which way the page came back. The restore in a cached page at each of its

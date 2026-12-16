@@ -1433,7 +1433,7 @@
     "A cancellation of this payment is already being sent.": "Une annulation de ce paiement est déjà en cours d’envoi.",
     "This payment is too small to cancel: the network fee would take all of it.": "Ce paiement est trop petit pour être annulé : les frais de réseau absorberaient tout.",
     "This payment was cancelled. The amount is back in your wallet.": "Ce paiement a été annulé. Le montant est revenu dans votre wallet.",
-    "The prepared cancellation does not pay back to this wallet. Nothing was signed.": "L’annulation préparée ne rembourse pas ce wallet. Rien n’a été signé.",
+    "The cancellation could not be verified on this device. Nothing was signed.": "L’annulation n’a pas pu être vérifiée sur cet appareil. Rien n’a été signé.",
     "Not confirmed with your passkey. Nothing was sent.": "Non confirmé avec votre passkey. Rien n’a été envoyé.",
     "Your passkey could not confirm this. Nothing was sent. Please try again.": "Votre passkey n’a pas pu le confirmer. Rien n’a été envoyé. Veuillez réessayer.",
     "Please confirm this payment with your passkey. Nothing was sent.": "Veuillez confirmer ce paiement avec votre passkey. Rien n’a été envoyé.",
