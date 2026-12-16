@@ -1067,6 +1067,156 @@ describe('AppHandlingContextProvider', () => {
         }
       });
 
+      // While init waits for the switches, a screen of the opened page may already clear parameters it has taken: the
+      // KYC screen its `address`, the support issue every parameter of its link. Init still reads them as this page
+      // load's own (the address as the page load opened it), and nothing a screen cleared comes back into the address
+      // bar. Before, a KYC link whose session belongs to another wallet lost its `address` and showed the KYC flow
+      // instead of the wallet mismatch.
+      describe('a screen that clears parameters before the switches settle', () => {
+        const TOKEN = 'header.payload.signature';
+        const ADDRESS = '0x2222222222222222222222222222222222222222';
+
+        // late answer, failed request and no answer at all (the timeout)
+        const settles: [string, (answer: (value: unknown) => void, fail: (reason: unknown) => void) => void][] = [
+          ['a late answer', (answer) => answer({ invitation: false, pendingInvite: false })],
+          ['a failed request', (_, fail) => fail({ statusCode: 503 })],
+          ['no answer', () => jest.advanceTimersByTime(INVITE_SWITCHES_TIMEOUT_MS)],
+        ];
+
+        beforeEach(() => jest.useFakeTimers());
+        afterEach(() => jest.useRealTimers());
+
+        async function renderWaiting(path: string) {
+          let answer: (value: unknown) => void = () => undefined;
+          let fail: (reason: unknown) => void = () => undefined;
+          const pending = new Promise((resolve, reject) => {
+            answer = resolve;
+            fail = reject;
+          });
+          answerConfig(() => pending);
+          window.history.pushState({}, '', path);
+          const result = await renderProvider({ pathname: path.split('?')[0] });
+          expect(ctx.isInitialized).toBe(false);
+          return { result, answer, fail };
+        }
+
+        it.each(settles)('keeps the address the KYC screen cleared, after %s', async (_, settle) => {
+          const { answer, fail } = await renderWaiting(
+            `/kyc?session=${TOKEN}&address=${ADDRESS}&client=Aktionariat&wallet=RealUnit&code=handbook`,
+          );
+          // the KYC screen took the address and cleared it (kyc.screen.tsx)
+          window.history.replaceState({}, '', `/kyc?session=${TOKEN}&client=Aktionariat&wallet=RealUnit&code=handbook`);
+
+          await act(async () => settle(answer, fail));
+
+          expect(ctx.isInitialized).toBe(true);
+          expect(ctx.params.address).toBe(ADDRESS);
+          expect(ctx.params.session).toBe(TOKEN);
+          expect(ctx.params.wallet).toBe('RealUnit');
+          expect(ctx.hasSession).toBe(true);
+          // the address stays cleared, and init still takes the session and the wallet out of the address bar
+          expect(window.location.search).toBe('?client=Aktionariat&code=handbook');
+          // a launch credential is never stored (SEC-084)
+          expect(storedQueryParams()).toEqual({ wallet: 'RealUnit' });
+        });
+
+        it.each(settles)(
+          'reads the link of a support issue that cleared every parameter, after %s',
+          async (_, settle) => {
+            const { answer, fail } = await renderWaiting(
+              `/support/issue?session=${TOKEN}&tx=42&wallet=Partner&lang=de`,
+            );
+            // the support issue screen latched its parameters and cleared all of them (support-issue.screen.tsx)
+            window.history.replaceState({}, '', '/support/issue');
+
+            await act(async () => settle(answer, fail));
+
+            expect(ctx.isInitialized).toBe(true);
+            expect(ctx.params.session).toBe(TOKEN);
+            expect(ctx.params.wallet).toBe('Partner');
+            expect(ctx.params.lang).toBe('de');
+            expect(ctx.hasSession).toBe(true);
+            // nothing the screen cleared comes back into the address bar
+            expect(window.location.search).toBe('');
+            expect(mockRouterNavigate).not.toHaveBeenCalled();
+          },
+        );
+
+        // SEC-075/084: the address of the opened page is read once; a later init (here after a logout and a new
+        // start of the session) reads the address bar as it is then and brings back no session or credential
+        it('reads the opened address only for the first init', async () => {
+          const { result, answer } = await renderWaiting(`/kyc?session=${TOKEN}&address=${ADDRESS}`);
+          await act(async () => answer({ invitation: false, pendingInvite: false }));
+          expect(ctx.params.session).toBe(TOKEN);
+          expect(window.location.search).toBe('');
+
+          mockSession = { ...mockSession, isLoggedIn: true };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+          await setLoggedIn(result, false, { pathname: '/kyc' });
+          expect(ctx.params).toEqual({});
+
+          mockSession = { ...mockSession, isInitialized: false };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+          mockSession = { ...mockSession, isInitialized: true };
+          await act(async () => {
+            result.rerender(provider({ pathname: '/kyc' }));
+          });
+
+          expect(ctx.params.session).toBeUndefined();
+          expect(ctx.params.address).toBeUndefined();
+          expect(ctx.hasSession).toBe(false);
+        });
+      });
+
+      // SEC-275: a change to another identity before the switches settle ended this page load's own invitation; the
+      // settled switches do not bring it back for a sign-in that replaces the session
+      it('keeps an invitation ended before the switches settle ended', async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        answerConfig(() => new Promise((resolve) => (answer = resolve)));
+        window.history.pushState({}, '', '/buy?invite=Partner');
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
+        const result = await renderProvider();
+
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 2 } };
+        await act(async () => {
+          result.rerender(provider());
+        });
+        await act(async () => answer({ invitation: true, pendingInvite: false }));
+
+        expect(ctx.isInitialized).toBe(true);
+        expect(ctx.signInParams(true).invite).toBeUndefined();
+      });
+
+      // A key an earlier visit kept is checked once the switches settle; when this visit's own invitation has a new key
+      // by the time the DFX API answers for the old one, that answer changes nothing of the new key.
+      it.each(['Pending', 'Redeemed'])(
+        'keeps the new key of this visit when the old key turns out %s later',
+        async (answered) => {
+          let status: (value: unknown) => void = () => undefined;
+          mockCall.mockImplementation(({ url }: { url: string }) => {
+            if (url === CONFIG.url) return Promise.resolve({ invitation: true, pendingInvite: true });
+            if (url === 'auth/invite') return Promise.resolve({ key: NEW_KEY });
+            return new Promise((resolve) => (status = resolve));
+          });
+          localStorage.setItem(INVITE_KEY_KEY, KEY);
+          window.history.pushState({}, '', '/buy?invite=Partner');
+
+          await renderProvider();
+          expect(ctx.inviteKey).toBe(NEW_KEY);
+
+          await act(async () => status({ status: answered }));
+
+          expect(ctx.inviteKey).toBe(NEW_KEY);
+          expect(ctx.invitePending).toBe(true);
+          expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(NEW_KEY);
+          await expect(ctx.inviteKeyForSignIn()).resolves.toBe(NEW_KEY);
+        },
+      );
+
       // SEC-275: a change of the account is no unknown answer; the invitation ends with it whatever the switches say
       it('ends a stored invite at a change of the account also while the switches are unknown', async () => {
         answerConfig(() => Promise.reject({ statusCode: 503 }));

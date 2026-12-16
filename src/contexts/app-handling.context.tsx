@@ -392,8 +392,14 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
   });
   // the address bar of the standalone app; a widget's address bar is the host page's and is not read
-  const search = (window as Window).location.search;
-  const query = new URLSearchParams(search);
+  // Until the first init has run, the parameters are those of the address the page load opened (taken at the first
+  // render, after the URL login of index.tsx took its own): init waits for the switches of the DFX API, and a screen
+  // that mounts meanwhile may already clear parameters it has taken (the KYC screen its `address`, the support issue
+  // every parameter of its link), which init must still read as this page load's own. Read once: a later init reads
+  // the address bar as it is then, so nothing a first init or a logout consumed comes back.
+  const [launchSearch] = useState(() => (window as Window).location.search);
+  const launchSearchRead = useRef(false);
+  const query = new URLSearchParams(launchSearchRead.current ? (window as Window).location.search : launchSearch);
   // the same test as loadQueryParams: only parameters it would store count as the address's own; taken again with the
   // switches of the DFX API once they are settled, before init removes the parameters from the address
   const urlStoreParams = useRef(storableUrlParams());
@@ -839,7 +845,9 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
     setIsInitialized(true);
 
-    removeUrlParams(query);
+    launchSearchRead.current = true;
+    // the address bar as it is now: a parameter a screen cleared since the start stays cleared
+    removeUrlParams(new URLSearchParams((window as Window).location.search));
   }
 
   // While the DFX API has invitation links switched off, or its switches are unknown, the app reads no `invite`: not
