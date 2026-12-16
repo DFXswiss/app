@@ -1,4 +1,6 @@
+import { test } from '@playwright/test';
 import { Client } from 'pg';
+import { SWITCH_ANNOTATION } from './feature-switches';
 
 /**
  * wallet-api in the harness (compose.yml): the service, its own database, its sync service, front-api that
@@ -261,6 +263,62 @@ export async function whileWalletApiUnreachable<T>(run: () => Promise<T>, env: W
   } finally {
     await setWalletApiReachable(true, env);
   }
+}
+
+/** The submit of a signed payment: `<api>/v1/wallet/bitcoin/<blockchain>/submit`. */
+export const isSubmit = (url: URL): boolean => /\/v1\/wallet\/bitcoin\/[^/]+\/submit$/.test(url.pathname);
+
+/**
+ * Runs `run` and cuts wallet-api off the moment the page submits a signed payment: everything before it (the prepare,
+ * the passkey confirmation of the payment while wallet-api has transactionPasskeyConfirmation on) reaches wallet-api, the submit and its
+ * retries meet front-api's 503, so nobody can tell whether it was sent. Switches wallet-api back on at the end.
+ */
+export async function whileSubmitUnreachable<T>(
+  page: import('@playwright/test').Page,
+  run: () => Promise<T>,
+  env: WalletApiEnv = 'loc',
+): Promise<T> {
+  let cut = false;
+  const handler = async (route: import('@playwright/test').Route) => {
+    if (!cut && route.request().method() === 'POST') {
+      cut = true;
+      await setWalletApiReachable(false, env);
+    }
+    await route.continue();
+  };
+  await page.route(isSubmit, handler);
+  try {
+    const result = await run();
+    if (!cut) throw new Error('the page submitted no signed payment');
+    return result;
+  } finally {
+    await setWalletApiReachable(true, env);
+    await page.unroute(isSubmit, handler);
+  }
+}
+
+/**
+ * Whether the harness's wallet-api of `env` has the feature `name` on, as the app reads it: `features` of
+ * GET /v1/wallet/config, an absent switch is off. A feature that spans wallet-api and the app has its switch only in
+ * wallet-api (CONTRIBUTING.md, "A feature switch exists only once"), so a case reads it here, never from a feature file.
+ * The position is recorded on the running case like every followed switch (`wallet-api:<name>=on|off`,
+ * fixtures/feature-switches.ts), so scripts/switch-report.mjs lists the cases of each position.
+ */
+export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'): Promise<boolean> {
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  const on = (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
+  test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:${name}=${on ? 'on' : 'off'}` });
+  return on;
+}
+
+/** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */
+export function countPaymentConfirmations(page: import('@playwright/test').Page): () => number {
+  let begins = 0;
+  page.on('request', (request) => {
+    if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(request.url()).pathname)) begins += 1;
+  });
+  return () => begins;
 }
 
 /**

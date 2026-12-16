@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 const USER_DATA_ID = 322190;
 
@@ -144,6 +145,7 @@ async function installSyntheticApi(
   let bankDataRefusalsLeft = failedBankDataUpdates;
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
 

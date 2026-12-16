@@ -168,8 +168,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
-  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
-  'config/feature-flags': new Set(['FeatureFlags']),
+  // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
+  // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
+  // and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
   // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.

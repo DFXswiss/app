@@ -509,7 +509,7 @@ test.describe('Widget mode — invitation attribute', () => {
     else expect(sent.inviteKey).toBeUndefined();
     await expectWalletInvitation(user.userDataId, referrer.userDataId);
 
-    // walletPendingInvite (followed in the switch set of the run) on: a widget keeps the key of its pending invite in memory only and leaves the
+    // pendingInvite of the DFX API on: a widget keeps the key of its pending invite in memory only and leaves the
     // host page's storage alone (SEC-076)
     expect(await storedInviteKey(page)).toBeNull();
     expect(await storedInvite(page)).toBeUndefined();

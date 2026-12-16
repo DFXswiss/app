@@ -36,10 +36,16 @@ export type VirtualPasskeyDevice = {
   /** Removes every passkey of the device. */
   clear(): Promise<void>;
   /**
-   * Whether the device confirms the user from now on. Off, every ceremony fails as when the visitor cancels the
-   * browser's passkey dialog (NotAllowedError), and no passkey is created.
+   * Whether the device confirms the user from now on (default true). Off, every ceremony fails as when the visitor
+   * cancels the browser's passkey dialog (NotAllowedError), and no passkey is created; a ceremony that requires user
+   * verification fails the same way, as a cancelled passkey prompt does.
    */
   setUserVerified(verified: boolean): Promise<void>;
+  /**
+   * With `true` the device answers the next ceremonies with the user-verified flag cleared although it ran them: an
+   * assertion a relying party that requires user verification refuses (a failed ceremony on the server's side).
+   */
+  setBadUserVerification(bad: boolean): Promise<void>;
   /**
    * The base64url credential ids of every passkey a ceremony created on this device since it was installed, in order
    * (Chromium's `WebAuthn.credentialAdded`), also of a passkey removed afterwards (the wallet package drops a passkey
@@ -113,6 +119,14 @@ export async function installPrfAuthenticator(
     },
     async setUserVerified(verified) {
       await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
+    },
+    async setBadUserVerification(bad) {
+      await cdp.send('WebAuthn.setResponseOverrideBits', {
+        authenticatorId,
+        isBogusSignature: false,
+        isBadUV: bad,
+        isBadUP: false,
+      });
     },
   };
 }

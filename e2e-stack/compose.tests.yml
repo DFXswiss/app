@@ -20,6 +20,10 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
       api-switch-off:
         condition: service_healthy
+      # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
+      # the DEV build (specs/passkey-business-history*.spec.ts, the trade pages of specs/passkey-reload-pages.spec.ts).
+      api-dev-login:
+        condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
       # service_started alone can let tests hit the container before nginx is ready.
       frontend:
@@ -48,7 +52,8 @@ services:
       # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
       # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-      # specs/passkey-reload-pages.spec.ts and specs/offline-start.spec.ts; the DEV pair in both sets for
+      # specs/passkey-reload-pages.spec.ts, specs/offline-start.spec.ts, specs/passkey-open.spec.ts and
+      # specs/passkey-transaction-confirmation.spec.ts; the DEV pair in both sets for
       # specs/passkey-business-history.spec.ts and specs/passkey-business-history-cases.spec.ts):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
@@ -79,7 +84,8 @@ services:
       # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
       # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
       # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts,
-      # passkey-reload-pages.spec.ts and offline-start.spec.ts; fixtures/wallet-api.ts, env `dev`).
+      # passkey-reload-pages.spec.ts, offline-start.spec.ts, passkey-open.spec.ts and
+      # passkey-transaction-confirmation.spec.ts; fixtures/wallet-api.ts, env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}

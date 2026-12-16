@@ -60,6 +60,7 @@ import {
 } from './fixtures/passkey-wallet';
 import { blockCount, mempoolTxids, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
+  countPaymentConfirmations,
   setWalletApiReachable,
   waitFor,
   waitForAccountSynced,
@@ -68,7 +69,7 @@ import {
   walletApiAsk,
   walletApiFeatures,
   walletDb,
-  whileWalletApiUnreachable,
+  whileSubmitUnreachable,
 } from './fixtures/wallet-api';
 
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
@@ -433,18 +434,26 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     if (!(await cancelOn(page, txid))) return;
     const review = await openCancelReview(page);
 
-    // The cancellation is prepared; wallet-api goes away before the signed one reaches it. front-api answers 503, so
-    // nobody can tell whether it was sent: the review says so and offers to submit this same cancellation again.
-    await whileWalletApiUnreachable(async () => {
-      await review.getByRole('button', { name: 'Cancel payment' }).click();
-      await expect(review.getByRole('alert')).toHaveText(
-        'The cancellation may have been sent. Try again submits this same cancellation again.',
-        { timeout: 90_000 },
-      );
-    }, ENV);
+    // The cancellation is prepared and, while wallet-api has transactionPasskeyConfirmation on, confirmed with the
+    // passkey; wallet-api goes away the moment the signed one is submitted. front-api
+    // answers 503, so nobody can tell whether it was sent: the review says so and offers to submit this same
+    // cancellation again.
+    const confirmations = countPaymentConfirmations(page);
+    await whileSubmitUnreachable(
+      page,
+      async () => {
+        await review.getByRole('button', { name: 'Cancel payment' }).click();
+        await expect(review.getByRole('alert')).toHaveText(
+          'The cancellation may have been sent. Try again submits this same cancellation again.',
+          { timeout: 90_000 },
+        );
+      },
+      ENV,
+    );
     expect((await outbox(accountId)).map((row) => row.txid)).toEqual([txid]);
 
-    // wallet-api is back: Try again submits the signed cancellation again.
+    // wallet-api is back: Try again submits the signed cancellation again, with the passkey confirmation it was signed
+    // after: no second ceremony.
     await review.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
       timeout: 60_000,
@@ -457,6 +466,8 @@ test.describe('Passkey wallet: cancel a payment with wallet-api', () => {
     const replacements = rows.filter((row) => row.replaces_txid === txid);
     expect(replacements).toHaveLength(1);
     expect(await mempoolTxids()).toContain(replacements[0].txid);
+    const confirmationOn = followWalletApiFeature(await walletApiFeatures(ENV), 'transactionPasskeyConfirmation');
+    expect(confirmations()).toBe(confirmationOn ? 1 : 0);
   });
 
   test('the open page of an unconfirmed payment shows its confirmation without a reload, and no Cancel payment', async ({
