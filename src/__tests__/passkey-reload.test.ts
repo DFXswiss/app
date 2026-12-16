@@ -4553,6 +4553,8 @@ describe('passkey-reload', () => {
         ['a gateway without answer', { statusCode: 502 }, true],
         ['a timeout', { statusCode: 408 }, true],
         ['the network', new TypeError('Load failed'), true],
+        // As the wallet client gives it: DfxHttpClient wraps the browser's error into status 0 (an offline reload).
+        ['the network through the wallet client', { statusCode: 0, message: 'Network error: Failed to fetch' }, true],
       ])('counts the token check failing with %s as unreachable like the desk', async (_name, error, unreachable) => {
         await keptSession();
         mockCredentials.mockRejectedValue(error);

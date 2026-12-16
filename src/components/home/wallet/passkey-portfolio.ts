@@ -14,7 +14,7 @@ import BigNumber from 'bignumber.js';
 import { CHART_HEIGHT, CHART_WIDTH, type WalletPeriod } from './passkey-chart';
 import { fiatKey, formatMoney, type WalletCurrency } from './passkey-price';
 
-// The pre-computed portfolio of wallet-api (switch `portfolioHistory` there, `walletPortfolio` here), read with
+// The pre-computed portfolio of wallet-api (its feature `portfolioHistory`, the only switch of it), read with
 // the calls of `useWalletApi`:
 //
 //   getPortfolio(currency)                 GET wallet/portfolio?currency=          -> WalletPortfolio
