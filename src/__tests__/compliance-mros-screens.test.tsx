@@ -366,10 +366,41 @@ describe('ComplianceMrosCreateScreen', () => {
     mockCreateMros.mockResolvedValue(undefined);
   });
 
+  // Create stays disabled until the profile's answer has set the case manager: a click before that hits a disabled
+  // button and creates nothing. So wait for the enabled button, not only for the call of getProfile.
   async function renderCreate(): Promise<void> {
     render(<ComplianceMrosCreateScreen />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create MROS' })).toBeEnabled());
+  }
+
+  // Without a case manager Create is disabled before and after the profile's answer, so waiting for a state proves
+  // nothing: the answer is held and settled inside an awaited act, and the case asserts only after it was handled.
+  async function renderCreateWithoutCaseManager(answer: 'empty' | 'failed'): Promise<void> {
+    let settle!: (profile: undefined) => void;
+    let fail!: (error: Error) => void;
+    const profile = new Promise<undefined>((resolve, reject) => {
+      settle = resolve;
+      fail = reject;
+    });
+    mockGetProfile.mockReturnValue(profile);
+    render(<ComplianceMrosCreateScreen />);
     await waitFor(() => expect(mockGetProfile).toHaveBeenCalled());
-    await act(async () => undefined);
+    await act(async () => {
+      if (answer === 'empty') {
+        settle(undefined);
+      } else {
+        fail(new Error('offline'));
+      }
+      await profile.catch(() => undefined);
+    });
+  }
+
+  // Create MROS stays disabled until the profile's case manager is set. The screen sets it in getProfile().then(...),
+  // which can run outside act; React then renders it on a later task, after the act of renderCreate. A click on the
+  // still disabled button does nothing, so a case that submits waits for the enabled button first.
+  async function renderReadyCreate(): Promise<void> {
+    await renderCreate();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create MROS' })).toBeEnabled());
   }
 
   it('keeps the way back of the header on and checks the user data id', async () => {
@@ -382,7 +413,7 @@ describe('ComplianceMrosCreateScreen', () => {
   });
 
   it('creates the report with the case manager of the profile and shows only the success, no Back', async () => {
-    await renderCreate();
+    await renderReadyCreate();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create MROS' })));
     expect(mockCreateMros).toHaveBeenCalledWith({
       userDataId: 77,
@@ -398,25 +429,22 @@ describe('ComplianceMrosCreateScreen', () => {
 
   it('sends empty optional fields as absent', async () => {
     mockFormData = { userDataId: '77', status: 'Draft', submissionDate: '', authorityReference: '' };
-    await renderCreate();
+    await renderReadyCreate();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create MROS' })));
     expect(mockCreateMros).toHaveBeenCalledWith(
       expect.objectContaining({ submissionDate: undefined, authorityReference: undefined }),
     );
   });
 
-  it('creates nothing without a case manager (no profile, or a failed load)', async () => {
-    mockGetProfile.mockResolvedValue(undefined);
-    await renderCreate();
+  it('creates nothing without a case manager (an empty profile)', async () => {
+    await renderCreateWithoutCaseManager('empty');
     expect(screen.getByRole('button', { name: 'Create MROS' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'Create MROS' }));
     expect(mockCreateMros).not.toHaveBeenCalled();
   });
 
   it('creates nothing when the profile cannot be loaded', async () => {
-    mockGetProfile.mockRejectedValue(new Error('offline'));
-    render(<ComplianceMrosCreateScreen />);
-    await act(async () => undefined);
+    await renderCreateWithoutCaseManager('failed');
     expect(screen.getByRole('button', { name: 'Create MROS' })).toBeDisabled();
     // a submit of the form (Enter) creates nothing either
     await act(async () => fireEvent.submit(screen.getByTestId('form')));
@@ -424,7 +452,7 @@ describe('ComplianceMrosCreateScreen', () => {
   });
 
   it('shows an Error and a non-Error failure of the creation', async () => {
-    await renderCreate();
+    await renderReadyCreate();
     mockCreateMros.mockRejectedValueOnce(new Error('rejected'));
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create MROS' })));
     expect(screen.getByTestId('error-hint')).toHaveTextContent('rejected');

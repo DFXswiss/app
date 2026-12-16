@@ -8,7 +8,7 @@ export const HARDWARE_KEY_ROLES = ['Admin', 'SuperAdmin', 'Compliance', 'Support
 // Shown again this long before the proven token runs out, so the person renews it while the token still works.
 export const HARDWARE_KEY_RENEWAL_LEAD_MS = 10 * 60 * 1000;
 
-// The staff sign-in (switch staffHardwareKey), where a pending session proves its key.
+// The staff sign-in, where a pending session proves its key.
 export const HARDWARE_KEY_ROUTE = '/hardware-key';
 
 // The location state with which the app sends a pending session to the staff sign-in: the page it wanted to open.

@@ -3,7 +3,8 @@
 // that carried it (it is used once), a switch to another account or address, and the end of the session. A session
 // that had already expired at the start counts as none: what an earlier visit stored ends at once, and this page load's
 // invitation survives a failed first sign-in. On develop before the fix, the cases "ends", "deletes" and "keeps no key"
-// fail.
+// fail. The session a launch link brings itself (`session`) carries no invitation: the invite of that link stays through
+// it; before that fix, the cases "keeps the invite of a launch link" and "keeps the key of a launch link" fail.
 
 const mockReadBalances = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
@@ -43,9 +44,9 @@ jest.mock('../hooks/iframe.hook', () => ({
 import { act, render } from '@testing-library/react';
 import type { JSX } from 'react';
 import type { DataRouter as Router } from 'react-router-dom';
-import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider, AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
 import { walletParam } from '../util/app-param-names';
+import { setInviteSwitches } from '../util/invite-switches';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -58,6 +59,8 @@ const EARLIER_KEY = 'Y'.repeat(43);
 const TOKEN_KEY = 'dfx.authenticationToken';
 const EXPIRED_TOKEN = 'expired-token-of-a';
 const EXPIRES = '2026-12-19T00:00:00.000Z';
+// the session a launch link brings (`?session=`), for example that of a mail sign-in
+const LAUNCH_TOKEN = 'launch-session-of-the-mail-account';
 
 let ctx: Context;
 
@@ -101,10 +104,9 @@ function storedQueryParams(): AppParams | undefined {
   return value ? JSON.parse(value) : undefined;
 }
 
+// The switches of the invitation flow, as the DFX API reports them (GET auth/invite/config); preset, so the provider
+// sends no request for them (invite-switches.ts).
 describe('AppHandlingContextProvider: the invitation ends at a change of the DFX session (SEC-275)', () => {
-  const invitationSwitch = FeatureFlags.walletInvitation;
-  const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
-
   beforeEach(() => {
     jest.clearAllMocks();
     mockCall.mockReset();
@@ -114,17 +116,15 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: [] };
     mockAuth = { isInitialized: true, session: undefined };
     mockHeldToken = undefined;
-    FeatureFlags.walletInvitation = true;
   });
 
   afterEach(() => {
-    FeatureFlags.walletInvitation = invitationSwitch;
-    FeatureFlags.walletPendingInvite = pendingInviteSwitch;
+    setInviteSwitches(undefined);
   });
 
-  describe('invite kept on the device (walletInvitation)', () => {
+  describe('invite kept on the device (invitation)', () => {
     beforeEach(() => {
-      FeatureFlags.walletPendingInvite = false;
+      setInviteSwitches({ invitation: true, pendingInvite: false });
     });
 
     it('signs up with the invite of the link, then ends it once that sign-in opened a session', async () => {
@@ -265,6 +265,52 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
 
       expect(ctx.params.invite).toBe('Partner');
       expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+    });
+
+    // passkey-wallet.spec.ts: the session of the launch link carried no invitation, the passkey wallet's sign-in does
+    it('keeps the invite of a launch link through the session it brought, until a sign-in carries it', async () => {
+      window.history.pushState({}, '', `/buy?invite=Partner&session=${LAUNCH_TOKEN}`);
+      const result = await renderProvider();
+      expect(walletParam(ctx.params)).toBe('Partner');
+
+      mockHeldToken = LAUNCH_TOKEN;
+      await setAuth(result, { isInitialized: true, session: { account: 3, address: '0xm' } });
+
+      expect(ctx.params.invite).toBe('Partner');
+      expect(ctx.signInParams(true).invite).toBe('Partner');
+      expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+
+      // the passkey wallet signs in for it over that session, and that sign-in ends it
+      mockHeldToken = 'token-of-the-passkey-wallet';
+      await setAuth(result, { isInitialized: true, session: { account: 4, address: 'bc1qp' } });
+      expect(ctx.params.invite).toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBeUndefined();
+      expect(storedQueryParams()).toBeUndefined();
+    });
+
+    it('ends the invite an earlier visit stored when the session of a launch link without one opens', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
+      window.history.pushState({}, '', `/buy?session=${LAUNCH_TOKEN}`);
+      const result = await renderProvider();
+      expect(ctx.params.invite).toBe('Earlier');
+
+      mockHeldToken = LAUNCH_TOKEN;
+      await setAuth(result, { isInitialized: true, session: { account: 3, address: '0xm' } });
+
+      expect(ctx.params.invite).toBeUndefined();
+      expect(ctx.signInParams().invite).toBeUndefined();
+      expect(storedQueryParams()?.invite).toBeUndefined();
+    });
+
+    it('ends the invite of a launch link when a session other than the one that link brought opens', async () => {
+      window.history.pushState({}, '', `/buy?invite=Partner&session=${LAUNCH_TOKEN}`);
+      const result = await renderProvider();
+
+      mockHeldToken = 'token-of-another-sign-in';
+      await setAuth(result, { isInitialized: true, session: { account: 3, address: '0xm' } });
+
+      expect(ctx.params.invite).toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBeUndefined();
     });
 
     it('leaves the parameters alone at a change of the session when there is no invitation', async () => {
@@ -555,9 +601,9 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
     });
   });
 
-  describe('pending invite on the DFX API (walletPendingInvite)', () => {
+  describe('pending invite on the DFX API (pendingInvite)', () => {
     beforeEach(() => {
-      FeatureFlags.walletPendingInvite = true;
+      setInviteSwitches({ invitation: true, pendingInvite: true });
       mockCall.mockImplementation(({ method }: { method: string }) =>
         Promise.resolve(method === 'POST' ? { key: KEY, expires: EXPIRES } : { status: 'Pending' }),
       );
@@ -655,6 +701,57 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
       await expect(ctx.inviteKeyForSignIn(true)).resolves.toBeUndefined();
     });
 
+    // passkey-wallet.spec.ts: the passkey wallet signs in for the invitation over the session the launch link brought
+    it('keeps the key of a launch link through the session it brought, and ends the earlier key', async () => {
+      let answerRegistration: (answer: { key: string; expires: string }) => void = () => undefined;
+      mockCall.mockImplementation(({ method }: { method: string }) =>
+        method === 'POST'
+          ? new Promise((resolve) => (answerRegistration = resolve))
+          : Promise.resolve({ status: 'Pending' }),
+      );
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      window.history.pushState({}, '', `/buy?invite=Partner&session=${LAUNCH_TOKEN}`);
+      const result = await renderProvider();
+      await settle();
+
+      mockHeldToken = LAUNCH_TOKEN;
+      await setAuth(result, { isInitialized: true, session: { account: 3, address: '0xm' } });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+
+      await act(async () => {
+        answerRegistration({ key: KEY, expires: EXPIRES });
+      });
+      await settle();
+
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(KEY);
+      expect(ctx.invitePending).toBe(true);
+      await expect(ctx.inviteKeyForSignIn(true)).resolves.toBe(KEY);
+      expect(ctx.signInParams(true).invite).toBe('Partner');
+
+      // the passkey wallet's sign-in carried it: it ends for good
+      mockHeldToken = 'token-of-the-passkey-wallet';
+      await setAuth(result, { isInitialized: true, session: { account: 4, address: 'bc1qp' } });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+      expect(ctx.invitePending).toBe(false);
+      await expect(ctx.inviteKeyForSignIn(true)).resolves.toBeUndefined();
+      expect(ctx.signInParams(true).invite).toBeUndefined();
+    });
+
+    it('ends the key an earlier visit left when the session of a launch link without an invite opens', async () => {
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      window.history.pushState({}, '', `/buy?session=${LAUNCH_TOKEN}`);
+      const result = await renderProvider();
+      await settle();
+      expect(ctx.inviteKey).toBe(EARLIER_KEY);
+
+      mockHeldToken = LAUNCH_TOKEN;
+      await setAuth(result, { isInitialized: true, session: { account: 3, address: '0xm' } });
+
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+      expect(ctx.invitePending).toBe(false);
+      await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
+    });
+
     it('ends the key of a widget in its memory and leaves the key of the host page alone', async () => {
       const attributes = { invite: 'Partner', wallet: 'Widget' };
       localStorage.setItem(INVITE_KEY_KEY, HOST_KEY);
@@ -712,6 +809,45 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
         await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
       });
+    });
+  });
+
+  // An unknown answer of the DFX API deletes nothing (invite-switches.ts), but a change of the session is no unknown
+  // answer: what the earlier identity left ends all the same.
+  describe('switches of the DFX API unknown (its request fails)', () => {
+    beforeEach(() => {
+      setInviteSwitches(undefined);
+      mockCall.mockRejectedValue({ statusCode: 503 });
+    });
+
+    it('ends the stored invite and the key when the SDK drops the session', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      await settle();
+      // unknown: nothing is read, nothing is deleted
+      expect(ctx.params.invite).toBeUndefined();
+      expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(EARLIER_KEY);
+
+      await setAuth(result, { isInitialized: true, session: undefined });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+    });
+
+    it('ends the stored invite and the key when another account takes over the session', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      await settle();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2, address: '0xb' } });
+
+      expect(storedQueryParams()?.invite).toBeUndefined();
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
     });
   });
 });
