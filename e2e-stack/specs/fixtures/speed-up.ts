@@ -92,11 +92,6 @@ export const TEXT = {
   notPossible: 'This transaction cannot be sped up.',
 } as const;
 
-/** A pattern that matches exactly one of `texts`. */
-export function anyOf(...texts: string[]): RegExp {
-  return new RegExp(`^(${texts.map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`);
-}
-
 /** The total balance button for `sats`, as the desk shows it in CHF at the price mock's price. */
 export function totalBalance(page: Page, sats: number): Locator {
   const chf = (sats * CHF_PER_BTC) / 100_000_000;
@@ -314,6 +309,8 @@ export async function sendAtRate(
     await expect(prepareError).toContainText('still being synchronised');
     expect(attempt, 'prepare still refused after the account was synced').toBeLessThan(5);
     await waitForAccountSynced(accountId, 90_000, ENV);
+    // Try again prepares anew, and the custom rate and the confirmation still follow.
+    await paceForPrepares(page, 3);
     await page.getByRole('button', { name: 'Try again' }).click();
   }
   await review.getByRole('button', { name: 'Custom', exact: true }).click();

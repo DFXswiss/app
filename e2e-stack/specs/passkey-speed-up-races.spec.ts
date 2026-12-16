@@ -32,6 +32,7 @@ import {
   openSpeedUpReview,
   outbox,
   outboxRow,
+  paceForPrepares,
   reopenOutgoing,
   sendAtRate,
   TEXT,
@@ -79,6 +80,8 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
         'the payment to be confirmed',
         (row) => row.txid === txid && row.status === 'confirmed',
       );
+      // The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
+      await paceForPrepares(page);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
       // The refusal does not depend on the rate: the review ends and the page shows it in its place (no Close).
       await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
@@ -97,6 +100,7 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       try {
         const review = await openSpeedUpReview(page, reopenOutgoing);
         await applyReviewRate(review, 5);
+        await paceForPrepares(page);
         await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
         // wallet-api's submit waits up to 5 s for the broadcaster's first result (DEFAULT_SUBMIT_TIMING; the harness's
         // broadcaster runs every 2 s): the node's refusal answers 422 BroadcastRejected, retryable false, and the review
@@ -187,6 +191,7 @@ test.describe('Passkey wallet: speed up against the races of the network', () =>
       // speed-up, so nobody can tell whether it was sent. The link goes off when the browser sends the submit, not
       // before (whileSubmitUnreachable, as for Cancel payment).
       const confirmations = countPaymentConfirmations(page);
+      await paceForPrepares(page);
       await whileSubmitUnreachable(
         page,
         async () => {

@@ -31,7 +31,6 @@ import {
 import { expectDesk } from './fixtures/passkey-wallet';
 import { mineBlocks, receiverAddress } from './fixtures/regtest';
 import {
-  anyOf,
   applyReviewRate,
   clickSpeedUp,
   confirmSpeedUp,
@@ -44,6 +43,7 @@ import {
   openSpeedUpReview,
   outbox,
   outboxRow,
+  paceForPrepares,
   receiveAddress,
   reopenIncoming,
   reviewValue,
@@ -131,6 +131,7 @@ async function expectRefused(
   // refusal is a status note, `refusal` here.)
   await clickSpeedUp(page, field.or(refusal));
   if (rate !== undefined && !(await end.isVisible()) && !(await refusal.isVisible())) {
+    await paceForPrepares(page, 1);
     await field.fill(String(rate));
     await review.getByRole('button', { name: 'Apply' }).click();
   }
@@ -224,6 +225,8 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // wallet-api answers ParentConfirmed once its chain view stores the parent in a block.
       await waitForStored(parent, ['confirmed']);
       expect(await inMempool(parent)).toBe(false);
+      // The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
+      await paceForPrepares(page);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
       await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.confirmed, { timeout: 60_000 });
       await expect(review).toHaveCount(0);
@@ -271,6 +274,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
         expect(await livePrepares(accountId, parent)).toBe(0);
       }
       // A rate the parent already pays: the same answer for that rate.
+      await paceForPrepares(page, 1);
       await field.fill('5');
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(note).toHaveText(TEXT.ratePaidNote('5'), { timeout: 30_000 });
@@ -340,13 +344,16 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // The sender raises its own fee (the same recipient, the same amount): the parent leaves the mempool.
       const replaced = await replaceFundingPayment(parent, 3);
       expect(await inMempool(parent)).toBe(false);
-      // wallet-api answers ParentReplaced once its chain view stores the parent as dropped (`parentStateRefusal`);
-      // without a stored row it would answer ParentNotFound («This transaction cannot be sped up.»).
-      await waitForStored(parent, ['dropped', 'missing']);
+      // wallet-api stored the parent when it paid the wallet (the account was synced above) and never deletes it: its
+      // chain sync marks it dropped once it left the mempool, and the route answers 409 ParentReplaced
+      // (`parentStateRefusal`). DFXswiss/wallet-api#204 answers ParentReplaced as well for a parent that is an
+      // out-of-date version of a payment its sender sped up or cancelled in wallet-api, and puts the same reason on the
+      // history row; the app names both with the one sentence below.
+      await waitForStored(parent, ['dropped']);
+      // The confirmation prepares again (wallet-api's prepare window, fixtures/speed-up.ts).
+      await paceForPrepares(page);
       await review.getByRole('button', { name: TEXT.speedUp, exact: true }).click();
-      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(anyOf(TEXT.senderReplaced, TEXT.notPossible), {
-        timeout: 60_000,
-      });
+      await expect(page.getByTestId('passkey-speed-up-end')).toHaveText(TEXT.senderReplaced, { timeout: 60_000 });
       expect(await outbox(accountId)).toEqual([]);
       expect(await inMempool(replaced.txid)).toBe(true);
     });

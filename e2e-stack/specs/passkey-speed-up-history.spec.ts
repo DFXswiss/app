@@ -121,9 +121,15 @@ function receiptBtc(sats: number): string {
   return `${Math.floor(sats / 100_000_000)}.${String(sats % 100_000_000).padStart(8, '0')} BTC`;
 }
 
-/** The receipt draws `amount` as a text of its own, with or without a sign. */
-function drawsAmount(texts: string[], sats: number): boolean {
-  return texts.some((text) => text.replace(/^[-+−]\s*/, '') === receiptBtc(sats));
+/**
+ * The amounts the receipt draws on the line `label` of its amounts table: wallet-api draws each line's label and right
+ * after it its signed amount (`amountRow` of src/receipts/receipt-pdf.ts: `-` for a debit, `+` for a credit, none for
+ * a neutral line), so each value is read from its own line, never from another line that happens to show it.
+ */
+function lineAmounts(texts: string[], label: string): string[] {
+  return texts.flatMap((text, index) =>
+    text === label && /^[-+]?\d+\.\d{8} BTC$/.test(texts[index + 1] ?? '') ? [texts[index + 1]] : [],
+  );
 }
 
 /**
@@ -149,23 +155,25 @@ async function receiptOf(page: Page, row: Locator, expected: ReceiptExpectation)
   const joined = texts.join('');
   expect(joined).toContain(expected.txid);
   for (const txid of hidden) expect(joined).not.toContain(txid);
-  expect(text).toContain(RECEIPT_AMOUNT_LINES[expected.kind]);
-  expect(drawsAmount(texts, expected.amount)).toBe(true);
+  // Each value on its own line, with the sign of its direction: what left the wallet to a recipient or reached it is the
+  // only line of its label; a transfer to itself moves its amount between own addresses (no sign).
+  const amountSign = { outgoing: '-', incoming: '+', self: '' }[expected.kind];
+  expect(lineAmounts(texts, RECEIPT_AMOUNT_LINES[expected.kind])).toEqual([
+    `${amountSign}${receiptBtc(expected.amount)}`,
+  ]);
   if (expected.fee === undefined) {
     expect(text).not.toContain('Network fee');
   } else {
-    expect(text).toContain('Network fee');
-    expect(drawsAmount(texts, expected.fee)).toBe(true);
+    expect(lineAmounts(texts, 'Network fee')).toEqual([`-${receiptBtc(expected.fee)}`]);
   }
   // The net change of the wallet: what left it (amount and fee), only the fee of a transfer to itself, or what it got.
   const net =
     expected.kind === 'outgoing'
-      ? expected.amount + (expected.fee ?? 0)
+      ? `-${receiptBtc(expected.amount + (expected.fee ?? 0))}`
       : expected.kind === 'self'
-        ? (expected.fee ?? 0)
-        : expected.amount;
-  expect(text).toContain('Net change of the wallet');
-  expect(drawsAmount(texts, net)).toBe(true);
+        ? `-${receiptBtc(expected.fee ?? 0)}`
+        : `+${receiptBtc(expected.amount)}`;
+  expect(lineAmounts(texts, 'Net change of the wallet')).toEqual([net]);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);

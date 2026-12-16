@@ -94,6 +94,9 @@ const BOUNDS = { min: 0.1, max: 1000 };
  * the floor.
  */
 async function applyBelowFloor(review: Locator, rate: number): Promise<number> {
+  // Two prepares: the one wallet-api refuses below the floor and the one at the floor (wallet-api's prepare window,
+  // fixtures/speed-up.ts).
+  await paceForPrepares(review.page(), 2);
   const field = review.getByLabel('Fee rate (sat/vB)');
   await field.fill(String(rate));
   await review.getByRole('button', { name: 'Apply' }).click();
@@ -248,6 +251,8 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
       await expect(button).toBeVisible({ timeout: 60_000 });
       await expect(page.getByTestId('passkey-speed-up-reason')).toHaveCount(0);
+      // As clickSpeedUp: the first prepare, up to 3 more after an AccountSyncPending, once more at the lowest rate.
+      await paceForPrepares(page, 5);
       await button.click();
       // The refusal depends on the rate (wallet-api leaves out coins worth less than their own fee at it): the review
       // keeps the rate field and names the rate it asked for.
@@ -309,6 +314,7 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       expect(unpayable).toBeLessThanOrEqual(max);
       // The refusal depends on the rate: the review keeps the rate field with it, for the rate asked.
       const field = review.getByLabel('Fee rate (sat/vB)');
+      await paceForPrepares(page, 1);
       await field.fill(String(unpayable));
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByText(TEXT.insufficient(String(unpayable)))).toBeVisible({ timeout: 30_000 });
@@ -486,7 +492,9 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(review.getByRole('alert')).toHaveText(TEXT.rateRange(...bounds.text));
       await expect(confirm).toBeDisabled();
-      // The maximum is allowed, after the high-fee confirmation.
+      // The maximum is allowed, after the high-fee confirmation. (The rate above the maximum asked wallet-api nothing;
+      // this one prepares again.)
+      await paceForPrepares(page, 1);
       await review.getByLabel('Fee rate (sat/vB)').fill(String(bounds.max));
       await review.getByRole('button', { name: 'Apply' }).click();
       await expectPreparedAt(review, bounds.max);
