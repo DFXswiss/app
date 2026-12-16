@@ -63,7 +63,9 @@ Dein Browser bittet, den Passkey zu speichern. **Cancel** schliesst diese Ansich
 
 Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation: Die Buchstaben des DFX-Logos heben sich nacheinander leicht an, und hinter dem Status laufen drei Punkte. Ist auf deinem Gerät reduzierte Bewegung eingestellt, steht das Logo still, und die drei Punkte stehen fest. Läuft die Passkey-Abfrage schon, schliesst **Cancel** diese Ansicht, und die App öffnet danach keine Wallet, auch wenn die Anmeldung im Browser noch zu Ende läuft.
 
-![DFX-Ladeanimation mit Status der Passkey-Anmeldung](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-linux.png)
+![DFX-Ladeanimation mit Status der Passkey-Anmeldung und Back to DFX oben links](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-linux.png)
+
+![DFX-Ladeanimation während der Passkey-Abfrage mit der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-ceremony-chromium-linux.png)
 
 Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
 

@@ -79,7 +79,13 @@
       "id": "login-preparing",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-preparing",
-      "description": "Preparing: the platform check or a ceremony runs (one view for both)"
+      "description": "Preparing while the platform check runs, with Back to DFX at the top left"
+    },
+    {
+      "id": "login-preparing-ceremony",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-preparing-ceremony",
+      "description": "Preparing while the passkey ceremony runs, with Cancel and without Back to DFX"
     },
     {
       "id": "login-inapp",
