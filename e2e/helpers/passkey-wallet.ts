@@ -94,6 +94,15 @@ export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, ev
 // row without wallet-api's speed-up fields shows as without the feature.
 export const DESK_CONFIG: WalletConfigFixture = { ...BITCOIN_ONLY, features: { bitcoinSpeedUp: true } };
 
+// The features every config of the mocked wallet-api answers unless the fixture names its own: portfolioHistory on,
+// as its portfolio routes answer (portfolioRoute). A case that needs the balance chart switches the portfolio off with
+// the handbook override.
+export const DESK_FEATURES: Record<string, boolean> = { portfolioHistory: true };
+
+export function deskConfig(config: WalletConfigFixture = BITCOIN_ONLY): WalletConfigFixture {
+  return { ...config, features: { ...DESK_FEATURES, ...config.features } };
+}
+
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
 
@@ -625,10 +634,10 @@ export const FIAT_BALANCES_OFF = {
   message: 'WalletFeatureDisabled',
 };
 
-// The answer of GET /v1/wallet/config: the case's config, with wallet-api's switch fiatBalances on where the case
-// answers the fiat balances.
+// The answer of GET /v1/wallet/config: the case's config with the desk's features (deskConfig), with wallet-api's
+// switch fiatBalances on where the case answers the fiat balances.
 function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
-  const config = options.config ?? BITCOIN_ONLY;
+  const config = deskConfig(options.config);
   if (!options.fiatBalances) return config;
   return { ...config, features: { ...config.features, fiatBalances: true } };
 }
