@@ -74,8 +74,11 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The number of shards the suite is split into, each on its own runner with its own stack.
-  SHARDS: 5
+  # The number of shards the suite is split into, each on its own runner with its own stack. Playwright's --shard deals
+  # whole spec files by test count, not by time, and the passkey wallet specs take about three times the mean time per
+  # test; with five shards the heaviest one ran past the job's 45 minutes (about 9 of them bring the stack up). Twelve
+  # keep every shard near or below 35 minutes. The last job needs every shard, so the release gate waits for all of them.
+  SHARDS: 12
 
 jobs:
   heads:
