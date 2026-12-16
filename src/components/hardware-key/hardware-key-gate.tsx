@@ -1,6 +1,5 @@
 import { SpinnerSize, StyledButton, StyledButtonWidth, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { PropsWithChildren, ReactNode, useEffect, useRef, type JSX } from 'react';
-import { FeatureFlags } from 'src/config/feature-flags';
 import { useSettingsContext } from 'src/contexts/settings.context';
 import { HardwareKeyGate as Gate, HardwareKeyGateStep, useHardwareKeyGate } from 'src/hooks/hardware-key-gate.hook';
 import { useLayoutOptions } from 'src/hooks/layout-config.hook';
@@ -9,8 +8,9 @@ import { HardwareKeyIllustration } from './hardware-key-illustration';
 
 const NS = 'screens/hardware-key';
 
-// Switch staffHardwareKey on: while the API requires the hardware-key proof (or the session's role is in proofFor), a
-// staff screen opens after the proof, and also when a later hardware-key call answers that this session needs no proof
+// The API's switch hardwareKeyLogin decides whether the proof is required (status `required`); the app has no switch of
+// its own for it. While the API requires the hardware-key proof (or the session's role is in proofFor), a staff screen
+// opens after the proof, and also when a later hardware-key call answers that this session needs no proof
 // (HardwareKeyNotRequired, e.g. a user who lost the covered role). A staff session without a proof first waits for the
 // status answer; the screen opens once it says no proof is needed or the status route answers 404 (an API without the
 // hardware-key routes). It opens at once, without a request, only for a proven token, a token the API cleared before,
@@ -19,22 +19,7 @@ const NS = 'screens/hardware-key';
 // proof runs out while the screen is open, the screen stays mounted (hidden) behind the gate, so the person continues
 // where they were.
 // proofFor: roles that need the proof on this screen even while the API does not require it yet.
-// Switch staffHardwareKey off: the screen opens at once, without a request to the hardware-key routes or the helper,
-// without proofFor, and without the gate's wait for the wallet and its session-expired step.
-export function HardwareKeyGate({ children, proofFor }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
-  if (!FeatureFlags.staffHardwareKey) return <OpenContent>{children}</OpenContent>;
-  return <ProofGate proofFor={proofFor}>{children}</ProofGate>;
-}
-
-function OpenContent({ children }: PropsWithChildren): JSX.Element {
-  return (
-    <div style={{ display: 'contents' }} data-testid="hardware-key-gate-content">
-      {children}
-    </div>
-  );
-}
-
-function ProofGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
+export function HardwareKeyGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: string[] }>): JSX.Element {
   const gate = useHardwareKeyGate(proofFor);
   const isOpen = gate.step === 'open';
 
@@ -57,7 +42,7 @@ function ProofGate({ children, proofFor = [] }: PropsWithChildren<{ proofFor?: s
 
 function GateLayout(): null {
   const { translate } = useSettingsContext();
-  useLayoutOptions({ title: translate(NS, 'Staff sign-in'), backButton: false });
+  useLayoutOptions({ title: translate(NS, 'Staff sign-in') });
   return null;
 }
 

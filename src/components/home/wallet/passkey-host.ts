@@ -42,6 +42,8 @@ export function passkeySeedMismatch(error: unknown): boolean {
 // The page host is not the relying party of its environment (a host the installed wallet package does not name):
 // the browser would refuse the ceremony, so none starts.
 export const PASSKEY_WRONG_HOST = 'The wallet is not available on this host.';
+// The way back of a view the wallet cannot go on from (no passkey support, an operating system too old, the wrong host).
+export const PASSKEY_BACK_TO_DFX = 'Back to DFX';
 
 export type PasskeyPlatformView = 'pending' | 'in-app' | 'os-old' | 'wrong-host' | 'blocked' | 'ready';
 

@@ -664,13 +664,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           body: JSON.stringify({ clerk: 'E2E Clerk' }),
         });
       });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
-        });
-      });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -721,13 +714,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           body: JSON.stringify({ statusCode: 400, message: 'Address is blocked or deleted' }),
         });
       });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
-        });
-      });
 
       await page.goto(`/compliance/user/${TEST_USER_DATA_ID}?session=${token}`);
       await page.waitForLoadState('networkidle');
@@ -775,13 +761,6 @@ test.describe('Compliance Pages - Visual Regression Tests', () => {
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({ clerk: 'E2E Clerk' }),
-        });
-      });
-      await page.route('**/v1/partner/onboardingFee/amounts', async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ amounts: [400, 800] }),
         });
       });
 

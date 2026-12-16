@@ -185,7 +185,8 @@ export const DESK_CHALLENGE = {
 };
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
+// wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } };
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -337,6 +338,15 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
     }
+    // wallet-api with its fiatBalances switch off: the config does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' },
+        403,
+      );
+    }
     // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
     // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).
     if (path.includes('/wallet/history') || path.includes('/wallet/dfx-link')) {
@@ -397,7 +407,8 @@ export async function openDesk(
 // Bitcoin only: one Regtest row with the device's receive address after discovery (index 1, since
 // index 0 is used), and no EVM or Spark row.
 export async function expectBitcoinOnlyRows(page: Page): Promise<void> {
-  const rows = page.locator('li [title]');
+  // The address carries its full value as title; the on-chain chain icon beside the network has a title too.
+  const rows = page.locator('li [title]:not([data-testid="passkey-onchain-icon"])');
   await expect(rows).toHaveCount(1);
   expect(await rows.first().getAttribute('title')).toMatch(BCRT1_ADDRESS);
   await expect(page.getByText('Bitcoin Regtest').first()).toBeVisible();
@@ -600,7 +611,11 @@ type HandbookSendMode =
   | 'submit-unknown'
   | 'submit-refused'
   | 'submit-refused-reason'
-  | 'insufficient';
+  | 'insufficient'
+  // DFXswiss/app#2110: Fast refused for the amount (FeeExceedsAmount with an unconfirmed parent), Normal prepared.
+  | 'fee-fallback'
+  // DFXswiss/app#2110: a refusal only the amount resolves (PsbtTooLarge).
+  | 'too-many-coins';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
 export async function installHandbookSend(page: Page, mode: HandbookSendMode): Promise<void> {
@@ -624,6 +639,24 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       }
       if (next === 'prepare-error') {
         throw new Error('The network fee rate of this payment is above the current fast rate.');
+      }
+      if (next === 'fee-fallback' && input.feeRate === 'fast') {
+        throw Object.assign(new Error('FeeExceedsAmount'), {
+          statusCode: 422,
+          code: 'FeeExceedsAmount',
+          userMessage:
+            'The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.',
+          retryable: false,
+          packageFee: 525,
+        });
+      }
+      if (next === 'too-many-coins') {
+        throw Object.assign(new Error('PsbtTooLarge'), {
+          statusCode: 422,
+          code: 'PsbtTooLarge',
+          userMessage: 'This amount needs too many coins for one payment. Please send a smaller amount.',
+          retryable: false,
+        });
       }
       // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
       // preset fees imply (about 71 vB). The app refuses a rate above the bounds of DESK_FEES (max DESK_CUSTOM_MAX, 500;
@@ -941,9 +974,11 @@ export async function repaintVisibleStage(stage: Locator): Promise<void> {
 // the content block to the top of the first button is the button area's pt-6 (24px), at most 32px.
 // Pinning the buttons to the bottom of the screen leaves the empty height of the screen there.
 export async function expectButtonsFollowContent(page: Page): Promise<void> {
+  // By name, not by position: a step with a way back has its back row first (CONTRIBUTING.md, "Navigation: the way
+  // back"), before the content and the buttons.
   const gap = await page.locator('[data-testid=passkey-flow]').evaluate((flow) => {
-    const lastContent = flow.firstElementChild?.lastElementChild ?? null;
-    const button = flow.children[1]?.querySelector('button') ?? null;
+    const lastContent = flow.querySelector(':scope > [data-testid=passkey-flow-content]')?.lastElementChild ?? null;
+    const button = flow.querySelector(':scope > [data-testid=passkey-flow-actions] button');
     if (lastContent === null || button === null) return null;
     return button.getBoundingClientRect().top - lastContent.getBoundingClientRect().bottom;
   });

@@ -9,6 +9,7 @@ import {
   quoteFixture,
   type TradeMode,
 } from './helpers/handbook-api-fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * Handbook-only visual baselines for the standalone trade design.
@@ -125,6 +126,7 @@ async function installOfflineRoutes(
   };
 
   await page.route('**/*', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();

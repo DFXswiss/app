@@ -712,7 +712,7 @@ describe('AccountScreen address switch', () => {
     expect(screen.getByTestId('address-select')).toHaveValue('0xB');
   });
 
-  // while staffHardwareKey is off a pending staff session stays on its page; choosing an address mints no token
+  // a pending staff session that stays on its page: choosing an address mints no token
   it('does not switch for a pending staff session when another address is chosen (no POST /v1/user/change)', async () => {
     mockAuthToken = PENDING_TOKEN;
     mockGetUser.mockResolvedValue(user);

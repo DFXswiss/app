@@ -20,6 +20,11 @@ services:
       # The API process with the switch hardwareKeyLogin off (compose.yml), for the switch-off cases of hardware-key.spec.ts.
       api-switch-off:
         condition: service_healthy
+      # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
+      # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
+      # the trade pages of specs/passkey-reload-pages.spec.ts).
+      api-dev-login:
+        condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).
       # service_started alone can let tests hit the container before nginx is ready.
       frontend:
@@ -32,14 +37,25 @@ services:
       # The browser's API host (localhost:3000 in the bundle) is front-api, which also carries /v1/wallet/*.
       front-api:
         condition: service_healthy
+      # The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml; specs/pwa-update.spec.ts and
+      # specs/pwa-main-app.spec.ts).
+      frontend-pages:
+        condition: service_healthy
       # wallet-api is healthy before the sync service starts (compose.yml), and the sync service is healthy only
       # once its chain index is within 2 blocks of the node, so the passkey wallet specs start against a synced wallet-api.
       wallet-sync:
         condition: service_healthy
       # The hosted relying parties (specs/passkey-wallet-hosted.spec.ts; the DEV build also for
       # specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
-      # specs/passkey-custom-fee.spec.ts, specs/passkey-fiat-values.spec.ts, specs/passkey-cancel.spec.ts and
-      # specs/passkey-tx-links.spec.ts):
+      # specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
+      # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
+      # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
+      # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
+      # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
+      # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
+      # specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
+      # specs/passkey-business-history-cases.spec.ts, specs/offline-start.spec.ts and
+      # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
       # are healthy only after their wallet-api.
@@ -61,13 +77,21 @@ services:
       E2E_PRICE_MOCK_CONTROL_URL: ${E2E_PRICE_MOCK_CONTROL_URL:-http://price-mock:8081}
       E2E_WALLET_SYNC_URL: ${E2E_WALLET_SYNC_URL:-http://wallet-sync:3001}
       E2E_WALLET_PG_URL: ${E2E_WALLET_PG_URL:-postgres://wallet:wallet@wallet-db:5432/wallet}
-      # The same for wallet-api in DEV (the DEV build of passkey-portfolio.spec.ts, passkey-reload.spec.ts,
-      # passkey-wallets.spec.ts, passkey-custom-fee.spec.ts, passkey-fiat-values.spec.ts, passkey-cancel.spec.ts and
-      # passkey-tx-links.spec.ts; fixtures/wallet-api.ts, env `dev`).
+      # The same for wallet-api in DEV (passkey-wallet-hosted.spec.ts and the DEV build of
+      # passkey-portfolio.spec.ts, passkey-reload.spec.ts, passkey-wallets.spec.ts, passkey-wallets-scan.spec.ts,
+      # passkey-wallets-recognition.spec.ts, passkey-password-once.spec.ts, passkey-password-manager.spec.ts,
+      # passkey-imports-password.spec.ts, passkey-custom-fee.spec.ts, passkey-custom-fee-entry.spec.ts,
+      # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
+      # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts,
+      # passkey-reload-pages.spec.ts, passkey-business-history.spec.ts, passkey-business-history-cases.spec.ts,
+      # offline-start.spec.ts and passkey-transaction-confirmation.spec.ts; fixtures/wallet-api.ts,
+      # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
+      # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts reads (GET /v1/wallet/config).
+      E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
       E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}
@@ -100,6 +124,8 @@ services:
       # comma-separated. It is a fixed throwaway key (32 zero bytes), not a real credential.
       E2E_PII_ENCRYPTION_KEYS: ${E2E_PII_ENCRYPTION_KEYS:-e2e:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
       E2E_WIDGET_URL: ${E2E_WIDGET_URL:-http://frontend-widget}
+      # The control port of frontend-pages (compose.yml), which switches its live build (specs/fixtures/pages-host.ts).
+      E2E_FRONTEND_PAGES_CONTROL_URL: ${E2E_FRONTEND_PAGES_CONTROL_URL:-http://frontend-pages:8099}
       # The f9 certificate and key of this run's PIV test chain (scripts/piv-test-chain.mjs via up.sh), base64 of PEM:
       # the stand-in YubiKey of hardware-key.spec.ts signs its attestation with them. Generated per run, never committed.
       E2E_PIV_TEST_F9_CERT: ${E2E_PIV_TEST_F9_CERT:-}

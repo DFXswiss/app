@@ -19,6 +19,7 @@ import {
   passkeyPasswordError,
   PasskeyPasswordUsername,
 } from './passkey-password';
+import { PASSKEY_APP_ERROR_TEXTS } from './passkey-error-text';
 import { holdWalletLock } from './passkey-guard';
 import { PAYMENT_MISMATCH } from './passkey-send-review';
 import PasskeySheet from './passkey-sheet';
@@ -34,6 +35,8 @@ import {
   PAYMENT_MAY_HAVE_BEEN_SENT,
   PAYMENT_REFUSED,
   PAYMENT_RESUBMIT_HINT,
+  paymentFailure,
+  retryKeptPayment,
   submitFailureCode,
 } from './passkey-submit';
 import {
@@ -97,9 +100,24 @@ function userMessageOf(error: unknown): string | undefined {
   return typeof message === 'string' && message.trim() !== '' ? message : undefined;
 }
 
-// The SDK's rule for a kept payment: submit it again only when its outcome is unknown or wallet-api says it may retry.
+// A text the wallet modules throw as `new Error(text)` themselves (PASSKEY_APP_ERROR_TEXTS), for example the passkey
+// gate's sentences when the confirmation of a payment was cancelled or failed: nothing was sent, and the text says so.
+function appTextOf(error: unknown): string | undefined {
+  const message = error instanceof Error ? error.message : undefined;
+  return message !== undefined && PASSKEY_APP_ERROR_TEXTS.includes(message) ? message : undefined;
+}
+
+// The SDK's rule for a kept payment, as every payment page reads it (paymentFailure): submit it again only when its
+// outcome is unknown or wallet-api says it may retry.
 function canResubmit(failure: BitcoinSubmitFailure): boolean {
-  return failure.code === 'submit-unknown' || failure.refusal?.retryable === true;
+  return paymentFailure(failure).retry;
+}
+
+// The line below the headline of a kept payment ("The payment may have been sent." or "The payment was refused."): the
+// text paymentFailure chooses when it is not that headline, else none.
+function keptReason(failure: BitcoinSubmitFailure): string | undefined {
+  const { text } = paymentFailure(failure);
+  return text === PAYMENT_MAY_HAVE_BEEN_SENT || text === PAYMENT_REFUSED ? undefined : text;
 }
 
 // The imported wallets only the passkey of this session can open: revoking that passkey makes them unreadable.
@@ -195,8 +213,9 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     if (!mounted.current) return;
     const code = codeOf(caught);
     const mapped = MESSAGES[code ?? ''];
-    // A refusal without its own text here shows wallet-api's sentence for the user; anything else the general error.
-    const text = mapped ?? userMessageOf(caught) ?? 'Something went wrong. Please try again.';
+    // A refusal without its own text here shows wallet-api's sentence for the user, a text of the wallet modules itself;
+    // anything else the general error.
+    const text = mapped ?? userMessageOf(caught) ?? appTextOf(caught) ?? 'Something went wrong. Please try again.';
     setError(t(text, { count: MAX_IMPORTED_WALLETS }));
   };
 
@@ -240,8 +259,6 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
     'flex min-h-[60px] w-full items-center gap-3 border-0 border-dfxGray-400 px-4 py-3 text-left [&+*]:border-t focus-visible:outline focus-visible:outline-2';
   const primary =
     'min-h-[52px] w-full rounded-[12px] bg-dfxBlue-800 px-4 text-base font-semibold text-white disabled:bg-dfxGray-400 disabled:text-dfxGray-800';
-  const secondary =
-    'min-h-[52px] w-full rounded-[12px] border border-dfxGray-500 bg-white px-4 text-base font-normal focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800';
   const small = 'min-h-[44px] rounded-[12px] border border-dfxGray-500 bg-white px-3 text-sm';
 
   let content: JSX.Element;
@@ -370,9 +387,6 @@ export default function PasskeyImportsSheet({ session, onClose }: PasskeyImports
         </p>
       )}
       {content}
-      <button className={`${secondary} mt-5`} disabled={blocked} onClick={close}>
-        {t('Close')}
-      </button>
     </PasskeySheet>
   );
 }
@@ -930,10 +944,13 @@ function ImportDetail(props: {
       const release = holdWalletLock();
       const settle = sending(kept.review);
       try {
-        const { prepared, signed, code } = kept.failure;
-        const result = await kept.sender.submit(prepared, signed, { outcomeUnknown: code === 'submit-unknown' });
+        // The passkey confirmation the payment was signed after goes with it: no second ceremony for the same payment.
+        // A refused confirmation after a lost answer asks wallet-api for the outcome first (retryKeptPayment).
+        const result = await retryKeptPayment(kept.sender, kept.failure);
         finish({ txid: result.txid }, kept.sender, kept.review);
       } catch (caught) {
+        // A submit failure, also the final refusal of an outcome that says nothing was sent (retryKeptPayment): its
+        // text, and Try again only where it can succeed.
         if (submitFailureCode(caught)) return finish({ error: caught }, kept.sender, kept.review);
         // Any other failure leaves the signed payment kept as it was.
         record({ kind: 'kept', payment: kept });
@@ -1023,16 +1040,11 @@ function ImportDetail(props: {
               <p className="font-semibold">
                 {t(kept.failure.code === 'submit-unknown' ? PAYMENT_MAY_HAVE_BEEN_SENT : PAYMENT_REFUSED)}
               </p>
-              {kept.failure.code === 'submit-unknown' ? (
-                <>
-                  {/* wallet-api's reason, when it sent one (for example another payment still being sent). */}
-                  {userMessageOf(kept.failure) && <p>{userMessageOf(kept.failure)}</p>}
-                  <p>{t(PAYMENT_RESUBMIT_HINT)}</p>
-                </>
-              ) : (
-                // wallet-api's sentence for the user when it sent one; never the raw text of the node (as the desk).
-                userMessageOf(kept.failure) && <p>{userMessageOf(kept.failure)}</p>
-              )}
+              {/* The text of the one rule of every payment page (paymentFailure): wallet-api's reason when it sent one
+                  that holds (for example another payment still being sent; never its "Nothing was sent" after a lost
+                  answer, when the payment may have been queued), translated; never the raw text of the node. */}
+              {keptReason(kept.failure) && <p>{t(keptReason(kept.failure) as string)}</p>}
+              {kept.failure.code === 'submit-unknown' && <p>{t(PAYMENT_RESUBMIT_HINT)}</p>}
             </div>
           )}
           <p className="break-all">

@@ -2,7 +2,7 @@ import type { KeyRing } from '@dfx.swiss/wallet';
 import BigNumber from 'bignumber.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type JSX } from 'react';
 import { useSettingsContext } from '../../../contexts/settings.context';
-import { useClipboard } from '../../../hooks/clipboard.hook';
+import { ADDRESS_COPIED, COPY_REFUSED_TILE, TXID_COPIED, useCopyFeedback, type CopyFeedback } from './passkey-copy';
 import { QrBasic } from '../../payment/qr-code';
 import { FeatureFlags } from '../../../config/feature-flags';
 import {
@@ -20,7 +20,12 @@ import {
   type AmountUnit,
   type PasskeyBitcoinNetwork,
 } from './passkey-bitcoin';
-import { isFeeRateRefusal, PASSKEY_ERROR_FALLBACK, PASSKEY_ERROR_FEE_RATE } from './passkey-error-text';
+import {
+  isFeeRateRefusal,
+  PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_FEE_RATE,
+  passkeyErrorCode,
+} from './passkey-error-text';
 import {
   AMOUNT_BELOW_DUST,
   belowDust,
@@ -77,6 +82,48 @@ const FEE_LABELS: Record<FeeChoice, string> = { fast: 'Fast', normal: 'Normal', 
 // The fee choice preselected on "Check the payment": Fast with the switch walletUltraFee, Normal without it.
 export function defaultFeeChoice(ultraFee: boolean): FeeChoice {
   return ultraFee ? 'fast' : 'normal';
+}
+
+// Refusals of a prepare that another fee or another amount can resolve: the review then keeps a way to change the
+// amount, and for those that depend on the fee also the fee choice, never only Back (DFXswiss/app#2110).
+// FeeExceedsAmount and InsufficientFunds depend on the fee as much as on the amount, a refused rate on the rate only;
+// dust and too many coins on the amount only.
+const FEE_REFUSALS: readonly string[] = ['FeeExceedsAmount', 'InsufficientFunds', 'insufficient-funds'];
+const RATE_REFUSALS: readonly string[] = ['FeeRateOutOfRange', 'invalid-fee-rate'];
+const AMOUNT_REFUSALS: readonly string[] = ['AmountBelowDust', 'amount-below-dust', 'TooManyInputs', 'PsbtTooLarge'];
+
+// The refusals a lower fee can resolve: the preselected fee falls back from them (lowerFeeChoice).
+const LOWER_FEE_REFUSALS = FEE_REFUSALS;
+
+export type RefusalRemedy = 'fee' | 'rate' | 'amount';
+
+// What can resolve a refused prepare: another fee or the amount ('fee'), another fee only ('rate'), the amount only
+// ('amount'), or neither (undefined).
+export function refusalRemedy(error: unknown): RefusalRemedy | undefined {
+  const code = passkeyErrorCode(error);
+  if (code === undefined) return undefined;
+  if (FEE_REFUSALS.includes(code)) return 'fee';
+  if (RATE_REFUSALS.includes(code)) return 'rate';
+  return AMOUNT_REFUSALS.includes(code) ? 'amount' : undefined;
+}
+
+export function isLowerFeeRefusal(error: unknown): boolean {
+  const code = passkeyErrorCode(error);
+  return code !== undefined && LOWER_FEE_REFUSALS.includes(code);
+}
+
+// The next option below `choice` among the shown presets (`presets`, highest first) whose rate is lower than the rate of
+// `choice`, or undefined when there is none. Without wallet-api's rates (fees not loaded) every lower option counts. The
+// preselected fee falls back through it when wallet-api refuses it for the amount (FeeExceedsAmount, InsufficientFunds),
+// so the payment is prepared at the highest option that can pay it; the review names the change (FEE_FALLBACK_NOTE).
+export function lowerFeeChoice(
+  choice: FeeChoice,
+  presets: readonly FeeChoice[],
+  rates?: Record<FeeChoice, number>,
+): FeeChoice | undefined {
+  const index = presets.indexOf(choice);
+  if (index < 0) return undefined;
+  return presets.slice(index + 1).find((lower) => rates === undefined || !(rates[lower] >= rates[choice]));
 }
 
 // A custom fee rate in sat/vB, a multiple of 0.1 such as 0.2 (switch walletCustomFee). The app only collects the
@@ -312,6 +359,14 @@ const PASTE_INVALID_HINT = 'Copy a Bitcoin address first, or enter it by hand.';
 const SEND_ALL_NOTE = 'The network fee is taken from the amount.';
 const PREPARE_FAILED = 'The payment could not be prepared';
 const PREPARE_FAILED_HINT = 'Nothing was sent. Try again.';
+// Under the title of a refusal another fee or amount can resolve (refusalRemedy 'fee'): the fee choice and Change
+// amount are on the same screen; for a refused rate (refusalRemedy 'rate') the fee choice only.
+export const PREPARE_FAILED_CHOICE_HINT = 'Nothing was sent. Choose another network fee below or change the amount.';
+export const PREPARE_FAILED_RATE_HINT = 'Nothing was sent. Choose another network fee below.';
+// The preselected fee could not pay the amount and a lower option could (lowerFeeChoice): said on the review, so the
+// fallback is never silent.
+export const FEE_FALLBACK_NOTE = '{{from}} is not possible for this amount, so {{to}} is selected.';
+export const CHANGE_AMOUNT = 'Change amount';
 // Under the Custom field while the payment on the review does not have the rate in the field yet (switch
 // walletCustomFee); it describes the disabled Confirm and send.
 export const CUSTOM_APPLY_HINT = 'Apply the fee rate to update the payment.';
@@ -740,7 +795,9 @@ export function PasskeyReceivePanel({
   dfxUnreachable?: boolean;
 }): JSX.Element {
   const { translate } = useSettingsContext();
-  const { copy, isCopying } = useClipboard();
+  const { copy, feedback: copied, reset: resetCopied } = useCopyFeedback();
+  const resetCopiedRef = useRef(resetCopied);
+  resetCopiedRef.current = resetCopied;
   const [family, setFamily] = useState<ReceiveFamily>();
   // The address is only shown for the family and index that produced it. A new index renders
   // nothing until this effect stores that pair, so the previous address never paints.
@@ -771,6 +828,12 @@ export function PasskeyReceivePanel({
     received !== undefined && received.family === family && received.index === receiveIndex
       ? received.address
       : undefined;
+
+  // Another address (family, receive index) is not on the clipboard: its tile and line start without the feedback of
+  // the address copied before, before the new address paints.
+  useLayoutEffect(() => {
+    resetCopiedRef.current();
+  }, [address]);
 
   const familyLabel: Record<ReceiveFamily, string> = {
     evm: 'EVM',
@@ -844,7 +907,11 @@ export function PasskeyReceivePanel({
           data-columns={address !== undefined && typeof share === 'function' ? 3 : 2}
         >
           {address !== undefined ? (
-            <button type="button" onClick={() => copy(address)} className={`passkey-receive-tile ${RECEIVE_TILE}`}>
+            <button
+              type="button"
+              onClick={() => void copy(address, ADDRESS_COPIED)}
+              className={`passkey-receive-tile ${RECEIVE_TILE}`}
+            >
               <svg
                 viewBox="0 0 24 24"
                 className={TILE_ICON}
@@ -857,7 +924,8 @@ export function PasskeyReceivePanel({
               >
                 <path d="M9 9h10v10H9zM5 15V5h10" />
               </svg>
-              {translate('screens/home', isCopying ? 'Copied' : 'Copy')}
+              {/* The tile says the result: the receive page is fitted to the viewport, no room for a line. */}
+              {translate('screens/home', copied === undefined ? 'Copy' : copied.ok ? 'Copied' : COPY_REFUSED_TILE)}
             </button>
           ) : null}
           {address !== undefined && typeof share === 'function' ? (
@@ -891,8 +959,42 @@ export function PasskeyReceivePanel({
             {translate('screens/home', 'Bank purchase')}
           </button>
         </div>
+        {/* The whole sentence for screen readers, without taking room from the fitted page (the tile shows it). */}
+        <CopyStatus
+          feedback={copied}
+          text={(key) => translate('screens/home', key)}
+          testId="passkey-receive-copy-status"
+          className="sr-only"
+        />
       </div>
     </div>
+  );
+}
+
+// The line under a copy control that says what was copied, or that the clipboard refused it (useCopyFeedback). It is
+// always in the page, so a screen reader announces each new text (a polite live region; no role status, which "Payment
+// sent" already is), and it keeps its height while empty, so the page does not jump.
+export function CopyStatus({
+  feedback,
+  text,
+  testId,
+  className = '',
+}: {
+  feedback: CopyFeedback | undefined;
+  text: (key: string) => string;
+  testId: string;
+  className?: string;
+}): JSX.Element {
+  return (
+    <p
+      aria-live="polite"
+      data-testid={testId}
+      className={`min-h-[1.25rem] text-center text-sm leading-[1.43] ${
+        feedback?.ok === false ? 'text-dfxRed-100' : 'text-dfxBlue-800'
+      } ${className}`}
+    >
+      {feedback ? text(feedback.text) : ''}
+    </p>
   );
 }
 
@@ -1511,7 +1613,7 @@ export function PasskeySendPanel({
   fiat?: SendFiat;
 }): JSX.Element {
   const { translate, locale } = useSettingsContext();
-  const { copy, isCopying } = useClipboard();
+  const { copy, feedback: copied } = useCopyFeedback();
   const t = (key: string, values?: Record<string, string | number>) => translate('screens/home', key, values);
   // The reason of a refused submit is a text of the code table, translated like the rest of the notice.
   const translatedRefusal = (failure: unknown): string | undefined => {
@@ -1547,6 +1649,8 @@ export function PasskeySendPanel({
   // Switch walletUltraFee: Ultra (when wallet-api sends its rate), Fast preselected, no Slow, and the warning for a high
   // custom fee. Off, the fee choice is Fast, Normal and Slow with Normal preselected, as before.
   const ultraFeeOn = FeatureFlags.walletUltraFee;
+  // wallet-api's rates the fee choice offers, highest first.
+  const presets = ultraFeeOn ? ULTRA_FEE_CHOICES : FEE_CHOICES;
   const [feeRate, setFeeRate] = useState<SendFeeRate>(progress?.input.feeRate ?? defaultFeeChoice(ultraFeeOn));
   // The review whose high custom fee the user confirmed (HIGH_FEE_CONFIRM); a new prepare is a new review.
   const [confirmedHighFee, setConfirmedHighFee] = useState<SendReview>();
@@ -1595,6 +1699,13 @@ export function PasskeySendPanel({
   // A refused prepare that wallet-api calls final (`retryable: false`, for example InsufficientFunds): the same request
   // cannot succeed, so the page offers no Try again; its sentence says what to do.
   const [prepareFinal, setPrepareFinal] = useState(false);
+  // What can resolve a refused prepare (refusalRemedy): the review keeps the fee choice for 'fee' and 'rate', and Change
+  // amount for 'fee' and 'amount', so the screen is never a dead end.
+  const [prepareRemedy, setPrepareRemedy] = useState<RefusalRemedy>();
+  // The preselected fee that could not pay the amount and the lower option the payment was prepared at instead.
+  const [feeFallback, setFeeFallback] = useState<{ from: FeeChoice; to: FeeChoice }>();
+  // Whether the person chose the fee (a fee option, Custom, or a restored payment): only the preselected fee falls back.
+  const feeChosenRef = useRef(progress !== undefined);
   const [refreshingReview, setRefreshingReview] = useState(false);
   const decideRef = useRef<((accepted: boolean) => void) | undefined>(undefined);
   const confirmedRef = useRef(false);
@@ -1834,17 +1945,20 @@ export function PasskeySendPanel({
     return next;
   }
 
-  // `previous` is the rate of the shown review when a change of the fee prepares again (changeFee).
+  // `previous` is the rate of the shown review when a change of the fee prepares again (changeFee). `fallbackFrom` is the
+  // preselected option this prepare falls back from (lowerFeeChoice).
   async function prepareSend(
     choice: SendFeeRate,
     requested: string,
     keepReview = false,
     previous?: SendFeeRate,
+    fallbackFrom?: FeeChoice,
   ): Promise<void> {
     const generation = ++sendGenerationRef.current;
     confirmedRef.current = false;
     setSendError(undefined);
     setSubmitFailure(undefined);
+    setFeeFallback(undefined);
     // A custom rate that is no multiple of 0.1 from 0.1 to CUSTOM_FEE_RATE_MAX (customFeeRate) is refused here, in
     // wallet-api's words; no prepare request is sent. Nothing else can be confirmed until another rate is applied.
     if (isCustomFeeRate(choice) && !isAllowedCustomFeeRate(choice.custom)) {
@@ -1867,6 +1981,8 @@ export function PasskeySendPanel({
         setRefreshingReview(false);
         setReviewStale(false);
         setCustomError(undefined);
+        setPrepareRemedy(undefined);
+        if (fallbackFrom !== undefined && typeof rate === 'string') setFeeFallback({ from: fallbackFrom, to: rate });
         setStage('review');
         return new Promise<boolean>((resolve) => {
           decideRef.current = resolve;
@@ -1894,6 +2010,18 @@ export function PasskeySendPanel({
         setStage('review');
         return;
       }
+      // The preselected fee cannot pay this amount: the next lower option is prepared instead, and the review says so.
+      // Only while the person has not chosen a fee, and only before anything was confirmed.
+      const preset = typeof choice === 'string' ? choice : undefined;
+      const lower =
+        !confirmedRef.current && !keepReview && !feeChosenRef.current && preset !== undefined
+          ? lowerFeeChoice(preset, presets, fees?.rates)
+          : undefined;
+      if (lower !== undefined && preset !== undefined && isLowerFeeRefusal(caught)) {
+        setFeeRate(lower);
+        void prepareSend(lower, requested, false, undefined, fallbackFrom ?? preset);
+        return;
+      }
       setSendError(paymentErrorText(caught));
       if (confirmedRef.current) {
         if (submitFailureCode(caught)) setSubmitFailure(caught);
@@ -1901,9 +2029,19 @@ export function PasskeySendPanel({
       } else {
         setReview(undefined);
         setPrepareFinal(paymentRefusal(caught)?.retryable === false);
+        setPrepareRemedy(refusalRemedy(caught));
         setStage('review-error');
       }
     }
+  }
+
+  // The fee a new prepare starts from (Continue, Try again): the person's own choice, else the preselected one again, so
+  // a fallback for an earlier amount never sticks to the next one (lowerFeeChoice falls back anew where needed).
+  function startFeeRate(): SendFeeRate {
+    if (feeChosenRef.current) return feeRate;
+    const preset = defaultFeeChoice(ultraFeeOn);
+    setFeeRate(preset);
+    return preset;
   }
 
   function decide(accepted: boolean): void {
@@ -1957,6 +2095,7 @@ export function PasskeySendPanel({
   function changeFee(choice: SendFeeRate): void {
     // The rate of a review that can no longer be confirmed (reviewStale) prepares again.
     if ((sameFeeRate(choice, feeRate) && !reviewStale) || stage === 'send-failed') return;
+    feeChosenRef.current = true;
     const resolve = decideRef.current;
     decideRef.current = undefined;
     resolve?.(false);
@@ -1983,6 +2122,7 @@ export function PasskeySendPanel({
   // The Custom option opens its field and prepares nothing until Apply.
   function chooseCustom(): void {
     if (stage === 'send-failed') return;
+    feeChosenRef.current = true;
     setCustomOpen(true);
   }
 
@@ -2118,8 +2258,8 @@ export function PasskeySendPanel({
                     </span>
                     <button
                       type="button"
-                      aria-label={t(isCopying ? 'Copied' : 'Copy transaction ID')}
-                      onClick={() => copy(result.txid)}
+                      aria-label={t('Copy transaction ID')}
+                      onClick={() => void copy(result.txid, TXID_COPIED)}
                       className="grid h-9 w-9 shrink-0 place-items-center rounded-[12px] text-dfxBlue-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-dfxBlue-800"
                     >
                       <svg
@@ -2131,15 +2271,12 @@ export function PasskeySendPanel({
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
+                        data-testid={copied?.ok ? 'passkey-send-copied-icon' : undefined}
                       >
-                        <path d="M9 9h10v10H9zM5 15V5h10" />
+                        {/* A check while the copy is confirmed, the copy mark otherwise. */}
+                        <path d={copied?.ok ? 'M5 12l5 5 9-10' : 'M9 9h10v10H9zM5 15V5h10'} />
                       </svg>
                     </button>
-                    {isCopying ? (
-                      <span className="sr-only" role="status">
-                        {t('Copied')}
-                      </span>
-                    ) : null}
                   </span>,
                 ],
               ] as [string, JSX.Element][]
@@ -2153,6 +2290,7 @@ export function PasskeySendPanel({
               </div>
             ))}
           </dl>
+          <CopyStatus feedback={copied} text={(key) => t(key)} testId="passkey-send-copy-status" />
         </div>
         <div className={`passkey-send-done-actions ${actions}`}>
           <button type="button" className={primary} onClick={onDone}>
@@ -2168,6 +2306,10 @@ export function PasskeySendPanel({
     // A refused custom rate keeps the fee choice on the screen, so another rate (or one of wallet-api's) can be
     // applied without going back: Back and Continue would prepare the refused rate again.
     const customRetry = customFeeOn && stage === 'review-error' && customOpen && isCustomFeeRate(feeRate);
+    // A refusal another fee or amount can resolve keeps the fee choice too, and every refusal the amount can resolve
+    // keeps Change amount at the amount: the screen is never a dead end (DFXswiss/app#2110).
+    const feeRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'rate');
+    const amountRetry = stage === 'review-error' && (prepareRemedy === 'fee' || prepareRemedy === 'amount');
     // The open Custom option shows a rate the prepared payment does not have yet (none applied, or the field holds
     // another number than the applied one): the review still shows the payment of the earlier rate, so it cannot be
     // confirmed until Apply prepares it with the rate in the field. After wallet-api refused a rate (reviewStale) the
@@ -2182,8 +2324,8 @@ export function PasskeySendPanel({
           hasCustomFeeEntry(customEntry) &&
           feeRate.custom === enteredCustomRate(customEntry)
         ));
-    // Switch walletUltraFee: the fee options. Ultra shows only with wallet-api's rate (or for a payment restored at it).
-    const presets = ultraFeeOn ? ULTRA_FEE_CHOICES : FEE_CHOICES;
+    // Switch walletUltraFee: the fee options (`presets`). Ultra shows only with wallet-api's rate (or for a payment
+    // restored at it).
     const ultraRate = ultraFeeOn ? (isUltraFeeRate(feeRate) ? feeRate.ultra : ultraFeeRate(fees)) : undefined;
     const optionCount = presets.length + (ultraRate !== undefined ? 1 : 0) + (customFeeOn ? 1 : 0);
     // A high fee of a payment prepared at a custom rate needs an explicit confirmation (highFeeReasons).
@@ -2237,9 +2379,20 @@ export function PasskeySendPanel({
           <DangerNotice
             testId="passkey-send-review-error"
             title={t(PREPARE_FAILED)}
-            hint={prepareFinal ? undefined : t(PREPARE_FAILED_HINT)}
+            hint={
+              feeRetry
+                ? t(amountRetry ? PREPARE_FAILED_CHOICE_HINT : PREPARE_FAILED_RATE_HINT)
+                : prepareFinal
+                  ? undefined
+                  : t(PREPARE_FAILED_HINT)
+            }
             extra={checkMessage}
           />
+        ) : null}
+        {stage === 'review' && feeFallback ? (
+          <p role="status" data-testid="passkey-send-fee-fallback" className="text-sm leading-[1.43] text-dfxBlue-800">
+            {t(FEE_FALLBACK_NOTE, { from: t(FEE_LABELS[feeFallback.from]), to: t(FEE_LABELS[feeFallback.to]) })}
+          </p>
         ) : null}
         {stage === 'send-failed' ? (
           <DangerNotice
@@ -2252,7 +2405,7 @@ export function PasskeySendPanel({
             extra={sendError === PAYMENT_REFUSED ? translatedRefusal(submitFailure) : undefined}
           />
         ) : null}
-        {review || customRetry ? (
+        {review || customRetry || feeRetry ? (
           <>
             {review ? (
               // With the line that asks for Apply the amount takes less room, so the review still fits 1280×720.
@@ -2415,6 +2568,18 @@ export function PasskeySendPanel({
                 {shownAmount(satsAmount)}
               </p>
             ) : null}
+            {amountRetry ? (
+              // The amount step with the amount kept, as Back does; named for what it is for on this screen.
+              <button
+                type="button"
+                className={quiet}
+                disabled={refreshingReview}
+                data-testid="passkey-send-change-amount"
+                onClick={backToAmount}
+              >
+                {t(CHANGE_AMOUNT)}
+              </button>
+            ) : null}
             <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
               <div className="grid min-h-[44px] grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2">
                 <dt className="text-base text-dfxBlue-400">{t('To')}</dt>
@@ -2465,7 +2630,11 @@ export function PasskeySendPanel({
         <div className={`passkey-review-actions ${actions}`}>
           {stage === 'review-error' ? (
             prepareFinal ? null : (
-              <button type="button" className={primary} onClick={() => void prepareSend(feeRate, satsAmount as string)}>
+              <button
+                type="button"
+                className={primary}
+                onClick={() => void prepareSend(startFeeRate(), satsAmount as string)}
+              >
                 {t('Try again')}
               </button>
             )
@@ -2670,7 +2839,7 @@ export function PasskeySendPanel({
             aria-busy={stage === 'preparing' || undefined}
             onClick={() => {
               if (fiatAmount) setFrozenSats(satsAmount as string);
-              void prepareSend(feeRate, satsAmount as string);
+              void prepareSend(startFeeRate(), satsAmount as string);
             }}
           >
             {t('Continue')}
