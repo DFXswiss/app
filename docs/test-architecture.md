@@ -1515,7 +1515,8 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   either is off: no Cancel payment and no request to the cancel route, and wallet-api's refusal where its feature is
   off), for the Custom case `walletCustomFee` (while it is off: no Custom option and no field) and wallet-api's
   `customFeeRate` (while it is on the rate lies inside the bounds the review names; while it is off the review names
-  none), and for the password account the password wallet of both sides; a run proves the limit only in a set and pair
+  none), for the Custom case also `walletUltraFee` (while it is on, the review asks to confirm such a high fee and the
+  visitor confirms it before Confirm and send; while it is off, no such warning shows), and for the password account the password wallet of both sides; a run proves the limit only in a set and pair
   that hold the cancel switches on, and the Custom rate only while `walletCustomFee` is on. A reload that keeps the wallet (switch
   `walletReload`) runs in
   `e2e-stack/specs/passkey-reload.spec.ts` on the build and wallet-api pair of the switch set of the run

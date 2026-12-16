@@ -26,6 +26,8 @@
  *   that a passkey without PRF holds no wallet and ends;
  * - `walletCustomFee`, for the Custom case: while it is off, the review of the payment offers no Custom option and no
  *   field, and the case ends there (the cancel itself is the preselected case's);
+ * - `walletUltraFee`, for the Custom case: while it is on, the review asks for an explicit confirmation of such a high
+ *   fee, which the visitor gives before Confirm and send; while it is off, the review shows no such warning;
  * - `walletBitcoinCancel` and wallet-api's `bitcoinCancel`: while either is off, the payment's history row and its
  *   transaction page offer no Cancel payment, the page sends nothing to the cancel route, and wallet-api refuses that
  *   route where its own feature is off; the case ends there.
@@ -100,13 +102,28 @@ const outbox = (accountId: string) =>
 type Account = 'prf' | 'password';
 type Rate = 'preselected' | 'high-custom';
 
+/** The line of a fee option that names its rate ("2.5 sat/vB"), below the option's name. */
+function rateLine(option: Locator): Locator {
+  return option.locator('small');
+}
+
+/**
+ * The rate of such a line in sat/vB, or NaN for any other text. Rates are multiples of 0.1 sat/vB (feeRateText of
+ * passkey-transfer.tsx), so Fast may be 1.5.
+ */
+function rateOf(line: string): number {
+  return Number(/^(\d+(?:\.\d+)?) sat\/vB$/.exec(line.trim())?.[1]);
+}
+
 /**
  * Chooses the Custom rate of five times Fast, at least 10 sat/vB, on the review `review` while the switch walletCustomFee
  * is on; while it is off, proves that the review offers no Custom option and no field, and returns false. wallet-api's
  * feature customFeeRate is followed as well: while it is on the rate lies inside the bounds the review names; while it
- * is off the review names none and the rate is taken as before the feature.
+ * is off the review names none and the rate is taken as before the feature. The switch walletUltraFee is followed for
+ * the warning of a high fee: while it is on, a rate above max(10, twice the highest rate offered) shows the warning,
+ * and the visitor confirms the fee wherever the warning shows; while it is off, the review shows no such warning.
  */
-async function chooseHighCustomRate(review: Locator): Promise<boolean> {
+async function chooseHighCustomRate(page: Page, review: Locator, confirm: Locator): Promise<boolean> {
   const custom = followSwitch('walletCustomFee');
   const bounded = followWalletApiFeature(await walletApiFeatures(ENV), 'customFeeRate');
   if (!custom) {
@@ -114,10 +131,11 @@ async function chooseHighCustomRate(review: Locator): Promise<boolean> {
     await expect(review.getByLabel('Fee rate (sat/vB)')).toHaveCount(0);
     return false;
   }
-  const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
-  const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
-  expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
-  const rate = Math.min(1000, Math.max(10, 5 * fast));
+  const fastOption = review.getByRole('button', { name: /^Fast/ });
+  const fastText = (await rateLine(fastOption).textContent()) ?? '';
+  const fast = rateOf(fastText);
+  expect(Number.isFinite(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
+  const rate = Math.min(1000, Math.max(10, Math.round(5 * fast * 10) / 10));
   expect(rate, 'the Custom rate lies far above Fast').toBeGreaterThanOrEqual(2 * fast);
   await review.getByRole('button', { name: 'Custom', exact: true }).click();
   const bounds = review.getByText(/^\d+(?:\.\d)? to \d+(?:\.\d)? sat\/vB$/);
@@ -133,6 +151,27 @@ async function chooseHighCustomRate(review: Locator): Promise<boolean> {
   await review.getByRole('button', { name: 'Apply' }).click();
   await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${rate} sat/vB`, { timeout: 30_000 });
   await expect(review.getByTestId('passkey-custom-fee-error')).toHaveCount(0);
+  // Apply prepares the payment again at that rate while the review of the earlier rate stays on the screen, with the
+  // fee choice disabled until the new review has arrived (refreshingReview of passkey-transfer.tsx). The warning
+  // below belongs to the new review: a confirmation given before it arrives is one of the earlier review, and the
+  // warning opens again.
+  await expect(fastOption).toBeEnabled({ timeout: 60_000 });
+  // A payment at a custom rate this high asks for an explicit confirmation of its fee (switch walletUltraFee,
+  // highFeeReasons of passkey-transfer.tsx): a rate above max(10, twice the highest rate offered, Ultra or else Fast),
+  // or a fee above a tenth of the amount. Confirm and send stays disabled until the visitor confirms it.
+  const highFee = page.getByTestId('passkey-send-high-fee');
+  if (!followSwitch('walletUltraFee')) {
+    await expect(highFee).toHaveCount(0);
+    return true;
+  }
+  const ultra = review.getByRole('button', { name: /^Ultra/ });
+  const ultraRate = (await ultra.count()) > 0 ? rateOf((await rateLine(ultra).textContent()) ?? '') : undefined;
+  const offered = Math.max(fast, ultraRate !== undefined && Number.isFinite(ultraRate) ? ultraRate : 0);
+  if (rate > Math.max(10, 2 * offered)) await expect(highFee).toBeVisible();
+  if (await highFee.isVisible()) {
+    await expect(confirm).toBeDisabled();
+    await highFee.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
+  }
   return true;
 }
 
@@ -183,7 +222,7 @@ async function walletWithUnconfirmedPayment(
     await page.getByRole('button', { name: 'Try again' }).click();
   }
   if (rate === 'high-custom') {
-    if (!(await chooseHighCustomRate(review))) return undefined;
+    if (!(await chooseHighCustomRate(page, review, confirm))) return undefined;
     await expect(confirm).toBeEnabled();
   }
   // Otherwise the payment goes out at the rate the review preselects, whichever it is (which one belongs to

@@ -501,7 +501,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   while it was on (`cancellation`, status `replaced`) is still shown. `src/__tests__/passkey-outgoing.test.tsx` and
   `src/__tests__/passkey-cancel-payment.test.tsx` test both positions. `e2e-stack/specs/passkey-cancel.spec.ts` and
   `e2e-stack/specs/passkey-cancel-fee-limit.spec.ts` (the device's limit of a cancellation's fee, SEC-276, also at a
-  Custom rate while `walletCustomFee` is on) follow it and wallet-api's `bitcoinCancel` in the switch set of the run:
+  Custom rate while `walletCustomFee` is on, whose high fee is confirmed while `walletUltraFee` asks for it) follow it and wallet-api's `bitcoinCancel` in the switch set of the run:
   while both are on they cancel, while either is off they prove the position off above.
 - `walletSeedImport` (imported BIP39 seeds, M-03 part B, wallet-api `/v1/wallet/imported-seeds`): when it is off, the
   session builds no `ImportedWallets` (neither after a PRF sign-in nor after the password of a password account), so
