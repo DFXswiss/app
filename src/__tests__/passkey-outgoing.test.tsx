@@ -365,6 +365,27 @@ describe("wallet-api payments with Speed up (wallet-api's bitcoinSpeedUp)", () =
     expect(outgoingOfHistoryRow(undefined, [original, child], page, 'page-k', ['k'])).toBeUndefined();
   });
 
+  it('opens the payment of exactly the faster version a row names, and none for a row of another transaction', () => {
+    setSpeedUp(true);
+    const other = { ...payment('o', 'broadcast'), currentTxid: 'o', replacesTxid: null, replacementKind: null };
+    // A row of another transaction names no payment, also while a faster version of a listed payment exists.
+    expect(outgoingOfHistoryRow(undefined, [original, speedUp], page, 'page-z', ['z'])).toBeUndefined();
+    // The payment the faster version replaces, not the first payment listed.
+    expect(outgoingOfHistoryRow(undefined, [other, original, speedUp], page, 'page-s')?.txid).toBe('b');
+  });
+
+  it('names a payment on the pending row that names it by page id alone, or by one of several chain transactions', () => {
+    setSpeedUp(true);
+    // By the page id alone (wallet-api's opaque history ids): the row's own txids do not name the payment.
+    const byId = historyWithPayments([chainRow('h1', true)], [{ id: 'page-b', txids: [] }], [original], page, t);
+    expect(byId).toHaveLength(1);
+    expect(byId[0]).toMatchObject({ txid: 'h1', pendingLabel: SPEEDING_UP_TITLE });
+    // An entry of the merged history whose chain transactions include the payment's among others.
+    const bySome = historyWithPayments([chainRow('e1', true)], [{ id: 'e1', txids: ['x', 'b'] }], [original], page, t);
+    expect(bySome).toHaveLength(1);
+    expect(bySome[0]).toMatchObject({ txid: 'e1', pendingLabel: SPEEDING_UP_TITLE });
+  });
+
   it('opens the payment for its faster version whatever the last config read says, and nothing for rows without the fields', () => {
     setSpeedUp(false);
     expect(outgoingOfHistoryRow(undefined, [original, speedUp], page, 'page-s')?.txid).toBe('b');

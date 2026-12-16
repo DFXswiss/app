@@ -64,6 +64,7 @@ import {
   CANCEL_REVIEW_TITLE,
   CANCEL_SENDING,
   CANCEL_SENT,
+  liveVersionOf,
 } from '../components/home/wallet/passkey-cancel-payment';
 import {
   PASSKEY_ERROR_CANCEL_CONFIRMED,
@@ -501,6 +502,13 @@ describe('Cancel payment on the transaction page', () => {
       await reopen();
       expect(mockPrepare).toHaveBeenCalledTimes(3);
       expect(mockPrepare).toHaveBeenLastCalledWith(NEWER);
+    });
+
+    it('reads no version from a refusal that is no object (a rejection without an error)', () => {
+      expect(liveVersionOf(null)).toBeUndefined();
+      expect(liveVersionOf(undefined)).toBeUndefined();
+      expect(liveVersionOf({ refusal: { replacedBy: LIVE } })).toBe(LIVE);
+      expect(liveVersionOf({ cause: { replacedBy: LIVE } })).toBe(LIVE);
     });
 
     it('uses a version a refusal named only for the payment it named it for', async () => {

@@ -469,3 +469,33 @@ describe('the child of an incoming payment', () => {
     expect(childOf(P, [child(S1, 'broadcast', '2026-12-15T00:01:00.000Z')])?.state).toBe('pending');
   });
 });
+
+describe('the reads the mutant sweep found unpinned', () => {
+  it('tells its listeners only of a change, never of a config read that keeps the switch as it is', () => {
+    const listener = jest.fn();
+    const stop = subscribeSpeedUp(listener);
+    setSpeedUp(true);
+    setSpeedUp(true);
+    followWalletConfig(config({ bitcoinSpeedUp: true, liveUpdates: true }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    setSpeedUp(false);
+    setSpeedUp(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('takes the newest faster version on its way, in the order wallet-api answers them (newest first)', () => {
+    const older = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
+    const newer = speedUp(S2, 'broadcast', '2026-12-15T00:02:00.000Z');
+    expect(speedUpOf(row({ currentTxid: S2 }), [row({ currentTxid: S2 }), newer, older])?.replacement.txid).toBe(S2);
+    expect(speedUpOf(row({ currentTxid: S2 }), [row({ currentTxid: S2 }), older, newer])?.replacement.txid).toBe(S2);
+  });
+
+  it('names the payment a faster version replaces, never another payment listed before it', () => {
+    const other = row({ txid: 'e'.repeat(64) });
+    const faster = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
+    expect(paymentOfRow(faster, [other, row(), faster])?.txid).toBe(P);
+    // A faster version whose payment the answer does not hold stands for itself.
+    expect(paymentOfRow(faster, [other, faster])?.txid).toBe(S1);
+  });
+});

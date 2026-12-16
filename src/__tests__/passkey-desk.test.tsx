@@ -1689,6 +1689,39 @@ describe('PasskeyDesk', () => {
     },
   );
 
+  it.each([
+    ['an entry without chain transactions', 'answered'],
+    ['an entry before the account answer is in', 'pending'],
+  ] as const)(
+    "opens %s on the merged history's own page, also with wallet-api's bitcoinSpeedUp",
+    async (_name, accountAnswer) => {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true, evm: false, spark: false },
+        features: { bitcoinSpeedUp: true },
+      });
+      try {
+        if (accountAnswer === 'pending') mockGetAccount.mockReturnValue(new Promise(() => undefined));
+        const entry = {
+          id: 'c-bitcoin-in1',
+          kind: 'receive',
+          state: 'pending',
+          time: '2026-12-08T00:00:01.000Z',
+          legs: [{ assetId: 'bitcoin:BTC', amount: '0.0002', direction: 'in' }],
+          ...(accountAnswer === 'pending' ? { chainTxIds: [{ networkId: 'bitcoin', txId: 'in1' }] } : {}),
+        };
+        withBusinessHistory(jest.fn().mockResolvedValue({ entries: [entry], nextCursor: null }));
+        open();
+        await renderDesk();
+        await waitFor(() => expect(screen.getAllByText('Pending')).toHaveLength(1));
+        mockNavigate.mockClear();
+        fireEvent.click(screen.getByText('Pending').closest('button') as HTMLElement);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-in1');
+      } finally {
+        act(() => followWalletConfig(undefined));
+      }
+    },
+  );
+
   it("switches wallet-api's bitcoinSpeedUp off when the wallet screen cannot read wallet-api's config", async () => {
     // An earlier read (for example of the transaction page) switched the speed-up on.
     followWalletConfig({
