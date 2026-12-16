@@ -80,7 +80,13 @@
       "id": "login-preparing",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-preparing",
-      "description": "Preparing: the platform check or a ceremony runs (one view for both)"
+      "description": "Preparing while the platform check runs, with Back to DFX at the top left"
+    },
+    {
+      "id": "login-preparing-ceremony",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-login.spec.ts-passkey-login-preparing-ceremony",
+      "description": "Preparing while the passkey ceremony runs, with Cancel and without Back to DFX"
     },
     {
       "id": "login-inapp",
@@ -2901,6 +2907,12 @@
       "source": "src/components/home/wallet/passkey-confirm-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
       "description": "The password prompt of an e-mail account's payment confirmation"
+    },
+    {
+      "id": "email-confirm-host",
+      "source": "src/components/home/wallet/passkey-confirm-host.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
+      "description": "The app-level host that shows the password prompt of an e-mail account's payment confirmation for every wallet-paid send; it renders nothing of its own, so its state is the prompt it mounts"
     },
     {
       "id": "email-confirm-password-refused",

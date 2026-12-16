@@ -449,7 +449,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
   way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
-  (`window.__dfxWalletPasskeyOnOpenOff`).
+  (`window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
+  `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
+  `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
+  load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
+  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -3584,7 +3588,8 @@ checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a ro
 there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
 stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
 `Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
-49740268281). The navigation half runs in
+49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
+the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
@@ -3617,12 +3622,12 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`, `passkey-email.spec.ts`,
-`passkey-transaction-confirmation.spec.ts`, which also runs the STG build, `passkey-btc-amount.spec.ts`,
-`passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`, whose send
-flow is `e2e-stack/specs/fixtures/passkey-send-flow.ts`; `e2e-stack/specs/fixtures/hosted-wallet.ts`;
-e2e-stack/README.md, "The hosted relying parties").
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
+`passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`,
+`passkey-email.spec.ts`, `passkey-transaction-confirmation.spec.ts`, which also runs the STG build,
+`passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
+`passkey-cancel-cases.spec.ts`, whose send flow is `e2e-stack/specs/fixtures/passkey-send-flow.ts`;
+`e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
 branch, tag or commit given as override (see [Tests on demand](#tests-on-demand)). A change that needs

@@ -1,16 +1,15 @@
 /**
- * Synpress Test Fixtures
+ * MetaMask Test Fixtures
  *
  * Reusable fixtures for EIP-5792 E2E tests with MetaMask.
  */
 
 import type { Page, Response } from '@playwright/test';
-import { testWithSynpress } from '@synthetixio/synpress';
-import { MetaMask, metaMaskFixtures } from '@synthetixio/synpress/playwright';
 import basicSetup, { WALLET_PASSWORD } from '../../test/wallet-setup/basic.setup';
+import { MetaMask, metaMaskFixtures } from './metamask-driver';
 
-// Create base test with Synpress and MetaMask fixtures
-export const test = testWithSynpress(metaMaskFixtures(basicSetup));
+// Create base test with the MetaMask fixtures
+export const test = metaMaskFixtures(basicSetup);
 
 // Extended test with pre-configured MetaMask instance
 export const testWithMetaMask = test.extend<{ metamask: MetaMask }>({

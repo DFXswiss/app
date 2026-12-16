@@ -18,6 +18,7 @@ built yet; nothing here may describe a capability as existing when it does not.
 | Translations       | `scripts/checks/translation-catalogs.mjs`         | the catalogs in `src/translations/languages/` carry the same texts, none empty, with the same placeholders      | that a text is really translated, or that every `translate()` lookup has an entry                                                                                                                                                                                             | `pr.yml` lint job with the light checks (after Review 1, and pushes): `node --test` with 100 % lines/branches/functions, then the check                                       |
 | Full-stack E2E     | `e2e-stack/`                                      | the seam between frontend, front-api, API, wallet-api and their databases: screens, contracts, persistence      | any money movement — every process-gated job except Scorechain and the payment address pool is off during the run; the Buy, Sell, PaymentLinkPayment and Lightning request gates are open; any swap function, since the `loc` flag `swap: false` leaves swap routes unmounted | on demand only: `full-stack-e2e.yml` (workflow_dispatch, branch and per-repository overrides), shards on GitHub-hosted runners                                                |
 | Route ownership    | `e2e-stack/specs/route-coverage.spec.ts`          | every route in `src/App.tsx` has exactly one registry claim, naming an existing suite                           | that the claiming suite opened the route (checked on full runs only)                                                                                                                                                                                                          | `pr.yml` lint job with the light checks (after Review 1, and pushes): `npx playwright test --project=coverage-gate --no-deps`                                                 |
+| Harness fixtures   | `e2e-stack/specs/*.unit.spec.ts`                  | a fixture of the full-stack harness on its own inputs (for example the PDF text reader of the receipt cases)    | that the app or a backend writes what the fixture reads                                                                                                                                                                                                                       | in the same step as route ownership (`--project=coverage-gate --no-deps`), and in the last job of a full-stack run                                                            |
 | Visual regression  | `e2e/`                                            | appearance against committed screenshot baselines                                                               | function                                                                                                                                                                                                                                                                      | on demand only: `visual.yml` (workflow_dispatch), ten shards in the pinned Playwright image on `ubuntu-24.04-arm`; specs in `e2e/visual/live-backend-specs.json` only by hand |
 
 The full stack runs on demand, with the current heads of one branch in all four repositories or a
@@ -2331,7 +2332,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   are hidden for every embedded app. A stale value only makes `canSendTransaction()` true without an active wallet,
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
-  fill and submit a form inside the shadow tree, which Playwright cannot reach.
+  fill and submit a form inside the shadow tree. The shipped root is closed; only the test-only `forceOpenShadowRoots`
+  lets Playwright reach it, and no full-stack case fills a form inside the widget as a logged-in user yet.
 - **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
   The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
   `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
@@ -2971,11 +2973,12 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
-  `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`,
-  `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`, `passkey-custom-fee-cases.spec.ts` and
-  `passkey-cancel-cases.spec.ts`. Of these only `passkey-reload-pages.spec.ts` and the PRF wallet case of
-  `offline-start.spec.ts` use the worker: each waits until the DEV build's worker controls the page and reloads offline
-  under it, and neither checks an update of the worker or its removal. The update from one build to the next and the removal of the worker by a build with
+  `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
+  `offline-start.spec.ts`, `passkey-btc-amount.spec.ts`, `passkey-fiat-values-cases.spec.ts`,
+  `passkey-custom-fee-cases.spec.ts` and `passkey-cancel-cases.spec.ts`. Of these only `passkey-reload-pages.spec.ts`
+  and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits until the DEV build's worker controls
+  the page and reloads offline under it, and neither checks an update of the worker or its removal. The update from
+  one build to the next and the removal of the worker by a build with
   `pwaAppShell` off are the cases of `pwa-update.spec.ts` (below).
 - **`e2e-stack/specs/pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on wrangler's local Pages runtime, not on
   Cloudflare's edge.** `frontend-pages` (`e2e-stack/images/frontend-pages`) serves the builds with `wrangler pages dev`
@@ -3141,6 +3144,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
   runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host.
+- **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
+  (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
+  browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)
+  uses it to reach inside `<dfx-services>`. The shipped widget keeps `shadow: 'closed'`. A green run
+  does not prove anything that depends on the root being closed, such as the host page being unable
+  to read or restyle the widget's content.
+- **The stack's widget build takes the frontend's origin as its public URL.**
+  `e2e-stack/images/frontend-widget/Dockerfile` sets `REACT_APP_PUBLIC_URL=http://frontend.e2e.test`
+  and loads its chunks from `http://frontend-widget/widget/`, because the API rejects a login
+  redirect on the TLD-less `http://frontend-widget`. `e2e-stack/specs/widget.spec.ts` asserts that
+  the mail-code request carries `http://frontend.e2e.test/buy`. A green run does not prove that the
+  API accepts the public URL of a deployed widget build; that depends on the deployed `SERVICES_URL`.
+- **The widget mail-code test submits `000000` as the wrong code.** `e2e-stack/specs/widget.spec.ts`
+  cannot know the mailed code, so it sends the fixed value `000000` and expects the API's 401. The API draws each code uniformly from `000000` to `999999`, so
+  a green run does not prove that `000000` is always rejected: it equals the mailed code with a
+  probability of one in a million per request, and such a run would log in instead of failing the
+  attempt.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
@@ -3165,7 +3185,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 ## Known gaps
 
-All six points below concern the full-stack harness.
+All seven points below concern the full-stack harness.
 
 - **The invitation link's phone-call exemption is not driven here.** No case runs the AML check that drops the
   compliance call for a referrer's customers (the processing chain is off, see the next point). It is proven by the
@@ -3210,6 +3230,11 @@ All six points below concern the full-stack harness.
   worker with retries disabled (`workers: 1` and `retries: 0` in `e2e-stack/playwright.config.ts`, whose
   comment states the reason): a retry would mask exactly the order-dependent failure this arrangement
   produces. It bounds how far the suite can grow.
+- **The embedded mail login by code cannot be completed.** The API neither stores nor logs the
+  6-digit code it mails (the mail text is marked sensitive, and under `loc` no mail leaves the API),
+  so `e2e-stack/specs/widget.spec.ts` drives the code step only as far as a wrong code, a resend and
+  back. Entering the correct code and the logged-in state that follows are covered by the unit tests
+  in `src/__tests__/connect-mail-code.test.tsx` only.
 
 ## Target architecture
 

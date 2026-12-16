@@ -197,9 +197,10 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
 # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
 # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-# specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
-# specs/passkey-business-history-cases.spec.ts, the link case of specs/passkey-fiat-balances.spec.ts,
-# specs/passkey-btc-amount.spec.ts, specs/passkey-fiat-values-cases.spec.ts, specs/passkey-custom-fee-cases.spec.ts,
+# specs/passkey-reload-pages.spec.ts, specs/passkey-load-reload-pages.spec.ts,
+# specs/passkey-business-history.spec.ts, specs/passkey-business-history-cases.spec.ts,
+# the link case of specs/passkey-fiat-balances.spec.ts, specs/passkey-btc-amount.spec.ts,
+# specs/passkey-fiat-values-cases.spec.ts, specs/passkey-custom-fee-cases.spec.ts,
 # specs/passkey-cancel-cases.spec.ts, specs/passkey-open.spec.ts, specs/offline-start.spec.ts and
 # specs/passkey-transaction-confirmation.spec.ts): the app
 # built
