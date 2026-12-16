@@ -52,7 +52,7 @@ export function RateDisclosure({
           <span className="wtk-rate-fee">{quote ? quote.totalFee : pending.subtitle}</span>
         </span>
         <span className="wtk-rate-control">
-          {texts.details}
+          <span className="wtk-rate-details-text">{texts.details}</span>
           <ChevronDownIcon />
         </span>
       </button>

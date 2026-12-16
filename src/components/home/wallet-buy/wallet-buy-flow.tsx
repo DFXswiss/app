@@ -1,4 +1,4 @@
-import { Blockchain, Buy, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
+import { Blockchain, Buy, Fiat, TransactionError, TransactionType, useUserContext, Utils } from '@dfx.swiss/react';
 import { SpinnerSize, StyledLoadingSpinner } from '@dfx.swiss/react-components';
 import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import QRCode from 'react-qr-code';
@@ -127,8 +127,9 @@ function BuyForm({
   const { isComplete } = useKycHelper();
   const errorText = useQuoteErrorText(TransactionType.BUY);
   const runAction = useQuoteErrorActions();
-  const { state, currency, asset } = quote;
-  const currencyName = currency?.name ?? '';
+  const { state, asset } = quote;
+  // The flow shows the form only once the currencies are there (WalletBuyFlow).
+  const currencyName = (quote.currency as Fiat).name;
   const t = (text: string, values?: Record<string, string | number>) => translate('screens/buy', text, values);
 
   const assetOptions: UnitOption[] = quote.assets.map((item) => ({
@@ -488,52 +489,36 @@ function BuyTransfer({
     </dl>
   );
 
-  const hints: ReactNode[] = [];
+  // The notes of the account and the personal IBAN, in the notice of the transfer, each a paragraph of its own.
+  const hints: { key: string; text: string }[] = [];
   if (provisional) {
-    hints.push(
-      <TradeNotice key="provisional" testId="wallet-buy-provisional">
-        <span>
-          {p(
-            'Your account is only provisionally approved. This allows you to make a deposit, but your crypto assets will only be delivered once your onboarding is complete.',
-          )}
-        </span>
-      </TradeNotice>,
-    );
+    hints.push({
+      key: 'provisional',
+      text: p(
+        'Your account is only provisionally approved. This allows you to make a deposit, but your crypto assets will only be delivered once your onboarding is complete.',
+      ),
+    });
   }
   if (user && user.kyc.level < 30) {
-    hints.push(
-      <TradeNotice key="sanction" testId="wallet-buy-sanction">
-        <span>
-          {translate(
-            'screens/kyc',
-            'Note: Your account is not verified. Your transaction will only be processed if you do not have the same name as a sanctioned or politically exposed person.',
-          )}
-        </span>
-      </TradeNotice>,
-    );
+    hints.push({
+      key: 'sanction',
+      text: translate(
+        'screens/kyc',
+        'Note: Your account is not verified. Your transaction will only be processed if you do not have the same name as a sanctioned or politically exposed person.',
+      ),
+    });
   }
   if (quote.frickFallbackHint) {
-    hints.push(
-      <TradeNotice key="frick" testId="wallet-buy-frick-fallback">
-        <span>{p('Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.')}</span>
-      </TradeNotice>,
-    );
+    hints.push({
+      key: 'frick-fallback',
+      text: p('Your new Bank Frick IBAN requires KYC level 50 - we are showing your existing IBAN instead.'),
+    });
   }
   if (quote.personalIbanMismatch) {
-    hints.push(
-      <TradeNotice key="mismatch" testId="wallet-buy-mismatch">
-        <span>
-          {p(personalIbanMismatchSentence(quote.activeFiatNames), { currencies: quote.frickCurrencies.join(', ') })}
-        </span>
-      </TradeNotice>,
-    );
-  }
-  if (quote.confirmError) {
-    hints.push(
-      <TradeNotice key="confirm" tone="danger" testId="wallet-buy-confirm-error">
-        <span>{quote.confirmError}</span>
-      </TradeNotice>,
-    );
+    hints.push({
+      key: 'mismatch',
+      text: p(personalIbanMismatchSentence(quote.activeFiatNames), { currencies: quote.frickCurrencies.join(', ') }),
+    });
   }
 
   return (
@@ -588,8 +573,17 @@ function BuyTransfer({
                 )}
               </span>
             )}
+            {hints.map((hint) => (
+              <span key={hint.key} className="wtk-notice-hint" data-testid={`wallet-buy-${hint.key}`}>
+                {hint.text}
+              </span>
+            ))}
           </TradeNotice>
-          {hints}
+          {quote.confirmError ? (
+            <TradeNotice tone="danger" testId="wallet-buy-confirm-error">
+              <span>{quote.confirmError}</span>
+            </TradeNotice>
+          ) : null}
         </>
       }
       actions={

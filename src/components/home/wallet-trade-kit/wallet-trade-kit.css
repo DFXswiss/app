@@ -25,6 +25,17 @@
   font-family: var(--passkey-font, Inter, system-ui, sans-serif);
 }
 
+/* The fit measures sizes right after it set them. A transition, also the tiny one the app gives every property while
+   the system asks for reduced motion, would let it read the old size and refit without end. */
+.wtk-fit,
+.wtk-fit * {
+  transition-property: none !important;
+}
+
+.wtk-fit .wtk-chevron {
+  transition-property: transform !important;
+}
+
 /* Density steps: when the screen does not fit, it gets denser step by step instead of scrolling. The space above the
    content stays the same up to the last step, so the title never jumps when the details open. */
 .wtk-fit[data-density='1'] {
@@ -75,6 +86,60 @@
 
 .wtk-fit[data-density='3'] .wtk-dense-hidden {
   display: none !important;
+}
+
+/* The densest step also tightens the frames around the content. */
+.wtk-fit[data-density='3'] .wtk-actions {
+  gap: 2px;
+  padding-top: 4px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+
+/* Nothing left to press on the densest step (only the hidden repetitions): no frame around nothing. */
+.wtk-fit[data-density='3'] .wtk-actions:not(:has(> :not(.wtk-optional))) {
+  padding-top: 0;
+  padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+}
+
+.wtk-fit[data-density='3'] .wtk-list-row dt {
+  font-size: 11px;
+}
+
+.wtk-fit[data-density='3'] .wtk-list-row dd,
+.wtk-fit[data-density='3'] .wtk-list-row .wtk-mono {
+  font-size: 13px;
+}
+
+.wtk-fit[data-density='3'] .wtk-list-sub {
+  font-size: 12px;
+}
+
+.wtk-fit[data-density='3'] .wtk-rate {
+  padding: 6px 12px;
+}
+
+.wtk-fit[data-density='3'] .wtk-rate-value {
+  font-size: 14px;
+}
+
+.wtk-fit[data-density='3'] .wtk-rate-panel {
+  padding: 0 12px 6px;
+}
+
+.wtk-fit[data-density='3'] .wtk-notice {
+  padding: 6px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* Visually hidden, still read: the word "Details" beside the arrow on the densest step. */
+.wtk-fit[data-density='3'] .wtk-rate-details-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .wtk-body {
@@ -228,6 +293,9 @@
 .wtk-card {
   position: relative;
   display: grid;
+  /* The column is the card's width, never the width of the amount in it: a column that followed the text would
+     change with every size the amount is fitted to. */
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
   gap: clamp(4px, 0.9dvh, 10px);
   border: 1px solid #d6dbe2; /* dfxGray-500 */
@@ -540,6 +608,23 @@
   font-weight: 600;
 }
 
+/* A further note in the same notice: a paragraph below the first. */
+.wtk-notice-hint {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.wtk-fit[data-density='3'] .wtk-notice-hint {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.wtk-fit[data-density='3'] .wtk-notice > svg {
+  display: none;
+}
+
 .wtk-notice-action {
   justify-self: start;
   margin-top: 4px;
@@ -625,6 +710,7 @@
 /* The transfer step: the amount on top, the data list with copy buttons, the QR code that takes all free room. */
 .wtk-summary {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: none;
   justify-items: center;
   gap: 2px;
@@ -730,8 +816,8 @@
 }
 
 .wtk-fit[data-density='3'] .wtk-copy {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
 }
 
 .wtk-copy[data-copied] {

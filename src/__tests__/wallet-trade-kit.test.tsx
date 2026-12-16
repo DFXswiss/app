@@ -130,22 +130,42 @@ describe('fit-screen', () => {
     };
     const ready = Promise.resolve();
     Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
-    const { unmount } = render(
-      <FitScreen main={<p>content</p>} side={<p>side</p>} actions={<button>go</button>} qr testId="fit" />,
+    const view = render(
+      <FitScreen
+        main={<span data-fit-text>content</span>}
+        side={<p>side</p>}
+        actions={<button>go</button>}
+        qr
+        testId="fit"
+      />,
     );
     const root = screen.getByTestId('fit');
+    const amount = screen.getByText('content');
     expect(root).toHaveAttribute('data-qr', 'true');
     expect(root).toHaveAttribute('data-density', '0');
-    expect(observed).toEqual([root]);
+    // The screen and its amounts; a render watches the amounts again.
+    expect(observed).toEqual([root, amount]);
+    view.rerender(
+      <FitScreen main={<span data-fit-text>content</span>} actions={<button>go</button>} qr testId="fit" />,
+    );
+    expect(observed).toEqual([root, amount, amount]);
+
+    // Several triggers fit once, in the next frame.
     root.dataset.density = '3';
-    act(() => callback());
-    expect(root.dataset.density).toBe('0');
+    act(() => {
+      callback();
+      callback();
+    });
+    expect(root.dataset.density).toBe('3');
+    await waitFor(() => expect(root.dataset.density).toBe('0'));
     root.dataset.density = '2';
     act(() => {
       window.dispatchEvent(new Event('resize'));
     });
-    expect(root.dataset.density).toBe('0');
-    unmount();
+    await waitFor(() => expect(root.dataset.density).toBe('0'));
+    // A fit still due when the screen leaves is dropped.
+    act(() => callback());
+    view.unmount();
     expect(disconnect).toHaveBeenCalled();
 
     // A font face that loads later fits the screen again.
@@ -160,7 +180,7 @@ describe('fit-screen', () => {
     const fontRoot = screen.getByTestId('fonts');
     fontRoot.dataset.density = '1';
     act(() => listeners.loadingdone());
-    expect(fontRoot.dataset.density).toBe('0');
+    await waitFor(() => expect(fontRoot.dataset.density).toBe('0'));
     second.unmount();
     expect(fonts.removeEventListener).toHaveBeenCalledWith('loadingdone', listeners.loadingdone);
 

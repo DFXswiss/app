@@ -104,7 +104,7 @@ async function fitsEverywhere(page: Page, state: string): Promise<void> {
     await settle(page);
     // The screen refits in the frame after the change of size; a busy runner may need a few frames for it.
     let fit = await measure(page);
-    for (let attempt = 0; !fit.fits && attempt < 5; attempt++) {
+    for (let attempt = 0; !fit.fits && attempt < 20; attempt++) {
       await page.waitForTimeout(100);
       fit = await measure(page);
     }
@@ -118,10 +118,10 @@ async function fitsEverywhere(page: Page, state: string): Promise<void> {
   expect(failures, `${state} must fit every size`).toEqual([]);
 }
 
-async function openForm(page: Page, scenario: BuyScenario): Promise<void> {
+async function openForm(page: Page, scenario: BuyScenario, kycLevel?: number): Promise<void> {
   await holdLoosest(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await openWalletBuy(page, scenario);
+  await openWalletBuy(page, scenario, { kycLevel });
 }
 
 async function quoted(page: Page): Promise<void> {
@@ -138,6 +138,8 @@ async function openTransfer(page: Page): Promise<void> {
 
 test.describe('wallet buy flow: every step fits the screen without scrolling', () => {
   test.use({ contextOptions: { reducedMotion: 'reduce' } });
+  // Every state is measured on ten sizes, some cases two or three states: more than the default minute.
+  test.describe.configure({ timeout: 240_000 });
 
   test('step 1 with an offer, the details closed and open', async ({ page }) => {
     await openForm(page, 'ok');
@@ -180,7 +182,8 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
   });
 
   test('step 1 when the identity must be verified first', async ({ page }) => {
-    await openForm(page, 'kyc');
+    // An account that has not completed its verification (KYC level 10).
+    await openForm(page, 'kyc', 10);
     await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Verify identity');
     await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');

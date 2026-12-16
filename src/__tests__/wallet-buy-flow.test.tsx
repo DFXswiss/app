@@ -478,6 +478,15 @@ describe('WalletBuyFlow', () => {
     expect(screen.queryByRole('button', { name: 'IBAN: Copy' })).not.toBeInTheDocument();
   });
 
+  it('names an asset without a description by its symbol in the confirmation', async () => {
+    show(quote({ state: { kind: 'quote', buy: buy({ asset: { ...BTC, description: '' } }), final: true } }));
+    fireEvent.click(primary());
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('wallet-buy-transferred'));
+    });
+    expect(screen.getByTestId('wallet-buy-done')).toHaveTextContent('the BTC come into this wallet');
+  });
+
   it('resets the title bar and Back of the page when it leaves', () => {
     const { unmount } = show(quote());
     unmount();

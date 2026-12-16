@@ -85,7 +85,16 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
 
   useLayoutEffect(() => {
     const element = root.current as HTMLDivElement;
-    const refit = () => fitScreen(element);
+    // One fit in the next frame for any number of triggers: a fit inside an observer's callback would change the
+    // sizes it observes while the browser still delivers them.
+    let frame = 0;
+    const refit = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        fitScreen(element);
+      });
+    };
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(refit);
     sizes.current = observer;
     observer?.observe(element);
@@ -99,6 +108,7 @@ export function FitScreen({ main, side, actions, qr = false, testId }: FitScreen
     void fonts?.ready.then(refit);
     fonts?.addEventListener?.('loadingdone', refit);
     return () => {
+      window.cancelAnimationFrame(frame);
       observer?.disconnect();
       content.disconnect();
       window.removeEventListener('resize', refit);
