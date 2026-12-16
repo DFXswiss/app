@@ -212,7 +212,7 @@ interface QuietRequest {
  * passkey-reload.ts, RELOAD_ACTIVE_STEP_MS), without query or body. The routes are those of WalletApiUrl of
  * @dfx.swiss/core 1.1.0-beta.2 (the stream: src/util/wallet-event-stream.ts; the activity signal: reloadDevice in
  * wallet-client.ts), below the versioned API URL; the chain segment is the blockchain the app uses on the loc relying
- * party (REGTEST). Every address must be one the page sent before the check opened (`known`). Currencies go out in lower
+ * party (REGTEST). Every address must be one the page sent before the reveal (`known`). Currencies go out in lower
  * case (fiatKey in passkey-price.ts), periods as WALLET_PERIODS of passkey-chart.ts.
  */
 function quietRequests(known: ReadonlySet<string>): QuietRequest[] {
@@ -294,7 +294,7 @@ function kindOf(request: Request): string {
 }
 
 /**
- * The addresses the page sent to wallet-api before the check opened: every regtest address in a query value or in a
+ * The addresses the page sent to wallet-api before the reveal: every regtest address in a query value or in a
  * string of a JSON body (the desk's account request sends the wallet's receive addresses).
  */
 function sentAddresses(requests: readonly Request[]): Set<string> {
@@ -345,24 +345,29 @@ function headerSet(headers: Record<string, string>): string {
 const PERIOD_IN_BODY = /"period"\s*:\s*"(?:1d|1w|1m|1y|all)"/g;
 
 /**
- * Every request of `during` that is not one of the quiet requests of the open wallet, with what is wrong with it.
+ * Every request of `judged` (from the click on "Show recovery phrase" until Done has closed the sheet) that is not one
+ * of the quiet requests of the open wallet, with what is wrong with it. Only `beforeReveal` (the requests before that
+ * click, once the desk's first loads have finished) gives the baseline: the earlier requests of each kind, their
+ * header sets and the header values the word scan leaves out, and the known addresses. Nothing sent after the click
+ * vouches for anything, so a leak repeated in that window cannot hide behind itself.
  *
- * The strict rule: a request of the check must repeat a request of the same kind (kindOf: source, method, origin, path)
- * that the page sent earlier, exactly: its full URL with the query and its raw postData (the same string, or both
- * absent) equal those of one earlier request of that kind, and its header set (all names and values but
- * VOLATILE_HEADERS) equals that of one earlier request of that kind. Any earlier request of the kind counts, not only
- * the last one: GET /v1/wallet/config goes out from useWalletApi of @dfx.swiss/react with an empty Authorization and
- * from the wallet client without one, in an order that is not fixed. On a correct app every quiet request repeats
- * itself exactly while the check runs: receiveAccount() of @dfx.swiss/wallet 1.1.0-beta.2 sends the receive addresses
- * of the indices 0 to 49 in that order; the history asks limit=20 and no cursor; the currency and the chart period do
- * not change during the check, so portfolio, portfolio/history, prices/btc/history and balance-history ask the same
- * values; the event stream has no query, no body and no Last-Event-ID (wallet-event-stream.ts); config, assets and the
- * activity signal have neither query nor body.
- *
- * The earlier requests are those before "Show recovery phrase" was clicked (`beforeReveal`), so a leak that happens
- * identically between the reveal and the check and again during it cannot hide. The desk may still be loading when
- * the reveal is clicked (registerWallet waits only for the desk's buttons), so a kind the page first sends after that
- * click is compared with the requests from the click until the check opened (`afterReveal`), for that kind only.
+ * The strict rule: a judged request must repeat a request of the same kind (kindOf: source, method, origin, path) sent
+ * before the reveal, exactly: its full URL with the query and its raw postData (the same string, or both absent) equal
+ * those of one such request, and its header set (all names and values but VOLATILE_HEADERS) equals that of one such
+ * request. A kind with no request before the reveal fails, naming the kind. Any earlier request of the kind counts, not
+ * only the last one: GET /v1/wallet/config goes out from useWalletApi of @dfx.swiss/react with an empty Authorization
+ * and from the wallet client without one, in an order that is not fixed. On a correct app every quiet request repeats
+ * itself exactly: receiveAccount() of @dfx.swiss/wallet 1.1.0-beta.2 sends the receive addresses of the indices 0 to 49
+ * in that order; the history asks limit=20 and no cursor; the currency and the chart period do not change, so
+ * portfolio, portfolio/history, prices/btc/history and balance-history ask the same values; the event stream has no
+ * query, no body and no Last-Event-ID (wallet-event-stream.ts); config, assets and the activity signal have neither
+ * query nor body. Every allowed kind a correct app sends at all goes out in the desk's first load, before the quiet
+ * poll ahead of the reveal ends: the activity signal at the sign-in, config, account, assets, portfolio,
+ * portfolio/history, the history's first page and the stream on the load of the desk, and balance-history with
+ * prices/btc/history only where the balance chart is read, which is decided on that load too. Later loads (a live
+ * event, the 60 s poll, the account retry, a focus) repeat the same kinds. The reveal itself sends nothing (the words
+ * come from a local passkey ceremony, exportMnemonic of WalletApiAuth); its click and those of the check may send the
+ * activity signal again, a kind that exists from the sign-in.
  *
  * As a second net the structural rules of quietRequests (origin, path, query and body keys with their allowed values,
  * known addresses, the app's own header values) and a word scan: no shown word may occur as a whole token (any case)
@@ -374,14 +379,12 @@ const PERIOD_IN_BODY = /"period"\s*:\s*"(?:1d|1w|1m|1y|all)"/g;
  */
 async function requestsOutsideTheWallet(
   beforeReveal: readonly Request[],
-  afterReveal: readonly Request[],
-  during: readonly Request[],
+  judged: readonly Request[],
   words: readonly string[],
 ): Promise<string[]> {
-  const known = sentAddresses([...beforeReveal, ...afterReveal]);
+  const known = sentAddresses(beforeReveal);
   const shapes = quietRequests(known);
   const earlyKinds = byKind(beforeReveal);
-  const lateKinds = byKind(afterReveal);
   const headersOf = new Map<Request, Record<string, string>>();
   const readHeaders = async (request: Request): Promise<Record<string, string>> => {
     const cached = headersOf.get(request);
@@ -391,7 +394,7 @@ async function requestsOutsideTheWallet(
     return headers;
   };
   const found: string[] = [];
-  for (const request of during) {
+  for (const request of judged) {
     const problems: string[] = [];
     const url = new URL(request.url());
     const method = request.method();
@@ -435,11 +438,11 @@ async function requestsOutsideTheWallet(
       }
     }
 
-    // Every address in a query value or a string of the body is one the wallet sent before the check opened.
+    // Every address in a query value or a string of the body is one the wallet sent before the reveal.
     const texts = [...queryEntries(url).map(([, value]) => value), ...(body.parsed ? jsonStrings(body.value) : [])];
     for (const text of texts) {
       for (const address of text.match(REGTEST_ADDRESS) ?? []) {
-        if (!known.has(address)) problems.push(`address ${address} was not sent before the check`);
+        if (!known.has(address)) problems.push(`address ${address} was not sent before the reveal`);
       }
     }
 
@@ -452,12 +455,12 @@ async function requestsOutsideTheWallet(
       if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
     }
 
-    // The strict rule: the same URL, body and header set as an earlier request of this kind.
+    // The strict rule: the same URL, body and header set as a request of this kind before the reveal.
     const kind = kindOf(request);
-    const earlier = earlyKinds.get(kind) ?? lateKinds.get(kind) ?? [];
+    const earlier = earlyKinds.get(kind) ?? [];
     const earlierHeaders: Record<string, string>[] = [];
     for (const previous of earlier) earlierHeaders.push(await readHeaders(previous));
-    if (earlier.length === 0) problems.push('no request of this kind before the check to compare it with');
+    if (earlier.length === 0) problems.push(`no request of the kind ${kind} before the reveal to compare it with`);
     if (earlier.length > 0) {
       const parts = exactParts(request);
       const earlierParts = earlier.map(exactParts);
@@ -1628,41 +1631,36 @@ test.describe('Passkey wallet with wallet-api', () => {
     test.setTimeout(180_000);
     // Every request of the browser context from the start: those of the page and of its workers, and those of the
     // app-shell service worker (src/pwa/installable-app.ts registers it on this production build), which page.on does
-    // not see. The requests until "Show recovery phrase" is clicked, and for a kind first sent later those until the
-    // check opens, are the earlier requests a request of the check must repeat exactly (requestsOutsideTheWallet); the
-    // requests from the check's start until Done has closed the sheet are those the check is judged by. Every WebSocket
-    // the page opens in that time and every frame a WebSocket of the page sends in it are kept as well.
+    // not see. The requests until "Show recovery phrase" is clicked are the baseline: a judged request must repeat one of
+    // them exactly (requestsOutsideTheWallet). Every request from that click until Done has closed the sheet is judged,
+    // the time between the reveal and the opening of the check included. Every WebSocket the page opens in that window
+    // and every frame a WebSocket of the page sends in it are kept as well.
     const context = page.context();
-    let phase: 'setup' | 'revealed' | 'check' | 'after' = 'setup';
+    let phase: 'setup' | 'judged' | 'after' = 'setup';
     const beforeReveal: Request[] = [];
-    const afterReveal: Request[] = [];
-    const during: Request[] = [];
-    const socketsDuring: string[] = [];
-    const framesDuring: string[] = [];
+    const judged: Request[] = [];
+    const socketsJudged: string[] = [];
+    const framesJudged: string[] = [];
     context.on('request', (request) => {
       if (phase === 'setup') beforeReveal.push(request);
-      else if (phase === 'revealed') afterReveal.push(request);
-      else if (phase === 'check') during.push(request);
+      else if (phase === 'judged') judged.push(request);
     });
     page.on('websocket', (socket) => {
       // Playwright reports no `request` for a WebSocket: a socket that sends no frame is seen only here.
-      if (phase === 'check') socketsDuring.push(socket.url());
+      if (phase === 'judged') socketsJudged.push(socket.url());
       socket.on('framesent', ({ payload }) => {
-        if (phase !== 'check') return;
-        framesDuring.push(`${socket.url()} ${typeof payload === 'string' ? payload : payload.toString('utf8')}`);
+        if (phase !== 'judged') return;
+        framesJudged.push(`${socket.url()} ${typeof payload === 'string' ? payload : payload.toString('utf8')}`);
       });
     });
 
-    await installPrfAuthenticator(page);
-    await openWallet(page);
-    await registerWallet(page, 'E2E self-check wallet');
-
-    // Requests in flight, followed from here on in the whole context: the desk's own loading (config, accounts, address
-    // sync, chart), the service worker's first copy of the app shell and the reveal may still be running when the words
-    // appear. Keyed by the request object, so two parallel requests to the same URL are two entries. The event stream
-    // of wallet-api is left out: it stays open while the wallet is open and is requested only after the answer of the
-    // live hook's GET /v1/wallet/config, and again after every end of a stream (usePasskeyLiveUpdates and scheduleRetry
-    // in passkey-live.ts), so one may start after these listeners and never finish. The shape rules judge it anyway.
+    // Requests in flight, followed from the start in the whole context, so that the baseline closes only once the
+    // desk's first loads (config, account, portfolio, registry, history, chart where it is read), the sign-in's activity
+    // signal and the service worker's first copy of the app shell have gone out and finished. Keyed by the request
+    // object, so two parallel requests to the same URL are two entries. The event stream of wallet-api is left out: it
+    // stays open while the wallet is open and is requested only after the answer of the live hook's GET
+    // /v1/wallet/config, and again after every end of a stream (usePasskeyLiveUpdates and scheduleRetry in
+    // passkey-live.ts), so it never finishes. It is part of the baseline and of the judged requests all the same.
     const isEventStream = (request: Request): boolean =>
       request.method() === 'GET' && request.url() === `${PAGE_WALLET_API_ORIGIN}/v1/wallet/events`;
     const inFlight = new Set<object>();
@@ -1681,25 +1679,27 @@ test.describe('Passkey wallet with wallet-api', () => {
     context.on('requestfinished', ended);
     context.on('requestfailed', ended);
 
+    await installPrfAuthenticator(page);
+    await openWallet(page);
+    await registerWallet(page, 'E2E self-check wallet');
+
     await page.getByRole('button', { name: 'Settings' }).click();
     await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: 'Export recovery phrase' }).click();
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();
     }
+
+    // The baseline closes once nothing has been in flight for a second (the event stream aside, isEventStream above).
+    // From the reveal on, the words exist on the page and every request until Done has closed the sheet must be one the
+    // open wallet sends anyway, in its exact shape (requestsOutsideTheWallet), never one of the reveal or the check.
+    await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
     const cookiesBefore = await context.cookies();
-    phase = 'revealed';
+    phase = 'judged';
     await page.getByRole('button', { name: 'Show recovery phrase' }).click();
     const items = page.getByTestId('passkey-recovery-words').getByRole('listitem');
     await expect(items).toHaveCount(12, { timeout: 30_000 });
     const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
-
-    // The check runs on the device only: once nothing has been in flight for a second, every request from here until
-    // Done has closed the sheet is one the open wallet sends anyway, in its exact shape (requestsOutsideTheWallet),
-    // never one of the check. The desk keeps following wallet-api behind the sheet; its event stream is not counted as
-    // in flight (isEventStream above).
-    await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
-    phase = 'check';
 
     await page.getByRole('button', { name: 'Check my words' }).click();
     await expect(page.getByRole('heading', { name: 'Check your words' })).toBeVisible();
@@ -1770,17 +1770,17 @@ test.describe('Passkey wallet with wallet-api', () => {
     phase = 'after';
     const cookiesAfter = await context.cookies();
     expect(
-      await requestsOutsideTheWallet(beforeReveal, afterReveal, during, words),
-      'requests from the start of the check until Done closed the sheet that the open wallet does not send anyway',
+      await requestsOutsideTheWallet(beforeReveal, judged, words),
+      'requests from the reveal until Done closed the sheet that the open wallet does not send anyway',
     ).toEqual([]);
-    expect(socketsDuring, 'WebSockets opened from the start of the check until Done closed the sheet').toEqual([]);
+    expect(socketsJudged, 'WebSockets opened from the reveal until Done closed the sheet').toEqual([]);
     expect(
       cookieChanges(cookiesBefore, cookiesAfter, words),
       'cookies changed since before the reveal, or with a shown word in them',
     ).toEqual([]);
     expect(
-      framesDuring.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
-      'WebSocket frames sent from the start of the check until Done closed the sheet',
+      framesJudged.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
+      'WebSocket frames sent from the reveal until Done closed the sheet',
     ).toEqual([]);
   });
 
