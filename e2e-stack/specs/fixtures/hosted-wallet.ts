@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import net from 'node:net';
-import { expect, type Page, type Response } from '@playwright/test';
+import { expect, type Page, type Request, type Response } from '@playwright/test';
 import { switchSet } from './feature-switches';
 
 /**
@@ -23,11 +23,25 @@ export type HostedSite = {
   readonly localPort: number;
   /** The service that serves the build in the sandbox network. */
   readonly frontend: string;
+  /** The front-api behind the API host in the sandbox network (tls-edge's proxy_pass, images/tls-edge/nginx.conf). */
+  readonly frontApi: string;
 };
 
 export const HOSTED: Readonly<Record<HostedEnv, HostedSite>> = Object.freeze({
-  stg: { appHost: 'stg-app.dfx.swiss', apiHost: 'stg.api.dfx.swiss', localPort: 3002, frontend: 'frontend-stg' },
-  dev: { appHost: 'dev-app.dfx.swiss', apiHost: 'dev.api.dfx.swiss', localPort: 3003, frontend: 'frontend-dev' },
+  stg: {
+    appHost: 'stg-app.dfx.swiss',
+    apiHost: 'stg.api.dfx.swiss',
+    localPort: 3002,
+    frontend: 'frontend-stg',
+    frontApi: 'http://front-api-stg:3000',
+  },
+  dev: {
+    appHost: 'dev-app.dfx.swiss',
+    apiHost: 'dev.api.dfx.swiss',
+    localPort: 3003,
+    frontend: 'frontend-dev',
+    frontApi: 'http://front-api-dev:3000',
+  },
 });
 
 /**
@@ -42,6 +56,23 @@ export function featurePair(): HostedEnv {
 }
 
 const TLS_EDGE = 'tls-edge';
+
+/**
+ * The URL of a page request to a hosted API name on the front-api tls-edge passes it to, for a request this process
+ * sends itself (`route.fetch`): only the browser resolves the hosted names (HOSTED_RESOLVER_ARGS), this process does not.
+ * Send it with `hostedApiHeaders`, the headers tls-edge adds.
+ */
+export function hostedApiUrl(pageUrl: string): string {
+  const url = new URL(pageUrl);
+  const site = Object.values(HOSTED).find((entry) => entry.apiHost === url.hostname);
+  if (!site) throw new Error(`${url.hostname} is no hosted API name`);
+  return `${site.frontApi}${url.pathname}${url.search}`;
+}
+
+/** The headers of a page request to a hosted API name as tls-edge passes them to its front-api. */
+export function hostedApiHeaders(request: Request): Record<string, string> {
+  return { ...request.headers(), host: new URL(request.url()).host, 'x-forwarded-proto': 'https' };
+}
 
 /** The four hosted names: the two app hosts and the two API hosts. */
 export const HOSTED_NAMES: ReadonlySet<string> = new Set(

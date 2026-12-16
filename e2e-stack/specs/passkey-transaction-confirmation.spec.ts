@@ -21,14 +21,18 @@
  * closes the passkey prompt), and it fails on wallet-api's side with the authenticator's answer that clears the
  * user-verified flag (wallet-api refuses an assertion without user verification). The submits that try to send without a
  * valid confirmation are the page's own submit requests, changed on their way (the confirmation left out, replaced by
- * another payment's, another account's, or made stale in wallet-api's database).
+ * another payment's, another account's, or made stale in wallet-api's database). A submit whose answer is lost is sent
+ * from the test process to the pair's front-api in the sandbox network (the address tls-edge passes the pair's hosted
+ * API name to; `hostedApiUrl` of fixtures/hosted-wallet.ts), and the page's request is aborted. A cancellation starts from the
+ * payment's row of the History, as a person opens it (there is no list of outgoing payments; DFXswiss/app#2143).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: a payment from the funding wallet of the regtest chain to the wallet's receive address and the
  * blocks the tests mine; for the sale, what passkey-wallet.spec.ts plants for it (a BitcoinRegtest deposit of the DFX
- * API, KYC level 50, personal data, a limit and an IBAN of the account the wallet's own sign-in opened); for the stale
- * confirmation, the expiry of the challenge in wallet-api's database. Outcomes are checked on the screen first, then
+ * API, KYC level 50, personal data, a mail address, a limit and an IBAN of the account the wallet's own sign-in
+ * opened); for the stale confirmation, the expiry of the challenge in wallet-api's database. Outcomes are checked on the
+ * screen first, then
  * where they land: wallet-api's outbox (`btc_outgoing_transaction`), its prepared payments (`bitcoin_prepared_payment`),
  * its challenges (`passkey_challenge`) and the chain.
  *
@@ -41,8 +45,8 @@
  * which does not exist in the app yet.
  */
 
-import type { Browser, Page, Request, Route } from '@playwright/test';
-import { expect, test, trackRow, waitForRow } from './fixtures';
+import type { Browser, Locator, Page, Request, Route } from '@playwright/test';
+import { expect, test, testEmail, trackRow, waitForRow } from './fixtures';
 import { queryRows } from './fixtures/db';
 import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
 import { followSwitch, followWalletApiFeature } from './fixtures/feature-switches';
@@ -51,6 +55,8 @@ import {
   ensureLocalBuildPage,
   featurePair,
   HOSTED_RESOLVER_ARGS,
+  hostedApiHeaders,
+  hostedApiUrl,
   openWalletAt,
 } from './fixtures/hosted-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
@@ -226,34 +232,41 @@ async function sentPayment(wallet: Wallet): Promise<Outbox> {
 }
 
 /**
- * The history row of a payment wallet-api still sends, by the status wallet-api names under its date (as
- * passkey-cancel.spec.ts finds it): there is no list of outgoing payments of its own.
+ * The history row of a payment wallet-api still sends, by the status it names. There is no list of outgoing payments of
+ * its own (passkey-cancel.spec.ts; DFXswiss/app#2143).
  */
-function paymentRow(page: Page) {
-  return page
-    .getByRole('region', { name: 'History' })
-    .getByRole('button')
-    .filter({ hasText: 'Sent, waiting for confirmation' });
+function paymentRow(
+  page: Page,
+  status: string | RegExp = /Being sent|Sent, waiting for confirmation|Cancelling…/,
+): Locator {
+  return page.getByRole('region', { name: 'History' }).getByRole('button').filter({ hasText: status });
+}
+
+/** From the payment's page back to the desk and in again through its history row: wallet-api's answer anew. */
+async function reopenPayment(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expectDesk(page);
+  const row = paymentRow(page).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.click();
 }
 
 /**
- * The transaction page of the sent payment with the review of its cancellation, opened as a visitor does
- * (passkey-cancel.spec.ts, openCancelReview): the payment's history row opens its Bitcoin page, which offers Cancel
- * payment once wallet-api says the payment can be cancelled; until then the visitor goes back and opens the payment
- * again, which reads wallet-api's answer again.
+ * The review of the sent payment's cancellation, opened as a person does: the desk offers no Cancel payment; the
+ * payment's history row opens its transaction page, which offers it once wallet-api says the payment can be cancelled
+ * (until then the person opens the payment again).
  */
-async function openCancel(page: Page) {
-  const row = paymentRow(page);
+async function openCancel(page: Page): Promise<Locator> {
+  const row = paymentRow(page, 'Sent, waiting for confirmation');
   await reloadUntilShown(page, row);
-  await row.first().click();
+  await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+  await row.click();
   const cancel = page.getByRole('button', { name: 'Cancel payment' });
   await expect(async () => {
     try {
       await expect(cancel).toBeVisible({ timeout: 10_000 });
     } catch (error) {
-      await page.getByRole('button', { name: 'Back', exact: true }).click();
-      await expectDesk(page);
-      await paymentRow(page).first().click();
+      await reopenPayment(page);
       throw error;
     }
   }).toPass({ timeout: 90_000 });
@@ -493,12 +506,16 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       expect(confirmations()).toBe(1);
 
       // wallet-api queued the payment but its answer is lost: Try again gets wallet-api's answer of the queued payment;
-      // the confirmation is used up already, and no second ceremony is asked.
+      // the confirmation is used up already, and no second ceremony is asked. The submit goes from this process to the
+      // front-api behind the hosted API name, which only the browser resolves (hostedApiUrl), and its answer never
+      // reaches the page.
       await reviewPayment(wallet, destination);
       let lost = true;
-      const loseAnswers = async (route: Route) => {
+      const lostAnswers: number[] = [];
+      const loseAnswers = async (route: Route, request: Request) => {
         if (!lost) return route.continue();
-        await route.fetch();
+        const answer = await route.fetch({ url: hostedApiUrl(request.url()), headers: hostedApiHeaders(request) });
+        lostAnswers.push(answer.status());
         await route.abort('failed');
       };
       await page.route(isSubmit, loseAnswers);
@@ -508,6 +525,14 @@ test.describe('Passkey wallet: every transaction is confirmed with the passkey',
       });
       lost = false;
       await page.unroute(isSubmit, loseAnswers);
+      // wallet-api answered the first lost submit: it queued the payment.
+      expect(lostAnswers[0], 'wallet-api answered the lost submit').toBeGreaterThanOrEqual(200);
+      expect(lostAnswers[0]).toBeLessThan(300);
+      await waitFor(
+        'the payment whose answer was lost to be queued',
+        () => outbox(wallet.accountId),
+        (rows) => rows.length === 2,
+      );
       expect(await liveConfirmations(wallet.accountId)).toBe(0);
       await page.getByRole('button', { name: 'Try again' }).click();
       await expectSent(page);
@@ -692,7 +717,7 @@ async function confirmationOn(page: Page, kind: Kind, needs?: 'cancel' | 'sale')
     const wallet = await fundedWallet(page, kind, `E2E confirm cancel off ${kind}`);
     await sentPayment(wallet);
     // The payment's history row opens its Bitcoin page (as passkey-cancel.spec.ts does), which offers no Cancel payment.
-    const row = paymentRow(page);
+    const row = paymentRow(page, 'Sent, waiting for confirmation');
     await reloadUntilShown(page, row);
     await row.first().click();
     await expect(page.getByRole('heading', { level: 1, name: 'Sent Bitcoin', exact: true })).toBeVisible({
@@ -765,7 +790,12 @@ async function seedRegtestDeposit(): Promise<string> {
   return address;
 }
 
-/** The wallet's DFX account ready to trade (as passkey-wallet.spec.ts makes it), then a reload and the passkey sign-in. */
+/**
+ * The wallet's DFX account ready to sell (as passkey-wallet.spec.ts makes it with `sell`), then a reload and the passkey
+ * sign-in. A sell quote needs every KYC data field of the account, the mail among them (the API's
+ * `UserData.isDataComplete`; without it the quote answers KycDataRequired and the sell page offers "Enter user data");
+ * a passkey wallet signs in by its address and has none, so the account gets one (addSellMail of passkey-wallet.spec.ts).
+ */
 async function makeTradeReady(page: Page, address: string): Promise<void> {
   const user = await waitForRow<{ id: number; userDataId: number }>(
     `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
@@ -775,6 +805,7 @@ async function makeTradeReady(page: Page, address: string): Promise<void> {
   trackRow('user_data', user.userDataId);
   await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [user.userDataId]);
   await ensurePersonalDataComplete(user.userDataId, {});
+  await queryRows(`UPDATE user_data SET mail = $1 WHERE id = $2`, [testEmail('passkey-confirm-sell'), user.userDataId]);
   const jwt = await page.evaluate(() => window.localStorage.getItem('dfx.authenticationToken'));
   expect(jwt).toBeTruthy();
   await createBankAccount(jwt as string, { iban: TEST_IBAN, label: 'Wallet confirm BA' });
