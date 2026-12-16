@@ -57,6 +57,7 @@ import {
   SPEED_UP,
   SPEED_UP_TEXTS,
   SPEEDING_UP_TITLE,
+  speedUpEnabled,
   speedUpOf,
   speedUpReasonText,
   useSpeedUpEnabled,
@@ -485,8 +486,10 @@ export default function PasskeyTxDetail({
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
-      // Only an answer this run read counts as read after the last close or send: a failed read keeps an older page
-      // (below), whose buttons stay hidden until a read succeeds.
+      // With wallet-api's switch bitcoinSpeedUp on, only an answer this run read counts as read after the last close or
+      // send: a failed read keeps an older page (below), whose buttons stay hidden until a read succeeds. With the switch
+      // off (off, absent, not read or a failed read) a failed read counts as read too, exactly as on develop, which then
+      // offers Cancel payment from the older answer again (a behaviour of develop this pull request leaves unchanged).
       .then(() => {
         if (!cancelled) setLoaded(attempt);
       })
@@ -497,6 +500,7 @@ export default function PasskeyTxDetail({
           setView((current) =>
             quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
           );
+          if (!speedUpEnabled()) setLoaded(attempt);
         }
       });
     return () => {

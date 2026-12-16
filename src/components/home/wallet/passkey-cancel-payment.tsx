@@ -12,6 +12,7 @@ import {
   SALE_CANCEL_REVIEW_BODY,
   SALE_CANCEL_REVIEW_TITLE,
 } from './passkey-sale';
+import { speedUpEnabled } from './passkey-speed-up-state';
 import { retryKeptPayment } from './passkey-submit';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
@@ -33,6 +34,9 @@ export const CANCEL_NEW_FEE_LABEL = 'New network fee';
 // wallet-api sends with the prepared cancellation (`replaced`, SEC-276); wallet-api's own figure (`originalFee`) is never
 // shown.
 export const CANCEL_PAID_FEE_LABEL = 'Network fee paid so far';
+// PaymentSpedUp where the page cannot request the live version (liveVersionOf, below): true, and it says what follows.
+export const CANCEL_SPED_UP_HERE =
+  'A faster version of this transaction takes its place. This payment cannot be cancelled here now.';
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
@@ -63,10 +67,14 @@ const CANCEL_CODES = [
   'PaymentSpedUp',
 ];
 
-// The live version of the payment a refusal names (`replacedBy` of PaymentSpedUp, wallet-api#172, also on the refusal
-// or cause the SDK attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel
-// payment for the live version (its row's `currentTxid`, else this txid). wallet-api names it also while its switch
-// bitcoinSpeedUp is off, when the rows carry no `currentTxid`.
+// The live version of the payment a refusal names (`replacedBy` of PaymentSpedUp, also on the refusal or cause the SDK
+// attaches): the page's data is out of date, so the page reads wallet-api again and offers Cancel payment for the live
+// version (its row's `currentTxid`, else this txid). With wallet-api's switch bitcoinSpeedUp on, the rows name the live
+// version (`currentTxid`), so the next click requests it. With the switch off they do not, and only a wallet-api whose
+// error filter passes `replacedBy` through names it (DFXswiss/wallet-api#204 from its commit 9a3680a; develop's
+// `codedBody` drops it): before that every click requests the payment's own txid and is refused again, so the page says
+// that it cannot be cancelled here now (CANCEL_SPED_UP_HERE). That state is reachable only for a payment sped up while
+// the switch was on, after the switch was turned off.
 const TXID = /^[0-9a-fA-F]{64}$/;
 
 export function liveVersionOf(error: unknown): string | undefined {
@@ -160,7 +168,10 @@ export default function PasskeyCancelPayment({
       });
       return;
     }
-    setStep({ status: 'error', message: passkeyErrorMessage(error) });
+    // PaymentSpedUp without a live version named while the switch is off: the page cannot request the live version
+    // (above), so the sentence says that the payment cannot be cancelled here now, not only what takes its place.
+    const deadEnd = code === 'PaymentSpedUp' && live === undefined && !speedUpEnabled();
+    setStep({ status: 'error', message: deadEnd ? CANCEL_SPED_UP_HERE : passkeyErrorMessage(error) });
   }
 
   useEffect(() => {

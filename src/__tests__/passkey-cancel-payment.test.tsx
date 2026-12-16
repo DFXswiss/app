@@ -208,15 +208,17 @@ afterAll(() => {
 });
 
 describe('Cancel payment on the transaction page', () => {
-  // The button shows only from an answer read after the review closed. A live event while that reload is still on its
-  // way starts a read of its own; when that read fails, the page keeps the answer of before the review, and its button
-  // stays hidden until a read succeeds.
+  // With wallet-api's switch bitcoinSpeedUp on, the button shows only from an answer read after the review closed. A
+  // live event while that reload is still on its way starts a read of its own; when that read fails, the page keeps the
+  // answer of before the review, and its button stays hidden until a read succeeds. With the switch off the page offers
+  // it as develop does (passkey-cancel-unchanged.test.tsx).
   it.each([
     ['Keep payment', CANCEL_KEEP],
     ['a sent cancellation', CANCEL_CONFIRM],
   ])(
-    'offers no Cancel payment from the answer of before the review after %s, while a live read failed',
+    'offers no Cancel payment from the answer of before the review after %s, while a live read failed (switch on)',
     async (_case, button) => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: true } });
       await renderPage();
       await openReview();
       // The reload after the close stays on its way.
@@ -450,7 +452,8 @@ describe('Cancel payment on the transaction page', () => {
     });
 
     // wallet-api's switch off after a speed-up: the rows carry no `currentTxid`, and the cancel route answers the
-    // payment's own txid with PaymentSpedUp and the live version (`replacedBy`). The next click cancels that version.
+    // payment's own txid with PaymentSpedUp. A wallet-api that passes `replacedBy` through (DFXswiss/wallet-api#204 from
+    // its commit 9a3680a) names the live version, and the next click cancels it; develop's drops it (below).
     const spedUpRefusal = (replacedBy?: string) =>
       Object.assign(
         new ApiException(409, 'PaymentSpedUp', 'PaymentSpedUp', undefined, false, undefined, 'x'),
@@ -542,7 +545,9 @@ describe('Cancel payment on the transaction page', () => {
       expect(mockPrepare).toHaveBeenLastCalledWith(other);
     });
 
-    it('names a refusal PaymentSpedUp without a newer version and reads wallet-api again', async () => {
+    // Without `replacedBy` (wallet-api develop drops it) and with the switch off the page cannot request the live
+    // version: every click is refused the same way, so the sentence says that the payment cannot be cancelled here now.
+    it('names a refusal PaymentSpedUp without a newer version, switch off: cannot be cancelled here now', async () => {
       mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
       mockReceiveAccount.mockResolvedValue(account(payment()));
       await renderPage();
@@ -551,8 +556,27 @@ describe('Cancel payment on the transaction page', () => {
       await openReview();
       expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
       const review = screen.getByTestId('passkey-cancel-payment');
-      expect(review).toHaveTextContent('A faster version of this transaction takes its place.');
+      expect(review).toHaveTextContent(
+        'A faster version of this transaction takes its place. This payment cannot be cancelled here now.',
+      );
       expect(review).not.toHaveTextContent(CANCEL_NOT_SENT);
+    });
+
+    // With a live version named (`replacedBy`), or with the switch on (the row read again names its live version), the
+    // next click can cancel it: the sentence says only what takes the payment's place.
+    it.each([
+      ['switch off, the live version named', false, LIVE],
+      ['switch on, none named', true, undefined],
+    ] as const)('names a refusal PaymentSpedUp, %s: what takes its place', async (_case, on, named) => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: on } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal(named));
+      await openReview();
+      const review = screen.getByTestId('passkey-cancel-payment');
+      expect(review).toHaveTextContent('A faster version of this transaction takes its place.');
+      expect(review).not.toHaveTextContent('cannot be cancelled here now');
+      act(() => followWalletConfig(undefined));
     });
 
     it.each([undefined, 'not-a-txid', 'e'.repeat(63), 'g'.repeat(64)])(

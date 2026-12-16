@@ -1,13 +1,29 @@
 const mockGetConfig = jest.fn();
 const mockReceiveAccount = jest.fn();
+const mockPrepare = jest.fn();
+const mockRelease = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: () => ({ getConfig: mockGetConfig }),
 }));
+// cancelPayment as @dfx.swiss/wallet's BitcoinSend.cancelPayment: prepare, confirm; a declined confirm releases the
+// prepared cancellation and throws `send-cancelled`.
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({
     walletSettings: jest.fn(),
-    bitcoinSend: () => ({ receiveAccount: mockReceiveAccount, cancel: jest.fn() }),
+    bitcoinSend: () => ({
+      receiveAccount: mockReceiveAccount,
+      cancel: mockRelease,
+      fees: async () => ({ rates: { fast: 3, normal: 2, slow: 1 } }),
+      cancelPayment: async (txid: string, confirm: (prepared: unknown) => Promise<boolean>) => {
+        const prepared = (await mockPrepare(txid)) as { prepare: { prepareId: string } };
+        if (!(await confirm(prepared))) {
+          await mockRelease(prepared.prepare.prepareId);
+          throw Object.assign(new Error('declined'), { code: 'send-cancelled' });
+        }
+        return undefined;
+      },
+    }),
   }),
 }));
 jest.mock('../contexts/settings.context', () => ({
@@ -22,7 +38,8 @@ jest.mock('../contexts/settings.context', () => ({
 // note, card labels and states, also when wallet-api's switch bitcoinSpeedUp is on and its rows carry its fields
 // (`currentTxid` its own txid, `replacementKind` null, `speedUp`), and in the same moment («Cancelled» only once
 // wallet-api's outbox says so). This file imports only what develop has, so it runs unchanged on develop as the oracle.
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeyTxDetail, { CANCELLATION_TEXTS } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
@@ -34,6 +51,16 @@ const initial = flags.walletBitcoinCancel;
 
 type State = 'pending' | 'cancelled' | 'confirmedFirst' | 'failed';
 
+// `speedUp` of the payment as wallet-api's speedUpRefusal answers it (src/bitcoin/bitcoin-speed-up.ts, develop): in a
+// block PaymentAlreadyConfirmed, replaced or its cancellation in a block PaymentCancelled, a cancellation on its way
+// CancelPending, a refused cancellation leaves the payment open to a speed-up. A replacement is never sped up.
+function speedUpOf(paymentStatus: string, cancelStatus: string): { possible: boolean; reason?: string } {
+  if (paymentStatus === 'confirmed') return { possible: false, reason: 'PaymentAlreadyConfirmed' };
+  if (paymentStatus === 'replaced' || cancelStatus === 'confirmed') return { possible: false, reason: 'PaymentCancelled' };
+  if (cancelStatus === 'queued' || cancelStatus === 'broadcast') return { possible: false, reason: 'CancelPending' };
+  return { possible: true };
+}
+
 function rows(state: State, paymentStatus: string, replacementStatus: string, speedUpFields: boolean) {
   const fields = (txid: string, replacement: boolean) =>
     speedUpFields
@@ -43,7 +70,7 @@ function rows(state: State, paymentStatus: string, replacementStatus: string, sp
           parentTxid: null,
           speedUp: replacement
             ? { possible: false, reason: 'SpeedUpNotPossible' }
-            : { possible: false, reason: 'CancelPending' },
+            : speedUpOf(paymentStatus, replacementStatus),
         }
       : {};
   const base = {
@@ -249,4 +276,45 @@ describe.each([
       expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
     },
   );
+});
+
+// With wallet-api's switch bitcoinSpeedUp off (absent here) a closed review of Cancel payment reloads wallet-api's
+// answer; a live read that starts while that reload is on its way and fails keeps the answer of before the review, and
+// the page offers Cancel payment from it again, as on develop (it counts the failed read as read). With the switch on the
+// page waits for a read that succeeds (passkey-cancel-payment.test.tsx).
+describe('Cancel payment after a closed review and a failed live read, switch off', () => {
+  it('offers Cancel payment again from the answer of before the review, as develop does', async () => {
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
+    const sent = rows('failed', 'broadcast', 'rejected', false)[0];
+    mockReceiveAccount.mockResolvedValue({
+      history: [chain(P, false, 282)],
+      historyComplete: true,
+      outgoing: [{ ...sent, cancellation: null, cancellable: true }],
+    });
+    mockPrepare.mockResolvedValue({
+      blockchain: 'BitcoinRegtest',
+      prepare: { prepareId: 'cancel-prep', replacesTxid: P, refund: 99_608, fee: 392, originalFee: 282 },
+      summary: {
+        inputs: [{ txid: 'c'.repeat(64), vout: 1, amount: BigInt(100_000) }],
+        outputs: [{ address: `bcrt1q${'r'.repeat(38)}` }],
+        fee: BigInt(392),
+      },
+    });
+    const settle = async () => {
+      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+    };
+    render(<PasskeyTxDetail id={P} onBack={jest.fn()} onUnknown={jest.fn()} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel payment' }));
+    await settle();
+    // The reload after the close stays on its way; a live read starts and fails.
+    mockReceiveAccount.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: 'Keep payment' }));
+    await settle();
+    mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+    await act(async () => publishLiveVersion());
+    await settle();
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel payment' })).toBeInTheDocument();
+  });
 });
