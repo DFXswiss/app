@@ -34,13 +34,15 @@
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
  * over an open DFX session of another account, and the wallet's own pages /wallet/buy and /wallet/sell (the tiles
- * open them, the wallet signs in with its own address, no address is shown, a reload keeps the page, a failed sign-in
- * of the page is tried again, the IBAN is chosen in the sell page's dialog, the sell page shows its form with the
- * wallet account's IBAN when a DFX session of another account was open before, a sell is paid by the wallet itself to the
- * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
- * again once with Try again; for a password account, a passkey without PRF, PW-TR-006: the tiles, the sign-in with the
- * wallet address, the buy's quote and order and the sell's form and quote without an address, after following the
- * password wallet on both sides of the loc build and the switch walletTradePages), and an address of another network.
+ * open them while the app switch walletTradePages is on and hand off to the app's earlier /buy while it is off, in the
+ * tiles case and the case of a chain the DFX API trades nothing on; the wallet signs in with its own address, no
+ * address is shown, a reload keeps the page, a failed sign-in of the page is tried again, the IBAN is chosen in the
+ * sell page's dialog, the sell page shows its form with the wallet account's IBAN when a DFX session of another
+ * account was open before, a sell is paid by the wallet itself to the quoted deposit address, and a sell whose
+ * submission got no answer is kept across leaving the page and submitted again once with Try again; for a password
+ * account, a passkey without PRF, PW-TR-006: the tiles, the sign-in with the wallet address, the buy's quote and order
+ * and the sell's form and quote without an address, after following the password wallet on both sides of the loc
+ * build and the switch walletTradePages), and an address of another network.
  * The texts are those of
  * M-14: the entry wording of the choice, and for wallet-api's answers without a sentence of its own the
  * sentence of their code (unreachable, blocked passkey, unknown passkey, another network, a failure without a
@@ -1556,17 +1558,14 @@ test.describe('Passkey wallet with wallet-api', () => {
   });
 
   // DFX Ultra follows the app switch ultra (fixtures/feature-switches.ts), recorded on the case: while it is on, the
-  // case walks through the explanation, both setups and the summary; while it is off, the Security group of the open
-  // settings has no DFX Ultra entry and the wallet sends no request to wallet-api's Ultra routes.
-  test('DFX Ultra opens from Settings of the unlocked wallet: explanation, both setups and the summary', async ({
+  // case walks through the explanation, both setups and the summary; while it is off, the settings of the open wallet
+  // have no DFX Ultra entry, and /wallet/ultra opened directly answers like an unknown path (the wallet's error page
+  // with its way back to the wallet, no DFX Ultra page).
+  test('DFX Ultra follows its switch in Settings of the unlocked wallet: explanation, both setups and the summary, or no entry and no page', async ({
     page,
   }) => {
     test.setTimeout(180_000);
     const ultraOn = switchOn('ultra');
-    const requests: string[] = [];
-    page.on('request', (request) => {
-      if (new URL(request.url()).pathname.includes('/v1/wallet/ultra')) requests.push(request.url());
-    });
     await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E ultra wallet');
@@ -1579,7 +1578,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       await page.keyboard.press('Escape');
       await expectDesk(page);
       await expect(page).toHaveURL(/\/wallet(\?|$)/);
-      expect(requests).toEqual([]);
+      await page.goto(`${PASSKEY_PAGE_ORIGIN}/wallet/ultra?lang=en`);
+      await expect(page.getByRole('button', { name: 'Back to wallet', exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole('heading', { name: 'DFX Ultra' })).toHaveCount(0);
       return;
     }
     await ultraEntry.click();
