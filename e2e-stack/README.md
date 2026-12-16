@@ -213,7 +213,7 @@ rates there.
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
 `sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
-`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
+`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
