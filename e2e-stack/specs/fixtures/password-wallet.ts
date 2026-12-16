@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { followSwitch } from './feature-switches';
-import { allowHostedNames, ensureLocalBuildPage, featurePair, openWalletAt } from './hosted-wallet';
+import { allowHostedNames, ensureLocalBuildPage, featurePair, type HostedEnv, openWalletAt } from './hosted-wallet';
 import {
   expectDesk,
   installPrfAuthenticator,
@@ -29,7 +29,7 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  */
 
 /** The hosted build and wallet-api pair of the password wallet (featurePair of the switch set of the run). */
-export const PASSWORD_ENV: WalletApiEnv = featurePair();
+export const PASSWORD_ENV: HostedEnv = featurePair();
 /** A password the wallet package accepts (at least 10 characters). */
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'staple battery horse 2';

@@ -12,7 +12,7 @@
  *
  * Every case runs once with a PRF passkey and once with a passkey without PRF, a password account (CONTRIBUTING.md,
  * "Password wallets are equal to PRF wallets"): the check needs no key and no login state, so both accounts get it alike.
- * - A payment sent at the rate the review preselects (Fast while `walletUltraFee` is on, Normal while it is off) is
+ * - A payment sent at the rate the review preselects, whichever preset that is (the case asserts nothing about it) is
  *   cancelled: the review shows the refund, the new fee and, when proven, the fee paid so far (the payment's fee in
  *   wallet-api's outbox); the replacement goes out.
  * - A payment sent at a Custom rate of five times Fast, at least 10 sat/vB, is cancelled too: its replacement pays more
@@ -185,10 +185,9 @@ async function walletWithUnconfirmedPayment(
   if (rate === 'high-custom') {
     if (!(await chooseHighCustomRate(review))) return undefined;
     await expect(confirm).toBeEnabled();
-  } else {
-    // The rate the review preselects follows walletUltraFee: Fast while it is on, Normal while it is off.
-    followSwitch('walletUltraFee');
   }
+  // Otherwise the payment goes out at the rate the review preselects, whichever it is (which one belongs to
+  // walletUltraFee, whose cases are those of passkey-custom-fee.spec.ts; this case asserts nothing about it).
   await confirm.click();
   const done = page.getByTestId('passkey-send-done');
   await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
