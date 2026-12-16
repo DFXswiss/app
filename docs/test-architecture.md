@@ -1760,12 +1760,19 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   holds the switch off, or a build of `prd.json`, the single run is that position. A green run does not prove 15
   minutes of a real clock, or that wallet-api's own idle limit would refuse the session at that time (wallet-api's
   side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
-- **`e2e-stack/specs/passkey-reload-pages.spec.ts` follows `walletPasskeyOnOpen` for every load that is no reload.**
+- **`e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` follow
+  `walletPasskeyOnOpen` for every load that is no reload.** The cases of a load and a reload of each wallet page are in
+  `passkey-load-reload-pages.spec.ts`, a file of their own so that the two files can fall into different shards of the
+  full-stack run; the helpers both files use are in `e2e-stack/specs/fixtures/reload-pages.ts`. After each passkey
+  sign-in at a load those cases wait for the kept entry of the new session before the reload, because the app stores it
+  only after the desk shows; a reload right after a sign-in stays the subject of `passkey-reload.spec.ts`
+  (DFXswiss/app#2154).
   A load of a wallet page in the open tab (`page.goto`) and a new tab after the last one closed are openings while the
   switch of the set of the run is on: the cases then check the passkey sign-in and the kept entry gone; after a load in
   the same tab the session of the removed entry ends after the delay of Invariant B, run forward with the page clock
   the case installs while the switch is on (`installClock`), and the ceremony opens the wallet on that page
-  (`loadOpen`, with `expectAsksForPasskey` and `signInWithPasskey` of `e2e-stack/specs/fixtures/passkey-open.ts`); in
+  (`loadOpen` of `e2e-stack/specs/fixtures/reload-pages.ts`, with `expectAsksForPasskey` and `signInWithPasskey` of
+  `e2e-stack/specs/fixtures/passkey-open.ts`); in
   the new tab the case ends at the sign-in, because that tab's authenticator holds no copy of the passkey (the ceremony
   in a new tab with a copied passkey is `passkey-open.spec.ts`). While the switch is off the same loads open the kept
   wallet. A reload of the tab that holds the wallet keeps it in both positions, with one exception the cases of a
@@ -1780,8 +1787,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   of `e2e-stack/specs/fixtures/feature-switches.ts`, title suffix "[walletPasskeyOnOpen switched off at runtime]",
   annotation `runtime-switch-off` `walletPasskeyOnOpen=off`). That run proves the kept wallet at a load and in a new
   tab, and the idle limit's own removal after 15 minutes. In a set that holds the switch off, and in a build of
-  `prd.json`, which reads no override, they run once, in the position of the set. The other cases of the file run once
-  and record the position of the set.
+  `prd.json`, which reads no override, they run once, in the position of the set; the title of a case of a load and a
+  reload of each page names the position it runs in. The other cases of `passkey-reload-pages.spec.ts` run once and
+  record the position of the set.
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
   The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
@@ -2374,7 +2382,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   are hidden for every embedded app. A stale value only makes `canSendTransaction()` true without an active wallet,
   which changes the submit label on `/sell`, `/swap`, `/sell/info` and the order payment information, and makes the
   submit call the host's `onClose` callback instead of showing the deposit details. Both need a logged-in user to
-  fill and submit a form inside the shadow tree, which Playwright cannot reach.
+  fill and submit a form inside the shadow tree. The shipped root is closed; only the test-only `forceOpenShadowRoots`
+  lets Playwright reach it, and no full-stack case fills a form inside the widget as a logged-in user yet.
 - **The widget session full-stack cases plant the stored state and read the session from outside the shadow root.**
   The SEC-076 cases in `e2e-stack/specs/widget.spec.ts` get the JWT straight from the API (`signatureLogin`), write
   `dfx.authenticationToken` or `dfx.srv.queryParams` (with `redirect`, `type` and a prefill mail, as builds before
@@ -3016,7 +3025,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`,
   `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
-  `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts` and `offline-start.spec.ts`. Of these
+  `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`
+  and `offline-start.spec.ts`. Of these
   only `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` use the worker: each waits
   until the worker of the pair's build (`featurePair()`: DEV with the switch set test, STG with prd) controls the page
   and reloads offline under it, and neither checks an update of the worker or its removal. The update from one build to
@@ -3125,8 +3135,8 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
 - **`e2e-stack/specs/passkey-open.spec.ts` runs the delay of Invariant B forward with Playwright's clock, and keeps the
   real navigation timing.** The clock belongs to the browser context and is installed once per context (`installClock`,
-  `e2e-stack/specs/fixtures/page-clock.ts`, which `passkey-reload.spec.ts` and `passkey-reload-pages.spec.ts` use as
-  well), so running it forward in one page runs every page of that context forward. Playwright 1.56.0 replaces `performance`
+  `e2e-stack/specs/fixtures/page-clock.ts`, which `passkey-reload.spec.ts`, `passkey-reload-pages.spec.ts` and
+  `passkey-load-reload-pages.spec.ts` use as well), so running it forward in one page runs every page of that context forward. Playwright 1.56.0 replaces `performance`
   when the clock is installed, and its `getEntriesByType('navigation')` answers an empty list, which would make every
   load an opening for `passkey-opening.ts`; a context script before the clock keeps each document's real navigation
   entries and one after it answers them again. Where an opening ends the session of the closed tab's entry, the case
@@ -3204,6 +3214,23 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but
   runs no passkey ceremony. A green run does not prove a wallet created from that tile on a production host.
+- **The widget mail-code test forces the closed shadow root open.** `forceOpenShadowRoots`
+  (`e2e-stack/specs/fixtures/shadow-root.ts`) patches `Element.prototype.attachShadow` in the test
+  browser so every root is attached open; `e2e-stack/specs/widget.spec.ts` (mail login by code)
+  uses it to reach inside `<dfx-services>`. The shipped widget keeps `shadow: 'closed'`. A green run
+  does not prove anything that depends on the root being closed, such as the host page being unable
+  to read or restyle the widget's content.
+- **The stack's widget build takes the frontend's origin as its public URL.**
+  `e2e-stack/images/frontend-widget/Dockerfile` sets `REACT_APP_PUBLIC_URL=http://frontend.e2e.test`
+  and loads its chunks from `http://frontend-widget/widget/`, because the API rejects a login
+  redirect on the TLD-less `http://frontend-widget`. `e2e-stack/specs/widget.spec.ts` asserts that
+  the mail-code request carries `http://frontend.e2e.test/buy`. A green run does not prove that the
+  API accepts the public URL of a deployed widget build; that depends on the deployed `SERVICES_URL`.
+- **The widget mail-code test submits `000000` as the wrong code.** `e2e-stack/specs/widget.spec.ts`
+  cannot know the mailed code, so it sends the fixed value `000000` and expects the API's 401. The API draws each code uniformly from `000000` to `999999`, so
+  a green run does not prove that `000000` is always rejected: it equals the mailed code with a
+  probability of one in a million per request, and such a run would log in instead of failing the
+  attempt.
 
 - **The invitation-link cases plant their referrer, invitation wallet and other referrer by SQL.**
   `e2e-stack/specs/fixtures/invitation.ts` (`createInvitationWallet`, used by `auth.spec.ts`, `widget.spec.ts`,
@@ -3228,7 +3255,7 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
 ## Known gaps
 
-All six points below concern the full-stack harness.
+All seven points below concern the full-stack harness.
 
 - **The invitation link's phone-call exemption is not driven here.** No case runs the AML check that drops the
   compliance call for a referrer's customers (the processing chain is off, see the next point). It is proven by the
@@ -3273,6 +3300,11 @@ All six points below concern the full-stack harness.
   worker with retries disabled (`workers: 1` and `retries: 0` in `e2e-stack/playwright.config.ts`, whose
   comment states the reason): a retry would mask exactly the order-dependent failure this arrangement
   produces. It bounds how far the suite can grow.
+- **The embedded mail login by code cannot be completed.** The API neither stores nor logs the
+  6-digit code it mails (the mail text is marked sensitive, and under `loc` no mail leaves the API),
+  so `e2e-stack/specs/widget.spec.ts` drives the code step only as far as a wrong code, a resend and
+  back. Entering the correct code and the logged-in state that follows are covered by the unit tests
+  in `src/__tests__/connect-mail-code.test.tsx` only.
 
 ## Target architecture
 

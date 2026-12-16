@@ -19,8 +19,11 @@
  * counts only a reload), recorded on the case; no case pins it:
  * - a load of a wallet page: while the switch is on it is an opening, which asks for the passkey, removes the kept entry
  *   and ends its session, and the ceremony opens the wallet on that page (expectAsksForPasskey, signInWithPasskey of
- *   fixtures/passkey-open.ts); while it is off the load opens the kept wallet as before (loadOpen). A reload of that tab
- *   keeps the wallet in both positions;
+ *   fixtures/passkey-open.ts); while it is off the load opens the kept wallet as before (loadOpen of
+ *   fixtures/reload-pages.ts). A reload of that tab keeps the wallet in both positions. The cases of a load and a reload
+ *   of each page are in passkey-load-reload-pages.spec.ts, a file of their own so that the two files can fall into
+ *   different shards of the full-stack run (Playwright's --shard deals whole files); the helpers both files use are in
+ *   fixtures/reload-pages.ts;
  * - a reload of a password wallet not kept unlocked while wallet-api cannot be reached or the browser is offline: while
  *   the switch is on that restore gets no answer and shows no offline view, so it spends the reload proof, the entry goes
  *   (offline at the latest once the browser is back online), and the next load asks for the passkey before the password
@@ -34,8 +37,8 @@
  *   receive address after the passkey sign-in in a new tab.
  *
  * Every case records the position of walletPasskeyOnOpen in the switch set of the run (followSwitch). The cases whose
- * outcome it decides (a load of each wallet page, a new tab, a new tab past the idle limit, a reload while wallet-api
- * cannot be reached and while the browser is offline) run in both positions where a run can reach them
+ * outcome it decides (here a new tab, a new tab past the idle limit, a reload while wallet-api cannot be reached and
+ * while the browser is offline; the load of each wallet page in passkey-load-reload-pages.spec.ts) run in both positions where a run can reach them
  * (passkeyOnOpenRuns of fixtures/feature-switches.ts): while the test switch set holds the switch on, once in that
  * position and once with the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` (followPasskeyOnOpen, title suffix
  * "[walletPasskeyOnOpen switched off at runtime]", annotation `runtime-switch-off` `walletPasskeyOnOpen=off`); in a set
@@ -46,11 +49,11 @@
  * navigation timing, which makes every load an opening, so a case that installs the clock before a reload uses
  * installClock of fixtures/page-clock.ts, which keeps the real navigation timing.
  *
- * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 (a reload of /wallet,
- * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
- * transaction page keeps the open wallet on the same page, without a passkey prompt; a new load of each follows
- * walletPasskeyOnOpen: the passkey sign-in and then that page, or the kept wallet on that page; PRF and password),
- * PW-RL-004 (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page),
+ * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 in
+ * passkey-load-reload-pages.spec.ts (a reload of /wallet, /wallet/receive, /wallet/receive/address, /wallet/send,
+ * /wallet/send/address, /wallet/buy, /wallet/sell and a transaction page keeps the open wallet on the same page, without
+ * a passkey prompt; a new load of each follows walletPasskeyOnOpen: the passkey sign-in and then that page, or the kept
+ * wallet on that page; PRF and password), and here PW-RL-004 (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page),
  * PW-RL-010 (a new tab after the last one closed: the passkey sign-in with the kept entry gone while walletPasskeyOnOpen
  * is on, the kept wallet while it is off; more than 15 minutes later it opens nothing without the passkey and the entry
  * goes, for a PRF and a kept password wallet, which proves the idle limit's own removal only while walletPasskeyOnOpen
@@ -73,7 +76,8 @@
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: in wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its 12
- * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine. The cases past
+ * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine (those of a
+ * transaction page are planted by passkey-load-reload-pages.spec.ts). The cases past
  * the idle limit move the clock of a new tab 20 minutes ahead instead of waiting.
  *
  * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), whose DFX sign-in works in the
@@ -89,22 +93,16 @@
  *   only through api-dev-login once the harness's API image has DFXswiss/backend#6964 (compose.yml); the case is not
  *   written yet (DFXswiss/app#2108);
  * - the wallet's own buy and sell pages after the DFX sign-in (walletTradePages on: the form; off: the hand-off to /buy
- *   and /sell), for the same reason (DFXswiss/app#2108); tradePageShows proves the page before the sign-in.
+ *   and /sell), for the same reason (DFXswiss/app#2108); tradePageShows of fixtures/reload-pages.ts proves the page
+ *   before the sign-in.
  */
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { authToken } from './fixtures/auth';
 import { followPasskeyOnOpen, passkeyOnOpenRuns, passkeyOnOpenRunTitle } from './fixtures/feature-switches';
-import {
-  allowHostedNames,
-  controlledByWorker,
-  ensureLocalBuildPage,
-  HOSTED_RESOLVER_ARGS,
-  openWalletAt,
-} from './fixtures/hosted-wallet';
+import { allowHostedNames, controlledByWorker, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/page-clock';
-import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './fixtures/passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -113,7 +111,6 @@ import {
   openReceiveAddress,
   openWallet,
   registerWallet,
-  reloadUntilShown,
   walletPage,
 } from './fixtures/passkey-wallet';
 import {
@@ -121,9 +118,6 @@ import {
   KEEP_UNLOCKED,
   LOC_WALLET_API_URL,
   PASSWORD,
-  PASSWORD_ENV,
-  passwordWalletOn,
-  registerPasswordWallet,
   setKeepUnlocked,
   submitPassword,
   switchOn,
@@ -131,12 +125,12 @@ import {
   walletApiFeatureOn,
   walletStore,
 } from './fixtures/password-wallet';
-import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
+import { receiverAddress } from './fixtures/regtest';
+import { ENV, expectOpenOn, keptEntry, logPagesAfterFailure, openWalletOf, PAGES } from './fixtures/reload-pages';
 import {
   outgoingTransactions,
   setWalletApiReachable,
   waitFor,
-  waitForChainTip,
   walletAccountOfCredential,
   walletDb,
 } from './fixtures/wallet-api';
@@ -145,167 +139,8 @@ import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 // The STG and DEV builds call stg.api.dfx.swiss and dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-const ENV = PASSWORD_ENV;
-
 /** The runs of walletPasskeyOnOpen of the cases whose outcome it decides (see the header). */
 const ON_OPEN_RUNS = passkeyOnOpenRuns();
-
-type Kind = 'prf' | 'password kept' | 'password not kept';
-
-/**
- * A new wallet of `kind` on the build of the password pair, open on the desk: its origin, account and receive address,
- * once the switches of the reload are followed. A password account follows the password wallet on both sides first
- * (passwordWalletOn). The reload follows the app switch walletReload and, for a PRF wallet, wallet-api's
- * sessionReloadSecret: while one is off, the wallet opens, the proof that a reload keeps nothing runs (no kept entry and
- * no marker while walletReload is off, wallet-api's refusal of the reload secret while sessionReloadSecret is off, and a
- * reload that shows the login) and the result is undefined, so the case ends there.
- */
-async function openWalletOf(
-  page: Page,
-  kind: Kind,
-  name: string,
-): Promise<{ origin: string; accountId: string; address: string } | undefined> {
-  // walletReload is recorded in every position, also where the password wallet is off (no short circuit).
-  const reload = switchOn('walletReload');
-  if (kind !== 'prf' && !(await passwordWalletOn(page))) return undefined;
-  const secret = kind === 'prf' ? await walletApiFeatureOn('sessionReloadSecret') : true;
-  let origin: string;
-  let accountId: string;
-  if (kind === 'prf') {
-    await allowHostedNames(page);
-    const device = await installPrfAuthenticator(page);
-    origin = await ensureLocalBuildPage(ENV);
-    await openWalletAt(page, origin);
-    await registerWallet(page, name);
-    const credentialId = await device.onlyCredentialId();
-    const account = await waitFor(
-      `wallet-api (${ENV}) to store the passkey`,
-      () => walletAccountOfCredential(credentialId, ENV),
-      (row) => row !== undefined,
-    );
-    accountId = account!.wallet_account_id;
-  } else {
-    ({ origin, accountId } = await registerPasswordWallet(page, name, { keepUnlocked: kind === 'password kept' }));
-  }
-  const address = await openReceiveAddress(page);
-  await backToDesk(page, 'Receive');
-  if (reload && secret) return { origin, accountId, address };
-  if (!reload) {
-    // walletReload off: the page keeps no entry and no marker of it.
-    expect(await keptEntry(page)).toBeUndefined();
-    expect(await page.evaluate(() => window.localStorage.getItem('dfx.wallet.reload.v1'))).toBeNull();
-  }
-  // sessionReloadSecret off: wallet-api refuses the reload secret, so the words of a PRF wallet are not kept.
-  if (!secret) await expectWalletApiRefuses('POST', '/v1/wallet/session/reload-secret');
-  const signIns = countPasskeySignIns(page);
-  await page.reload();
-  await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
-  expect(signIns()).toBe(0);
-  return undefined;
-}
-
-/** The wallet pages a load can land on, each with what shows when the open wallet is there. */
-const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
-  { path: '/wallet', shows: (page) => expectDesk(page) },
-  {
-    path: '/wallet/receive',
-    shows: async (page) => {
-      await expect(walletPage(page, 'Receive').getByTestId('passkey-receive-address')).toBeVisible({ timeout: 30_000 });
-    },
-  },
-  {
-    path: '/wallet/receive/address',
-    shows: async (page) => {
-      await expect(walletPage(page, 'Receive Bitcoin to my address')).toBeVisible({ timeout: 30_000 });
-    },
-  },
-  {
-    path: '/wallet/send',
-    shows: async (page) => {
-      await expect(walletPage(page, 'Send').getByRole('button', { name: 'Enter', exact: true })).toBeVisible({
-        timeout: 30_000,
-      });
-    },
-  },
-  {
-    path: '/wallet/send/address',
-    shows: async (page) => {
-      // The address page shows the send panel (named after its heading, Send, or after the page title).
-      await expect(
-        walletPage(page, 'Send Bitcoin to an address').or(walletPage(page, 'Send')).getByRole('button', {
-          name: 'Enter',
-          exact: true,
-        }),
-      ).toBeVisible({ timeout: 30_000 });
-    },
-  },
-  { path: '/wallet/buy', shows: (page) => tradePageShows(page, 'Buy') },
-  { path: '/wallet/sell', shows: (page) => tradePageShows(page, 'Sell') },
-];
-
-/**
- * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
- * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here. Against an API that
- * hands out the loc login text the DEV build cannot sign in (passkey-password-functions.spec.ts), so the page stays at
- * its sign-in in either position; with api-dev-login on an API image with DFXswiss/backend#6964 (compose.yml) the
- * sign-in can succeed. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
- * /sell only after that sign-in; the case proves that no form and no trade screen of the wallet's own shows. The pages
- * after the sign-in, in either position, are tracked in DFXswiss/app#2108.
- */
-async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> {
-  const region = walletPage(page, title);
-  await expect(region.getByRole('heading', { level: 1, name: title })).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId('passkey-trade-locked')).toHaveCount(0);
-  if (!switchOn('walletTradePages')) {
-    // The page waits for its sign-in or says DFX could not be reached; it shows no form.
-    await expect(page.getByTestId('passkey-trade-pending').or(page.getByTestId('passkey-trade-dfx'))).toBeVisible({
-      timeout: 30_000,
-    });
-    await expect(region.locator('form')).toHaveCount(0);
-  }
-}
-
-/** The page shows the open wallet: no login, no password step, and `shows` of the page. */
-async function expectOpenOn(page: Page, path: string, shows: (page: Page) => Promise<void>): Promise<void> {
-  await expect(page).toHaveURL(new RegExp(`${path.replace(/\//g, '\\/')}(\\?|$)`), { timeout: 30_000 });
-  await shows(page);
-  await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: UNLOCK_HEADING })).toHaveCount(0);
-  // Still on that page once it shows: the open wallet did not move to another page.
-  expect(new URL(page.url()).pathname).toBe(path);
-}
-
-/**
- * A load of `path` in the open tab (page.goto, no reload) of a PRF or a kept password wallet, as the switch
- * walletPasskeyOnOpen in the run of the case says (`opening`, followed by the case): while it is on the load is an
- * opening (passkey-opening.ts counts only a reload of the tab that held the wallet), so the passkey sign-in shows and
- * nothing opens before it, the kept entry goes and its session ends (expectAsksForPasskey, run forward with the page
- * clock the case installed), and the passkey ceremony opens the wallet on that page without the password
- * (signInWithPasskey, one ceremony); while it is off the kept wallet opens on that page without a passkey prompt, as
- * before the switch. The case counts its passkey sign-ins itself.
- */
-async function loadOpen(
-  page: Page,
-  url: string,
-  path: string,
-  shows: (page: Page) => Promise<void>,
-  kind: 'prf' | 'password kept',
-  opening: boolean,
-  accountId: string,
-): Promise<void> {
-  const signIns = countPasskeySignIns(page);
-  await page.goto(url);
-  if (!opening) {
-    await expectOpenOn(page, path, shows);
-    expect(signIns()).toBe(0);
-    return;
-  }
-  await expectAsksForPasskey(page, accountId, signIns);
-  await signInWithPasskey(page, kind === 'prf' ? PRF : PASSWORD_KEPT, signIns, (open) =>
-    expectOpenOn(open, path, shows),
-  );
-}
 
 /**
  * Opens `path` inside the running app as a link of the app does: the router follows the new URL without a page load, so
@@ -318,46 +153,6 @@ async function openInApp(page: Page, path: string): Promise<void> {
   }, path);
 }
 
-/** The reload entry the browser keeps (a value with a session token in the wallet's IndexedDB), or undefined. */
-async function keptEntry(page: Page): Promise<string | undefined> {
-  return page.evaluate(
-    () =>
-      new Promise<string | undefined>((resolve, reject) => {
-        const open = indexedDB.open('dfx-wallet');
-        open.onerror = () => reject(open.error);
-        open.onsuccess = () => {
-          const db = open.result;
-          if (db.objectStoreNames.length === 0) return resolve(undefined);
-          const all = db.transaction(db.objectStoreNames[0], 'readonly').objectStore(db.objectStoreNames[0]).getAll();
-          all.onerror = () => reject(all.error);
-          all.onsuccess = () => {
-            const found = (all.result as unknown[])
-              .map((row) => (row as { value?: unknown }).value ?? row)
-              .find((value) => typeof (value as { token?: unknown })?.token === 'string') as
-              { token: string } | undefined;
-            resolve(found?.token);
-          };
-        };
-      }),
-  );
-}
-
-/** A payment to the wallet, mined; the history row is opened and the transaction page's path returned. */
-async function transactionPage(page: Page, address: string): Promise<string> {
-  await payTo(address, 50_000);
-  await mineBlocks(1);
-  await waitForChainTip(await blockCount(), 60_000, ENV);
-  const row = page
-    .getByRole('region', { name: 'History' })
-    .getByRole('button')
-    .filter({ hasText: /Received/ });
-  await reloadUntilShown(page, row.filter({ hasNotText: /Unconfirmed|Pending|Processing/ }), 180_000);
-  await row.first().click();
-  await expect(page).toHaveURL(/\/wallet\/tx\/.+/);
-  await expect(page.getByRole('heading', { level: 1, name: /^Received/ })).toBeVisible({ timeout: 30_000 });
-  return new URL(page.url()).pathname;
-}
-
 test.describe('Passkey wallet reload on every page, PRF and password', () => {
   test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
@@ -365,82 +160,14 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
 
   test.afterEach(async ({ context }, testInfo) => {
     await context.setOffline(false);
-    if (testInfo.status === testInfo.expectedStatus) return;
-    for (const [index, open] of context.pages().entries()) {
-      const text = await open
-        .locator('body')
-        .innerText()
-        .catch(() => '(closed)');
-      console.log(`--- page ${index} ${open.url()}\n${text.slice(0, 1500)}`);
-    }
+    await logPagesAfterFailure(context, testInfo);
   });
 
-  // The pages in two groups, each on a wallet of its own: wallet-api's documented budget answers at most 30 seed reads
-  // of an account per hour, and a kept password wallet reads its seed once per load (DFXswiss/app#2088). Each group
-  // stays well below that; the case after them proves twenty reloads of one wallet within the hour.
-  for (const run of ON_OPEN_RUNS) {
-    for (const kind of ['prf', 'password kept'] as const) {
-      for (const group of [0, 1] as const) {
-        const pages = group === 0 ? PAGES.slice(0, 4) : PAGES.slice(4);
-        test(`${kind}: a reload of ${pages.map((item) => item.path).join(', ')}${
-          group === 1 ? ' and a transaction page' : ''
-        } keeps the open wallet on that page without a passkey prompt; a load of it follows walletPasskeyOnOpen${passkeyOnOpenRunTitle(
-          run,
-        )}`, async ({ page, context }) => {
-          test.setTimeout(600_000);
-          // A load (no reload) asks for the passkey while walletPasskeyOnOpen is on, and opens the kept wallet while it
-          // is off (loadOpen); a reload keeps the wallet in both positions. Recorded before any other switch.
-          const opening = await followPasskeyOnOpen(context, run);
-          // On: Playwright's clock with the real navigation timing kept (installClock), so each opening can run the
-          // delay after which it ends the session it removed (expectAsksForPasskey), and every reload stays a reload.
-          if (opening) await installClock(context);
-          const opened = await openWalletOf(page, kind, `E2E reload pages ${kind} ${group}`);
-          if (!opened) return;
-          const { origin, accountId, address } = opened;
-          let shownAddress = address;
-          const visits = [...pages];
-          if (group === 1) {
-            const txPath = await transactionPage(page, address);
-            visits.push({
-              path: txPath,
-              shows: async (open: Page) => {
-                await expect(open.getByRole('heading', { level: 1, name: /^Received/ })).toBeVisible({
-                  timeout: 30_000,
-                });
-              },
-            });
-            // The payment used the first receive address; the wallet now shows its next one.
-            await page.getByRole('button', { name: 'Back', exact: true }).click();
-            await expectDesk(page);
-            shownAddress = await openReceiveAddress(page);
-            expect(shownAddress).not.toBe(address);
-            await backToDesk(page, 'Receive');
-          }
-          const signIns = countPasskeySignIns(page);
-          for (const { path, shows } of visits) {
-            await loadOpen(page, `${origin}${path}`, path, shows, kind, opening, accountId);
-            const before = signIns();
-            await page.reload();
-            await expectOpenOn(page, path, shows);
-            // The reload of the tab that holds the wallet keeps it without a passkey prompt, in both positions.
-            expect(signIns()).toBe(before);
-          }
-          // One passkey sign-in per load while the switch is on, none while it is off.
-          expect(signIns()).toBe(opening ? visits.length : 0);
-          // The receive address after all of it is the wallet's own: the keys came back with the restore or the
-          // sign-in.
-          await loadOpen(page, `${origin}/wallet`, '/wallet', PAGES[0].shows, kind, opening, accountId);
-          expect(signIns()).toBe(opening ? visits.length + 1 : 0);
-          expect(await openReceiveAddress(page)).toBe(shownAddress);
-        });
-      }
-    }
-  }
-
-  // The intended behaviour behind the groups above (CONTRIBUTING.md, "Reload of the passkey wallet" and "Password
-  // wallets are equal to PRF wallets"): a reload of a kept password wallet opens it without the password while its
-  // session is valid, however often it reloads, as a PRF wallet does. Before DFXswiss/app#2088 was fixed a load read
-  // the seed twice, wallet-api's seed budget answered 429 around the 15th load, and the password step showed.
+  // The intended behaviour behind the load and reload of each page (passkey-load-reload-pages.spec.ts; CONTRIBUTING.md,
+  // "Reload of the passkey wallet" and "Password wallets are equal to PRF wallets"): a reload of a kept password wallet
+  // opens it without the password while its session is valid, however often it reloads, as a PRF wallet does. Before
+  // DFXswiss/app#2088 was fixed a load read the seed twice, wallet-api's seed budget answered 429 around the 15th load,
+  // and the password step showed.
   test('password kept: twenty reloads within the hour keep the open wallet without the password step (DFXswiss/app#2088)', async ({
     page,
   }) => {
@@ -513,7 +240,10 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);
     // The next load of this tab, a reload (no opening with walletPasskeyOnOpen on, CONTRIBUTING.md "Passkey on every
     // opening"), opens the kept entry with the data key the device now keeps: the same page, no password step and no
-    // passkey ceremony (CONTRIBUTING.md, "Reload of the passkey wallet").
+    // passkey ceremony (CONTRIBUTING.md, "Reload of the passkey wallet"). No wait is needed before it: the kept entry is
+    // the one this reload restored (the password opens the same session, which keepOpenPasskey does not write again),
+    // and the password step stores the data key before it opens the wallet (openWithPassword of wallet-client.ts awaits
+    // rememberOnDevice), so both are there once /wallet/send shows.
     const reloadSignIns = countPasskeySignIns(page);
     await page.reload();
     await expectOpenOn(page, '/wallet/send', PAGES[3].shows);

@@ -464,14 +464,15 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/passkey-open-bfcache.spec.ts` (the back/forward cache cases) follow it in the switch set of the run:
   every way of opening while it is on, also while wallet-api cannot be reached, and a reopened tab with it off, in a
   set that holds it off or, in the test switch set, through `window.__dfxWalletPasskeyOnOpenOff`.
-  `e2e-stack/specs/passkey-reload.spec.ts` and `e2e-stack/specs/passkey-reload-pages.spec.ts` test `walletReload`
-  under `walletPasskeyOnOpen`: a reload of the tab that held the wallet keeps it in both positions, and every other
-  load follows the switch (an opening that asks for the passkey while it is on, the kept wallet while it is off). Every
-  case of both files that loads the app (all but the configuration check of `passkey-reload.spec.ts`) records the
-  position of the switch set of the run (`followSwitch`). Every such case of `passkey-reload.spec.ts`, and the cases of
-  `passkey-reload-pages.spec.ts` whose outcome the switch decides (a load of each wallet page, a new tab, a new tab past
-  the idle limit, a reload while wallet-api cannot be reached and while the browser is offline), run in the test switch
-  set twice: with the switch on, and with `window.__dfxWalletPasskeyOnOpenOff` (`followPasskeyOnOpen` in
+  `e2e-stack/specs/passkey-reload.spec.ts`, `e2e-stack/specs/passkey-reload-pages.spec.ts` and
+  `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test `walletReload` under `walletPasskeyOnOpen`: a reload of the
+  tab that held the wallet keeps it in both positions, and every other load follows the switch (an opening that asks
+  for the passkey while it is on, the kept wallet while it is off). Every case of the three files that loads the app
+  (all but the configuration check of `passkey-reload.spec.ts`) records the position of the switch set of the run
+  (`followSwitch`). Every such case of `passkey-reload.spec.ts` and of `passkey-load-reload-pages.spec.ts` (a load and
+  a reload of each wallet page), and the cases of `passkey-reload-pages.spec.ts` whose outcome the switch decides (a
+  new tab, a new tab past the idle limit, a reload while wallet-api cannot be reached and while the browser is
+  offline), run in the test switch set twice: with the switch on, and with `window.__dfxWalletPasskeyOnOpenOff` (`followPasskeyOnOpen` in
   `e2e-stack/specs/fixtures/feature-switches.ts`, recorded as the annotation `runtime-switch-off`
   `walletPasskeyOnOpen=off`); in a set that holds the switch off, and in a build of `prd.json`, which reads no
   override, they run once, in the position of the set.
@@ -3707,8 +3708,8 @@ pair of the switch set of the run, `featurePair()`, DEV with the set `test` and 
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-cancel-fee-limit.spec.ts`, `passkey-tx-links.spec.ts`,
 `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `offline-start.spec.ts`,
-`passkey-email.spec.ts` and
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
+`offline-start.spec.ts`, `passkey-email.spec.ts` and
 `passkey-transaction-confirmation.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts`,
 `passkey-business-history-cases.spec.ts` and the link case of `passkey-fiat-balances.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
