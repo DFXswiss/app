@@ -163,12 +163,15 @@ export function cancelPair(
       txid: faster ? faster.txid : originalTxid,
       fee: first?.fee,
       // A refused cancellation leaves the first transaction as it is: wallet-api's status; next to the cards of a speed-up
-      // «Unconfirmed» while it is broadcast, as they call it, so one transaction never shows two states on one page. A
-      // sale's first transaction is named in the words of a sale.
+      // «Unconfirmed» while it is broadcast, as they call it (of a sale: «Sale waits for confirmation», as the sale's
+      // speed-up cards call it), so one transaction never shows two states on one page. A sale's first transaction is
+      // named in the words of a sale.
       status:
         own ??
         (spedUp && (first === undefined || first.status === 'broadcast')
-          ? 'Unconfirmed'
+          ? sale
+            ? SALE_UNCONFIRMED
+            : 'Unconfirmed'
           : titles[first?.status ?? 'broadcast']),
       sent: sentAt(first),
     },

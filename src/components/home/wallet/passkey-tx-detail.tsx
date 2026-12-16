@@ -556,20 +556,20 @@ export default function PasskeyTxDetail({
         : row.direction !== 'outgoing' && offersSpeedUp(row.speedUp)
           ? { direction: 'incoming', txid: row.txid }
           : undefined;
+  // A sale has no recipient for the customer: DFX's deposit address is never shown as one.
+  const sale = view.status === 'found' ? pageSale(view.row, view.payment) : undefined;
   // A child of this wallet already pays for the incoming transaction: its state says enough (its outputs are spent by
   // that child, so wallet-api's OutputAlreadySpent would read as if the amount had been sent elsewhere). The reason shows
   // only while no version is in a block and on no cancelling replacement, which says what it is itself; a faster version
   // stands for its payment, `payment`.
   const speedUpReason =
     row && !settled && !speedUpOffer && !cancelling && !child && !(payment && isCancellationRow(payment))
-      ? speedUpReasonText(payment ? payment.speedUp : row.speedUp)
+      ? speedUpReasonText(payment ? payment.speedUp : row.speedUp, sale !== undefined)
       : undefined;
   // Payment amount, fee and total, the recipients, and both transactions of a cancelled payment (passkey-tx-breakdown).
   // With a faster version on its way or in a block, the fee is the one of that version: the fee really paid.
   const paid = payment && liveVersion ? { ...payment, fee: liveVersion.fee } : payment;
   const amounts = shownRow ? txAmounts(shownRow, paid) : undefined;
-  // A sale has no recipient for the customer: DFX's deposit address is never shown as one.
-  const sale = view.status === 'found' ? pageSale(view.row, view.payment) : undefined;
   const recipients = shownRow && !sale ? txRecipients(shownRow, paid) : [];
   // One shown state of the cancellation (shownCancel) for the note and both transaction cards. With a faster version
   // waiting or in a block, the first card is that version (it is what the cancellation competes with, and what won).

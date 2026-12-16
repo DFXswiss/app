@@ -77,6 +77,13 @@ export const SALE_SPEED_UP_TEXTS: Record<'pending' | 'spedUp' | 'confirmedFirst'
   failed: 'The Bitcoin network refused the faster transaction. The sale is still waiting for confirmation.',
   notSent: 'The faster transaction could not be sent. The sale is still waiting for confirmation.',
 };
+// The speed-up's own sentences that name the payment, for a sale (SpeedUpSendsEverything: at a rate in the review, where a
+// prepare refusal of this code always lands, and as a reason on the page); every other sentence of the speed-up names the
+// transaction, and the sentences shared with send and cancel stay as develop has them.
+export const SALE_SPEED_UP_RATE_EVERYTHING =
+  'At {{rate}} sat/vB this sale cannot be sped up: it sold everything, and the wallet has no further confirmed coins worth more than their own network fee at this rate.';
+export const SALE_SPEED_UP_NO_FUNDS =
+  'This sale sold everything, and the wallet has no further confirmed coins for the higher network fee.';
 export const SALE_SPEED_UP_REVIEW_TITLE = 'Speed up this sale?';
 export const SALE_SPEED_UP_REVIEW_BODY =
   'The wallet sends the payment of this sale to DFX again with a higher network fee, so that it is confirmed sooner. The amount sold stays the same. Only one of the two transactions can be confirmed.';

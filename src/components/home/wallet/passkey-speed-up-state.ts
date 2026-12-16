@@ -11,6 +11,7 @@ import {
   PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
 } from './passkey-error-text';
+import { SALE_SPEED_UP_NO_FUNDS } from './passkey-sale';
 import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // Speed up an unconfirmed transaction of the passkey wallet (wallet-api's switch `bitcoinSpeedUp`, DFXswiss/wallet-api#172):
@@ -232,8 +233,13 @@ export function offersSpeedUp(state: WalletBitcoinSpeedUpState | null | undefine
 }
 
 // The sentence the page shows instead of Speed up, or undefined (see SPEED_UP_REASON_TEXTS).
-export function speedUpReasonText(state: WalletBitcoinSpeedUpState | null | undefined): string | undefined {
+export function speedUpReasonText(
+  state: WalletBitcoinSpeedUpState | null | undefined,
+  // A sale's payment (passkey-sale.ts): the one reason that names the payment names the sale.
+  sale = false,
+): string | undefined {
   if (!speedUpOn || !state || state.possible || !state.reason) return undefined;
+  if (sale && state.reason === 'SpeedUpSendsEverything') return SALE_SPEED_UP_NO_FUNDS;
   return Object.prototype.hasOwnProperty.call(SPEED_UP_REASON_TEXTS, state.reason)
     ? SPEED_UP_REASON_TEXTS[state.reason]
     : undefined;

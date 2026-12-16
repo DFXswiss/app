@@ -12,7 +12,7 @@ import {
 import { formatFiatValue, reviewFiat, withPrepareFiat } from './passkey-fiat-value';
 import { holdWalletLock } from './passkey-guard';
 import { isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
-import { SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
+import { SALE_SPEED_UP_RATE_EVERYTHING, SALE_SPEED_UP_REVIEW_BODY, SALE_SPEED_UP_REVIEW_TITLE } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
 import { retryKeptPayment } from './passkey-submit';
 import {
@@ -285,6 +285,8 @@ export function rateRefusal(
   error: unknown,
   direction: BitcoinSpeedUpTarget['direction'],
   rate: string,
+  // The review of a sale's payment (passkey-sale.ts): a sentence that names the payment names the sale.
+  sale = false,
 ): { text: string; values?: Record<string, string> } | undefined {
   const code = passkeyErrorCode(error);
   const min = lowestReplacementRate(error);
@@ -294,7 +296,7 @@ export function rateRefusal(
   const texts: Record<string, string> = {
     ParentFeeSufficient: SPEED_UP_RATE_PAID,
     InsufficientFunds: SPEED_UP_RATE_FUNDS,
-    SpeedUpSendsEverything: SPEED_UP_RATE_EVERYTHING,
+    SpeedUpSendsEverything: sale ? SALE_SPEED_UP_RATE_EVERYTHING : SPEED_UP_RATE_EVERYTHING,
     OutputBelowCost: SPEED_UP_RATE_TOO_SMALL,
     ...(direction === 'outgoing' ? { PsbtTooLarge: SPEED_UP_RATE_TOO_LARGE } : {}),
   };
@@ -406,7 +408,7 @@ export default function PasskeySpeedUp({
       return;
     }
     const shownRate = rate === undefined ? undefined : feeRateText(rate, separator);
-    const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate);
+    const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate, sale);
     if (refusal && rate !== undefined) {
       const min = lowestReplacementRate(error);
       const asked = min === undefined ? rate : sendableFeeRate(min);

@@ -115,9 +115,14 @@ import {
   shownOutgoing,
 } from '../components/home/wallet/passkey-outgoing';
 import {
+  SALE_CANCEL,
+  SALE_CANCELLATION_TEXTS,
+  SALE_CANCELLING,
   SALE_CONFIRMED,
   SALE_CONFIRMED_WITHOUT_SPEED_UP,
   SALE_OUTGOING_TITLES,
+  SALE_SPEED_UP_NO_FUNDS,
+  SALE_SPEED_UP_RATE_EVERYTHING,
   SALE_SPEED_UP_REVIEW_BODY,
   SALE_SPEED_UP_REVIEW_TITLE,
   SALE_SPEED_UP_TEXTS,
@@ -181,6 +186,7 @@ import {
   SPEED_UP_TEXTS,
   SPEEDING_UP_TITLE,
   speedUpEnabled,
+  speedUpReasonText,
   type SpeedUpState,
 } from '../components/home/wallet/passkey-speed-up-state';
 import { NOT_CONFIRMED, REPLACED_BY_FASTER, speedUpPair } from '../components/home/wallet/passkey-tx-breakdown';
@@ -3337,6 +3343,65 @@ describe('the incoming side: an incoming payment and its child, every reachable 
   });
 });
 
+// The sale of the outgoing table's third kind, and how its words replace the payment's where a card names the state of
+// the payment; a card that speaks of the transaction alone (replaced by the faster one, not confirmed, refused, not
+// sent) reads as for every payment.
+const SALE_ROW = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+const SALE_WORDS: Record<string, string> = {
+  Unconfirmed: SALE_UNCONFIRMED,
+  Confirmed: SALE_CONFIRMED,
+  'Sent, waiting for confirmation': SALE_OUTGOING_TITLES.broadcast,
+  [CANCELLING_TITLE]: SALE_CANCELLING,
+  Cancelled: SALE_OUTGOING_TITLES.replaced,
+};
+function speedUpKey(text: string): SpeedUpState | undefined {
+  return (Object.keys(SPEED_UP_TEXTS) as SpeedUpState[]).find((key) => SPEED_UP_TEXTS[key] === text);
+}
+// The status line of a sale's page (the title is «Sale of Bitcoin» in every row).
+const SALE_PAGE_STATUS: Record<string, string> = {
+  queued: SALE_OUTGOING_TITLES.queued,
+  broadcast: SALE_UNCONFIRMED,
+  'broadcast, in a block (outbox behind)': SALE_CONFIRMED,
+  'broadcast, cancellation waits': SALE_CANCELLING,
+  'broadcast, cancellation waits, the payment in a block (outbox behind)': SALE_CONFIRMED,
+  'broadcast, cancellation waits, the cancellation in a block (outbox behind)': SALE_CANCELLING,
+  'replaced, cancellation confirmed': SALE_OUTGOING_TITLES.replaced,
+  'confirmed before its cancellation': SALE_CONFIRMED,
+  'broadcast, cancellation refused': SALE_UNCONFIRMED,
+  'broadcast, cancellation refused, the payment in a block (outbox behind)': SALE_CONFIRMED,
+  'broadcast, one faster version waits': SALE_SPEEDING_UP,
+  'broadcast, one faster version queued': SALE_SPEEDING_UP,
+  'broadcast, one faster version in a block (outbox behind)': SALE_CONFIRMED,
+  'broadcast, one faster version waits, cancellation waits': SALE_CANCELLING,
+  'broadcast, one faster version waits, cancellation waits, the faster version in a block (outbox behind)':
+    SALE_CONFIRMED,
+  'broadcast, one faster version waits, cancellation waits, the cancellation in a block (outbox behind)':
+    SALE_OUTGOING_TITLES.replaced,
+  'replaced, the faster version replaced, cancellation confirmed': SALE_OUTGOING_TITLES.replaced,
+  'broadcast, one faster version waits, cancellation refused': SALE_SPEEDING_UP,
+  'broadcast, one faster version waits, cancellation refused, the faster version in a block (outbox behind)':
+    SALE_CONFIRMED,
+  'replaced, one faster version confirmed': SALE_CONFIRMED,
+  'replaced, one faster version confirmed before the cancellation': SALE_CONFIRMED,
+  'replaced, two faster versions, the older confirmed': SALE_CONFIRMED,
+  'replaced, two faster versions, the newer confirmed': SALE_CONFIRMED,
+  'broadcast, two faster versions, the newer waits': SALE_SPEEDING_UP,
+  'broadcast, two faster versions, the newer refused, the older waits': SALE_SPEEDING_UP,
+  'broadcast, the faster version refused': SALE_UNCONFIRMED,
+  'broadcast, the faster version not sent': SALE_UNCONFIRMED,
+  'broadcast, the faster version refused, cancellation waits': SALE_CANCELLING,
+  'broadcast, the faster version refused, cancellation waits, the payment in a block (outbox behind)':
+    SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  'replaced, the faster version refused, cancellation confirmed': SALE_OUTGOING_TITLES.replaced,
+  'confirmed, the faster version refused, before the cancellation': SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  'broadcast, the faster version refused, cancellation refused': SALE_UNCONFIRMED,
+  confirmed: SALE_CONFIRMED,
+  'confirmed, the faster version refused': SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  'broadcast, one faster version waits, the payment in a block (outbox behind)': SALE_CONFIRMED_WITHOUT_SPEED_UP,
+  'refused by the network': SALE_OUTGOING_TITLES.rejected,
+  'not sent': SALE_OUTGOING_TITLES.failed,
+};
+
 describe('the outgoing side: a payment or a child, its faster versions and its cancellation, every reachable combination', () => {
   const S_FEE = '0.0000141 BTC';
   const T_FEE = '0.0000282 BTC';
@@ -3371,16 +3436,20 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
   // a cancellation after a version is in a block (cancelRefusal); a faster version while a cancellation waits
   // (speedUpRefusal: CancelPending); a payment `confirmed` while its faster version is still sent (followChain ends it
   // `rejected` in the same step); a newer faster version still sent after an older one is in a block (ended `rejected`).
-  function rowsOf(kind: 'payment' | 'child'): Row[] {
+  function rowsOf(kind: 'payment' | 'child' | 'sale'): Row[] {
     const child = kind === 'child';
+    // A sale: wallet-api names it on the payment, on every faster version and on their history rows (README "Sales":
+    // a speed-up carries the same sale, a cancellation none).
+    const sold = kind === 'sale' ? { sale: SALE_ROW } : {};
     const P_FEE = child ? 1_664 : 282;
     const pay = (change: Partial<WalletBitcoinOutgoing> = {}) =>
       payment({
         ...(child ? { parentTxid: PARENT, destination: OWN, amount: 58_336, fee: P_FEE } : {}),
+        ...sold,
         ...change,
       });
     const fast = (change: Partial<WalletBitcoinOutgoing> = {}) =>
-      faster({ ...(child ? { destination: OWN, amount: 58_336 } : {}), ...change });
+      faster({ ...(child ? { destination: OWN, amount: 58_336 } : {}), ...sold, ...change });
     const newer = (change: Partial<WalletBitcoinOutgoing> = {}) =>
       fast({
         txid: T,
@@ -3405,9 +3474,9 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         ...api('SpeedUpNotPossible', false),
       });
     const direction = child ? 'self' : 'outgoing';
-    const chainP = (height: number | null) => chainOf(P, P_FEE, height, direction);
-    const chainS = (height: number | null) => chainOf(S, 1_410, height, direction);
-    const chainT = (height: number | null) => chainOf(T, 2_820, height, direction);
+    const chainP = (height: number | null) => ({ ...chainOf(P, P_FEE, height, direction), ...sold });
+    const chainS = (height: number | null) => ({ ...chainOf(S, 1_410, height, direction), ...sold });
+    const chainT = (height: number | null) => ({ ...chainOf(T, 2_820, height, direction), ...sold });
     const chainX = (height: number | null) => chainOf(X, 2_000, height);
     const own = (key: Own) => (child ? key : null);
     return [
@@ -3908,25 +3977,39 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
   it.each([
     ...rowsOf('payment').map((row) => ['payment', ...row] as const),
     ...rowsOf('child').map((row) => ['child', ...row] as const),
+    ...rowsOf('sale').map((row) => ['sale', ...row] as const),
   ])(
     '%s, %s: what its page says and offers',
     async (kind, _row, outbox, chain, text, card, note, cancelFirst, offers, reason, own) => {
       mockReceiveAccount.mockResolvedValue(account(chain, outbox));
       await renderPage(P);
+      const sale = kind === 'sale';
+      // A sale reads in the words of a sale wherever the table names the state of the payment (passkey-sale.ts).
+      const words = (value: string) => (sale ? (SALE_WORDS[value] ?? value) : value);
       const title = OUTGOING_PAGE_TITLES[_row];
       const sent = kind === 'child' ? 'Sent to yourself' : 'Sent Bitcoin';
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-        title === 'SENT' ? sent : typeof title === 'function' ? title(kind) : title,
+        sale ? SALE_TITLE : title === 'SENT' ? sent : typeof title === 'function' ? title(kind as 'payment') : title,
       );
-      expectState(text ?? (kind === 'child' && own !== null ? CHILD_OWN_TEXTS[own] : null));
-      expectCard(card);
-      expectNote(note);
+      if (sale) expect(screen.getByText('Status').nextSibling?.textContent).toBe(SALE_PAGE_STATUS[_row]);
+      const saleText = sale && text !== null ? speedUpKey(text) : undefined;
+      expectState(
+        saleText !== undefined
+          ? SALE_SPEED_UP_TEXTS[saleText]
+          : (text ?? (kind === 'child' && own !== null ? CHILD_OWN_TEXTS[own] : null)),
+      );
+      expectCard(card === null ? null : [card[0], words(card[1]), card[2]]);
+      if (sale && note !== null) {
+        expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(
+          SALE_CANCELLATION_TEXTS[note].split('{{')[0],
+        );
+      } else expectNote(note);
       if (cancelFirst === null) {
         expect(screen.queryByTestId('passkey-cancel-txs')).not.toBeInTheDocument();
       } else {
         const first = within(screen.getByTestId('passkey-cancel-txs')).getByTestId('passkey-tx-original');
         expect(first).toHaveTextContent(cancelFirst[0]);
-        expect(within(first).getByTestId('passkey-tx-original-status')).toHaveTextContent(cancelFirst[1]);
+        expect(within(first).getByTestId('passkey-tx-original-status')).toHaveTextContent(words(cancelFirst[1]));
         // The faster version stands first where it waits or won; never the replaced payment as «Confirmed».
         expect(first).toHaveTextContent(cancelFirst[0] === S ? SPED_UP_TX : 'Original transaction');
         // With the faster version's own fee: the fee really paid by the transaction that stands there.
@@ -3940,7 +4023,14 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         expect(states.get(txid) ?? status).toBe(status);
         states.set(txid, status);
       }
-      expectOffers(offers, reason);
+      if (sale) {
+        // Cancel payment of a sale is «Cancel sale» (passkey-sale.ts).
+        expect(screen.queryAllByRole('button', { name: SPEED_UP })).toHaveLength(offers[0]);
+        expect(screen.queryAllByRole('button', { name: SALE_CANCEL })).toHaveLength(offers[1]);
+        expect(screen.queryAllByRole('button', { name: CANCEL_PAYMENT })).toHaveLength(0);
+        if (reason === null) expect(screen.queryByTestId('passkey-speed-up-reason')).not.toBeInTheDocument();
+        else expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(reason);
+      } else expectOffers(offers, reason);
     },
   );
 
@@ -4046,6 +4136,90 @@ describe('the speed-up of a sale reads as the sale in every state', () => {
       }
     },
   );
+
+  // Review 1 of a1ced5e: a refused cancellation next to the sale's speed-up named one transaction in two words.
+  const X_SALE = 'e'.repeat(64);
+  const refusedCancel = { txid: X_SALE, state: 'failed' as const, fee: 2_000, refund: 38_000, reason: null };
+  const cancelRow = payment({
+    txid: X_SALE,
+    prepareId: 'prep-x',
+    fee: 2_000,
+    destination: OWN,
+    amount: 38_000,
+    status: 'rejected',
+    replacesTxid: P,
+    replacementKind: 'cancel',
+    currentTxid: X_SALE,
+    speedUp: { possible: false, reason: 'SpeedUpNotPossible' },
+  });
+  const REFUSED_CANCEL_ROWS: [string, unknown[], WalletBitcoinOutgoing[], SpeedUpState][] = [
+    [
+      'a faster version waits',
+      [sold(outRow(S, false, 1_410))],
+      [soldPayment({ currentTxid: S, cancellation: refusedCancel }), soldFaster(), cancelRow],
+      'pending',
+    ],
+    [
+      'the faster version was refused',
+      [sold(outRow())],
+      [soldPayment({ cancellation: refusedCancel }), soldFaster({ status: 'rejected' }), cancelRow],
+      'failed',
+    ],
+    [
+      'the faster version was not sent',
+      [sold(outRow())],
+      [soldPayment({ cancellation: refusedCancel }), soldFaster({ status: 'failed' }), cancelRow],
+      'notSent',
+    ],
+  ];
+
+  it.each(REFUSED_CANCEL_ROWS)(
+    'names every transaction of a sale once when %s and its cancellation was refused, on both pages',
+    async (_name, history, outgoing, state) => {
+      mockReceiveAccount.mockResolvedValue(account(history, outgoing));
+      for (const id of [P, S]) {
+        const view = await renderPage(id);
+        expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(SALE_TITLE);
+        expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SALE_SPEED_UP_TEXTS[state]);
+        expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(SALE_CANCELLATION_TEXTS.failed);
+        const states = new Map<string, string>();
+        for (const item of screen.queryAllByTestId(/^passkey-tx-(original|replacement)$/)) {
+          const txid = [P, S, X_SALE].find((candidate) => item.textContent?.includes(candidate)) as string;
+          const status = within(item).getByTestId(/-status$/).textContent as string;
+          expect(states.get(txid) ?? status).toBe(status);
+          states.set(txid, status);
+        }
+        // The transaction that waits is named in the words of a sale on both card pairs.
+        expect(states.get(state === 'pending' ? S : P)).toBe(SALE_UNCONFIRMED);
+        expect([...states.values()]).not.toContain('Unconfirmed');
+        view.unmount();
+      }
+    },
+  );
+
+  it('names a sale in the speed-up sentences that name the payment: at a rate and as a reason on the page', () => {
+    const everything = Object.assign(new Error('x'), { code: 'SpeedUpSendsEverything' });
+    expect(rateRefusal(everything, 'outgoing', '5', true)).toEqual({
+      text: SALE_SPEED_UP_RATE_EVERYTHING,
+      values: { rate: '5' },
+    });
+    expect(rateRefusal(everything, 'outgoing', '5')?.text).not.toBe(SALE_SPEED_UP_RATE_EVERYTHING);
+    followWalletConfig(speedUpConfig({ bitcoinSpeedUp: true }) as never);
+    const reason = { possible: false, reason: 'SpeedUpSendsEverything' };
+    expect(speedUpReasonText(reason, true)).toBe(SALE_SPEED_UP_NO_FUNDS);
+    expect(speedUpReasonText(reason)).not.toBe(SALE_SPEED_UP_NO_FUNDS);
+  });
+
+  it('names a sale that sold everything in the words of a sale on its page and in its review', async () => {
+    mockReceiveAccount.mockResolvedValue(account([sold(outRow())], [soldPayment()]));
+    await renderPage();
+    mockPrepareSpeedUp.mockRejectedValueOnce(
+      Object.assign(new Error('x'), { code: 'SpeedUpSendsEverything', statusCode: 422 }),
+    );
+    await openReview();
+    expect(screen.getByTestId('passkey-speed-up')).toHaveTextContent(SALE_SPEED_UP_RATE_EVERYTHING.split('{{')[0]);
+    expect(screen.getByTestId('passkey-speed-up')).toHaveTextContent('this sale cannot be sped up: it sold everything');
+  });
 
   it('titles the status of a sale in its words while a faster version waits and once one is in a block', () => {
     expect(
