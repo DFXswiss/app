@@ -3584,7 +3584,8 @@ checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a ro
 there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
 stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
 `Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
-49740268281). The navigation half runs in
+49740268281). It also runs the unit tests of the harness's own fixtures (`e2e-stack/specs/*.unit.spec.ts`, for example
+the PDF text reader of the receipt cases), which need no stack, no browser and no page either. The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
