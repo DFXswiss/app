@@ -13,6 +13,7 @@ import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
 import { isPendingInviteOn } from '../util/invite-switches';
 import { storageGet } from '../util/safe-storage';
+import { storedSessionReplacedBy } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
@@ -192,6 +193,11 @@ interface WalletInterface {
   setSession: (session: string, wallet?: WalletType, blockchain?: Blockchain) => Promise<void>;
   setWallet: (wallet?: WalletType) => void;
   activeWallet: WalletType | undefined;
+  /**
+   * A sign-in of `wallet` with `address` would replace the DFX session stored on this device, read at the moment of the
+   * call (util/stored-session.ts): also one another tab signed in, which this tab's SDK state does not see.
+   */
+  replacesStoredSession: (wallet: WalletType, address: string) => boolean;
 }
 
 interface WalletContextProps extends PropsWithChildren {
@@ -500,6 +506,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       setSession,
       setWallet,
       activeWallet,
+      replacesStoredSession: storedSessionReplacedBy,
     }),
     [isInitialized, isSessionInitialized, isParamsInitialized, activeWallet, activeBlockchain, api, appParams],
   );

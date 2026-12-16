@@ -2164,6 +2164,18 @@
       "description": "/wallet/buy while the wallet signs in to DFX: Connecting to your DFX account…, Back held"
     },
     {
+      "id": "replace-session",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session",
+      "description": "The question before the wallet's DFX sign-in replaces the live DFX session of another account (Bank purchase, To bank, the actions of the EUR and CHF balances, /wallet/buy, /wallet/sell, an invitation), also one another tab signed in: Cancel or Continue, on a phone"
+    },
+    {
+      "id": "replace-session-desktop",
+      "source": "src/components/home/wallet/passkey-replace-session-sheet.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-replace-session-desktop",
+      "description": "The same question on a desktop width"
+    },
+    {
       "id": "trade-sell-dfx-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-trade-sell-dfx-error",
