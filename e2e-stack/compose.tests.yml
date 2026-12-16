@@ -50,7 +50,8 @@ services:
       # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
       # specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
       # specs/passkey-business-history-cases.spec.ts, specs/passkey-offline-kept.spec.ts,
-      # specs/passkey-offline-password.spec.ts and specs/offline-start.spec.ts, and the password wallet cases of
+      # specs/passkey-offline-password.spec.ts, specs/offline-start.spec.ts and
+      # specs/passkey-transaction-confirmation.spec.ts, which also runs the STG build, and the password wallet cases of
       # specs/passkey-last-passkey.spec.ts and specs/passkey-exit.spec.ts):
       # tls-edge is
       # healthy once its certificate exists, and it fronts the STG and DEV builds and their front-api; the sync services of wallet-api in STG and DEV
@@ -80,13 +81,16 @@ services:
       # passkey-fiat-values.spec.ts, passkey-fiat-values-bound.spec.ts, passkey-cancel.spec.ts,
       # passkey-tx-links.spec.ts, passkey-password-wallet.spec.ts, passkey-password-functions.spec.ts,
       # passkey-reload-pages.spec.ts, passkey-business-history.spec.ts, passkey-business-history-cases.spec.ts,
-      # passkey-offline-kept.spec.ts, passkey-offline-password.spec.ts and offline-start.spec.ts, and the password
-      # wallet cases of passkey-last-passkey.spec.ts and passkey-exit.spec.ts; fixtures/wallet-api.ts,
+      # passkey-offline-kept.spec.ts, passkey-offline-password.spec.ts, offline-start.spec.ts and
+      # passkey-transaction-confirmation.spec.ts, and the password wallet cases of passkey-last-passkey.spec.ts and
+      # passkey-exit.spec.ts; fixtures/wallet-api.ts,
       # env `dev`).
       E2E_WALLET_API_DEV_URL: ${E2E_WALLET_API_DEV_URL:-http://wallet-api-dev:3000}
       E2E_WALLET_LINK_DEV_CONTROL_URL: ${E2E_WALLET_LINK_DEV_CONTROL_URL:-http://wallet-link-dev:3999}
       E2E_WALLET_SYNC_DEV_URL: ${E2E_WALLET_SYNC_DEV_URL:-http://wallet-sync-dev:3001}
       E2E_WALLET_PG_DEV_URL: ${E2E_WALLET_PG_DEV_URL:-postgres://wallet:wallet@wallet-db-dev:5432/wallet}
+      # wallet-api in STG, whose feature switches passkey-transaction-confirmation.spec.ts reads (GET /v1/wallet/config).
+      E2E_WALLET_API_STG_URL: ${E2E_WALLET_API_STG_URL:-http://wallet-api-stg:3000}
       E2E_BITCOIND_RPC_URL: ${E2E_BITCOIND_RPC_URL:-http://bitcoind:18443}
       # Matches -rpcauth of the bitcoind service in compose.yml. Regtest play money, not a real credential.
       E2E_BITCOIND_RPC_USER: ${E2E_BITCOIND_RPC_USER:-e2e}

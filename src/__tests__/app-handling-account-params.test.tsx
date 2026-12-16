@@ -5,7 +5,7 @@
 const mockReadBalances = jest.fn();
 let mockSession: { isInitialized: boolean; isLoggedIn: boolean; availableBlockchains?: string[] };
 let mockAuth: { isInitialized: boolean; session?: { account: number } };
-// the pending-invite requests of walletPendingInvite stay unanswered here (set in beforeEach: Jest resets mocks)
+// the pending-invite requests stay unanswered here (set in beforeEach: Jest resets mocks)
 const mockCall = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
@@ -27,8 +27,15 @@ jest.mock('../hooks/iframe.hook', () => ({
 import { act, render } from '@testing-library/react';
 import type { JSX } from 'react';
 import type { DataRouter as Router } from 'react-router-dom';
-import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider, AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
+import { InviteSwitches, setInviteSwitches } from '../util/invite-switches';
+
+let inviteSwitches: InviteSwitches = { invitation: true, pendingInvite: true };
+
+function switchInvite(change: Partial<InviteSwitches>) {
+  inviteSwitches = { ...inviteSwitches, ...change };
+  setInviteSwitches(inviteSwitches);
+}
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -86,6 +93,8 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
     window.history.pushState({}, '', '/');
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: [] };
     mockAuth = { isInitialized: true, session: undefined };
+    // the switches of the DFX API, set by the cases themselves; preset, so the provider does not ask for them
+    switchInvite({ invitation: true, pendingInvite: true });
   });
 
   describe('never stored', () => {
@@ -186,14 +195,6 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
   });
 
   describe('change of the signed-in account', () => {
-    const invitationSwitch = FeatureFlags.walletInvitation;
-    const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
-
-    afterEach(() => {
-      FeatureFlags.walletInvitation = invitationSwitch;
-      FeatureFlags.walletPendingInvite = pendingInviteSwitch;
-    });
-
     beforeEach(() => {
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', refcode: '000-111' }));
     });
@@ -298,8 +299,7 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
 
     // SEC-275: the invitation ends with the change of the account as well
     it('drops a stored invitation with the rest at the change of the account', async () => {
-      FeatureFlags.walletInvitation = true;
-      FeatureFlags.walletPendingInvite = false;
+      switchInvite({ invitation: true, pendingInvite: false });
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();
@@ -313,7 +313,7 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
     });
 
     it('keeps no invitation through the change of the account while the invitation link is switched off', async () => {
-      FeatureFlags.walletInvitation = false;
+      switchInvite({ invitation: false });
       localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ wallet: 'Earlier', invite: 'Partner' }));
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();
@@ -353,8 +353,7 @@ describe('AppHandlingContextProvider account-changing link parameters', () => {
       ['only an invite while the invitation link is switched off', '/?invite=Partner', false, false],
       ['only an invite while the DFX API keeps it', '/?invite=Partner', true, true],
     ])('drops them for a page load whose address brought %s', async (_, url, invitation, pendingInvite) => {
-      FeatureFlags.walletInvitation = invitation;
-      FeatureFlags.walletPendingInvite = pendingInvite;
+      switchInvite({ invitation, pendingInvite });
       window.history.pushState({}, '', url);
       mockAuth = { isInitialized: true, session: { account: 1 } };
       const result = await renderProvider();

@@ -156,7 +156,7 @@ the npm package `@dfx.swiss/services-react`.
 The end-to-end, visual and full-stack suites never build with the file of an environment. They build with the test
 switch set `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch
 is on in it, so these suites test every feature, and a case that needs a feature off switches it off itself (for
-example the handbook overrides of `walletPortfolio` and `realunitCustomerExport` below). The Playwright configurations
+example the handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
 (`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
 `playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`, and the harness images
 (`e2e-stack/images/frontend/Dockerfile`, `e2e-stack/images/frontend-widget/Dockerfile`) build `frontend`,
@@ -286,7 +286,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
 three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
-switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
@@ -362,7 +362,15 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `WalletManagement`, so the passkey settings show no Wallets entry, the wallets sheet cannot open and no request goes
   to wallet-api's `/v1/wallet/wallets` routes; `src/__tests__/wallet-client.test.ts`
   tests both positions of the session and `src/__tests__/passkey-desk.test.tsx` the entry with and without it.
-- `walletInvitation`: while it is off, the app reads no `invite` from the URL, the widget attributes or the stored
+- The invitation flow has no switch in this repository: it follows the DFX API's service switches for invitation
+  links and pending invites (DFXswiss/backend `src/config/environments/`), which `GET /v1/auth/invite/config` reports
+  before any sign-in as `{ invitation, pendingInvite }` (`src/util/invite-switches.ts`, loaded once per page load by
+  `src/contexts/app-handling.context.tsx` before init, which waits at most `INVITE_SWITCHES_TIMEOUT_MS` for it). While
+  that answer is missing, comes too late or the request fails, both count as off and the switches delete nothing the
+  app keeps of an invitation on the device (a stored `invite`, `dfx.srv.inviteKey`, `dfx.srv.deliveredInvite`); a
+  change of the DFX session still ends it (SEC-275, below). `src/__tests__/invite-switches.test.ts` tests the unknown
+  state.
+- `invitation` off: the app reads no `invite` from the URL, the widget attributes or the stored
   parameters, so no sign-in sends it in place of `wallet` and the passkey wallet does not sign in to DFX on its own;
   `src/__tests__/app-handling-context.test.tsx` (invitation link) and `src/__tests__/safe-storage.test.ts` (launch)
   test both positions. When it is on, an invitation belongs to the browser before the sign-in that carries it, never
@@ -378,21 +386,22 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `recommendationCode` and the key) when it is sent; one that replaces a live session (the connect flow logs out and
   signs in at once, a mail sign-in or the passkey wallet over another account's session) carries only what this page
   load's own link or widget brought, never what an earlier visit or the signed-in identity stored (`signInParams`,
-  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it.
-  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `walletPendingInvite` in both positions,
+  `inviteKeyForSignIn`). After an expiry or a logout, a later sign-in carries none of it. These ends follow the change
+  of the session, not the switches: they also happen while the switches are unknown.
+  `src/__tests__/app-handling-invite-ends.test.tsx` tests it with `pendingInvite` in both positions,
   `src/__tests__/connect-invite-switch.test.tsx` through the real connect flow.
-- `walletPendingInvite` (only together with `walletInvitation`; DFX API switch `pendingInvite`, DFXswiss/backend#6886):
+- `pendingInvite` (only together with `invitation`; DFXswiss/backend#6886):
   when it is on, the app sends the `invite` of a link or widget at once to `POST /v1/auth/invite` and keeps only the
   returned key in the `localStorage` key `dfx.srv.inviteKey` (a widget in memory only), never the invite; it removes
   `dfx.srv.deliveredInvite` and a stored `invite` of `dfx.srv.queryParams` at the start and stores no `invite` there.
   The key outlives a reload and a launch without any stored session token, but no change of the DFX session and no
-  launch over a stored token, also an expired one (SEC-275, see `walletInvitation`); a
+  launch over a stored token, also an expired one (SEC-275, see `invitation`); a
   sign-in, also a mail sign-in (`POST /v1/auth/mail`), sends it as
   `inviteKey` (one that starts while the invite of its link is still being handed to the API waits for the key; a
   failed registration lets it go on) and the app deletes it after a successful one (after a mail link, at the next start, when the API reports
   the invite redeemed), and the passkey wallet's invitation state is the answer of `GET /v1/auth/invite` (a redeemed,
   expired or unknown key is deleted). When it is off, the app sends neither request, keeps the invitation as
-  `walletInvitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
+  `invitation` describes and removes a `dfx.srv.inviteKey` an earlier start stored (a widget leaves the host
   page's storage alone). `src/__tests__/app-handling-context.test.tsx`, `src/__tests__/wallet-context.test.tsx`,
   `src/__tests__/connect-mail-code.test.tsx`, `src/__tests__/connect-wrapper.test.tsx` and
   `src/__tests__/safe-storage.test.ts` test both positions.
@@ -460,13 +469,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   [Feature configuration](#feature-configuration)) and depend on this switch. Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
-- `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
-  asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
-  and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
-  chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
-  `src/__tests__/passkey-desk.test.tsx` tests
-  both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart of a build with the switch off; a production build ignores it.
+- The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
+  feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
+  wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  features). While that answer has it
+  off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
+  wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
+  403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
+  and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
+  switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
+  the feature off; a production build ignores it.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
@@ -612,11 +625,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
-- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
-  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
-  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
-  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
-  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
+  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
+  visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
+  (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security and Help
+  are open groups with plain headings and there is no Support row. In both positions Display and Wallets stay open,
+  Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
+  closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
+  the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
@@ -685,6 +701,62 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
 - Spark is described as switched off by configuration (see [Where the logic lives](#where-the-logic-lives)); no such
   switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
   into these files, off in `stg.json` and `prd.json`.
+
+#### A feature switch exists only once
+
+Owner rule of 2026-12-15, binding: a feature switch never exists twice across repositories. When a feature spans the
+backend and this app, its switch lives only in the backend (wallet-api for a feature of the passkey wallet), and the app
+has no switch of its own for it in `src/config/features/`: it reads the backend's state and follows it. For wallet-api
+that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
+`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
+full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
+
+- wallet-api `transactionPasskeyConfirmation` (the passkey confirmation of every transaction, the owner's order of
+  2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
+  password wallet). Every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`,
+  which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
+  or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
+  the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
+  it signs and sends the confirmation to a wallet-api route that checks it.
+  - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
+    (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
+    own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
+    confirms nothing, the package releases the prepared payment and signs nothing, and the page shows "Your passkey
+    could not confirm this. Nothing was sent. Please try again."; the next payment loads it again.
+  - Remaining trust: the app's reading of the config decides whether a ceremony is asked; wallet-api's check at submit
+    is the only enforcement. When the app reads the feature as off while wallet-api has it on (a kept state that is
+    stale, or a forged or faulty answer; an absent switch counts as off), the device signs without a ceremony and
+    submits, and wallet-api refuses the submit (see "The switch changes while the tab is open" below): nothing is queued.
+  - Off (or absent): the gate answers no confirmation, nothing else happens: no ceremony, no begin request, no field at
+    submit, the payment goes as before. A session without its passkey pays as before.
+  - On: the gate asks wallet-api for a challenge bound to the prepared payment and the txid the package computed from
+    the PSBT it checked (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`); the package runs the
+    ceremony only when that challenge is bound to exactly this prepareId and txid, pinned to the passkey that opened the
+    session (`credentialId` of the session, which `@dfx.swiss/wallet` names at every sign-in), and signs only that PSBT.
+    The assertion goes with the submit. A cancelled or failed ceremony signs nothing, the package releases the prepared
+    payment and the page shows "Not confirmed with your passkey. Nothing was sent." or "Your passkey could not confirm
+    this. Nothing was sent. Please try again."; a session that does not know its passkey (kept over a reload by an
+    earlier version of the app) refuses every payment with "Nothing was sent. To confirm payments, sign out and open
+    your wallet again with your passkey."; a retry of a payment signed already sends the same confirmation again and
+    asks no second ceremony.
+  - The switch changes while the tab is open: switched off after the gate read it as on, wallet-api refuses the begin
+    (403 `WalletFeatureDisabled`, the package's `confirmation-unavailable`): the gate fails closed as above and forgets
+    the state, so the next payment reads it again and goes as before. Switched on after the tab read it as off,
+    wallet-api refuses the submit with 403 `TransactionConfirmationRequired` (nothing queued, the package releases the
+    payment) and the client forgets the state, so the next payment confirms. The desk, the imported wallet sheet and
+    the wallet's sell page show wallet-api's sentence "Please confirm this payment. Nothing was sent.", and for a
+    confirmation it refuses at submit (400 `TransactionConfirmationInvalid`) "The confirmation of this payment is not
+    valid. Nothing was sent."; the cancel page shows its own "The cancellation was not sent. The payment is still waiting
+    for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
+    sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
+  - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
+    absent switch and the config that is not loaded or cannot be loaded; `src/__tests__/passkey-payment.test.ts` and
+    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
+    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
+    the harness's wallet-api has.
 
 ### Branches and environments
 
@@ -1460,7 +1532,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.29 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.36 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1478,7 +1550,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      a link or partner integration (for example `wallet`, `refcode`, `blockchain` or the asset of a flow). Required,
      because the flow a link configures must outlive a reload and the sign-in, which may leave the page (a mail link, a
      KYC step); they hold no wallet datum, and a logout or a launch removes them as today.
-   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, switch `walletPendingInvite`): only the
+   - The key of a pending invitation (`localStorage` key `dfx.srv.inviteKey`, DFX API switch `pendingInvite`): only the
      random key the DFX API returns for the invitation it keeps until the first sign-in, never the invitation itself.
      Required, because the invitation must be found again from the link to the first sign-in, before any account
      exists; the device deletes the key after the sign-in, and at the start while the switch is off, and whether the
@@ -1520,7 +1592,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
    - archive, names and currency: #1930 (switch `walletDataCentral`), on DFXswiss/wallet-api#145 (switches
      `walletSettings`, `walletNames`) and DFXswiss/packages#334;
    - language: #1927 (switch `languageFromAccount`);
-   - invitation: #1933 (switch `walletPendingInvite`), on DFXswiss/backend#6886;
+   - invitation: #1933 (DFX API switch `pendingInvite`), on DFXswiss/backend#6886;
    - transaction id: #1931 (switch `walletOpaqueTxIds`), on DFXswiss/wallet-api#146 (switch `opaqueHistoryIds`) and
      DFXswiss/packages#334;
    - offline display cache (item 5): #1928 (switch `walletOfflineView`).
@@ -1781,9 +1853,10 @@ A launch is a standalone page load whose URL brings login credentials:
 `?session=`, or `?address=` together with `&signature=`. Before React starts,
 such a load clears what an earlier visit stored — the session token, the active
 wallet, the stored parameters except a non-empty invitation (`invite`, which outlives a
-launch while `walletInvitation` is on and no session token is stored at all, so that the launch's own sign-in carries
-it and then ends it; a stored token, also an expired one, or a switch to another account through the gate ends it
-together with the key of a pending invite, SEC-275) and the
+launch while the DFX API has invitation links on and keeps no pending invites, or has not answered yet, and no
+session token is stored at all, so that the launch's own sign-in carries it and then ends it; a stored token, also an
+expired one, or a switch to another account through the gate ends it together with the key of a pending invite,
+whatever the switches say, SEC-275) and the
 redirect target — and only then stores
 what it brings itself (`src/util/boot-standalone.ts`, `src/util/url-login.ts`).
 A load that brings only `redirect-uri` is not a launch: it replaces the stored
@@ -1826,9 +1899,10 @@ redirect target and keeps the session.
 
 `/wallet` and every path below it lead nowhere into the main app (owner decision of 2026-12-10). On these paths the
 app shows no header, logo link or menu of the main app (`isWalletArea` in `passkey-wallet-routes.ts`, used by
-`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel and Back start the
-passkey wallet over instead of showing the home grid (so Close shows there only while a passkey ceremony runs, not
-on a screen that would only show itself again), and the logo of the wallet card links to `/wallet`.
+`src/components/layout.tsx`), the error page offers "Back to wallet" instead of Support, Cancel of a running passkey
+ceremony starts the passkey wallet over instead of showing the home grid (so Cancel shows there only while a ceremony
+runs, not on a screen that would only show itself again), the Back of a sign-in card returns to the login card in
+place (see [Navigation: the way back](#navigation-the-way-back)), and the logo of the wallet card links to `/wallet`.
 `src/__tests__/wallet-no-main-app-links.test.ts` reads every wallet UI file and fails on a link or navigation that may
 leave `/wallet`. Its `ALLOWED_EXITS` names each remaining exit with its reason: the Buy and Sell hand-off to `/buy`
 and `/sell`, only while the switch `walletTradePages` is off (with it on, the tiles open the wallet's own pages
@@ -1875,6 +1949,17 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 5. Allowed differences are only those of the factor itself: registering as a password account, setting, entering and
    changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
    the passkey prompt. Any other difference needs a decision of the owner, written into this section.
+
+   Decision of the owner of 2026-12-15, in his words: "wenn ich eine transaktion mache, will ich immer mit passkey
+   bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen" (every transaction is confirmed with the
+   passkey; for a passkey without PRF the passkey alone is enough). So the passkey confirmation of a transaction
+   (wallet-api's switch `transactionPasskeyConfirmation`, `passkey-transaction-gate.ts`) is the same passkey ceremony for a password account as
+   for a PRF account: a password account does not enter its password for it while the wallet is open. This differs from
+   item 2 ("Where a PRF account confirms with its passkey, a password account enters its password") for this
+   confirmation only; the ceremony opens no secret and uses no PRF output (any PRF output an authenticator returns is
+   wiped at once and never sent), and a password account's texts name its passkey because the passkey is the factor
+   here.
+
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
@@ -2813,14 +2898,23 @@ content:
 - **`PasskeyWalletPage`** (`passkey-wallet-page.tsx`): the back arrow of every
   subpage of the passkey wallet (Receive, Send, Buy, Sell, hardware wallets).
 - **`PasskeyFlowFrame`** (`passkey-login-frame.tsx`): the steps of the wallet's
-  sign-in take their way back as `back` and show it at the top left.
+  sign-in take their way back as `back` and show it at the top left. On a
+  wallet page (no app header) every screen after the login card has it: the
+  welcome and password steps return to the step before, and the choice after a
+  dismissed passkey prompt and the error, unknown-passkey and open-elsewhere
+  cards return to the login card in place (no new start of the wallet, whose
+  restore of a kept session would show the same card again). The platform screens
+  are an exception (table below). On `/login` the arrow of the app header is
+  their way back.
 
 Allowed exceptions, each with its reason; the tests below refuse any other:
 
 | Where                                                                                     | What                       | Why                                                                                                                                                                               |
 | ----------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/` (start page)                                                                          | no way back                | Nothing comes before it; the menu at the top right leads everywhere. With a partner redirect it shows the way back to the partner.                                                |
-| `/wallet` (wallet home and the first step of its sign-in)                                 | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| `/wallet` (wallet home and the login card; not the screens after it)                      | no way back                | The start page of the wallet, a product of its own (see [The wallet is a product of its own](#the-wallet-is-a-product-of-its-own)).                                               |
+| wallet pages in a browser the wallet cannot use (system too old, wrong host, blocked)     | no way back                | The screen shows on every wallet page, so a way back inside the wallet would show it again, and an exit into the main app needs the owner's decision (see above).                 |
+| wallet pages in an in-app browser                                                         | no way back                | Same as the row above; the screen offers "Open in browser" and "Copy link" as its way out.                                                                                        |
 | `/pl`, `/pl/assign`, `/pl/result`                                                         | no way back                | The end point of a merchant QR code: no page of this app comes before it, and the payer returns with the wallet or browser that opened the link.                                  |
 | `/pl/pos`                                                                                 | no way back                | The merchant's point-of-sale terminal: a way back would lead the customer at the counter out of the terminal.                                                                     |
 | `headless=true` in a frame, a widget or with a partner redirect; embedded without a title | no header                  | The partner's frame or app draws the navigation; the buy and sell info pages show Close there (next row). `headless=true` in a tab of its own keeps the header with its way back. |
@@ -3111,8 +3205,9 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and
-`offline-start.spec.ts`, and the password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
+`passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts`,
+`offline-start.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the password
+wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

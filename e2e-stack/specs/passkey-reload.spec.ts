@@ -373,7 +373,19 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     });
     await expect(tab.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(tabSignIns()).toBe(0);
+
+    // The other-tab card has its way back at the top left (CONTRIBUTING.md, "Navigation: the way back"): it returns
+    // to the login card of this tab in place, with no passkey sign-in and no claim of the tab; the first tab keeps
+    // the wallet.
+    const back = tab.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back' });
+    await expect(back).toBeVisible();
+    await back.click();
+    await expect(tab.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    await expect(tab.getByTestId('passkey-flow-back')).toHaveCount(0);
+    await expect(tab.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    expect(tabSignIns()).toBe(0);
     await tab.close();
+    await expectDesk(page);
 
     // What the browser keeps holds the words only encrypted, under a key no script can read and the session's secret,
     // which it does not keep; wallet-api holds the secret for the live session only.

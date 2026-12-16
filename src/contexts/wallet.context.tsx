@@ -11,8 +11,9 @@ import { useStore } from '../hooks/store.hook';
 import { WalletType as MetaMaskWalletType, useMetaMask } from '../hooks/wallets/metamask.hook';
 import { walletParam } from '../util/app-param-names';
 import { markInviteDelivered } from '../util/invite-delivery';
-import { isPendingInviteOn } from '../util/pending-invite';
+import { isPendingInviteOn } from '../util/invite-switches';
 import { storageGet } from '../util/safe-storage';
+import { storedSessionReplacedBy } from '../util/stored-session';
 import { ReplacedSession, checkLinkSession, installLinkSessionCheck, takeReplacedSession } from '../util/url-login';
 import { useAppHandlingContext } from './app-handling.context';
 import { useBalanceContext } from './balance.context';
@@ -192,6 +193,11 @@ interface WalletInterface {
   setSession: (session: string, wallet?: WalletType, blockchain?: Blockchain) => Promise<void>;
   setWallet: (wallet?: WalletType) => void;
   activeWallet: WalletType | undefined;
+  /**
+   * A sign-in of `wallet` with `address` would replace the DFX session stored on this device, read at the moment of the
+   * call (util/stored-session.ts): also one another tab signed in, which this tab's SDK state does not see.
+   */
+  replacesStoredSession: (wallet: WalletType, address: string) => boolean;
 }
 
 interface WalletContextProps extends PropsWithChildren {
@@ -440,7 +446,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
     // Detect browser language (consistent with settings.context)
     const browserLanguage = browserLang({ languages: ['de', 'en', 'fr', 'it'], fallback: 'en' })?.toUpperCase();
 
-    // The key of an invite the DFX API keeps (walletPendingInvite): the sign-in sends it, and the API takes the
+    // The key of an invite the DFX API keeps (its switch pendingInvite): the sign-in sends it, and the API takes the
     // invitation's wallet and redeems the invite. The SDK's sign-in cannot send it, so such a sign-in goes through the
     // app's own call, as one with a challenge does. A sign-in that starts while the invite of the link is still being
     // handed to the API (a link or widget with invite, address and signature) waits for the key.
@@ -500,6 +506,7 @@ export function WalletContextProvider(props: WalletContextProps): JSX.Element {
       setSession,
       setWallet,
       activeWallet,
+      replacesStoredSession: storedSessionReplacedBy,
     }),
     [isInitialized, isSessionInitialized, isParamsInitialized, activeWallet, activeBlockchain, api, appParams],
   );
