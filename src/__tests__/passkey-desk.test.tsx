@@ -1755,6 +1755,31 @@ describe('PasskeyDesk', () => {
     }
   });
 
+  it('lets a failed config read of a load that a newer one replaced leave the switch as the newer one read it', async () => {
+    mockGetConfig.mockResolvedValue({
+      families: { bitcoin: true, evm: false, spark: false },
+      features: { bitcoinSpeedUp: true },
+    });
+    try {
+      open();
+      await renderDesk();
+      await waitFor(() => expect(speedUpEnabled()).toBe(true));
+      // A live load whose config read is still on its way, then a newer live load that reads the switch on.
+      let reject: (error: unknown) => void = () => undefined;
+      mockGetConfig.mockReturnValueOnce(new Promise((_resolve, rej) => (reject = rej)));
+      const reads = mockGetConfig.mock.calls.length;
+      await act(async () => publishLiveVersion());
+      await act(async () => publishLiveVersion());
+      await waitFor(() => expect(mockGetConfig.mock.calls.length).toBe(reads + 2));
+      await waitFor(() => expect(speedUpEnabled()).toBe(true));
+      // The older read fails last: the newer load's answer stands.
+      await act(async () => reject(new Error('late failure')));
+      expect(speedUpEnabled()).toBe(true);
+    } finally {
+      act(() => followWalletConfig(undefined));
+    }
+  });
+
   it.each(['resolve', 'reject'] as const)(
     'lets a config read of a session that is gone set nothing (%s)',
     async (end) => {

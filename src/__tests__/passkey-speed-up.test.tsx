@@ -11,6 +11,7 @@ const mockHold = jest.fn();
 const mockHoldRelease = jest.fn();
 const mockGate = jest.fn();
 const mockOutcome = jest.fn();
+const mockCancelPayment = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: () => ({ getConfig: mockGetConfig }),
@@ -63,6 +64,7 @@ jest.mock('../components/home/wallet/wallet-client', () => ({
       submit: mockSubmit,
       outcome: mockOutcome,
       cancel: mockRelease,
+      cancelPayment: mockCancelPayment,
     }),
   }),
 }));
@@ -194,6 +196,7 @@ import PasskeyTxDetail, {
   CANCELLATION_TEXTS,
   entryStatus,
   outgoingRow,
+  TX_LOAD_ERROR,
   TX_REFRESH_MS,
 } from '../components/home/wallet/passkey-tx-detail';
 import { CUSTOM_APPLY_HINT, HIGH_FEE_CONFIRM } from '../components/home/wallet/passkey-transfer';
@@ -448,9 +451,12 @@ beforeEach(() => {
     mockHoldRelease,
     mockGate,
     mockOutcome,
+    mockCancelPayment,
   ]) {
     mock.mockReset();
   }
+  // The review of Cancel payment prepares and waits (its own tests are passkey-cancel-payment.test.tsx).
+  mockCancelPayment.mockReturnValue(new Promise(() => undefined));
   // wallet-api's transactionPasskeyConfirmation off: the gate answers no confirmation (passkey-transaction-gate.ts).
   mockGate.mockResolvedValue(undefined);
   // wallet-api's config with its switch bitcoinSpeedUp on; the app has none of its own.
@@ -1572,6 +1578,195 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
 // `onRefused`, ends the review with a sentence on `onEnded` and notes the sent speed-up on `onSent`. A page test cannot
 // tell these apart after the page is gone (nothing renders any more) or where `onEnded` re-reads anyway, so the review
 // is rendered here on its own, with the send the page hands it.
+describe('the guards of the page around the review', () => {
+  it('reads wallet-api again after a sent speed-up and shows what it answers then', async () => {
+    await renderPage();
+    await openReview();
+    // wallet-api's answer after the submit: the faster version on its way.
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [outRow(S, false, 1_410)],
+        [payment({ currentTxid: S, cancellable: true, speedUp: { possible: true } }), faster()],
+      ),
+    );
+    const reads = mockReceiveAccount.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.getByTestId('passkey-speed-up-state')).toHaveTextContent(SPEED_UP_TEXTS.pending);
+  });
+
+  it('reads wallet-api again after an ended review and offers only what it answers then', async () => {
+    await renderPage();
+    await openReview();
+    mockReceiveAccount.mockResolvedValue(
+      account([outRow()], [payment({ speedUp: { possible: false, reason: 'PaymentSpentOnward' } })]),
+    );
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+      'This wallet has used more addresses than the service can follow for one account. Please contact support.',
+    );
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD);
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+  });
+
+  it('keeps the page when a stale refusal ends the review and the read after it fails', async () => {
+    // A refusal that says the shown state is old reads wallet-api at once in the background (onRefused): a failure of
+    // that read keeps the page with the refusal's sentence instead of replacing it by the load error.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    await renderPage();
+    // The review's own read of the account answers; the page's read after the refusal fails.
+    mockReceiveAccount.mockRejectedValue(new Error('offline'));
+    mockReceiveAccount.mockResolvedValueOnce(account([outRow()], [payment()]));
+    await openReview();
+    await settle();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SPEED_UP_CONFIRMED);
+    expect(screen.queryByText(TX_LOAD_ERROR)).not.toBeInTheDocument();
+  });
+
+  it('offers no Speed up while the review of Cancel payment is open', async () => {
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_PAYMENT }));
+    await settle();
+    expect(screen.getByTestId('passkey-cancel-payment')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+  });
+
+  it("speeds up the payment from its faster version's page, never the faster version itself", async () => {
+    mockReceiveAccount.mockResolvedValue(account([outRow(S, false, 1_410)], [payment({ currentTxid: S }), faster()]));
+    await renderPage(S);
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledWith({ direction: 'outgoing', txid: P }, expect.anything());
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalledWith({ direction: 'outgoing', txid: S }, expect.anything());
+  });
+
+  it('names the reason of a sale in the words of a sale on the page', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [{ ...outRow(), sale: SALE_ROW }],
+        [payment({ sale: SALE_ROW, speedUp: { possible: false, reason: 'SpeedUpSendsEverything' } })],
+      ),
+    );
+    await renderPage();
+    expect(screen.getByTestId('passkey-speed-up-reason')).toHaveTextContent(SALE_SPEED_UP_NO_FUNDS);
+    expect(screen.getByTestId('passkey-speed-up-reason')).not.toHaveTextContent(PASSKEY_ERROR_SPEED_UP_NO_FUNDS);
+  });
+});
+
+describe('the guards of the review', () => {
+  // The review's high-fee prepare at 80 sat/vB (both reasons of a high fee) and one at 90.
+  const high = (rate: number, prepareId: string) =>
+    prepared(
+      { feeRate: rate, fee: rate * 141, additionalFee: rate * 141 - 282, remaining: 98_590 - rate * 141 },
+      prepareId,
+    );
+
+  async function applyRate(rate: number, answer: unknown): Promise<void> {
+    mockPrepareSpeedUp.mockResolvedValueOnce(answer);
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: String(rate) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+  }
+
+  it('asks again for the high fee after every new prepare: a tick at one rate never confirms another', async () => {
+    await renderPage();
+    await openReview();
+    await applyRate(80, high(80, 'su-2'));
+    fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeEnabled();
+    await applyRate(90, high(90, 'su-3'));
+    expect(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeDisabled();
+  });
+
+  it('locks the rate field, Apply and the high-fee tick while the speed-up is sent', async () => {
+    await renderPage();
+    await openReview();
+    await applyRate(80, high(80, 'su-2'));
+    fireEvent.click(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM }));
+    mockPrepareSpeedUp.mockResolvedValueOnce(high(80, 'su-3'));
+    mockSign.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: HIGH_FEE_CONFIRM })).toBeDisabled();
+  });
+
+  it('judges a high fee by the new total network fee, not by the additional fee', async () => {
+    await renderPage();
+    await openReview();
+    // 5,000 sat in all is more than a tenth of the 40,000 sat paid; only 100 sat of it is new.
+    await applyRate(10, prepared({ feeRate: 10, fee: 5_000, additionalFee: 100 }, 'su-2'));
+    expect(screen.getByTestId('passkey-speed-up-high-fee')).toHaveTextContent(
+      'The network fee is more than a tenth of the amount.',
+    );
+  });
+
+  it("compares wallet-api's values in the display currency before signing", async () => {
+    flags.walletFiatValues = true;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(fiatPair('29.01', '1.02')));
+    await renderPage();
+    await openReview();
+    expect(screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling).toHaveTextContent('1.02');
+    // The confirmation's prepare has the same sats, but no value of the fee that fits them any more.
+    mockPrepareSpeedUp
+      .mockResolvedValueOnce(prepared(fiatPair('29.01', '9.99'), 'su-2'))
+      .mockResolvedValueOnce(prepared(fiatPair('29.01', '9.99'), 'su-3'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+  });
+
+  it('reads no display currency and shows no value of wallet-api while walletFiatValues is off', async () => {
+    flags.walletFiatValues = false;
+    flags.walletDataCentral = true;
+    mockWalletSettings.mockResolvedValue({ currency: 'CHF' });
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared(fiatPair('29.01', '1.02')));
+    await renderPage();
+    await openReview();
+    expect(screen.getByText(SPEED_UP_TOTAL_FEE).nextSibling?.textContent).toBe('0.0000141 BTC');
+    expect(screen.getByTestId('passkey-speed-up').textContent).not.toMatch(/CHF|1\.02/);
+    expect(mockWalletSettings).not.toHaveBeenCalled();
+  });
+
+  // wallet-api's refusals that say the shown state is old: the page reads its answer again, for each of them; a refusal
+  // that says nothing of the state does not.
+  it.each([
+    ['outgoing', 'PaymentNotFound', 404],
+    ['outgoing', 'PaymentAlreadyConfirmed', 409],
+    ['outgoing', 'PaymentCancelled', 409],
+    ['outgoing', 'CancelPending', 409],
+    ['outgoing', 'PaymentSpentOnward', 409],
+    ['outgoing', 'PaymentNotReplaceable', 409],
+    ['outgoing', 'SpeedUpNotPossible', 409],
+    ['outgoing', 'PaymentSpedUp', 409],
+    ['incoming', 'ParentNotFound', 404],
+    ['incoming', 'ParentConfirmed', 409],
+    ['incoming', 'ParentReplaced', 409],
+    ['incoming', 'OutputAlreadySpent', 409],
+  ] as const)('%s, %s: reads the state of the transaction again', async (direction, code, status) => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(status, code));
+    const review = await renderReview({ direction, txid: direction === 'incoming' ? PARENT : P });
+    expect(review.onRefused).toHaveBeenCalledTimes(1);
+    expect(review.onEnded).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing again for a refusal that says nothing of the state', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    const review = await renderReview();
+    expect(review.onRefused).not.toHaveBeenCalled();
+    expect(review.onEnded).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the review's callbacks to its page", () => {
   const OUTGOING_TARGET: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P };
   const translate = (text: string, values?: Record<string, string | number>) =>

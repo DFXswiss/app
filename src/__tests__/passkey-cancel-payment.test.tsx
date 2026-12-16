@@ -503,6 +503,50 @@ describe('Cancel payment on the transaction page', () => {
       expect(mockPrepare).toHaveBeenLastCalledWith(NEWER);
     });
 
+    it('uses a version a refusal named only for the payment it named it for', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      const view = await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal(LIVE));
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      await settle();
+      // The page shows another payment of the wallet: its Cancel payment cancels that payment.
+      const other = 'f'.repeat(64);
+      mockReceiveAccount.mockResolvedValue({
+        ...account(payment({ txid: other })),
+        history: [
+          {
+            txid: other,
+            confirmed: false,
+            height: null,
+            time: null,
+            netAmount: -40_282,
+            fee: 282,
+            direction: 'outgoing',
+          },
+        ],
+      });
+      view.rerender(<PasskeyTxDetail id={other} onBack={jest.fn()} onUnknown={jest.fn()} />);
+      await settle();
+      await settle();
+      await openReview();
+      expect(mockPrepare).toHaveBeenLastCalledWith(other);
+    });
+
+    it('names a refusal PaymentSpedUp without a newer version and reads wallet-api again', async () => {
+      mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { bitcoinSpeedUp: false } });
+      mockReceiveAccount.mockResolvedValue(account(payment()));
+      await renderPage();
+      mockPrepare.mockRejectedValueOnce(spedUpRefusal());
+      const reads = mockReceiveAccount.mock.calls.length;
+      await openReview();
+      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+      const review = screen.getByTestId('passkey-cancel-payment');
+      expect(review).toHaveTextContent('A faster version of this transaction takes its place.');
+      expect(review).not.toHaveTextContent(CANCEL_NOT_SENT);
+    });
+
     it.each([undefined, 'not-a-txid', 'e'.repeat(63), 'g'.repeat(64)])(
       "keeps the payment's own txid after a refusal that names no txid as the live version (%s)",
       async (named) => {

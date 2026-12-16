@@ -37,7 +37,7 @@ import {
 } from './passkey-offline';
 import { historyWithPayments, outgoingOfHistoryRow, pendingBitcoinRow, shownOutgoing } from './passkey-outgoing';
 import { useLiveVersion } from './passkey-live';
-import { followWalletConfig, useSpeedUpEnabled } from './passkey-speed-up-state';
+import { followWalletConfig } from './passkey-speed-up-state';
 import {
   DEFAULT_PERIOD,
   chartCacheKey,
@@ -1043,8 +1043,8 @@ export default function PasskeyDesk({
   // or the next focus loads again). During the first load of a session or a reload it waits for that load to end
   // (liveRefresh), so that load still shows its own failure.
   const live = useLiveVersion();
-  // wallet-api's bitcoinSpeedUp as the last read config says: the history renders again when it changes.
-  useSpeedUpEnabled();
+  // wallet-api's bitcoinSpeedUp changes nothing the desk renders: the hand-off of a pending entry reads it on the click
+  // (pendingBitcoinRow), and the history reads every row by its own fields.
   const liveSeen = useRef(live);
   useEffect(() => {
     if (liveSeen.current === live) return;

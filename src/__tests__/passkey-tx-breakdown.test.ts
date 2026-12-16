@@ -206,6 +206,31 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
   });
 });
 
+describe("a faster version as the page's payment (wallet-api's bitcoinSpeedUp) is the payment, never a cancellation", () => {
+  // A speed-up row replaces the payment (`replacesTxid`) as a speed-up (`replacementKind`): it still pays the
+  // recipient the same amount, with its own fee; only a cancelling replacement pays the wallet itself.
+  const faster = replacement({
+    status: 'broadcast',
+    amount: 2000,
+    fee: 420,
+    destination: DESTINATION,
+    replacementKind: 'speedUp',
+    confirmedAt: null,
+    blockHeight: null,
+  });
+  // A history row without a fee of its own: the figures can only come from the outbox row.
+  const fasterRow = row({ txid: REPLACEMENT_TXID, netAmount: -2420, fee: null as never });
+
+  it('takes its exact amount and fee and names its recipient', () => {
+    expect(txAmounts(fasterRow, faster)).toEqual({ amount: 2000, fee: 420, total: 2420 });
+    expect(txRecipients(fasterRow, faster)).toEqual([{ address: DESTINATION, amount: 2000 }]);
+  });
+
+  it('has no cancellation pair of its own', () => {
+    expect(cancelPair(faster, [payment({ status: 'broadcast', cancellation: null }), faster])).toBeUndefined();
+  });
+});
+
 describe("speedUpPair and childPair: the two transactions of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
   const original = payment({ status: 'broadcast', cancellation: null });
   const faster = replacement({ amount: 2000, fee: 420, destination: DESTINATION, replacementKind: 'speedUp' });
