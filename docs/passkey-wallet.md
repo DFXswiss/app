@@ -74,8 +74,11 @@ Ein Hinweis mit **Close** zeigt dir, wenn dein Browser oder dein Betriebssystem 
 ![Hinweis auf eine nicht unterstützte Betriebssystemversion](../screenshots/baseline/passkey-login.spec.ts-passkey-login-os-chromium-darwin.png)
 
 Öffnet sich die Wallet innerhalb von Telegram oder einer anderen App, wähle **Open in browser**. Bei Bedarf kannst
-du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Auf dem iPhone zeigt der Hinweis, wo du
-das Browsersymbol findest.
+du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Danach steht auf der Schaltfläche und in
+einer Zeile über den Schaltflächen **Copied**, auch für Screenreader; lehnt der Browser das Kopieren ab, steht dort **Clipboard is not
+available.** Auf dem iPhone zeigt der Hinweis, wo du das Browsersymbol findest.
+
+![In-App-Browser: der Link konnte nicht kopiert werden](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard-chromium-linux.png)
 
 ![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-darwin.png)
 
@@ -277,8 +280,15 @@ den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
 Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die
-vollständige Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt. Einen eigenen Hinweistext
-neben dem QR-Code gibt es im Erfolgsfall nicht.
+vollständige Adresse. Die Kachel sagt danach vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie
+**Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder **Clipboard is not available.** Eine
+Zeile unter den Kacheln gibt es nicht, weil die Seite genau in den Bildschirm passt. Zeigt die Seite eine andere
+Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
+ist nicht kopiert. **Share** erscheint, wenn dein Browser das Teilen unterstützt.
+
+![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
+
+![Empfangen: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-no-clipboard-chromium-linux.png)
 
 Welche Adresse gezeigt wird, wählt wallet-api: Das Gerät schickt seine ersten 50 Empfangsadressen
 (`BitcoinSend.receiveAccount()`), wallet-api sucht die erste unbenutzte und nennt ihren Index. Das Gerät leitet die
@@ -666,8 +676,15 @@ payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoan
 **Payment sent**, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim Betrag gewählt
 hast, wie auf der Prüfung), **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
 **Transaction** mit der kurzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
-Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**, nach dem Kopieren **Copied**. **Done** führt zur
-Wallet-Startseite zurück. Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
+Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**. Nach dem Kopieren wird es vier Sekunden
+lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, sichtbar und für Screenreader; lehnt
+der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
+
+![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
+
+![Zahlung gesendet: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard-chromium-linux.png)
+
+Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
 abgeschickt, bleibt der Satz **This payment was already submitted.**
 
 ![Desktop mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-done-chromium-darwin.png)

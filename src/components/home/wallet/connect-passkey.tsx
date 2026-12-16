@@ -64,6 +64,7 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { COPY_FAILED, writeClipboard } from './passkey-copy';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
 import {
   RESTORE_CHECK_MS,
@@ -202,30 +203,9 @@ function pageUrl(invite?: string): string {
   return url.toString();
 }
 
-async function copyPageUrl(invite?: string): Promise<boolean> {
-  const url = pageUrl(invite);
-  const clipboard = navigator.clipboard;
-  if (clipboard && typeof clipboard.writeText === 'function') {
-    try {
-      await clipboard.writeText(url);
-      return true;
-    } catch {
-      void 0;
-    }
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = url;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.top = '0';
-  textarea.style.left = '-9999px';
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    return document.execCommand('copy');
-  } finally {
-    textarea.remove();
-  }
+// The copy of the wallet's copy controls (passkey-copy.ts): the clipboard, else the copy by selection.
+function copyPageUrl(invite?: string): Promise<boolean> {
+  return writeClipboard(pageUrl(invite));
 }
 
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
@@ -282,6 +262,8 @@ export default function ConnectPasskey(
   const [entry, setEntry] = useState<CeremonyEntry>('login');
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  // Copy link was refused by the browser: said in the line above the buttons until the next copy.
+  const [copyFailed, setCopyFailed] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -879,11 +861,16 @@ export default function ConnectPasskey(
   }
 
   async function onCopyLink(): Promise<void> {
-    try {
-      if (await copyPageUrl(invite)) markCopied();
-    } catch {
+    const ok = await copyPageUrl(invite);
+    setCopyFailed(!ok);
+    if (ok) {
+      markCopied();
       return;
     }
+    // A refused copy right after a successful one must not keep saying Copied.
+    if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    copiedTimer.current = undefined;
+    setCopied(false);
   }
 
   // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
@@ -1073,6 +1060,14 @@ export default function ConnectPasskey(
         {passkeyShowIosHint(navigator.userAgent) ? (
           <p className={FLOW_COPY}>{translate('screens/home', PASSKEY_IN_APP_IOS)}</p>
         ) : null}
+        {/* Copy link said for screen readers too, and a refused copy said at all (DFXswiss/app#2111). */}
+        <p aria-live="polite" data-testid="passkey-copy-link-status" className={FLOW_COPY}>
+          {copied
+            ? translate('screens/home', PASSKEY_LINK_COPIED)
+            : copyFailed
+              ? translate('screens/home', COPY_FAILED)
+              : ''}
+        </p>
       </PasskeyFlowFrame>
     );
   }
