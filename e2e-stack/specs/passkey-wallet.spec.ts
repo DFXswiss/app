@@ -69,7 +69,7 @@ import {
   trackRow,
   waitForRow,
 } from './fixtures';
-import type { Page, Request } from '@playwright/test';
+import type { BrowserContext, Page, Request } from '@playwright/test';
 import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { testSwitch } from './fixtures/feature-switches';
@@ -148,19 +148,22 @@ const RECEIVE_ADDRESS_COUNT = 50;
 const REGTEST_ADDRESS = /\bbcrt1[02-9ac-hj-np-z]{8,87}\b/g;
 
 /**
- * The headers Chromium puts on a cross-origin fetch of the page by itself, as Playwright's allHeaders() reads them from
- * the network stack: host and connection of HTTP/1.1, the defaults of fetch (accept, accept-encoding, accept-language),
- * the length of a body, the CORS origin and the referrer, the client hints, the fetch metadata, the priority, and the
- * cache headers of a fetch with cache 'no-store' (the event stream).
+ * The headers Chromium puts on a cross-origin fetch of the page by itself, as Playwright's allHeaders() reads them in
+ * this case. They do not come from the network stack: the page fixture routes every request (isolateFromExternalHosts,
+ * page.route('**\/*') in fixtures/index.ts), and for a routed request Playwright 1.56 takes the raw headers from the
+ * interception event (crNetworkManager.ts, _onRequest: setRawRequestHeaders with the headers of Fetch.requestPaused;
+ * network.ts keeps the first value set). The names the network stack adds after the interception (host, connection,
+ * accept-encoding, cookie) therefore never appear here and are not listed; a cookie is judged with context.cookies()
+ * instead (cookieChanges). Listed: the defaults of fetch (accept, accept-language), the CORS origin and the referrer,
+ * the client hints, the fetch metadata and the priority, and three names of which it is not verified whether the
+ * interception event carries them, so that a correct app does not fail if it does: content-length of a body, and
+ * cache-control and pragma of a fetch with cache 'no-store' (the event stream).
  */
 const BROWSER_HEADERS: readonly string[] = [
   'accept',
-  'accept-encoding',
   'accept-language',
   'cache-control',
-  'connection',
   'content-length',
-  'host',
   'origin',
   'pragma',
   'priority',
@@ -313,26 +316,80 @@ function wordsIn(text: string, words: readonly string[]): string[] {
   return words.filter((word) => new RegExp(`\\b${word.replace(/[^A-Za-z]/g, '')}\\b`, 'i').test(text));
 }
 
+/** The requests of `requests` grouped by kindOf. */
+function byKind(requests: readonly Request[]): Map<string, Request[]> {
+  const groups = new Map<string, Request[]>();
+  for (const request of requests) {
+    const kind = kindOf(request);
+    groups.set(kind, [...(groups.get(kind) ?? []), request]);
+  }
+  return groups;
+}
+
+/** A request's full URL (with its query) and its raw postData (null when it has none), exactly as they went out. */
+function exactParts(request: Request): { url: string; postData: string | null } {
+  return { url: request.url(), postData: request.postData() };
+}
+
+/** The headers of a request without VOLATILE_HEADERS, as one comparable text. */
+function headerSet(headers: Record<string, string>): string {
+  return JSON.stringify(
+    Object.keys(headers)
+      .filter((name) => !VOLATILE_HEADERS.includes(name))
+      .sort()
+      .map((name) => [name, headers[name]]),
+  );
+}
+
+/** `"period":"<allowed value>"` in a raw JSON body: the period `all` is a word of the recovery list. */
+const PERIOD_IN_BODY = /"period"\s*:\s*"(?:1d|1w|1m|1y|all)"/g;
+
 /**
- * Every request of `during` that is not one of the quiet requests of the open wallet in its exact shape, with what is
- * wrong with it. `before` are the requests of the same context from the start of the test until the check opened: they
- * give the addresses the wallet already sent and, per kind, the header values a request of the check must keep.
+ * Every request of `during` that is not one of the quiet requests of the open wallet, with what is wrong with it.
  *
- * On top of the shape, a word scan as a safety net: no shown word may occur as a whole token (any case) in the decoded
- * URL without its fixed path, without the query keys the shape fixes and without the value of `period` (the path has
- * `account`, `balance` and `history`, the query key `limit` and the period `all`, all of them words of the recovery
- * list), in a JSON string of the body (again without the value of `period`), or in a header value that is not the same
- * as the one the same kind of request carried before the check (the user agent says `like`, the client hints `Brand`).
+ * The strict rule: a request of the check must repeat a request of the same kind (kindOf: source, method, origin, path)
+ * that the page sent earlier, exactly: its full URL with the query and its raw postData (the same string, or both
+ * absent) equal those of one earlier request of that kind, and its header set (all names and values but
+ * VOLATILE_HEADERS) equals that of one earlier request of that kind. Any earlier request of the kind counts, not only
+ * the last one: GET /v1/wallet/config goes out from useWalletApi of @dfx.swiss/react with an empty Authorization and
+ * from the wallet client without one, in an order that is not fixed. On a correct app every quiet request repeats
+ * itself exactly while the check runs: receiveAccount() of @dfx.swiss/wallet 1.1.0-beta.2 sends the receive addresses
+ * of the indices 0 to 49 in that order; the history asks limit=20 and no cursor; the currency and the chart period do
+ * not change during the check, so portfolio, portfolio/history, prices/btc/history and balance-history ask the same
+ * values; the event stream has no query, no body and no Last-Event-ID (wallet-event-stream.ts); config, assets and the
+ * activity signal have neither query nor body.
+ *
+ * The earlier requests are those before "Show recovery phrase" was clicked (`beforeReveal`), so a leak that happens
+ * identically between the reveal and the check and again during it cannot hide. The desk may still be loading when
+ * the reveal is clicked (registerWallet waits only for the desk's buttons), so a kind the page first sends after that
+ * click is compared with the requests from the click until the check opened (`afterReveal`), for that kind only.
+ *
+ * As a second net the structural rules of quietRequests (origin, path, query and body keys with their allowed values,
+ * known addresses, the app's own header values) and a word scan: no shown word may occur as a whole token (any case)
+ * in the decoded URL without its fixed path, without the query keys the shape fixes and without the value of `period`
+ * (the path has `account`, `balance` and `history`, the query key `limit` and the period `all`, all of them words of
+ * the recovery list), in a JSON string of the body (again without the value of `period`), in the raw postData (without
+ * an allowed `"period"` pair), or in a header value that no earlier request of the same kind carried under that name
+ * (the user agent says `like`, the client hints `Brand`).
  */
 async function requestsOutsideTheWallet(
-  before: readonly Request[],
+  beforeReveal: readonly Request[],
+  afterReveal: readonly Request[],
   during: readonly Request[],
   words: readonly string[],
 ): Promise<string[]> {
-  const known = sentAddresses(before);
+  const known = sentAddresses([...beforeReveal, ...afterReveal]);
   const shapes = quietRequests(known);
-  const earlier = new Map<string, Request>();
-  for (const request of before) earlier.set(kindOf(request), request);
+  const earlyKinds = byKind(beforeReveal);
+  const lateKinds = byKind(afterReveal);
+  const headersOf = new Map<Request, Record<string, string>>();
+  const readHeaders = async (request: Request): Promise<Record<string, string>> => {
+    const cached = headersOf.get(request);
+    if (cached) return cached;
+    const headers = await request.allHeaders();
+    headersOf.set(request, headers);
+    return headers;
+  };
   const found: string[] = [];
   for (const request of during) {
     const problems: string[] = [];
@@ -386,7 +443,7 @@ async function requestsOutsideTheWallet(
       }
     }
 
-    const headers = await request.allHeaders();
+    const headers = await readHeaders(request);
     const allowed = [...BROWSER_HEADERS, ...Object.keys(shape?.headers ?? {})];
     for (const name of Object.keys(headers)) {
       if (!allowed.includes(name)) problems.push(`header ${name} is not allowed`);
@@ -394,14 +451,38 @@ async function requestsOutsideTheWallet(
     for (const [name, rule] of Object.entries(shape?.headers ?? {})) {
       if (!rule(headers[name])) problems.push(`header ${name} has a value that is not allowed`);
     }
-    const previous = earlier.get(kindOf(request));
-    const previousHeaders = previous ? await previous.allHeaders() : undefined;
-    if (!previousHeaders) problems.push('no request of this kind before the check to compare its headers with');
-    if (previousHeaders) {
-      const names = [...Object.keys(headers), ...Object.keys(previousHeaders)];
-      for (const name of names.filter((item, index) => names.indexOf(item) === index)) {
-        if (VOLATILE_HEADERS.includes(name)) continue;
-        if (headers[name] !== previousHeaders[name]) problems.push(`header ${name} differs from before the check`);
+
+    // The strict rule: the same URL, body and header set as an earlier request of this kind.
+    const kind = kindOf(request);
+    const earlier = earlyKinds.get(kind) ?? lateKinds.get(kind) ?? [];
+    const earlierHeaders: Record<string, string>[] = [];
+    for (const previous of earlier) earlierHeaders.push(await readHeaders(previous));
+    if (earlier.length === 0) problems.push('no request of this kind before the check to compare it with');
+    if (earlier.length > 0) {
+      const parts = exactParts(request);
+      const earlierParts = earlier.map(exactParts);
+      if (!earlierParts.some((item) => item.url === parts.url)) {
+        problems.push('its URL with the query equals no earlier request of this kind');
+      } else if (!earlierParts.some((item) => item.postData === parts.postData)) {
+        problems.push(
+          parts.postData === null
+            ? 'it has no body, but every earlier request of this kind had one'
+            : `its body (${parts.postData.length} characters) equals no earlier request of this kind`,
+        );
+      } else if (!earlierParts.some((item) => item.url === parts.url && item.postData === parts.postData)) {
+        problems.push('its URL and its body together equal no earlier request of this kind');
+      }
+      const set = headerSet(headers);
+      if (!earlierHeaders.some((item) => headerSet(item) === set)) {
+        const names = [...Object.keys(headers), ...earlierHeaders.flatMap((item) => Object.keys(item))];
+        const differing = names
+          .filter((name, index) => names.indexOf(name) === index && !VOLATILE_HEADERS.includes(name))
+          .filter((name) => !earlierHeaders.some((item) => item[name] === headers[name]));
+        problems.push(
+          differing.length > 0
+            ? `header ${differing.join(', ')} differs from every earlier request of this kind`
+            : 'its header set equals no earlier request of this kind',
+        );
       }
     }
 
@@ -421,9 +502,11 @@ async function requestsOutsideTheWallet(
       ...queryEntries(url)
         .filter(([key]) => !(shape && key === 'period'))
         .map(([key, value]) => (shape?.query && Object.keys(shape.query).includes(key) ? value : `${key} ${value}`)),
-      ...(body.parsed ? jsonStrings(body.value, shape ? ['period'] : []) : postData ? [postData] : []),
+      ...(body.parsed ? jsonStrings(body.value, shape ? ['period'] : []) : []),
+      // The raw body as well: a duplicate key ({"period":"<words>","period":"1d"}) parses to its last value only.
+      ...(postData === null ? [] : [shape ? postData.replace(PERIOD_IN_BODY, '') : postData]),
       ...Object.entries(headers)
-        .filter(([name, value]) => previousHeaders?.[name] !== value)
+        .filter(([name, value]) => !earlierHeaders.some((item) => item[name] === value))
         .map(([, value]) => value),
     ];
     for (const word of wordsIn(scanned.join('\n'), words)) problems.push(`the shown word "${word}" goes out`);
@@ -431,6 +514,34 @@ async function requestsOutsideTheWallet(
     if (problems.length > 0) found.push(`${kindOf(request)}${url.search}: ${problems.join('; ')}`);
   }
   return found;
+}
+
+type Cookie = Awaited<ReturnType<BrowserContext['cookies']>>[number];
+
+/**
+ * What changed in the cookies of the context between `before` (read before "Show recovery phrase" was clicked) and
+ * `after` (read once Done has closed the sheet), compared by name, value, domain and path, and every shown word in a
+ * cookie's name or value. allHeaders() of a routed request never shows the cookie header (BROWSER_HEADERS), so a word
+ * put into a cookie is found here. Values are not listed, only where a cookie differs.
+ */
+function cookieChanges(before: readonly Cookie[], after: readonly Cookie[], words: readonly string[]): string[] {
+  const key = (cookie: Cookie): string => JSON.stringify([cookie.name, cookie.value, cookie.domain, cookie.path]);
+  const where = (cookie: Cookie): string => `cookie ${cookie.name} on ${cookie.domain}${cookie.path}`;
+  const keysBefore = before.map(key);
+  const keysAfter = after.map(key);
+  const changes: string[] = [];
+  for (const cookie of after) {
+    if (!keysBefore.includes(key(cookie))) changes.push(`${where(cookie)} is new or changed since before the reveal`);
+  }
+  for (const cookie of before) {
+    if (!keysAfter.includes(key(cookie))) changes.push(`${where(cookie)} is gone or changed since before the reveal`);
+  }
+  for (const cookie of [...before, ...after]) {
+    for (const word of wordsIn(`${cookie.name}\n${cookie.value}`, words)) {
+      changes.push(`the shown word "${word}" is in ${where(cookie)}`);
+    }
+  }
+  return changes.filter((item, index) => changes.indexOf(item) === index);
 }
 
 test.describe('Passkey wallet with wallet-api', () => {
@@ -1517,19 +1628,25 @@ test.describe('Passkey wallet with wallet-api', () => {
     test.setTimeout(180_000);
     // Every request of the browser context from the start: those of the page and of its workers, and those of the
     // app-shell service worker (src/pwa/installable-app.ts registers it on this production build), which page.on does
-    // not see. The requests until the check opens give the addresses the wallet sent and the headers of each kind of
-    // request (requestsOutsideTheWallet); the requests from the check's start until Done has closed the sheet are those
-    // the check is judged by. Every frame a WebSocket of the page sends in that time is kept as well.
+    // not see. The requests until "Show recovery phrase" is clicked, and for a kind first sent later those until the
+    // check opens, are the earlier requests a request of the check must repeat exactly (requestsOutsideTheWallet); the
+    // requests from the check's start until Done has closed the sheet are those the check is judged by. Every WebSocket
+    // the page opens in that time and every frame a WebSocket of the page sends in it are kept as well.
     const context = page.context();
-    let phase: 'before' | 'check' | 'after' = 'before';
-    const before: Request[] = [];
+    let phase: 'setup' | 'revealed' | 'check' | 'after' = 'setup';
+    const beforeReveal: Request[] = [];
+    const afterReveal: Request[] = [];
     const during: Request[] = [];
+    const socketsDuring: string[] = [];
     const framesDuring: string[] = [];
     context.on('request', (request) => {
-      if (phase === 'before') before.push(request);
+      if (phase === 'setup') beforeReveal.push(request);
+      else if (phase === 'revealed') afterReveal.push(request);
       else if (phase === 'check') during.push(request);
     });
     page.on('websocket', (socket) => {
+      // Playwright reports no `request` for a WebSocket: a socket that sends no frame is seen only here.
+      if (phase === 'check') socketsDuring.push(socket.url());
       socket.on('framesent', ({ payload }) => {
         if (phase !== 'check') return;
         framesDuring.push(`${socket.url()} ${typeof payload === 'string' ? payload : payload.toString('utf8')}`);
@@ -1542,14 +1659,21 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // Requests in flight, followed from here on in the whole context: the desk's own loading (config, accounts, address
     // sync, chart), the service worker's first copy of the app shell and the reveal may still be running when the words
-    // appear. Keyed by the request object, so two parallel requests to the same URL are two entries.
+    // appear. Keyed by the request object, so two parallel requests to the same URL are two entries. The event stream
+    // of wallet-api is left out: it stays open while the wallet is open and is requested only after the answer of the
+    // live hook's GET /v1/wallet/config, and again after every end of a stream (usePasskeyLiveUpdates and scheduleRetry
+    // in passkey-live.ts), so one may start after these listeners and never finish. The shape rules judge it anyway.
+    const isEventStream = (request: Request): boolean =>
+      request.method() === 'GET' && request.url() === `${PAGE_WALLET_API_ORIGIN}/v1/wallet/events`;
     const inFlight = new Set<object>();
     let lastActivity = Date.now();
-    const started = (request: object): void => {
+    const started = (request: Request): void => {
+      if (isEventStream(request)) return;
       inFlight.add(request);
       lastActivity = Date.now();
     };
-    const ended = (request: object): void => {
+    const ended = (request: Request): void => {
+      if (isEventStream(request)) return;
       inFlight.delete(request);
       lastActivity = Date.now();
     };
@@ -1563,6 +1687,8 @@ test.describe('Passkey wallet with wallet-api', () => {
     for (const box of await page.getByTestId('passkey-recovery-warnings').getByRole('checkbox').all()) {
       await box.check();
     }
+    const cookiesBefore = await context.cookies();
+    phase = 'revealed';
     await page.getByRole('button', { name: 'Show recovery phrase' }).click();
     const items = page.getByTestId('passkey-recovery-words').getByRole('listitem');
     await expect(items).toHaveCount(12, { timeout: 30_000 });
@@ -1570,8 +1696,8 @@ test.describe('Passkey wallet with wallet-api', () => {
 
     // The check runs on the device only: once nothing has been in flight for a second, every request from here until
     // Done has closed the sheet is one the open wallet sends anyway, in its exact shape (requestsOutsideTheWallet),
-    // never one of the check. The desk keeps following wallet-api behind the sheet; its event stream opened before the
-    // in-flight listeners, so it is not counted as in flight here.
+    // never one of the check. The desk keeps following wallet-api behind the sheet; its event stream is not counted as
+    // in flight (isEventStream above).
     await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
     phase = 'check';
 
@@ -1639,12 +1765,18 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
 
     // The recording ends once Done has closed the sheet. The app opens no WebSocket at all
-    // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every frame sent is listed, with the shown words
-    // it carries.
+    // (passkey-wallet-api-only.test.ts forbids one in the wallet), so every socket opened and every frame sent is listed,
+    // a frame with the shown words it carries. The cookies are the same as before the reveal and carry no shown word.
     phase = 'after';
+    const cookiesAfter = await context.cookies();
     expect(
-      await requestsOutsideTheWallet(before, during, words),
+      await requestsOutsideTheWallet(beforeReveal, afterReveal, during, words),
       'requests from the start of the check until Done closed the sheet that the open wallet does not send anyway',
+    ).toEqual([]);
+    expect(socketsDuring, 'WebSockets opened from the start of the check until Done closed the sheet').toEqual([]);
+    expect(
+      cookieChanges(cookiesBefore, cookiesAfter, words),
+      'cookies changed since before the reveal, or with a shown word in them',
     ).toEqual([]);
     expect(
       framesDuring.map((frame) => `${frame} (shown words in it: ${wordsIn(frame, words).join(', ') || 'none'})`),
