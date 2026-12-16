@@ -383,7 +383,9 @@ spends part of this transaction, so it cannot be sped up now.** für eine Zahlun
 weitersendet (auch eine Zahlung des Empfängers), oder **The amount of this transaction is already used by another payment, so it cannot be
 sped up now.** Weiss wallet-api über eine eingehende Transaktion oder die unbestätigten Transaktionen, von denen sie
 abhängt, noch nicht genug (wallet-api#204), steht **Not everything about this transaction or the unconfirmed
-transactions it depends on is known yet, so it cannot be sped up now. Please try again later.**; einen Grund, den die App
+transactions it depends on is known yet, so it cannot be sped up now. Please try again later.**; hängt sie von zu vielen
+unbestätigten Transaktionen ab (wallet-api#204), steht
+**This transaction depends on too many unconfirmed transactions. Please wait for a confirmation and try again.**; einen Grund, den die App
 nicht kennt, nennt sie mit **This transaction cannot be sped up.**, nie mit nichts. Andere Gründe nennt wallet-api erst,
 wenn die Prüfung die Beschleunigung vorbereitet, zum Beispiel für
 eine Zahlung, die alles gesendet hat, bei der gewählten Rate über dem Feld der Rate: **At 3 sat/vB this payment cannot be

@@ -238,6 +238,9 @@ describe("the rows of a speed-up (wallet-api's bitcoinSpeedUp)", () => {
       'OutputAlreadySpent',
       'ParentReplaced',
       'AncestryUnknown',
+      // DFXswiss/wallet-api#204 (read at its head 2d0c187, under review): an incoming or self row whose unconfirmed
+      // ancestors exceed the limits even for the smallest child, after OutputAlreadySpent and before AncestryUnknown.
+      'TooManyUnconfirmedAncestors',
     ];
     const unknown = rowReasons.filter(
       (reason) =>

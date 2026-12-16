@@ -222,7 +222,7 @@ const PARENT = 'c'.repeat(64);
 const CHILD = 'd'.repeat(64);
 const DEST = 'bcrt1qdestination';
 // Every refusal wallet-api marks `retryable: true` in its error catalog, all 13 (src/common/wallet-error-catalog.ts of
-// DFXswiss/wallet-api develop and of DFXswiss/wallet-api#204 at 7b10d4c, the same list); the codes it does not list
+// DFXswiss/wallet-api develop and of DFXswiss/wallet-api#204 at 2d0c187, the same list); the codes it does not list
 // there carry no `retryable`.
 const WALLET_API_RETRYABLE = new Set([
   'AccountRateLimited',
@@ -2061,6 +2061,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     ['AncestryUnknown', PASSKEY_ERROR_SPEED_UP_ANCESTRY],
     ['ParentReplaced', PASSKEY_ERROR_SPEED_UP_SENDER_REPLACED],
     ['OutputAlreadySpent', PASSKEY_ERROR_SPEED_UP_ALREADY_SPENT],
+    // DFXswiss/wallet-api#204: the unconfirmed ancestors exceed the limits even for the smallest child.
+    ['TooManyUnconfirmedAncestors', PASSKEY_ERROR_SPEED_UP_CHAIN],
     ['AReasonOfALaterWalletApi', PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE],
   ])('names the reason %s of an incoming row instead of the button', async (reason, text) => {
     const incoming = {

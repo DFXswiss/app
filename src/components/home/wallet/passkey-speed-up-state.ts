@@ -210,6 +210,8 @@ export const SPEED_UP_REASON_TEXTS: Readonly<Record<string, string>> = {
   SpeedUpSendsEverything: PASSKEY_ERROR_SPEED_UP_NO_FUNDS,
   InsufficientFunds: PASSKEY_ERROR_SPEED_UP_FUNDS,
   OutputBelowCost: PASSKEY_ERROR_SPEED_UP_TOO_SMALL,
+  // Also on an incoming or self row with DFXswiss/wallet-api#204: its unconfirmed ancestors exceed the limits even for
+  // the smallest child.
   TooManyUnconfirmedAncestors: PASSKEY_ERROR_SPEED_UP_CHAIN,
   PaymentNotReplaceable: PASSKEY_ERROR_SPEED_UP_NOT_POSSIBLE,
   PaymentSpentOnward: PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
