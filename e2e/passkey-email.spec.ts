@@ -9,6 +9,7 @@ import {
   openSendAmount,
   openSettings,
 } from './helpers/passkey-spec';
+import { openSettingsGroup } from './helpers/passkey-wallet';
 
 // The wallet of an e-mail address and a password, without a passkey (wallet-api feature emailPasswordLogin, which the
 // app reads from `features` of GET /v1/wallet/config; DFXswiss/app#2065 on DFXswiss/wallet-api#183 and
@@ -61,9 +62,39 @@ function refuse(route: Parameters<typeof fulfillJson>[0], refusal: Refusal): Pro
   );
 }
 
+// Playwright's clock replaces `performance`, so its navigation entries are empty and its time origin and `now` are fake.
+// passkey-opening.ts reads exactly these to tell a reload of the open tab from a new opening (switch walletPasskeyOnOpen),
+// so with the clock alone every reload would count as an opening. As in e2e-stack/specs/passkey-open.spec.ts
+// (installClock), a script before the clock keeps each document's real navigation entries, time origin and `now`, and
+// one after it answers them again; `Date` stays the clock's fixed time.
+async function setFixedTimeKeepingReloads(page: Page, time: Date): Promise<void> {
+  await page.addInitScript(() => {
+    const entries = performance.getEntriesByType('navigation').map((entry) => entry.toJSON() as unknown);
+    Object.defineProperty(window, '__e2eNavigation', { value: entries, configurable: true });
+    const real = { origin: performance.timeOrigin, now: performance.now.bind(performance) };
+    Object.defineProperty(window, '__e2eTimeline', { value: real, configurable: true });
+  });
+  await page.clock.setFixedTime(time);
+  await page.addInitScript(() => {
+    const kept = window as unknown as {
+      __e2eNavigation?: unknown[];
+      __e2eTimeline?: { origin: number; now: () => number };
+    };
+    const saved = kept.__e2eNavigation ?? [];
+    const original = performance.getEntriesByType?.bind(performance);
+    performance.getEntriesByType = ((type: string) =>
+      type === 'navigation' ? saved : original ? original(type) : []) as Performance['getEntriesByType'];
+    const real = kept.__e2eTimeline;
+    if (real) {
+      Object.defineProperty(performance, 'timeOrigin', { get: () => real.origin, configurable: true });
+      performance.now = real.now;
+    }
+  });
+}
+
 // The passkey login of /wallet (the desk's routes), then the routes of the e-mail account.
 async function openEmail(page: Page, offered = true): Promise<EmailState> {
-  await page.clock.setFixedTime(new Date('2026-12-15T09:00:00Z'));
+  await setFixedTimeKeepingReloads(page, new Date('2026-12-15T09:00:00Z'));
   await page.addInitScript(() => {
     (window as unknown as { __dfxHandbookPortfolioOff?: boolean }).__dfxHandbookPortfolioOff = true;
   });
@@ -295,6 +326,7 @@ test.describe('Wallet with e-mail and password', () => {
     await createAccount(page, false);
     await reloadAndUnlock(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Change password' }).click();
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     await expect(sheet.getByLabel('E-mail address')).toBeVisible();
@@ -394,6 +426,7 @@ test.describe('Wallet with e-mail and password', () => {
     const state = await openEmail(page);
     await createAccount(page);
     await openSettings(page);
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Change password' }).click();
     const sheet = page.getByRole('dialog', { name: 'Change password' });
     await expect(sheet.getByText('Your current password confirms the change.')).toBeVisible();
