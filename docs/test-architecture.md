@@ -1412,9 +1412,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
   (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
   `walletReload`) runs in
-  `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV, the one wallet-api of the
-  harness with `sessionReloadSecret` on; the loc cases check that without a reload secret a reload asks for the
-  passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
+  `e2e-stack/specs/passkey-reload.spec.ts` on the DEV build against wallet-api in DEV. Every case there follows the
+  app switch `walletReload` (and the further switches it needs) and wallet-api's feature `sessionReloadSecret` as that
+  wallet-api's `GET /v1/wallet/config` names it, records both and never skips: while all are on it runs the reload,
+  while one is off it proves that a reload keeps nothing (no kept entry, wallet-api's 403 `WalletFeatureDisabled` on
+  `POST /v1/wallet/session/reload-secret` while the feature is off, only the login form after the reload); its first
+  case checks that this wallet-api names the feature and follows it on that route, in either position. The loc cases
+  check that without a reload secret a reload asks for the passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
   session's row to now instead of waiting 12 hours, and so does the case of a password wallet kept unlocked in
   `e2e-stack/specs/passkey-reload-pages.spec.ts`; neither proves the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a

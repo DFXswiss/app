@@ -17,8 +17,10 @@
  * Covered elsewhere: the display copy on the device beside the reload entry, the offline view after a reload while
  * wallet-api cannot be reached, its return once wallet-api answers and Sign out of it run in passkey-reload.spec.ts on
  * the DEV build, because a PRF wallet's reload entry needs wallet-api's feature `sessionReloadSecret` (its value is in
- * wallet-api's configuration), which those cases follow. The end of that offline view when its entry becomes idle, its end by another tab and the start of
- * the installed app offline run in passkey-offline-kept.spec.ts, what the view sends in
+ * wallet-api's configuration). Those cases follow it and the app switches `walletReload` and `walletOfflineView`: they
+ * run the offline view while all are on and, while one is off, prove that nothing is kept for it and a reload shows
+ * only the login form; they never skip. The end of that offline view when its entry becomes idle, its end by another
+ * tab and the start of the installed app offline run in passkey-offline-kept.spec.ts, what the view sends in
  * passkey-offline-read-only.spec.ts and a password wallet in passkey-offline-password.spec.ts.
  */
 
