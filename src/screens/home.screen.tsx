@@ -142,7 +142,8 @@ function HomeScreenContent(): JSX.Element {
   const { isLoggedIn, isInitialized: isSessionInitialized } = useSessionContext();
   const { session } = useAuthContext();
   const { user, isUserLoading, hasAddress } = useUserContext();
-  const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices, entryMode } = useAppHandlingContext();
+  const { hasSession, canClose, service, isEmbedded, redirectPath, closeServices, entryMode, endEntryMode } =
+    useAppHandlingContext();
   const { isInitialized, activeWallet } = useWalletContext();
   const { navigate, goBack } = useNavigation();
   const { pathname } = useLocation();
@@ -252,7 +253,8 @@ function HomeScreenContent(): JSX.Element {
   // that asset. A link that limits the assets or the blockchains (`assets`, `blockchains`) always shows the tiles:
   // the buy screen may have nothing left to offer the wallet of the session, and no way to switch it. It replaces
   // the page, so Back leaves the app instead of returning here, and it goes to the service itself, never to an
-  // older return path. A sign-in that is under way continues through start().
+  // older return path. It happens at most once per page load (below). A sign-in that is under way continues through
+  // start().
   const sessionFitsLink =
     pageTarget != null &&
     entryMode != null &&
@@ -273,9 +275,25 @@ function HomeScreenContent(): JSX.Element {
       ? pageTarget
       : undefined;
 
+  // The page skips at most once per page load: once it has left for its service, the entry mode ends, so a later
+  // visit of the page in this page load (the way back of the service, which replaces it with `/` when the tab holds
+  // no page before it) shows the wallet tiles instead of sending the customer forward again. It ends when the page
+  // unmounts, so the tiles do not show on the way to the service.
+  const skipped = useRef(false);
+
   useEffect(() => {
-    if (skipTarget) navigate(skipTarget, { replace: true });
+    if (skipTarget) {
+      skipped.current = true;
+      navigate(skipTarget, { replace: true });
+    }
   }, [skipTarget]);
+
+  useEffect(
+    () => () => {
+      if (skipped.current) endEntryMode();
+    },
+    [],
+  );
 
   // tile handling
   function handleNext(tile: Tile) {

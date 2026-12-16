@@ -1843,6 +1843,17 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.entryMode).toBe('onramper');
       });
 
+      it('ends the entry mode for the rest of the page load once a page skipped itself for it, and keeps the parameters', async () => {
+        window.history.pushState({}, '', '/?mode=onramper&blockchain=ethereum');
+        await renderProvider({ pathname: '/' });
+        expect(ctx.entryMode).toBe('onramper');
+
+        act(() => ctx.endEntryMode());
+
+        expect(ctx.entryMode).toBeUndefined();
+        expect(ctx.params.mode).toBe('onramper');
+      });
+
       it('names none for a mode an earlier visit stored: a visit without parameters and a reload of the cleaned address', async () => {
         window.history.pushState({}, '', '/?mode=onramper');
         const first = await renderProvider({ pathname: '/' });

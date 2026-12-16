@@ -10,6 +10,7 @@ const mockGoBack = jest.fn();
 const mockSetOptions = jest.fn();
 const mockCloseServices = jest.fn();
 const mockSetRedirectPath = jest.fn();
+const mockEndEntryMode = jest.fn();
 let mockWrapperMounts = 0;
 
 interface TestTile {
@@ -175,6 +176,7 @@ jest.mock('../contexts/app-handling.context', () => ({
     isEmbedded: mockState.isEmbedded,
     redirectPath: mockState.redirectPath,
     entryMode: mockState.entryMode,
+    endEntryMode: mockEndEntryMode,
     setRedirectPath: mockSetRedirectPath,
     closeServices: mockCloseServices,
   }),
@@ -347,6 +349,11 @@ function reset(): void {
   mockGoBack.mockReset();
   mockSetOptions.mockReset();
   mockCloseServices.mockReset();
+  mockEndEntryMode.mockReset();
+  // Like the context: ends the entry mode of this page load.
+  mockEndEntryMode.mockImplementation(() => {
+    mockState.entryMode = undefined;
+  });
   mockSetRedirectPath.mockClear();
   mockSetRedirectPath.mockImplementation((path: string | undefined) => {
     mockState.redirectPath = path;
@@ -1365,17 +1372,39 @@ describe('HomeScreen page service', () => {
     expect(mockNavigate).toHaveBeenCalledTimes(1);
   });
 
-  it('skips again when the customer returns to the page inside the same page load', () => {
+  it('skips only once per page load: the customer who returns to the page sees the wallet tiles', () => {
     signedIn(['Ethereum']);
     mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
     const first = setup('/');
+    expect(mockEndEntryMode).not.toHaveBeenCalled();
+    // The skip leaves the page for /buy; the entry mode ends with it.
     first.unmount();
-    setup('/');
+    expect(mockEndEntryMode).toHaveBeenCalledTimes(1);
 
+    // The way back of /buy (the arrow of the header replaces /buy with / when the tab holds no page before it).
+    const { container } = setup('/');
+
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText('loading')).not.toBeInTheDocument();
+
+    // A sign-in on the page still continues to /buy.
+    signIn(container, 'metamaskrabby');
     expect(mockNavigate.mock.calls).toEqual([
       ['/buy', { replace: true }],
       ['/buy', { replace: true }],
     ]);
+  });
+
+  it('keeps the entry mode when the page is left without a skip', () => {
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    const page = setup('/');
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+
+    page.unmount();
+
+    expect(mockEndEntryMode).not.toHaveBeenCalled();
   });
 
   it('sends a session with an address straight to /buy when the link names no blockchain', () => {

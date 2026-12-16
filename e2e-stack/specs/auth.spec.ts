@@ -642,6 +642,16 @@ test.describe('Auth area e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expect(buySpendAmount(page)).toHaveValue('120', { timeout: 20000 });
 
+    // The way back of /buy: /buy is the first page of this tab's document, so the arrow of the header opens its parent
+    // page /. The page skipped once in this page load; now it shows its wallet tiles and stays.
+    await headerBackButton(page).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="cli"]')).toBeVisible();
+    await page.waitForTimeout(3000);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible();
+
     // A later visit without parameters restores the stored mode: it shows the partner page and skips nothing.
     await page.goto('/');
     await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
