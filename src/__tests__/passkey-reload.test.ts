@@ -1909,6 +1909,51 @@ describe('passkey-reload', () => {
           expect(mockLogout.mock.calls).toEqual([[session.token]]);
         });
 
+        // The guard of that lock holds only while the switch is on: with it off, the same order removes another tab's
+        // entry and clears its marker in the future, as develop does.
+        it("with the switch off, the lock of the page removes another tab's entry and its marker, as before", async () => {
+          onOpen.passkeyOnOpen.mockReturnValue(false);
+          start();
+          const session = prfSession();
+          setOpenPasskey(session);
+          await settle(() => stored()?.token === session.token);
+          plant('other-tab');
+          setOpenPasskey(undefined);
+          await forgetOpenPasskey();
+          await settle(() => stored() === undefined);
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+        });
+
+        // Only a lock of this page's own session by its token makes the lock without a token that follows it the page's:
+        // after a lock of another token the lock without a token ends this page's session and clears its marker.
+        it('a lock of another token, then a lock without a token in the same task, behaves as before the guard', async () => {
+          const session = prfSession();
+          await keepOpenPasskey(session);
+          const other = forgetOpenPasskey('other-session');
+          const own = forgetOpenPasskey();
+          expect(marker()).toBeNull();
+          await other;
+          await own;
+          await settle();
+          expectNothingLeft();
+          expect(mockLogout).toHaveBeenCalledWith(session.token);
+        });
+
+        // The guard spares only a marker in the future: a past marker of another entry after the page's own lock still
+        // goes, with its entry (no tab holds the wallet's Web Lock), as before the guard.
+        it('the lock of the page still removes a past marker of another entry and that entry', async () => {
+          start();
+          const session = prfSession();
+          setOpenPasskey(session);
+          await settle(() => stored()?.token === session.token);
+          plant('ended-entry', Date.now() - 60_000);
+          setOpenPasskey(undefined);
+          await forgetOpenPasskey();
+          await settle(() => stored() === undefined);
+          expectNothingLeft();
+        });
+
         // The switch off behaves as develop: a lock clears the marker at once and leaves the time to its queued removal,
         // which here fails, so the time stays as it does on develop.
         it('with the switch off, a lock whose device part fails clears the marker and leaves the time as before', async () => {
