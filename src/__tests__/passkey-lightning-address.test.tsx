@@ -1,13 +1,12 @@
-const mockCopy = jest.fn();
+// The browser's clipboard: the Receive panel writes the shown address to it (passkey-copy.ts).
+const mockCopy = jest.fn(async (_text: string) => undefined);
+Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: mockCopy } });
 const mockShownQr: string[] = [];
 
 jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     translate: (_namespace: string, text: string) => text,
   }),
-}));
-jest.mock('../hooks/clipboard.hook', () => ({
-  useClipboard: () => ({ copy: mockCopy, isCopying: false }),
 }));
 jest.mock('react-qr-code', () => ({
   __esModule: true,
@@ -200,15 +199,17 @@ describe('Receive screen with the Lightning address', () => {
     expect(screen.getByTestId('qr')).toHaveTextContent(OWN);
     expect(mockShownQr.at(-1)).toBe(OWN);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(mockCopy).toHaveBeenCalledWith(OWN);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Share' }));
     expect(share).toHaveBeenCalledWith({ text: OWN });
 
+    // The Spark address is not on the clipboard: its tile starts without the feedback of the Lightning address.
     fireEvent.click(screen.getByRole('button', { name: 'Spark address' }));
     expect(shownAddress()).toBe(SPARK_ADDRESS);
     expect(screen.getByTestId('passkey-receive-address')).not.toHaveClass('passkey-receive-lightning');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(mockCopy).toHaveBeenLastCalledWith(SPARK_ADDRESS);
   });
 
