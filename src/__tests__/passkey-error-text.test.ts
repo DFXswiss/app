@@ -121,6 +121,75 @@ describe('wallet-api codes', () => {
   });
 });
 
+// The codes this change and its package bump added, each with the text the screen shows, written out: a change of the
+// table fails here (the loops above only read the table back). `null`: the general sentence, and the code is kept for
+// the diagnostic.
+describe('the codes of the passkey confirmation and of core 1.0.0-beta.30 and wallet 1.0.0-beta.36', () => {
+  const FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
+  const RATE = 'Too many attempts in a short time. Please wait a few minutes and try again.';
+  const NOT_POSSIBLE = 'This transaction cannot be sped up.';
+  const CONFIRMED = 'This transaction is already confirmed. It does not need to be sped up.';
+  it.each<[string, string | null]>([
+    ['confirmation-required', FAILED],
+    ['confirmation-mismatch', FAILED],
+    ['confirmation-unavailable', FAILED],
+    [
+      'credential-required',
+      'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
+    ],
+    ['wallet-name-not-supported', null],
+    ['invalid-addresses', null],
+    // Speed up (wallet-api's bitcoinSpeedUp) names the device's check of a prepared speed-up.
+    ['speed-up-mismatch', 'The prepared speed-up does not match this transaction. Nothing was signed.'],
+  ])('wallet code %s', (code, text) => {
+    expect(passkeyErrorText(new WalletError(code, `internal detail of ${code}`))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+
+  it.each<[string, string | null]>([
+    ['TransactionConfirmationRequired', 'Please confirm this payment with your passkey. Nothing was sent.'],
+    ['TransactionConfirmationInvalid', FAILED],
+    ['WalletNameInvalid', 'This wallet name cannot be used. Please choose another name.'],
+    ['WalletNameNotSupported', null],
+    ['WalletSettingsRateLimited', RATE],
+    // The speed-up routes (wallet-api's bitcoinSpeedUp): the texts of Speed up, which the review and the page show.
+    [
+      'AncestryUnknown',
+      'This transaction depends on unconfirmed transactions this wallet does not know, so it cannot be sped up now. It can be sped up once they are confirmed.',
+    ],
+    ['FeeRateTooLow', 'The new fee rate must be higher than the current one. Choose a higher fee rate.'],
+    [
+      'OutputAlreadySpent',
+      'The amount of this transaction is already used by another payment, so it cannot be sped up now.',
+    ],
+    ['OutputBelowCost', 'This incoming amount is too small to pay for a faster confirmation.'],
+    ['OutputNotSpendable', NOT_POSSIBLE],
+    ['ParentConfirmed', CONFIRMED],
+    ['ParentFeeSufficient', 'This transaction already pays this fee rate.'],
+    [
+      'ParentIsOutgoingPayment',
+      'This transaction is a payment your account sent. It cannot be sped up as an incoming transaction here.',
+    ],
+    ['ParentNotFound', NOT_POSSIBLE],
+    [
+      'ParentReplaced',
+      'This transaction is no longer waiting in the Bitcoin network: it was replaced or dropped. It cannot be sped up.',
+    ],
+    ['PaymentAlreadyConfirmed', CONFIRMED],
+    ['PaymentNotReplaceable', NOT_POSSIBLE],
+    ['PaymentSpedUp', 'A faster version of this transaction takes its place.'],
+    ['PaymentSpentOnward', 'Another payment already spends part of this transaction, so it cannot be sped up now.'],
+    ['SpeedUpNotPossible', NOT_POSSIBLE],
+    [
+      'SpeedUpSendsEverything',
+      'This payment sent everything, and the wallet has no further confirmed coins for the higher network fee.',
+    ],
+  ])('wallet-api code %s', (code, text) => {
+    expect(passkeyErrorText(apiError(code))).toBe(text ?? undefined);
+    expect(lastUnshownErrorCode()).toBe(text === null ? code : undefined);
+  });
+});
+
 describe('wallet package codes', () => {
   it.each(Object.entries(WALLET_PACKAGE_ERROR_TEXTS))('%s', (code, text) => {
     const error = /^[A-Z]/.test(code)
@@ -408,6 +477,14 @@ describe('texts', () => {
         'This password is not correct.',
         'The password needs at least {{min}} characters.',
         'Too many attempts. Please wait a while and try again.',
+      ],
+    ],
+    [
+      'passkey-transaction-gate.ts',
+      [
+        'Not confirmed with your passkey. Nothing was sent.',
+        'Your passkey could not confirm this. Nothing was sent. Please try again.',
+        'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.',
       ],
     ],
   ];

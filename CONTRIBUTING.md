@@ -695,6 +695,62 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
   switch exists in this repository, so it is not in these files. When Spark comes into the wallet, its switch comes
   into these files, off in `stg.json` and `prd.json`.
 
+#### A feature switch exists only once
+
+Owner rule of 2026-12-15, binding: a feature switch never exists twice across repositories. When a feature spans the
+backend and this app, its switch lives only in the backend (wallet-api for a feature of the passkey wallet), and the app
+has no switch of its own for it in `src/config/features/`: it reads the backend's state and follows it. For wallet-api
+that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
+`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
+full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
+
+- wallet-api `transactionPasskeyConfirmation` (the passkey confirmation of every transaction, the owner's order of
+  2026-12-15; see [Password wallets are equal to PRF wallets](#password-wallets-are-equal-to-prf-wallets) for a
+  password wallet). Every `BitcoinSend` of `wallet-client.ts` carries the one gate of `passkey-transaction-gate.ts`,
+  which `@dfx.swiss/wallet` runs after the customer confirmed the final review and before it signs: a send from the desk
+  or from an imported wallet, a sale to DFX and the replacement that cancels a payment. These are all the transactions
+  the passkey wallet signs: the DFX Ultra page and the hardware wallets page send nothing, Spark and EVM only receive,
+  and the DFX login signature (`LoginAutoSigner`, the DFX login text only) moves no value. A new screen that signs value
+  signs through a `BitcoinSend` of `wallet-client.ts`, or, on another rail, calls `confirmTransactionWithPasskey` before
+  it signs and sends the confirmation to a wallet-api route that checks it.
+  - How the gate reads the switch: when a payment reaches it, from the last config answer this tab saw for the session
+    (the desk and the transaction page hand over the config they load anyway, `rememberWalletConfig`), else from its
+    own `GET /v1/wallet/config`. Not loaded yet: the gate loads it before anything is signed. Not loadable: the gate
+    confirms nothing, the package releases the prepared payment and signs nothing, and the page shows "Your passkey
+    could not confirm this. Nothing was sent. Please try again."; the next payment loads it again.
+  - Remaining trust: the app's reading of the config decides whether a ceremony is asked; wallet-api's check at submit
+    is the only enforcement. When the app reads the feature as off while wallet-api has it on (a kept state that is
+    stale, or a forged or faulty answer; an absent switch counts as off), the device signs without a ceremony and
+    submits, and wallet-api refuses the submit (see "The switch changes while the tab is open" below): nothing is queued.
+  - Off (or absent): the gate answers no confirmation, nothing else happens: no ceremony, no begin request, no field at
+    submit, the payment goes as before. A session without its passkey pays as before.
+  - On: the gate asks wallet-api for a challenge bound to the prepared payment and the txid the package computed from
+    the PSBT it checked (`POST /v1/wallet/bitcoin/:blockchain/prepare/:prepareId/confirm/begin`); the package runs the
+    ceremony only when that challenge is bound to exactly this prepareId and txid, pinned to the passkey that opened the
+    session (`credentialId` of the session, which `@dfx.swiss/wallet` names at every sign-in), and signs only that PSBT.
+    The assertion goes with the submit. A cancelled or failed ceremony signs nothing, the package releases the prepared
+    payment and the page shows "Not confirmed with your passkey. Nothing was sent." or "Your passkey could not confirm
+    this. Nothing was sent. Please try again."; a session that does not know its passkey (kept over a reload by an
+    earlier version of the app) refuses every payment with "Nothing was sent. To confirm payments, sign out and open
+    your wallet again with your passkey."; a retry of a payment signed already sends the same confirmation again and
+    asks no second ceremony.
+  - The switch changes while the tab is open: switched off after the gate read it as on, wallet-api refuses the begin
+    (403 `WalletFeatureDisabled`, the package's `confirmation-unavailable`): the gate fails closed as above and forgets
+    the state, so the next payment reads it again and goes as before. Switched on after the tab read it as off,
+    wallet-api refuses the submit with 403 `TransactionConfirmationRequired` (nothing queued, the package releases the
+    payment) and the client forgets the state, so the next payment confirms. The desk, the imported wallet sheet and
+    the wallet's sell page show wallet-api's sentence "Please confirm this payment. Nothing was sent.", and for a
+    confirmation it refuses at submit (400 `TransactionConfirmationInvalid`) "The confirmation of this payment is not
+    valid. Nothing was sent."; the cancel page shows its own "The cancellation was not sent. The payment is still waiting
+    for confirmation." for both. After an earlier attempt of the payment lost its answer, no page shows these
+    sentences: the payment may have been queued (`paymentFailure`, `passkey-submit.ts`).
+  - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
+    absent switch and the config that is not loaded or cannot be loaded; `src/__tests__/passkey-payment.test.ts` and
+    `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
+    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
+    the harness's wallet-api has.
+
 ### Branches and environments
 
 | Environment | Branch    | Workflow                    | Feature configuration          |
@@ -1469,7 +1525,7 @@ On 2026-12-12 the owner then set the test every place on the device must pass, a
      because a reload must open the wallet before any server knows who the user is, and the owner decided that this
      function is specific to the device.
    - "Keep the wallet unlocked" of a password wallet: the entries `password-device-unlock` and
-     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.35 writes them
+     `password-device-unlock-use` of the account in the same store, as `@dfx.swiss/wallet` 1.0.0-beta.36 writes them
      today (the non-extractable data key of the seed with its version, the id of the stored seed, its creation, its
      end, at most 7 days, and the time of its last use). Required, because the unlock is bound to this browser and a
      key that left it would unlock the seed anywhere.
@@ -1886,6 +1942,17 @@ CONTRIBUTING.md of DFXswiss/wallet-api and DFXswiss/packages (`@dfx.swiss/wallet
 5. Allowed differences are only those of the factor itself: registering as a password account, setting, entering and
    changing the password, "Keep the wallet unlocked on this device", and the password field where a PRF account sees
    the passkey prompt. Any other difference needs a decision of the owner, written into this section.
+
+   Decision of the owner of 2026-12-15, in his words: "wenn ich eine transaktion mache, will ich immer mit passkey
+   bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen" (every transaction is confirmed with the
+   passkey; for a passkey without PRF the passkey alone is enough). So the passkey confirmation of a transaction
+   (wallet-api's switch `transactionPasskeyConfirmation`, `passkey-transaction-gate.ts`) is the same passkey ceremony for a password account as
+   for a PRF account: a password account does not enter its password for it while the wallet is open. This differs from
+   item 2 ("Where a PRF account confirms with its passkey, a password account enters its password") for this
+   confirmation only; the ceremony opens no secret and uses no PRF output (any PRF output an authenticator returns is
+   wiped at once and never sent), and a password account's texts name its passkey because the passkey is the factor
+   here.
+
 6. A pull request that adds or changes a wallet feature states in its body how a password account gets it, or that the
    feature needs no key and no login state. Its tests run the feature with a PRF session and with a password session.
    A screen that differs between the two (a password field instead of a passkey prompt) has a baseline for each (see
@@ -3131,8 +3198,8 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-wallets
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
 `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`, `passkey-unconfirmed-forward.spec.ts` and the five
-`passkey-speed-up*.spec.ts`;
+`passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`, `passkey-transaction-confirmation.spec.ts`,
+which also runs the STG build, `passkey-unconfirmed-forward.spec.ts` and the five `passkey-speed-up*.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

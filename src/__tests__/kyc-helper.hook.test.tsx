@@ -26,7 +26,7 @@ jest.mock('@dfx.swiss/react', () => ({
   GenderType: { FEMALE: 'Female', MALE: 'Male' },
   GoodsCategory: { JEWELRY: 'Jewelry', OTHERS: 'Others' },
   KycLevel: { Completed: 50 },
-  KycStepName: { PERSONAL_DATA: 'PersonalData', IDENT: 'Ident' },
+  KycStepName: { PERSONAL_DATA: 'PersonalData', IDENT: 'Ident', TAX_RESIDENCE: 'TaxResidence' },
   KycStepType: {
     AUTO: 'Auto',
     VIDEO: 'Video',

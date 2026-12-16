@@ -898,9 +898,13 @@ describe('ConnectPasskey', () => {
       await click('Copy link');
       expect(writeText).toHaveBeenCalledWith(window.location.href.split('#')[0]);
       expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      // Also announced: a live line above the buttons (DFXswiss/app#2111).
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveAttribute('aria-live', 'polite');
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Copied');
       await click('Copied');
       act(() => jest.advanceTimersByTime(1200));
       expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-copy-link-status')).toBeEmptyDOMElement();
     });
 
     it('falls back to execCommand without clipboard, after a rejected writeText and keeps the label on failure', async () => {
@@ -918,6 +922,8 @@ describe('ConnectPasskey', () => {
       const second = await renderReady(IN_APP);
       await click('Copy link');
       expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+      // A refused copy is said, never silent (DFXswiss/app#2111).
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Clipboard is not available.');
       second.unmount();
 
       setClipboard({});
@@ -926,6 +932,19 @@ describe('ConnectPasskey', () => {
       });
       await renderReady(IN_APP);
       await click('Copy link');
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Clipboard is not available.');
+    });
+
+    it('says a refused copy also right after a successful one', async () => {
+      const writeText = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('denied'));
+      setClipboard({ writeText });
+      setExec(() => false);
+      await renderReady(IN_APP);
+      await click('Copy link');
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Copied');
+      await click('Copied');
+      expect(screen.getByTestId('passkey-copy-link-status')).toHaveTextContent('Clipboard is not available.');
       expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
     });
 

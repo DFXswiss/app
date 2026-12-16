@@ -44,6 +44,7 @@ import {
   useSpeedUpEnabled,
   type SpeedUpState,
 } from './passkey-speed-up-state';
+import { rememberWalletConfig } from './passkey-transaction-gate';
 import {
   CANCELLATION_TX,
   cancelPair,
@@ -288,6 +289,8 @@ export default function PasskeyTxDetail({
         if (!cancelled) followWalletConfig(undefined);
         throw error;
       });
+      // The gate of a cancellation or a speed-up from this page follows this answer (passkey-transaction-gate.ts).
+      rememberWalletConfig(session.token, config);
       if (cancelled) return;
       followWalletConfig(config);
       const opaque = opaqueTxLinks(config);
