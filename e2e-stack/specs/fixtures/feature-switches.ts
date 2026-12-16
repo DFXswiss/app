@@ -85,7 +85,7 @@ export function followSwitch(name: string): boolean {
  * Runs every page of `context` as a build whose switch set holds `walletPasskeyOnOpen` off runs it: the runtime
  * switch-off `window.__dfxWalletPasskeyOnOpenOff`, set before the first load of each page, which only a development
  * build and a build of the test switch set read (`passkeyOnOpen` in src/components/home/wallet/passkey-opening.ts;
- * CONTRIBUTING.md, "Feature switches"). It can only switch off, never on.
+ * CONTRIBUTING.md, "Feature configuration"). It can only switch off, never on.
  */
 export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {

@@ -1537,8 +1537,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
   waiting, after a reload within the limit that keeps the wallet under the same clock; the two cases with the clock
   install it with the real navigation timing kept (`installClock`, `e2e-stack/specs/fixtures/page-clock.ts`), so their
-  reloads stay reloads while `walletPasskeyOnOpen` is on, and record that switch; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
-  `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
+  reloads stay reloads while `walletPasskeyOnOpen` is on (every case of the file that loads the app records that
+  switch and, in the test switch set, runs a second time with its runtime switch-off, as the entry on
+  `passkey-reload-pages.spec.ts` below describes); wallet-api alone, for a PRF wallet and for a password wallet kept
+  unlocked, starts from the session's `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
   minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
   15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
   tests of `passkey-reload.ts` cover those).
@@ -1751,10 +1753,12 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   (`installClock`, `e2e-stack/specs/fixtures/page-clock.ts`), and record `walletPasskeyOnOpen`. While that switch is
   off, the app alone finds the last activity it wrote older than its idle limit (SEC-260) and removes the entry before
   it asks wallet-api, and the login shows, where the same new tab within the limit opens the kept wallet. While it is
-  on, every new tab is an opening, which removes the entry within the limit as well: the case then proves the login and
-  the entry gone, but not the idle limit's removal. A green run does not prove 15 minutes of a real clock, or that
-  wallet-api's own idle limit would refuse the session at that time (wallet-api's side runs in `passkey-reload.spec.ts`,
-  with the session's last use set back in its database).
+  on, every new tab is an opening, which removes the entry within the limit as well: that run proves the login and the
+  entry gone, but not the idle limit's removal. In the test switch set the cases therefore also run with the runtime
+  switch-off (see the next entry), and that run proves the idle limit's own removal after 15 minutes; in a set that
+  holds the switch off, or a build of `prd.json`, the single run is that position. A green run does not prove 15
+  minutes of a real clock, or that wallet-api's own idle limit would refuse the session at that time (wallet-api's
+  side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
 - **`e2e-stack/specs/passkey-reload-pages.spec.ts` follows `walletPasskeyOnOpen` for every load that is no reload.**
   A load of a wallet page in the open tab (`page.goto`) and a new tab after the last one closed are openings while the
   switch of the set of the run is on: the cases then check the passkey sign-in and the kept entry gone; after a load in
@@ -1768,8 +1772,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   browser is offline gets no answer, shows no offline view and spends the reload proof, so its entry goes and the next
   load asks for the passkey before the password step; while it is off the entry stays. The DFX logout of PW-RL-011
   reaches its pages inside the running app (`history.pushState`), so no load removes the entry before the logout; a
-  logout on a page loaded on its own is not run. A run proves only the position of `walletPasskeyOnOpen` its switch set
-  holds; no case of this file sets the switch itself.
+  logout on a page loaded on its own is not run. The cases whose outcome the switch decides (a load of each wallet page,
+  a new tab, a new tab past the idle limit, a reload while wallet-api cannot be reached and while the browser is
+  offline) run twice in the test switch set, which holds the switch on: once in that position, and once with the
+  runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` set before the first load of each page (`followPasskeyOnOpen`
+  of `e2e-stack/specs/fixtures/feature-switches.ts`, title suffix "[walletPasskeyOnOpen switched off at runtime]",
+  annotation `runtime-switch-off` `walletPasskeyOnOpen=off`). That run proves the kept wallet at a load and in a new
+  tab, and the idle limit's own removal after 15 minutes. In a set that holds the switch off, and in a build of
+  `prd.json`, which reads no override, they run once, in the position of the set. The other cases of the file run once
+  and record the position of the set.
 - **`e2e-stack/specs/passkey-wallet-block.spec.ts`: blocking the last passkey (M-05) with a planted second passkey
   and a rewritten request.**
   The spec runs in the same stack as `passkey-wallet.spec.ts`; wallet-api runs with `ENVIRONMENT=loc` and needs its
