@@ -1541,7 +1541,10 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
   environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), front-api-dev reaches wallet-api in
   DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which only the outage case of
-  `passkey-portfolio.spec.ts` switches off), and non-wallet paths go to the harness's DFX API in `loc`. A green run
+  `passkey-portfolio.spec.ts` switches off), and non-wallet paths go to the harness's DFX API in `loc`: front-api-stg
+  to `api`, front-api-dev to `api-dev-login`, the same API on the same database with the `dev` login text
+  (`LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, DFXswiss/backend#6964), so the DEV build's wallet can sign its DFX login
+  (DFXswiss/app#2091). A green run
   does not prove
   the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
   publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the

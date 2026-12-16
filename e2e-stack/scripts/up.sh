@@ -359,6 +359,20 @@ if ! wait_for_healthy api-switch-off 540; then
   exit 1
 fi
 
+# The fourth API process, the DFX API of the DEV pair with the dev login text (compose.yml, api-dev-login), which
+# front-api-dev reaches: the same reasons and budget, and before the hosted names below.
+log_info "Starting api-dev-login (the API process of the DEV pair with the dev login text)..."
+if ! compose up -d --no-deps api-dev-login; then
+  log_error "api-dev-login did not start. Recent logs:"
+  service_logs --tail=200 api-dev-login || true
+  exit 1
+fi
+if ! wait_for_healthy api-dev-login 540; then
+  log_error "api-dev-login failed to become healthy. Recent logs:"
+  service_logs --tail=200 api-dev-login || true
+  exit 1
+fi
+
 # wallet-sync healthcheck budget (compose.yml): start_period 20s + retries 60 * (interval 5s + timeout 5s) =
 # 620s. Healthy means /health `ok`: no job is overdue and electrs's index is within 2 blocks of bitcoind's tip.
 if ! wait_for_healthy wallet-sync 640; then

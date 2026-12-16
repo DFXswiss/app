@@ -46,8 +46,10 @@
  * - a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007): wallet-link of the harness can only cut
  *   the link, not slow it; the unit tests of passkey-reload.ts and connect-passkey.tsx cover it meanwhile
  *   (DFXswiss/app#2108);
- * - PW-RL-011 for a password account, and on the password pair: the hosted builds cannot sign in to DFX in the harness
- *   (their signer refuses the loc API's login text, DFXswiss/app#2091; tracked in DFXswiss/app#2108);
+ * - PW-RL-011 for a password account, and on the password pair: the signer of a hosted build signs only its own
+ *   environment's login text (DFXswiss/app#2091); the STG build cannot sign in to DFX in the harness, and the DEV build
+ *   only through api-dev-login once the harness's API image has DFXswiss/backend#6964 (compose.yml); the case is not
+ *   written yet (DFXswiss/app#2108);
  * - the wallet's own buy and sell pages after the DFX sign-in (walletTradePages on: the form; off: the hand-off to /buy
  *   and /sell), for the same reason (DFXswiss/app#2108); tradePageShows proves the page before the sign-in.
  */
@@ -198,11 +200,12 @@ const PAGES: { path: string; shows: (page: Page) => Promise<void> }[] = [
 
 /**
  * The wallet's own buy or sell page with the open wallet (no "unlock the wallet" notice), as the switch
- * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here: the STG and DEV builds
- * cannot sign in to the harness's loc API (passkey-password-functions.spec.ts), so the page stays at its sign-in in
- * either position. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
- * /sell only after that sign-in, which therefore does not come here; the case proves that no form and no trade screen
- * of the wallet's own shows. The pages after the sign-in, in either position, are tracked in DFXswiss/app#2108.
+ * walletTradePages says (CONTRIBUTING.md, `walletTradePages`). Its DFX sign-in is not judged here. Against an API that
+ * hands out the loc login text the DEV build cannot sign in (passkey-password-functions.spec.ts), so the page stays at
+ * its sign-in in either position; with api-dev-login on an API image with DFXswiss/backend#6964 (compose.yml) the
+ * sign-in can succeed. While the switch is off the page shows no form either way, and it hands off to the app's /buy or
+ * /sell only after that sign-in; the case proves that no form and no trade screen of the wallet's own shows. The pages
+ * after the sign-in, in either position, are tracked in DFXswiss/app#2108.
  */
 async function tradePageShows(page: Page, title: 'Buy' | 'Sell'): Promise<void> {
   const region = walletPage(page, title);
@@ -476,8 +479,9 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
 
   // PW-RL-011: a DFX logout on another page removes the kept entry and ends its session in wallet-api, also on a page
   // that never opened the wallet. It needs a kept entry and a DFX session in one browser; the wallet's own DFX sign-in
-  // works only on the loc app in this harness (the hosted builds' signer refuses the loc API's login text,
-  // DFXswiss/app#2091), so this case runs on the loc pair and follows its positions: the app switch walletReload and the
+  // was possible only on the loc app in this harness (a hosted build's signer refuses the loc API's login text,
+  // DFXswiss/app#2091; the DEV build signs in through api-dev-login once the API image has DFXswiss/backend#6964), so
+  // this case runs on the loc pair and follows its positions: the app switch walletReload and the
   // loc wallet-api's sessionReloadSecret, which a PRF wallet needs to be kept. While one is off it proves that the loc
   // pair keeps no entry and ends.
   test('PRF on the loc pair: a DFX logout on another page removes the kept entry and ends its wallet-api session, as the positions of that pair allow (PW-RL-011)', async ({
