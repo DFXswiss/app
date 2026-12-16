@@ -43,7 +43,11 @@ jest.mock('src/contexts/settings.context', () => ({
 }));
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { PARTNER_CUSTOMER_PAGE_SIZE, PartnerCustomerOverview } from 'src/components/partner/partner-customer-overview';
+import {
+  PARTNER_CUSTOMER_PAGE_SIZE,
+  PARTNER_HISTORY_PAGE_SIZE,
+  PartnerCustomerOverview,
+} from 'src/components/partner/partner-customer-overview';
 import {
   PartnerCommissionState,
   PartnerCommissionSummary,
@@ -712,5 +716,206 @@ describe('PartnerCustomerOverview', () => {
 
     expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
+  });
+
+  // The API's account-wide overview covers every ref of the partner's account and sends the attribution, the
+  // account count, the commission per ref, the fee capability per customer and the history totals.
+  describe('the account-wide overview', () => {
+    const own: PartnerCustomer = { ...charged, ref: 'OWN-REF', canManageOnboardingFee: true };
+    const legacy: PartnerCustomer = { ...assigned, ref: '000-044', canManageOnboardingFee: false };
+    const accountSummary: PartnerCommissionSummary = {
+      ...summary,
+      commissions: [
+        { ...summary.commissions[0], ref: '000-044' },
+        { ...summary.commissions[1], ref: 'OWN-REF' },
+      ],
+      commissionTotal: 3,
+      refs: [
+        { ref: 'OWN-REF', address: '0xpartner', totalChf: 103.12, openCreditEur: 15, completeChf: 103.12 },
+        { ref: '000-044', address: '0xlegacywallet', openCreditEur: 6 },
+      ],
+    };
+    const olderCommission = { id: 0, date: DATE, amountChf: 5, state: PartnerCommissionState.FAILED, ref: 'OWN-REF' };
+    const accountDetail: PartnerCustomerDetail = {
+      ...detail,
+      ref: 'OWN-REF',
+      transactions: [detail.transactions[0]],
+      transactionTotal: 2,
+      commissions: [{ ...summary.commissions[1], ref: 'OWN-REF' }],
+      commissionTotal: 1,
+    };
+
+    it('counts wallets and accounts apart, names every ref and offers the fee actions only where allowed', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 2, accountTotal: 1, customers: [own, legacy] });
+      mockGetCommission.mockResolvedValue(accountSummary);
+
+      renderOverview();
+
+      expect(await screen.findByText('2 wallets of 1 customer accounts')).toBeInTheDocument();
+      expect(within(customerItem('0xcharged')).getByText('Ref: OWN-REF')).toBeInTheDocument();
+      expect(within(customerItem('0xcharged')).getByRole('button', { name: 'Set fee' })).toBeEnabled();
+      expect(within(customerItem('0xcharged')).getByRole('button', { name: 'Remove fee' })).toBeEnabled();
+      expect(
+        within(customerItem('0xcharged')).queryByText(
+          'The onboarding fee of this customer is managed through its ref.',
+        ),
+      ).toBeNull();
+      expect(within(customerItem('0xassigned')).getByText('Ref: 000-044')).toBeInTheDocument();
+      expect(within(customerItem('0xassigned')).queryByRole('button', { name: 'Set fee' })).toBeNull();
+      expect(within(customerItem('0xassigned')).queryByRole('button', { name: 'Remove fee' })).toBeNull();
+      expect(
+        within(customerItem('0xassigned')).getByText('The onboarding fee of this customer is managed through its ref.'),
+      ).toBeInTheDocument();
+
+      // CHF rewards and EUR credit per ref, next to the account sums.
+      expect((await screen.findAllByTestId('partner-ref-commission')).map((item) => item.textContent)).toEqual([
+        'OWN-REF: total CHF 103.12, credit not yet paid out EUR 15.00',
+        '000-044: total -, credit not yet paid out EUR 6.00',
+      ]);
+      expect(screen.getByText('Commission per ref')).toBeInTheDocument();
+      expect(screen.getAllByText('Ref: 000-044', { selector: 'span' })).toHaveLength(1);
+      expect(screen.getAllByText('Ref: OWN-REF', { selector: 'span' })).toHaveLength(1);
+    });
+
+    it('shows no account count without customers', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 0, accountTotal: 0, customers: [] });
+
+      renderOverview();
+
+      expect(await screen.findByText('You have no customers yet.')).toBeInTheDocument();
+      expect(screen.queryByText(/customer accounts/)).toBeNull();
+    });
+
+    it('takes the account count of the next page', async () => {
+      mockGetCustomers
+        .mockResolvedValueOnce({ total: 2, accountTotal: 2, customers: [own] })
+        .mockResolvedValueOnce({ total: 2, accountTotal: 1, customers: [legacy] });
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+
+      expect(await screen.findByText('2 wallets of 1 customer accounts')).toBeInTheDocument();
+    });
+
+    it('pages through the commissions with the sums of the newest page', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 0, customers: [] });
+      mockGetCommission
+        .mockResolvedValueOnce(accountSummary)
+        .mockResolvedValueOnce({ ...accountSummary, totalChf: 128.12, commissions: [olderCommission] });
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more commissions' }));
+
+      expect(mockGetCommission).toHaveBeenLastCalledWith({ skip: 2, take: PARTNER_HISTORY_PAGE_SIZE });
+      expect(await screen.findByText('CHF 5.00')).toBeInTheDocument();
+      expect(screen.getByText('CHF 128.12', { selector: 'dd' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Show more commissions' })).toBeNull();
+    });
+
+    it('keeps the loaded commissions when the next page fails', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 0, customers: [] });
+      mockGetCommission
+        .mockResolvedValueOnce(accountSummary)
+        .mockRejectedValueOnce({ statusCode: 500, message: 'Page failed' });
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more commissions' }));
+
+      expect(await screen.findByText('Page failed')).toBeInTheDocument();
+      expect(screen.getByText('CHF 123.12', { selector: 'dd' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show more commissions' })).toBeEnabled();
+    });
+
+    it('pages through the history of a customer', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 1, customers: [own] });
+      mockGetCustomer.mockResolvedValueOnce(accountDetail).mockResolvedValueOnce({
+        ...accountDetail,
+        transactions: [detail.transactions[1]],
+        commissions: [],
+      });
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more history' }));
+
+      expect(mockGetCustomer).toHaveBeenLastCalledWith('0xcharged', {
+        transactionSkip: 1,
+        commissionSkip: 1,
+        take: PARTNER_HISTORY_PAGE_SIZE,
+      });
+      expect(await screen.findByText('Paid out', { selector: 'span' })).toBeInTheDocument();
+      expect(screen.getByText('Pending', { selector: 'span' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Show more history' })).toBeNull();
+    });
+
+    it('offers the next history page while only the commissions have more', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 1, customers: [own] });
+      mockGetCustomer.mockResolvedValue({ ...accountDetail, transactionTotal: 1, commissionTotal: 2 });
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+
+      expect(await screen.findByRole('button', { name: 'Show more history' })).toBeEnabled();
+    });
+
+    it('keeps the loaded history when its next page fails', async () => {
+      mockGetCustomers.mockResolvedValue({ total: 1, customers: [own] });
+      mockGetCustomer
+        .mockResolvedValueOnce(accountDetail)
+        .mockRejectedValueOnce({ statusCode: 500, message: 'History failed' });
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more history' }));
+
+      expect(await screen.findByText('History failed')).toBeInTheDocument();
+      expect(screen.getByText('Pending', { selector: 'span' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show more history' })).toBeEnabled();
+    });
+
+    it('drops next pages of the commissions and the history that arrive after a reload', async () => {
+      const commissionPage = deferred<PartnerCommissionSummary>();
+      const commissionFailure = deferred<PartnerCommissionSummary>();
+      const historyPage = deferred<PartnerCustomerDetail>();
+      const historyFailure = deferred<PartnerCustomerDetail>();
+      mockGetCustomers.mockResolvedValue({ total: 1, customers: [own] });
+      mockGetCommission
+        .mockResolvedValueOnce(accountSummary)
+        .mockReturnValueOnce(commissionPage.promise)
+        .mockResolvedValueOnce(accountSummary)
+        .mockReturnValueOnce(commissionFailure.promise)
+        .mockResolvedValueOnce(accountSummary);
+      mockGetCustomer
+        .mockResolvedValueOnce(accountDetail)
+        .mockReturnValueOnce(historyPage.promise)
+        .mockResolvedValueOnce(accountDetail)
+        .mockReturnValueOnce(historyFailure.promise);
+
+      const { rerender, onAssign, onRemove } = renderOverview();
+      const startPaging = async (): Promise<void> => {
+        fireEvent.click(await screen.findByRole('button', { name: 'Show more commissions' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Show details' }));
+        fireEvent.click(await screen.findByRole('button', { name: 'Show more history' }));
+      };
+
+      await startPaging();
+      rerender(<PartnerCustomerOverview reloadKey={1} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+      await waitFor(() => expect(mockGetCommission).toHaveBeenCalledTimes(3));
+      await act(async () => {
+        commissionPage.resolve({ ...accountSummary, commissions: [olderCommission] });
+        historyPage.resolve({ ...accountDetail, transactions: [detail.transactions[1]], commissions: [] });
+      });
+      expect(screen.queryByText('CHF 5.00')).toBeNull();
+
+      await startPaging();
+      rerender(<PartnerCustomerOverview reloadKey={2} isSaving={false} onAssign={onAssign} onRemove={onRemove} />);
+      await waitFor(() => expect(mockGetCommission).toHaveBeenCalledTimes(5));
+      await act(async () => {
+        commissionFailure.reject({ statusCode: 500, message: 'Old commission page failure' });
+        historyFailure.reject({ statusCode: 500, message: 'Old history failure' });
+      });
+      expect(screen.queryByTestId('error-hint')).toBeNull();
+      expect(await screen.findByRole('button', { name: 'Show more commissions' })).toBeEnabled();
+    });
   });
 });

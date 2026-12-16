@@ -9,6 +9,7 @@ import {
   PartnerCustomerDetail,
   PartnerOnboardingFeeCharge,
   PartnerOnboardingFeeState,
+  PartnerRefCommission,
   PartnerTransactionState,
   usePartnerCustomers,
 } from 'src/hooks/partner-customer.hook';
@@ -17,6 +18,10 @@ import { formatCurrency, formatSwissDate } from 'src/util/utils';
 
 // Customers one page loads; "Show more" loads the next page.
 export const PARTNER_CUSTOMER_PAGE_SIZE = 20;
+
+// Commissions and buys one page of a history loads, the largest page the API answers. The API pages through the whole
+// history only in its account-wide overview; it then sends the totals that offer the next page.
+export const PARTNER_HISTORY_PAGE_SIZE = 100;
 
 interface PartnerCustomerOverviewProps {
   // Raised by the screen after an assignment or removal, so the list shows the new state.
@@ -49,7 +54,10 @@ const COMMISSION_STATE_LABELS: Record<PartnerCommissionState, string> = {
 };
 
 // The partner's own customers with their onboarding fee, buys and the commission they earned, and the
-// partner's commission in total. Everything shown comes from the API, which also decides every state.
+// partner's commission in total. Everything shown comes from the API, which also decides every state. In the
+// account-wide overview the API covers every ref of the partner's account: it then names the ref of each customer and
+// commission, counts the customer accounts next to the wallets, sends the commission per ref and the history totals
+// that offer the next page, and names the customers whose fee the caller may manage.
 export function PartnerCustomerOverview({
   reloadKey,
   isSaving,
@@ -61,7 +69,10 @@ export function PartnerCustomerOverview({
 
   const [customers, setCustomers] = useState<PartnerCustomer[]>();
   const [total, setTotal] = useState(0);
+  const [accountTotal, setAccountTotal] = useState<number>();
   const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isLoadingMoreCommissions, setIsLoadingMoreCommissions] = useState(false);
+  const [loadingHistoryOf, setLoadingHistoryOf] = useState<string>();
   const [listError, setListError] = useState<string>();
   const [commission, setCommission] = useState<PartnerCommissionSummary>();
   const [commissionError, setCommissionError] = useState<string>();
@@ -85,6 +96,7 @@ export function PartnerCustomerOverview({
     // failed reload never shows them next to its error and "Show more" starts again from the first page.
     setCustomers(undefined);
     setTotal(0);
+    setAccountTotal(undefined);
     setCommission(undefined);
     setListError(undefined);
     setCommissionError(undefined);
@@ -92,12 +104,15 @@ export function PartnerCustomerOverview({
     setDetailErrors({});
     setOpenAddress(undefined);
     setIsLoadingMore(false);
+    setIsLoadingMoreCommissions(false);
+    setLoadingHistoryOf(undefined);
 
     getCustomers(0, PARTNER_CUSTOMER_PAGE_SIZE)
       .then((list) => {
         if (attempt !== attemptRef.current) return;
         setCustomers(list.customers);
         setTotal(list.total);
+        setAccountTotal(list.accountTotal);
       })
       .catch((e: unknown) => {
         if (attempt === attemptRef.current)
@@ -128,12 +143,67 @@ export function PartnerCustomerOverview({
       if (attempt !== attemptRef.current) return;
       setCustomers([...loaded, ...list.customers]);
       setTotal(list.total);
+      setAccountTotal(list.accountTotal);
     } catch (e: unknown) {
       if (attempt === attemptRef.current)
         setListError(failureMessage(e, translate('screens/partner', 'Failed to load your customers')));
     } finally {
       if (attempt === attemptRef.current) setIsLoadingMore(false);
     }
+  }
+
+  // Only offered below a loaded commission list the API reports more commissions for. The sums come with every page
+  // and replace the earlier ones.
+  async function loadMoreCommissions(loaded: PartnerCommissionSummary): Promise<void> {
+    const attempt = attemptRef.current;
+    setCommissionError(undefined);
+    setIsLoadingMoreCommissions(true);
+    try {
+      const page = await getCommission({ skip: loaded.commissions.length, take: PARTNER_HISTORY_PAGE_SIZE });
+      if (attempt !== attemptRef.current) return;
+      setCommission({ ...page, commissions: [...loaded.commissions, ...page.commissions] });
+    } catch (e: unknown) {
+      if (attempt === attemptRef.current)
+        setCommissionError(failureMessage(e, translate('screens/partner', 'Failed to load your commission')));
+    } finally {
+      if (attempt === attemptRef.current) setIsLoadingMoreCommissions(false);
+    }
+  }
+
+  // Only offered below an open customer whose buys or commissions the API reports more of: the next page of both,
+  // appended to what is loaded. An answer after a reload changes nothing.
+  async function loadMoreHistory(address: string, loaded: PartnerCustomerDetail): Promise<void> {
+    const attempt = attemptRef.current;
+    setDetailErrors(({ [address]: _previous, ...others }) => others);
+    setLoadingHistoryOf(address);
+    try {
+      const page = await getCustomer(address, {
+        transactionSkip: loaded.transactions.length,
+        commissionSkip: loaded.commissions.length,
+        take: PARTNER_HISTORY_PAGE_SIZE,
+      });
+      if (attempt !== attemptRef.current) return;
+      setDetails((current) => ({
+        ...current,
+        [address]: {
+          ...page,
+          transactions: [...loaded.transactions, ...page.transactions],
+          commissions: [...loaded.commissions, ...page.commissions],
+        },
+      }));
+    } catch (e: unknown) {
+      if (attempt === attemptRef.current) {
+        const message = failureMessage(e, translate('screens/partner', 'Failed to load the customer details'));
+        setDetailErrors((current) => ({ ...current, [address]: message }));
+      }
+    } finally {
+      if (attempt === attemptRef.current) setLoadingHistoryOf(undefined);
+    }
+  }
+
+  // Whether the API reports more entries of a history than are loaded; never without its total.
+  function hasMore(loaded: number, total?: number): boolean {
+    return total != null && loaded < total;
   }
 
   async function toggleDetails(address: string): Promise<void> {
@@ -260,13 +330,18 @@ export function PartnerCustomerOverview({
             <span>{chfText(c.amountChf)}</span>
             <span>{amountText(c.amount, c.asset)}</span>
             <span>{translate('screens/partner', COMMISSION_STATE_LABELS[c.state])}</span>
+            {c.ref && <span>{translate('screens/partner', 'Ref: {{ref}}', { ref: c.ref })}</span>}
           </li>
         ))}
       </ul>
     );
   }
 
-  function renderDetail(detail: PartnerCustomerDetail): JSX.Element {
+  function renderDetail(address: string, detail: PartnerCustomerDetail): JSX.Element {
+    const hasMoreHistory =
+      hasMore(detail.transactions.length, detail.transactionTotal) ||
+      hasMore(detail.commissions.length, detail.commissionTotal);
+
     return (
       <div className="w-full flex flex-col gap-3 pt-2">
         <h4 className="text-dfxBlue-800 font-semibold text-sm">{translate('screens/partner', 'Buys')}</h4>
@@ -295,6 +370,38 @@ export function PartnerCustomerOverview({
 
         <h4 className="text-dfxBlue-800 font-semibold text-sm">{translate('screens/partner', 'Commission')}</h4>
         {renderCommissions(detail.commissions)}
+
+        {hasMoreHistory && (
+          <button
+            type="button"
+            className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
+            onClick={() => loadMoreHistory(address, detail)}
+            disabled={loadingHistoryOf === address}
+          >
+            {translate('screens/partner', 'Show more history')}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  // The commission of each ref of the partner account, sent only by the account-wide overview: the CHF rewards and,
+  // apart from them, the EUR credit not yet paid out.
+  function renderRefCommissions(refs: PartnerRefCommission[]): JSX.Element {
+    return (
+      <div className="w-full flex flex-col gap-1 text-sm text-dfxBlue-800">
+        <h3 className="font-semibold">{translate('screens/partner', 'Commission per ref')}</h3>
+        <ul className="w-full flex flex-col gap-1">
+          {refs.map((r) => (
+            <li key={r.ref} data-testid="partner-ref-commission">
+              {translate('screens/partner', '{{ref}}: total {{total}}, credit not yet paid out {{credit}}', {
+                ref: r.ref,
+                total: chfText(r.totalChf),
+                credit: eurText(r.openCreditEur),
+              })}
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }
@@ -319,7 +426,18 @@ export function PartnerCustomerOverview({
               <dt>{translate('screens/partner', 'Credit not yet paid out')}</dt>
               <dd className="text-right">{eurText(commission.openCreditEur)}</dd>
             </dl>
+            {commission.refs && renderRefCommissions(commission.refs)}
             {renderCommissions(commission.commissions)}
+            {hasMore(commission.commissions.length, commission.commissionTotal) && (
+              <button
+                type="button"
+                className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
+                onClick={() => loadMoreCommissions(commission)}
+                disabled={isLoadingMoreCommissions}
+              >
+                {translate('screens/partner', 'Show more commissions')}
+              </button>
+            )}
           </>
         )}
       </section>
@@ -329,6 +447,14 @@ export function PartnerCustomerOverview({
         {listError && <ErrorHint message={listError} />}
         {customers && !customers.length && (
           <p className="text-dfxGray-700">{translate('screens/partner', 'You have no customers yet.')}</p>
+        )}
+        {!!customers?.length && accountTotal != null && (
+          <p className="text-sm text-dfxGray-700">
+            {translate('screens/partner', '{{wallets}} wallets of {{accounts}} customer accounts', {
+              wallets: String(total),
+              accounts: String(accountTotal),
+            })}
+          </p>
         )}
 
         {!!customers?.length && (
@@ -345,6 +471,11 @@ export function PartnerCustomerOverview({
                     date: formatSwissDate(customer.registered),
                   })}
                 </p>
+                {customer.ref && (
+                  <p className="text-sm text-dfxGray-700">
+                    {translate('screens/partner', 'Ref: {{ref}}', { ref: customer.ref })}
+                  </p>
+                )}
                 {renderFee(customer)}
                 {renderEarlierCharges(customer)}
                 {customer.onboardingFee.chargeCount > 1 && (
@@ -372,31 +503,41 @@ export function PartnerCustomerOverview({
                       ? translate('screens/partner', 'Hide details')
                       : translate('screens/partner', 'Show details')}
                   </button>
-                  <button
-                    type="button"
-                    className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-                    onClick={() => onAssign(customer.address)}
-                    disabled={isSaving}
-                  >
-                    {translate('screens/partner', 'Set fee')}
-                  </button>
-                  {/* Offered for every customer: the API decides whether there is a fee to remove. */}
-                  <button
-                    type="button"
-                    className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
-                    onClick={() => onRemove(customer.address)}
-                    disabled={isSaving}
-                  >
-                    {translate('screens/partner', 'Remove fee')}
-                  </button>
+                  {/* The account-wide overview names the customers whose fee the caller may manage; without it the
+                      actions are offered for every customer and the API decides whether there is a fee to remove. */}
+                  {customer.canManageOnboardingFee !== false && (
+                    <>
+                      <button
+                        type="button"
+                        className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
+                        onClick={() => onAssign(customer.address)}
+                        disabled={isSaving}
+                      >
+                        {translate('screens/partner', 'Set fee')}
+                      </button>
+                      <button
+                        type="button"
+                        className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
+                        onClick={() => onRemove(customer.address)}
+                        disabled={isSaving}
+                      >
+                        {translate('screens/partner', 'Remove fee')}
+                      </button>
+                    </>
+                  )}
                 </div>
+                {customer.canManageOnboardingFee === false && (
+                  <p className="text-sm text-dfxGray-700">
+                    {translate('screens/partner', 'The onboarding fee of this customer is managed through its ref.')}
+                  </p>
+                )}
 
                 {openAddress === customer.address && detailErrors[customer.address] && (
                   <ErrorHint message={detailErrors[customer.address]} />
                 )}
                 {openAddress === customer.address &&
                   details[customer.address] &&
-                  renderDetail(details[customer.address])}
+                  renderDetail(customer.address, details[customer.address])}
               </li>
             ))}
           </ul>

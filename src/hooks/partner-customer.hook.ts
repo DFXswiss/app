@@ -49,10 +49,18 @@ export interface PartnerCustomer {
   commissionEur: number;
   // Bonus rewards from the customer's transactions; absent when one of them has no CHF amount.
   bonusChf?: number;
+  // The account-wide overview (backend switch partnerAccountOverview) also sends the ref of the partner account the
+  // wallet is attributed to, and whether the caller may set or remove its onboarding fee. Without them the screen
+  // offers the fee actions for every customer, as the API without the account-wide overview expects.
+  ref?: string;
+  canManageOnboardingFee?: boolean;
 }
 
 export interface PartnerCustomerList {
+  // Customer wallets.
   total: number;
+  // Distinct customer accounts behind those wallets; only in the account-wide overview.
+  accountTotal?: number;
   customers: PartnerCustomer[];
 }
 
@@ -81,12 +89,30 @@ export interface PartnerCommission {
   amountEur?: number;
   state: PartnerCommissionState;
   outputDate?: string;
+  // The ref of the partner wallet that received the commission; only in the account-wide overview.
+  ref?: string;
 }
 
+// The totals are sent only by the account-wide overview, which pages through the whole history; without them a
+// history holds the latest entries only.
 export interface PartnerCustomerDetail {
   address: string;
+  ref?: string;
   transactions: PartnerCustomerTransaction[];
+  transactionTotal?: number;
   commissions: PartnerCommission[];
+  commissionTotal?: number;
+}
+
+// The commission of one ref of the partner account: CHF reward sums and the EUR credit not yet paid out.
+export interface PartnerRefCommission {
+  ref: string;
+  address: string;
+  totalChf?: number;
+  completeChf?: number;
+  openChf?: number;
+  failedChf?: number;
+  openCreditEur: number;
 }
 
 // A sum is absent when one of the commissions it covers has no CHF amount.
@@ -97,6 +123,21 @@ export interface PartnerCommissionSummary {
   failedChf?: number;
   openCreditEur: number;
   commissions: PartnerCommission[];
+  commissionTotal?: number;
+  refs?: PartnerRefCommission[];
+}
+
+// A page of the commission list; the API reads it only in the account-wide overview.
+export interface PartnerPage {
+  skip: number;
+  take: number;
+}
+
+// The page of a customer's buys and commissions to load; the API reads it only in the account-wide overview.
+export interface PartnerHistoryPage {
+  transactionSkip: number;
+  commissionSkip: number;
+  take: number;
 }
 
 // Partner routes have no hook family in the SDK, so they go through the guarded API call like the
@@ -105,8 +146,8 @@ export interface PartnerCommissionSummary {
 // not mount the overview without it, so no request is sent then.
 export function usePartnerCustomers(): {
   getCustomers: (skip: number, take: number) => Promise<PartnerCustomerList>;
-  getCustomer: (address: string) => Promise<PartnerCustomerDetail>;
-  getCommission: () => Promise<PartnerCommissionSummary>;
+  getCustomer: (address: string, page?: PartnerHistoryPage) => Promise<PartnerCustomerDetail>;
+  getCommission: (page?: PartnerPage) => Promise<PartnerCommissionSummary>;
 } {
   const { call } = useGuardedApi();
 
@@ -114,15 +155,21 @@ export function usePartnerCustomers(): {
     return call<PartnerCustomerList>({ url: `partner/customers?skip=${skip}&take=${take}`, method: 'GET' });
   }
 
-  async function getCustomer(address: string): Promise<PartnerCustomerDetail> {
+  // Without a page the first request of a customer: the API answers with its latest buys and commissions.
+  async function getCustomer(address: string, page?: PartnerHistoryPage): Promise<PartnerCustomerDetail> {
+    const paging = page
+      ? `&transactionSkip=${page.transactionSkip}&commissionSkip=${page.commissionSkip}&take=${page.take}`
+      : '';
     return call<PartnerCustomerDetail>({
-      url: `partner/customer?address=${encodeURIComponent(address)}`,
+      url: `partner/customer?address=${encodeURIComponent(address)}${paging}`,
       method: 'GET',
     });
   }
 
-  async function getCommission(): Promise<PartnerCommissionSummary> {
-    return call<PartnerCommissionSummary>({ url: 'partner/commission', method: 'GET' });
+  // Without a page the latest commissions.
+  async function getCommission(page?: PartnerPage): Promise<PartnerCommissionSummary> {
+    const paging = page ? `?skip=${page.skip}&take=${page.take}` : '';
+    return call<PartnerCommissionSummary>({ url: `partner/commission${paging}`, method: 'GET' });
   }
 
   return useMemo(() => ({ getCustomers, getCustomer, getCommission }), [call]);
