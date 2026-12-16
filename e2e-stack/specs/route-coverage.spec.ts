@@ -10,12 +10,15 @@
  *
  * The lint job of the PR workflow also runs this file on every pull request, without the stack and
  * without a browser: `npx playwright test --project=coverage-gate --no-deps` in e2e-stack/, with
- * E2E_FULL_RUN empty, so only route ownership is checked there. Keep both tests runnable that way:
- * no page fixture, no database, no API.
+ * E2E_FULL_RUN empty, so only route ownership is checked there. Keep its tests runnable that way:
+ * no page fixture, no database, no API. The same run also loads every spec file of the harness
+ * (`playwright test --list`), so a file that Playwright refuses to load fails before the merge
+ * instead of stopping a full-stack run before its first test.
  *
  * Current state: GREEN — all 116 routes in App.tsx are claimed by exactly one suite's registry
  * entry. Do not weaken or remove a claim just to keep this green; add real coverage instead.
  */
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { expect, test } from '@playwright/test';
@@ -79,6 +82,38 @@ async function loadRegistryClaims(registryDir: string): Promise<{ claims: RouteC
 
   return { claims, byPath };
 }
+
+/**
+ * Every spec file of the harness loads. Playwright reads a file completely before it runs any of its tests, and a file
+ * it refuses (for example `test.use({ launchOptions })` inside a describe group, which forces a new worker) stops the
+ * whole run before its first test, on every shard. `playwright test --list` loads every file of every project the
+ * same way without a browser, a stack or a database, so the lint job of the PR workflow finds such a file before the
+ * merge. The fixtures need the synthetic Swiss IBANs the tests container generates (images/playwright/entrypoint.sh);
+ * outside that container this check passes two fixed ones with the same clearing number 00000, only for the listing.
+ */
+test('every spec file of the harness loads and lists its tests', () => {
+  const harnessDir = path.join(__dirname, '..');
+  const result = spawnSync(process.execPath, [require.resolve('@playwright/test/cli'), 'test', '--list'], {
+    cwd: harnessDir,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      TEST_IBAN: process.env.TEST_IBAN || 'CH0900000000000000001',
+      TEST_COUNTERPARTY_IBAN: process.env.TEST_COUNTERPARTY_IBAN || 'CH7900000000000000002',
+    },
+    timeout: 50_000,
+  });
+  const output = `${result.stdout ?? ''}${result.stderr ?? ''}${result.error ? `\n${result.error.message}` : ''}`;
+  expect(result.status, `playwright test --list did not end with exit code 0:\n${output}`).toBe(0);
+
+  // A file whose tests are all missing from the list loaded nothing that runs.
+  const specFiles = fs
+    .readdirSync(__dirname)
+    .filter((file) => file.endsWith('.spec.ts'))
+    .sort();
+  const unlisted = specFiles.filter((file) => !output.includes(` › ${file}:`));
+  expect(unlisted, `spec files without a listed test:\n${output}`).toEqual([]);
+});
 
 test('a claimed route opened only by another suite is reported as wrong-suite coverage', () => {
   const route = '/synthetic/:id';
