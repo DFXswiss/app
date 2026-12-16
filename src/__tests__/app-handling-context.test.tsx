@@ -1404,6 +1404,57 @@ describe('AppHandlingContextProvider', () => {
         expect(ctx.params.wallet).toBe('Link');
       });
 
+      // SEC-275: a logout while init waits for the switches ends the link's invitation for what init loads, as if init
+      // had run first and the logout had cleared it; only a sign-in that replaces the session still sends it
+      it('loads no invitation of the link after a logout during the wait', async () => {
+        let answer: (value: unknown) => void = () => undefined;
+        mockCall.mockImplementation(({ url }: { url: string }) =>
+          url === CONFIG.url ? new Promise((resolve) => (answer = resolve)) : Promise.resolve({ key: NEW_KEY }),
+        );
+        window.history.pushState({}, '', '/buy?invite=Partner&wallet=Link');
+        mockSession = { ...mockSession, isLoggedIn: true };
+        const result = await renderProvider();
+        expect(ctx.isInitialized).toBe(false);
+
+        await setLoggedIn(result, false);
+        await act(async () => answer({ invitation: true, pendingInvite: true }));
+
+        expect(ctx.isInitialized).toBe(true);
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Link');
+        expect(storedQueryParams()?.invite).toBeUndefined();
+        expect(ctx.signInParams(false).invite).toBeUndefined();
+        expect(mockCall).not.toHaveBeenCalledWith(expect.objectContaining({ url: 'auth/invite' }));
+        expect(ctx.signInParams(true).invite).toBe('Partner');
+        expect(window.location.search).toBe('');
+      });
+
+      // SEC-275: a change of the identity after init ends a widget's invitation for good: a later init (a new start of
+      // the session) does not load it from the widget's attributes again
+      it('loads no ended widget invitation in a later init', async () => {
+        answerConfig(() => Promise.resolve({ invitation: true, pendingInvite: false }));
+        const options = { isWidget: true, params: { invite: 'Partner', wallet: 'Widget' } };
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 1 } };
+        const result = await renderProvider(options);
+        expect(ctx.params.invite).toBe('Partner');
+
+        mockAuth = { isInitialized: true, isLoggedIn: true, session: { account: 2 } };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+        mockSession = { ...mockSession, isInitialized: false };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+        mockSession = { ...mockSession, isInitialized: true };
+        await act(async () => {
+          result.rerender(provider(options));
+        });
+
+        expect(ctx.params.invite).toBeUndefined();
+        expect(ctx.params.wallet).toBe('Widget');
+      });
+
       // A key an earlier visit kept is checked once the switches settle; when this visit's own invitation has a new key
       // by the time the DFX API answers for the old one, that answer changes nothing of the new key.
       it.each(['Pending', 'Redeemed'])(

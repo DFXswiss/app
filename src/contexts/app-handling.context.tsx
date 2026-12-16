@@ -423,6 +423,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   const linkInvite = useRef(linkSignInParams.current.invite);
   // a change of the session ended this page load's own invitation: settled switches do not bring it back
   const linkInviteEnded = useRef(false);
+  // an invitation ended before the first init (a logout while init waits for the switches): init loads no invite of
+  // the link, as if it had run first and the logout had cleared it; linkInvite stays for a sign-in that replaces the
+  // session (signInParams)
+  const linkInviteEndedBeforeInit = useRef(false);
   const linkInviteKey = useRef<string | undefined>(undefined);
   // what a sign-in sends, read when it is sent: a sign-in that started before a logout sends no invite it ended
   const paramsRef = useRef(params);
@@ -639,6 +643,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   // another identity ends that as well.
   function endInvitation(final: boolean) {
     invitationsEnded.current++;
+    // only a start that waits for the switches reads its link after this (launchSearchRead, waitsForInviteSwitches)
+    if (!launchSearchRead.current) linkInviteEndedBeforeInit.current = true;
     if (final) {
       linkInviteEnded.current = true;
       linkInvite.current = undefined;
@@ -741,8 +747,10 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
 
   function loadQueryParams(): AppParams {
     const openedParams = withoutSwitchedOffParams(extractUrlParams(props.params));
-    // SEC-275: an invitation that a change of the identity ended while init waited is not read again from the link
-    const linkParams = linkInviteEnded.current ? withoutInvite(openedParams) : openedParams;
+    // SEC-275: an invitation that a change of the identity or a logout ended while init waited is not read again from
+    // the link
+    const linkParams =
+      linkInviteEnded.current || linkInviteEndedBeforeInit.current ? withoutInvite(openedParams) : openedParams;
     // while the DFX API keeps the invite, this visit's invite is kept in memory only and never stored
     const linkInvite = isPendingInviteOn() ? linkParams.invite : undefined;
     let queryParams = withoutDeviceInvite(linkParams);
