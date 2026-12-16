@@ -33,5 +33,6 @@
   "walletLiveUpdates": true,
   "walletPullToRefresh": true,
   "walletAssetIcons": true,
-  "walletOnchainIcon": true
+  "walletOnchainIcon": true,
+  "rootLoginRedirect": true
 }
