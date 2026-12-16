@@ -802,6 +802,30 @@
       "description": "Payment was already submitted"
     },
     {
+      "id": "send-not-confirmed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-not-confirmed",
+      "description": "The passkey confirmation of the payment was cancelled: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "send-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-failed",
+      "description": "The passkey could not confirm the payment: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "send-confirmation-refused",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-refused",
+      "description": "wallet-api refused the passkey confirmation at submit: nothing was sent (wallet-api transactionPasskeyConfirmation)"
+    },
+    {
+      "id": "send-confirmation-required",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-confirmation-required",
+      "description": "The tab read wallet-api's transactionPasskeyConfirmation as off while wallet-api has it on: wallet-api refused the submit without a confirmation, nothing was sent"
+    },
+    {
       "id": "settings",
       "source": "src/components/home/wallet/passkey-settings-sheet.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-wallet-settings",
@@ -1142,6 +1166,48 @@
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-unconfirmed",
       "description": "Unconfirmed transaction"
+    },
+    {
+      "id": "home-sale",
+      "source": "src/components/home/wallet/passkey-outgoing.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-home-sale",
+      "description": "A sale the wallet paid, as its history row: Sold with the BTC and the quoted proceeds, waiting as a sale"
+    },
+    {
+      "id": "tx-sale",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale",
+      "description": "The page of an unconfirmed sale: sold, fee, total, proceeds about, payout account, no recipient, Cancel sale with its hint"
+    },
+    {
+      "id": "tx-sale-confirmed",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-confirmed",
+      "description": "The page of a sale in a block that DFX has not processed yet, without Cancel sale"
+    },
+    {
+      "id": "tx-sale-cancelling",
+      "source": "src/components/home/wallet/passkey-tx-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancelling",
+      "description": "A sale whose cancellation waits for a block: the note and the original card in the words of a sale"
+    },
+    {
+      "id": "tx-sale-cancel-review",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-review",
+      "description": "The review of the cancellation of a sale: Cancel this sale?, Cancel sale and Keep sale"
+    },
+    {
+      "id": "tx-sale-cancel-refused",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-sale-cancel-refused",
+      "description": "wallet-api refused the signed cancellation of a sale: the sale still waits for confirmation"
+    },
+    {
+      "id": "business-detail-sale-open",
+      "source": "src/components/home/wallet/passkey-business-detail.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-business-detail-sale-open",
+      "description": "A sale DFX has not processed yet in the merged history: proceeds about and the payout account"
     },
     {
       "id": "tx-copied",
@@ -2122,6 +2188,18 @@
       "description": "Sending the cancellation… after the user confirmed it"
     },
     {
+      "id": "tx-cancel-not-confirmed",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-not-confirmed",
+      "description": "The passkey confirmation of the cancellation was cancelled: no replacement was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
+      "id": "tx-cancel-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-cancel-payment.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-confirmation-failed",
+      "description": "The passkey could not confirm the cancellation: no replacement was signed or sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
+    },
+    {
       "id": "tx-cancel-sent",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-cancel-sent",
@@ -2576,6 +2654,12 @@
       "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
       "baseline": "passkey-imports.spec.ts-passkey-imports-sent",
       "description": "A payment from an import that was sent"
+    },
+    {
+      "id": "imports-confirmation-failed",
+      "source": "src/components/home/wallet/passkey-imports-sheet.tsx",
+      "baseline": "passkey-imports.spec.ts-passkey-imports-confirmation-failed",
+      "description": "The passkey could not confirm a payment from an import: nothing was sent (wallet-api transactionPasskeyConfirmation; PRF and password wallet alike)"
     },
     {
       "id": "imports-kept-unknown",

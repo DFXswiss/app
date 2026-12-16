@@ -1125,11 +1125,28 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-wallet.spec.ts`: send and receive baselines.**
   Receive is the QR page and Send is the camera, amount, review and sent pages. The named send and receive baselines come from the CI update workflow (`visual-update.yml`) like every gate baseline. The wallet's own pages `/wallet/buy` and `/wallet/sell` have baselines of their frame only (`e2e/passkey-wallet-states.spec.ts`: connecting, and the failed DFX sign-in with Try again, the sign-in answered by the fixture); the forms inside are the app's buy and sell screens with their own baselines.
 - **`e2e/passkey-wallet-states.spec.ts`: wallet-api fixtures (`e2e/helpers/passkey-wallet.ts`).**
-  The states spec uses its own copy of the wallet-api fixtures: the same Bitcoin-only config, session, account with 150 000 sats in one confirmed incoming transaction, fees and balance history as above, plus variants per test: an empty account (no balance, zero history points; the desk then asks for the BTC price history, which the fixture answers with three placeholder prices), an account whose every asked address is used, a history with an unconfirmed and a sent row or a capped history, a config with EVM or without Bitcoin, and a failing `fees`. A green run does not prove the real wallet-api routes or answers.
+  The states spec uses its own copy of the wallet-api fixtures: a Bitcoin-only config that, unlike the config of
+  `e2e/helpers/passkey-spec.ts` above (which names no feature), switches wallet-api's `transactionPasskeyConfirmation`
+  on (`BITCOIN_ONLY` of `e2e/helpers/passkey-wallet.ts`, also the config of the other specs that open the desk through
+  that helper), so every payment of these shots passes the passkey gate (see the entry on the passkey confirmation
+  below); the same session, account with 150 000 sats in one confirmed incoming transaction, fees and balance history as above, plus variants per test: an empty account (no balance, zero history points; the desk then asks for the BTC price history, which the fixture answers with three placeholder prices), an account whose every asked address is used, a history with an unconfirmed and a sent row or a capped history, a config with EVM or without Bitcoin, and a failing `fees`. A green run does not prove the real wallet-api routes or answers.
 - **`e2e/passkey-wallet-states.spec.ts`: prepared payment and submit fixtures.**
   The send-flow shots answer `prepare` with a PSBT the spec builds with `bitcoinjs-lib`: one input of 150 000 sats at the first offered address, spending output 0 of a made-up previous transaction that pays those 150 000 sats to that address and travels in the PSBT as `nonWitnessUtxo` (the SDK signs an input only when that transaction hashes to the input's txid and proves its amount), 50 000 sats to a fixed regtest address and the rest less a fee of 282 sats (2 sat/vB × 141 vB) to the requested change address. The SDK verifies and signs it on the page. `submit` answers with the txid of that PSBT or the same marked `alreadySubmitted`. A green run proves that the review, sent and already-submitted screens render for a payment the SDK accepts; it does not prove a real wallet-api prepare, coin selection, fee, broadcast or the network seeing the transaction. The other send screens come from `e2e/passkey-wallet.spec.ts`, which replaces the payment with test props.
 - **`e2e/passkey-wallet-states.spec.ts`: held and failed answers.**
   The loading, busy and error shots hold or fail single routes (the Bitcoin account, `credentials`, `revoke/finish`, `prepare`), and `window.__deskGetMode` makes the fixed authenticator keep its next prompt open or dismiss it. The seed-mismatch shot answers `addresses` with a regtest address of another seed. The other-host shot opens the app on `127.0.0.1`, the frame shot frames `/wallet` in a test page, and the transaction shots open `/wallet/tx/<txid>` through a history push inside the app. A green run does not prove real wallet-api errors or timing, a real passkey prompt, a real framing site or a real deep link after a reload.
+- **`e2e/passkey-wallet-states.spec.ts` and `e2e/passkey-imports.spec.ts`: the passkey confirmation of a payment.**
+  With `transactionPasskeyConfirmation` on in the fixture config, `POST prepare/:prepareId/confirm/begin` is answered by
+  the fixture (`deskConfirmationChallenge` of `e2e/helpers/passkey-wallet.ts`: request options for the session's passkey
+  with 32 fixed bytes and the digest of the fixture's own prepared payment, its prepareId and txid; the imported-wallet
+  spec answers it for the payment it prepared itself), or with wallet-api's refusal `503 ChallengeLockBusy`
+  (`confirmBegin` of the desk routes, `state.confirm = 'fail'` of the imports routes). The fixed authenticator of the
+  page answers the ceremony and nothing checks its assertion. `submit: 'confirmation-invalid'` answers 400
+  `TransactionConfirmationInvalid` and `submit: 'confirmation-required'` 403 `TransactionConfirmationRequired`, each with
+  wallet-api's sentence as the fixture writes it; the stale state of the second shot comes from a config that names no
+  switch. `cancelNextPasskey` of the states spec replaces `navigator.credentials.get` once with a rejection
+  `NotAllowedError`, as when a person closes the passkey prompt. A green run proves that the screens render the gate's
+  and wallet-api's texts for these answers; it does not prove that wallet-api binds or checks the challenge, verifies
+  an assertion or refuses with exactly these codes and sentences, nor a real passkey prompt or its dismissal.
 - **`e2e/passkey-wallet-states.spec.ts`: merged business history through `page.route`.**
   The business history shots switch the portfolio off with the handbook flag `__dfxHandbookPortfolioOff`, so the desk above the history is the balance-chart desk of Staging and Production. The business history shots go through `useWalletApi` of `@dfx.swiss/react` 1.12.0-beta.7, and the spec answers wallet-api's routes with `page.route('**/v1/wallet/**')` (registered after the desk's wallet-api routes, so it answers first): `GET wallet/dfx-link`, `GET wallet/history`, `GET wallet/history/:id`, `GET wallet/history/:id/receipt` and `GET wallet/history/export/cointracking`. The fixtures are a swap, a pending buy (its entry with the DFX state `KycRequired` and the reason `KycDataNeeded`), a failed sell (only the BTC paid, as wallet-api answers a failed sell: a leg of what came back only once it is returned), a returned bank payout of the fiat balance (`f-…`, its entry with the DFX order id, payment method bank, its completion time and three balance movements), an unassigned deposit, a returned bank deposit (`d-…`, the deposit `in` and the amount sent back to the sender `out`, its entry with the DFX status `Returned` and a reason) and a received payment of the wallet. `business.history` picks the answer: `linked` (the default, link `active`, every entry), `chain-only`, `revoking`, `revoked` and `refused` (that link state, only the received payment) or `empty` (no entry). `business.mode` per call holds the request (`hold`), answers 502 (`fail`) or refuses it with a wallet-api code (`TransactionDropped`, `PricesNotSynced`, `ReceiptRateLimited`); an unknown entry answers `HistoryEntryNotFound`; the receipt is a fixed `%PDF-1.7` body and the export a fixed `csv` body. A green run does not prove the real wallet-api routes, their answers, errors or timing, a real PDF or CSV, the history grant at the DFX login (no DFX login runs in these shots), or that a released wallet-api sends these shapes.
 - **`e2e-stack/specs/passkey-business-history.spec.ts` and `passkey-business-history-cases.spec.ts`: the merged history, its receipts, exports and the DFX link on the DEV pair.**
@@ -1377,6 +1394,32 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   After the words are shown, the recovery shot replaces `crypto.getRandomValues` in the page with one that returns zero bytes, so the self-check always asks positions 1, 2 and 3 and offers the choices in one order (desktop and mobile); a green run does not prove the random positions and choices a user gets.
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
+- **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
+  wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
+  unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
+  authenticator's answers (`setUserVerified(false)`, `WebAuthn.setUserVerified`: the browser refuses the ceremony, as
+  when a person closes the prompt; `setBadUserVerification(true)`, `WebAuthn.setResponseOverrideBits` with `isBadUV`:
+  the assertion comes without the user-verified flag, which wallet-api refuses); the page's own signed submit,
+  rewritten on its way (`changeNextSubmit`: the confirmation left out, replaced by the used confirmation of an earlier
+  payment or by the confirmation of another account, which `captureConfirmation` takes from that account's submit and
+  stops before it reaches wallet-api); one SQL write into wallet-api's database, `UPDATE passkey_challenge SET
+expires_at = now() - interval '1 second'` of the challenge the submit carries, before the submit arrives; answers lost
+  after wallet-api received them (`route.fetch()` and then `route.abort('failed')` of every submit while the case says
+  so); and wallet-link cut at the moment of the signed submit (`whileSubmitUnreachable`). The sale plants what
+  `passkey-wallet.spec.ts` plants for it (a BitcoinRegtest deposit, KYC level 50, personal data, a limit and an IBAN).
+  A green run proves the screens and wallet-api's outbox, prepared payments and challenges for these cases; it does
+  not prove a real person's passkey prompt or an authenticator that clears the flag by itself, a confirmation stolen
+  by a script running in the page rather than a rewritten request, a challenge that expired by time, a network that
+  loses an answer at another moment than after wallet-api stored the payment, or a sale to a real DFX deposit address.
+  The virtual authenticator (probe `e2e-stack/scripts/probe-virtual-authenticator.mjs`, run in the harness's image
+  `mcr.microsoft.com/playwright:v1.56.0-noble` on 2026-12-15, Chromium 141.0.7390.37, 11 of 11 steps as recorded): an
+  answer without the user-verified flag (`isBadUV`) leaves the next ceremonies working; after one ceremony the browser
+  refused because the user was not verified, the same authenticator refuses every later ceremony with
+  `NotAllowedError`, also after `setUserVerified(true)` and a reload; a passkey moved to a fresh authenticator
+  (`getCredentials`, `addCredential`) runs ceremonies again but answers another PRF output; a new browser context with an
+  authenticator of its own runs them. So a cancelled ceremony is the last ceremony of its case (`CANCELLED_LAST` in the
+  spec), each in a case of its own after the payments it does not stop, and no passkey is moved; a green run does not
+  prove that a person who closed the prompt once can confirm the next payment in the same browser.
 - **wallet-api in the harness: a regtest chain, a price mock, a link switch and a virtual authenticator.**
   `e2e-stack/specs/passkey-wallet.spec.ts` runs the passkey wallet against DFXswiss/wallet-api at the current head of
   the branch the run was started for (or the override given for wallet-api), behind the real front-api, with its own Postgres, its real migration chain and its sync service.
@@ -1391,8 +1434,11 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   deletes EUR price points from wallet-api's database, so that the sync service asks the source for the series; it
   does not prove how a series comes to lack points. The wallet-api outage case switches wallet-link
   to a refused connection, so front-api answers 503; it does not prove a slow or half-answering wallet-api. The
-  case with a submission that got no answer switches wallet-link off the same way between Confirm and the submit,
-  so the outcome is unknown; it does not prove a submission that reached wallet-api and only lost its answer. The
+  case with a submission that got no answer switches wallet-link off the same way at the moment the page sends its
+  signed submit (`whileSubmitUnreachable` of `e2e-stack/specs/fixtures/wallet-api.ts`): the prepare and, while the
+  harness's wallet-api has `transactionPasskeyConfirmation` on, the begin of the passkey confirmation still reach
+  wallet-api, the submit and its retries meet front-api's 503, so the outcome is unknown; it does not prove a
+  submission that reached wallet-api and only lost its answer, or a cut at another moment of the payment. The
   receive-index case uses up the account's real budget of account requests (it sends the wallet's own account
   request again until wallet-api answers 429 `AccountRateLimited`) before it logs in; a green run reaches
   «The receive address is not known yet» only through that refused account request, and does not prove the
@@ -1412,7 +1458,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   the DEV build against wallet-api in DEV, the one wallet-api of the harness with `bitcoinCancel` on, always from the
   payment's transaction page (the home screen offers none; the payment's history row opens it): the replacement
   replaces the payment in the mempool and in a block, Keep payment releases the prepared cancellation, a cancellation
-  whose submit got no answer (wallet-api cut off behind front-api) is submitted again with Try again and queued once,
+  whose submit got no answer (wallet-api cut off behind front-api at the moment of the signed submit,
+  `whileSubmitUnreachable`) is submitted again with Try again and queued once,
   and a confirmed payment is cancelled no more. The race of a payment mined before its queued replacement is wallet-api's regtest test
   (`bitcoin-cancel.regtest-spec.ts`); its screen is in the visual gate. A reload that keeps the wallet (switch
   `walletReload`) runs in
@@ -1438,6 +1485,15 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   M-07); the reloads of these specs pass only because the restore asks for the tab claim again for about 3 seconds
   (`RESTORE_CLAIM_TRIES`, `RESTORE_CLAIM_WAIT_MS`) until the page before the reload gave its Web Lock back. How long a
   real browser takes for that is not proven; Jest covers the retries with shortened waits.
+  Every opening that asks for the passkey (switch `walletPasskeyOnOpen`) runs in `e2e-stack/specs/passkey-open.spec.ts`
+  on the same DEV build, for a PRF wallet and a password wallet: a reload of the open tab, a reload whose token check
+  is answered with 500 (the reload proof spent: the sign-in, also after an in-app return to the wallet), a closed and reopened tab, a
+  new tab (also one whose holding tab is closed before Use here, which ends that tab's session), a reopened browser
+  with its profile, the installed app started again, a link into the wallet, Back from
+  another site (also out of the back/forward cache), the idle lock, the switch off, and an opening while wallet-api
+  cannot be reached (front-api answers 503, and the installed app started offline from the app-shell worker): the
+  sign-in only, no offline view, the kept entry and its display copy gone from IndexedDB, and the sign-out of the
+  session sent again once the browser is online or a sign-in on the page shows that wallet-api answers.
   `e2e-stack/specs/passkey-send-scan.spec.ts` sends a payment to a recipient read from a QR code. The camera is
   Chromium's fake camera playing a video of the QR code of a fixed regtest address
   (`e2e-stack/specs/fixtures/qr-camera.ts`), and the page loses `BarcodeDetector` before it loads, so it reads the
@@ -1544,8 +1600,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   `dev.api.dfx.swiss`) resolve only in the browser of the tests container, to `e2e-stack/images/tls-edge`, whose
   certificate comes from a certificate authority made for the run and trusted by that browser only; front-api runs once per
   environment (`front-api-stg`, `front-api-dev`, the same image as `front-api`), front-api-dev reaches wallet-api in
-  DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which only the outage case of
-  `passkey-portfolio.spec.ts` switches off), and non-wallet paths go to the harness's DFX API in `loc`. A green run
+  DEV through `e2e-stack/images/wallet-link` (`wallet-link-dev`, which the outage case of
+  `passkey-portfolio.spec.ts` and the cases of `passkey-cancel.spec.ts` and `passkey-transaction-confirmation.spec.ts`
+  with a submit that got no answer switch off), and non-wallet paths go to the harness's DFX API in `loc`: front-api-stg
+  to `api`, front-api-dev to `api-dev-login`, the same API on the same database with the `dev` login text
+  (`LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, DFXswiss/backend#6964), so the DEV build's wallet can sign its DFX login
+  (DFXswiss/app#2091). A green run
   does not prove
   the deployed hosts (Cloudflare Pages, the real front-api, wallet-api and its configuration on STG and DEV), a
   publicly trusted certificate, or the production relying party `app.dfx.swiss`. The localhost cases serve the
@@ -1731,7 +1791,7 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`src/__tests__/connect-passkey.test.tsx`: wallet name reaches only the stubbed client.**
   The stubbed `createWalletClient().register` records the name the welcome step hands over. A green run proves the trimmed name, the default name and the same name on Try again reach that stub, and that a stub rejection whose `code` names the wallet name (`invalid-wallet-name`) brings back the welcome step with the name kept, the rejection sentence on the focused field and no ceremony until the name changes. It does not prove the code the real `@dfx.swiss/wallet` WalletError carries for an invalid name, nor that the passkey the device saves carries the name (see the wallet-client entry below).
 - **`src/__tests__/passkey-welcome.test.tsx` and `src/__tests__/passkey-wallet-name.test.ts`: welcome step without a ceremony.**
-  `src/__tests__/passkey-welcome.test.tsx` stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in and `language` is a test value (none or `DE`), and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages (including the 64-byte limit), that a `nameError` handed in by the parent shows on the focused field and blocks `onCreate` until the name changes, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter. For `PasskeyCreating`, it proves the focused centred H2 and signup frame, the wallet card and its SVG marker with the chosen name, the animated loader and reduced-motion source, the centred browser-confirmation status, and the grey-and-white Cancel button calling `onCancel`. It does not prove a real translation, the rendered card picture, the mountain or loader images being served, a real browser prompt, or that a real browser keeps the click's user activation through to the passkey prompt, also across the tab claim (a Web Lock request of `@dfx.swiss/wallet` `TabLock`) that `run()` in `connect-passkey.tsx` awaits before every ceremony. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone. Its length, byte and character cases mirror the rule `@dfx.swiss/wallet` 0.2.0-beta.1 documented for `register({ walletName })` (1–64 code points, at most 64 UTF-8 bytes, no control, separator or bidi characters); the pinned 1.0.0-beta.29 checks the trimmed name in `normalizeWalletName` (not empty, at most 64 UTF-8 bytes, no control, line or paragraph separator, surrogate or bidi characters) and sets no separate code-point limit, so a green run does not prove the real SDK accepts and refuses exactly the same names, and its invalid-name cases use hand-written error codes.
+  `src/__tests__/passkey-welcome.test.tsx` stubs `useSettingsContext` so `translate` returns the key with `{{max}}` filled in and `language` is a test value (none or `DE`), and `onCreate` and `onBack` are test functions. jsdom drops the gradient background, so the test checks the shared card background as a value. A green run proves the texts, the focus on the heading and on the invalid field, the validation messages (including the 64-byte limit), that a `nameError` handed in by the parent shows on the focused field and blocks `onCreate` until the name changes, `aria-invalid` and `aria-describedby`, and that a valid name reaches `onCreate` trimmed from the button and from Enter. For `PasskeyCreating`, it proves the focused centred H2 and signup frame, the wallet card and its SVG marker with the chosen name, the animated loader and reduced-motion source, the centred browser-confirmation status, and the grey-and-white Cancel button calling `onCancel`. It does not prove a real translation, the rendered card picture, the mountain or loader images being served, a real browser prompt, or that a real browser keeps the click's user activation through to the passkey prompt, also across the tab claim (a Web Lock request of `@dfx.swiss/wallet` `TabLock`) that `run()` in `connect-passkey.tsx` awaits before every ceremony. `src/__tests__/passkey-wallet-name.test.ts` builds the default name from fixed local `Date` values; a green run does not prove it equals the name the wallet package writes at the same moment or in another time zone. Its length, byte and character cases mirror the rule `@dfx.swiss/wallet` 0.2.0-beta.1 documented for `register({ walletName })` (1–64 code points, at most 64 UTF-8 bytes, no control, separator or bidi characters); the pinned 1.1.0-beta.2 checks the trimmed name in `normalizeWalletName` (not empty, at most 64 UTF-8 bytes, no control, line or paragraph separator, surrogate or bidi characters) and sets no separate code-point limit, so a green run does not prove the real SDK accepts and refuses exactly the same names, and its invalid-name cases use hand-written error codes.
 - **The history unit test replaces the scroll observer.**
   `src/__tests__/passkey-wallet-history.test.tsx` replaces `IntersectionObserver`; a green run does not prove a real scroll observer. Its settings-context stub is declared above.
 - **`src/__tests__/layout.test.tsx`: replaced shell modules.**
@@ -2863,6 +2923,126 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `window.__dfxWalletEntryPointsOff` before the app starts (`src/hooks/feature-flag.hook.ts` reads it only in a
   development build and a build of the test switch set). A green run does not prove a build whose file holds the
   switch off; the unit tests of `src/__tests__/feature-flag.test.ts` cover that position of the file.
+- **`e2e-stack/specs/passkey-open.spec.ts` plants the sessionStorage mark of a restored tab.** The cases of a reopened
+  tab and of a reopened browser write the mark `dfx.wallet.reload.tab.v1` (a fresh time and the end of the kept entry)
+  into the first document of the new page, as a browser that restores the tab restores its sessionStorage; Playwright
+  cannot run a browser's own session restore. A green run does not prove what each browser restores; no browser's session
+  restore was measured (Chromium, Firefox and WebKit), nor a duplicated tab: by the rule that the stricter behaviour
+  wins, such a load counts as an opening unless all three conditions of a reload hold (CONTRIBUTING.md, "Passkey on
+  every opening").
+- **`e2e-stack/specs/passkey-open.spec.ts` runs Chromium only, and its reopened browser is a second Playwright browser
+  with the same profile directory.** The installed app started again is a new page at the start URL of the manifest, not
+  an installed app of the operating system, and a phone that swipes the app away is not run. A green run does not prove
+  how Firefox or Safari report a reload, a restored tab or an installed app's start; the unit tests of
+  `passkey-opening.ts` cover each combination of what a browser can report.
+- **`e2e-stack/specs/passkey-open.spec.ts` copies the passkey into each new page and reports one PRF result there.**
+  Chromium's virtual authenticator lives in one page and cannot export the secret of its PRF output, so a PRF wallet's
+  pages report a fixed PRF result (as a synced passkey answers the same on every device), as
+  `passkey-wallet-lock.spec.ts` does. The signatures stay the authenticator's own. A green run does not prove a synced
+  passkey of a real provider.
+- **`e2e-stack/specs/passkey-open.spec.ts` switches `walletPasskeyOnOpen` off at runtime, not by a build.** Its case
+  with the switch off sets `window.__dfxWalletPasskeyOnOpenOff` for every page of the browser before the app starts
+  (`passkey-opening.ts` reads it only in a development build and a build of the test switch set). A green run does not
+  prove a build whose file holds the switch off; the unit tests of `passkey-opening.ts` and `passkey-reload.ts` cover
+  that position.
+- **`e2e-stack/specs/passkey-open.spec.ts` uses the full Chromium build with the back/forward cache allowed for its
+  cache case.** Playwright starts Chromium with `--disable-back-forward-cache`; that case runs `channel: 'chromium'`
+  without it and fails unless the page really came back from the cache. The other Back case loads the page again.
+  The case of a reload whose restore still waits for wallet-api holds the token check with the page's route while the
+  visitor leaves and comes back; Chromium may keep no page in its cache while a request is still out, so that case
+  does not require the cache and records which way the page came back. The restore in a cached page at each of its
+  waiting steps (token check, reload secret, the password part) is covered by the unit tests of `passkey-reload.ts`
+  and `connect-passkey.tsx`.
+- **`e2e-stack/specs/passkey-open.spec.ts` takes wallet-api away in two ways only.** The opening while wallet-api cannot
+  be reached runs with front-api answering 503 and with Playwright's `setOffline` after the app-shell worker kept the
+  wallet's files (a reload of the open tab under the worker). Three cases are covered only by the unit tests of
+  `passkey-reload.ts`. A wallet-api that hangs: a sign-out without an answer within `RESTORE_CHECK_MS` is held and sent
+  again at the next `online` event, a late answer of that attempt holds nothing again and leaves a newer session alone,
+  and with the switch off the sign-out is not bounded. An offline opening before the worker kept the wallet's files:
+  the removal's device part fails, only the marker goes, and the removal runs again at `online` and when a session
+  opens on the page under both invariants of CONTRIBUTING.md "Passkey on every opening" (also with a localStorage that
+  cannot be read, while another tab holds the wallet's Web Lock and while it does not). A reload marker that cannot be
+  read or is no number at an opening, a lock of a tab before its own entry was written (also while another tab writes
+  its entry meanwhile), a sign-in that finds an entry it did not read first, a delayed end skipped because its token is
+  the stored entry again, and a held sign-out skipped for the same reason: unit tests only. A page closed before it is
+  back online, or within `REPLACED_SESSION_DELAY_MS` after an opening: the session stays live on wallet-api until it
+  ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
+- **`e2e-stack/specs/passkey-open.spec.ts` runs the delay of Invariant B forward with Playwright's clock, and keeps the
+  real navigation timing.** The clock belongs to the browser context and is installed once per context (`installClock`),
+  so running it forward in one page runs every page of that context forward. Playwright 1.56.0 replaces `performance`
+  when the clock is installed, and its `getEntriesByType('navigation')` answers an empty list, which would make every
+  load an opening for `passkey-opening.ts`; a context script before the clock keeps each document's real navigation
+  entries and one after it answers them again. Where an opening ends the session of the closed tab's entry, the case
+  first checks that the session is still live, then runs the clock two minutes forward and checks it revoked. A green
+  run does not prove that a real page waits two minutes in the browser's own timers, nor what a browser does with a page
+  closed or frozen within the delay; the unit tests of `passkey-reload.ts` cover the delay, the skip of a token that is
+  stored again and the held sign-out.
+- **The browser-level assumptions of `e2e-stack/specs/passkey-open.spec.ts` were probed in a work VM** with the pinned
+  Playwright 1.56.0 and its Chromium 141 (full build in its headless mode, on arm64; the headless shell the suite uses
+  by default could not be installed there), on plain pages of a local server, not on the app. Without the clock: a
+  reload reports `reload` with `unloadEventEnd` above 0, a new tab and a first load `navigate` with 0, Back after a load
+  of another origin `back_forward` with 0, and loading the same address again `navigate` with an unload time above 0.
+  With the clock alone: no navigation entry at all. With the clock once per context and the entries kept as above: the
+  same answers as without the clock for a reload, a new page of the context and its reload, and Back, and a
+  `setTimeout` of two minutes fires after `clock.runFor('02:01')` in that page and in another page of the context.
+  `context.setOffline(true)` and then `false` fires one `online` event in the page. With the back/forward cache allowed
+  (`channel: 'chromium'` without `--disable-back-forward-cache`), Back after a load of another origin brings the same
+  document back with `pageshow` `persisted` true, also while a request of the page was held by a route when it left,
+  and also with the clock installed as above. The time of the tab mark (a probe on the same plain pages, a
+  mark written at `pagehide` as `performance.timeOrigin + performance.now()` and as `Date.now()`, read by the next
+  document): over two runs of 20 reloads the mark lay 2.3 to 6.5 ms after the start of the reload's navigation
+  (`performance.timeOrigin`) and from 0.1 ms after to 0.7 ms before the end of the unload of the document it replaced
+  (`timeOrigin + unloadEventEnd`); after leaving to another site, Back with a page whose script did not run, and a
+  reload at once, the mark of the first `pagehide` lay 20.5 to 26.4 ms before the start of the reload's navigation (75
+  and 522 ms with a wait of 50 and 500 ms). With the clock installed, `Date.now()` was 242 s ahead after two
+  `runFor('02:01')`, and the fake `performance` had no usable time origin; with the real time origin and
+  `performance.now` kept and answered again as `installClock` does since Review 2 on `3a631c3b`, a reload's mark lay
+  inside its navigation as without the clock, also after `runFor`, the gap above lay 29 ms before the start, and a
+  two-minute `setTimeout` still ran forward. Not probed: the app itself, the virtual authenticator, the app-shell
+  worker offline, wallet-api, and the session restore of a browser.
+- **`e2e-stack/specs/passkey-open.spec.ts` closes the holding tab before Use here in one new-tab case.** The new tab
+  shows "Your wallet is open in another tab.", the tab that held the wallet is closed (a close, no lock), and Use here
+  signs in with the passkey: the case checks that both sessions are live right after the sign-in, runs the page clock
+  past `REPLACED_SESSION_DELAY_MS` (two minutes) and then checks that exactly one session stays live and that one more is
+  revoked in wallet-api's `wallet_session` rows, for a PRF wallet and a password wallet kept unlocked. That a tab still in
+  a payment keeps its session until the delay ends is covered by the unit tests of `passkey-reload.ts` only. Like the
+  other cases it was written against the harness and type-checks; it runs when a person starts the heavy suite.
+- **`e2e-stack/specs/passkey-open.spec.ts` spends the reload proof with a token check its page's route answers with
+  500, and leaves the wallet by the browser history.** The case reloads the open tab while the route answers
+  `GET /v1/wallet/credentials` with 500 (wallet-api itself is not touched, and the sign-out reaches it), checks the
+  sign-in, the entry gone from IndexedDB and the session revoked in `wallet_session` once the page clock ran past the
+  delay of Invariant B, then opens another page of the app
+  and `/wallet` again by `history.pushState` and a `popstate` event, as a link inside the app does, with the route
+  removed: the sign-in again, no passkey ceremony. A green run does not prove the other ways a restore ends without
+  holding the entry (no answer, 408, 429, 502 to 504 without a display copy, Close or unmount while the restore runs,
+  `walletOfflineView` off), which the unit tests of `connect-passkey.tsx` and `passkey-reload.ts` cover, nor a navigation
+  by the app's own links; a proven reload of a page without the wallet screen, which keeps the proof unspent until the
+  first restore in that document, is covered by no case. Like the other cases it was written against the harness and
+  type-checks; it runs when a person starts the heavy suite.
+- **What the passkey reload keeps on the device, key by key, and the unit cases that prove each removal leaves nothing
+  behind** (switch `walletPasskeyOnOpen` on unless a case says otherwise; "reload tests" is
+  `src/__tests__/passkey-reload.test.ts`). The time of activity exists only together with the marker (the rule in the
+  header of `passkey-reload.ts`); `src/__tests__/passkey-reload-marker.test.ts` parses `passkey-reload.ts` and
+  `passkey-opening.ts` with the TypeScript compiler and fails on any node whose text is `localStorage` or
+  `sessionStorage` (an identifier, a string literal or a template without substitutions) other than the storage of a
+  direct call of its own method with its own key in an accessor function, on any computed access (`[…]`) on `window`,
+  `globalThis` or `self`, on a `writeActive` call that removes the time outside `clearMarker` or writes it outside
+  `keepOpenPasskey` and `noteActivity`, and on a `clearMarker('keep')` outside `keepOpenPasskey`.
+
+  | Key                                                                        | Written by                                                                                                                              | Removed by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Proven left empty by                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+  | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | IndexedDB `dfx-wallet`, `passkey-open-session` / `current` (the entry)     | `keepTask` (a sign-in, `keepOpenPasskey`)                                                                                               | Under the switch every removal runs in `removeQueued` (its retry `removeAgain`): `forgetOpenPasskey` for a lock, sign-out, revoke or DFX logout, the restore of an entry without its marker, of an idle entry and of an entry the reload proof does not name (Invariant C), a reload secret wallet-api refuses, words that do not open, the end timer of a kept session (`removeAt` with its token, or without a token for an entry that is not idle) and a page into the back/forward cache that kept a session (`markOnPageHide`); `forgetEntryAt` for an opening (`forgetAtOpening`), the restore at an opening (`forgetEntryAt(end, true)`), the end of a reload (`endReloadOfDocument`) and a page into the back/forward cache with the entry of its reload; `forgetRestoredEntry` for the lock of the offline view; `dropEntry` (no session ends) for a token check wallet-api refuses, an entry that is no record or has ended, the idle end (`removeAt`) and an ended marker at the start (`followEnd`); `keepTask` itself (no record, a sign-out during the write). With the switch off, the queued step of `forget` and, with `walletReload` off, `forgetOpenPasskey()` at the start | reload tests "an opening removes the entry a closed tab left, with its display copy, …", "the device after the restore removed the entry of the reload" (idle, refused secret, secret that does not open, the retry), "a sign-out before the own entry was written", "the end of a reload in this document", "a page that goes into the back/forward cache …", "another tab's entry at its idle end", "removes an entry without its marker and ends its session, without opening it", "removes the entry when wallet-api refuses the token (%i)", "a restore at an opening opens nothing, removes the entry, ends its session and asks wallet-api nothing" |
+  | IndexedDB `dfx-wallet`, `wallet-display-cache` / `current` (display copy)  | `keepWalletDisplay` (after a sync of the kept or restored session)                                                                      | every removal of the entry above (`deleteDisplay`), a new sign-in (`keepTask`), `dropDisplayUnlessOf` when the entry that stays is of another account, `sweepDisplay` at the start                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | reload tests "an opening removes the entry … with its display copy", "a sign-out before the own entry was written" (the copy written meanwhile goes), "removes a copy left without an entry, and ends no session", describe "display copy" ("is removed with an entry that ended or that wallet-api refuses", "removes at the start a copy whose reload entry is gone, …")                                                                                                                                                                                                                                                                                 |
+  | localStorage `dfx.wallet.reload.v1` (the marker)                           | `setMarker` only (the sign-in at once and after its write; the switch-off lock gives a stored entry of another session its marker back) | `clearMarker` only, called by every path of the entry above and by a lock before the own entry was written, a keep that left the store alone or failed, the restore of an entry the proof does not name (Invariant C), `forgetRestoredEntry`, and a removal or retry that finds no entry while no marker in the future names an entry kept elsewhere                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `passkey-reload-marker.test.ts`; reload tests describe "the time of activity goes with every clear of the marker (switch on)" and every case of the entry above, which checks the marker as well                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+  | localStorage `dfx.wallet.reload.active.v1` (the time of activity, SEC-260) | `writeActive` from the sign-in (`keepOpenPasskey`) and `noteActivity` (only while the marker is this page's)                            | `clearMarker`, in the same step as the marker; kept only when a marker in the future of another kept entry remains (`clearAfterRemoval`) or the store holds another tab's entry (`keepOpenPasskey`'s give-up)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | reload tests describe "the time of activity goes with every clear of the marker (switch on)": an opening that finds a marker and a time without an entry, a proven reload in that state with `endReloadOfDocument(true)`, a sign-in whose write fails (also after the page's lock), a lock before the own entry was written, the retry that finds no entry, and the controls (another tab's entry, marker and time stay; the switch off as `develop`)                                                                                                                                                                                                      |
+  | sessionStorage `dfx.wallet.reload.tab.v1` (the tab mark)                   | `markOpenTab` at `pagehide` while the marker is the end of the entry this tab holds                                                     | `takeTabMark` at the first decision of every load, `clearOpenTabMark` at a `pagehide` of a tab without an entry and at one into the back/forward cache; a closed tab's sessionStorage goes with it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `src/__tests__/passkey-opening.test.ts` "takes the mark of this tab once, …" and "holds the time of the pagehide and the end of the entry, nothing else, and goes again"; reload tests "at pagehide" ("a tab that holds no entry, or whose entry another tab replaced, removes its mark") and "a page that goes into the back/forward cache …"                                                                                                                                                                                                                                                                                                             |
+
+  What stays after a removal path, by design: the entry and its display copy of a removal whose device part failed, held
+  in memory for `removeAgain` (the next load removes them), and another tab's entry, marker and time while that tab keeps
+  them (Invariant A). A reopened tab whose browser restores its sessionStorage finds a mark that opens nothing:
+  its load is no reload with a replaced document (`unloadEventEnd` 0), and the restored mark lies outside its navigation;
+  `takeTabMark` removes it.
+
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
   and there the tile shows in either position (a local page host); `frontend.e2e.test` is no test network host but

@@ -134,14 +134,7 @@ function appSessionToken(): string {
 
 async function installAppSellRoutes(page: Page): Promise<string[]> {
   const unexpected: string[] = [];
-  const bankAccount = {
-    id: 501,
-    iban: APP_PAYOUT_IBAN,
-    preferredCurrency: CHF,
-    label: 'Payout',
-    default: true,
-    active: true,
-  };
+  const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
   const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
   await page.route('**/*', async (route: Route) => {
     if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);

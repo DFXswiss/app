@@ -1,0 +1,120 @@
+import type { WalletConfig, WalletTransactionConfirmation } from '@dfx.swiss/core';
+import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
+import { passkeyErrorCode } from './passkey-error-text';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
+
+// The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
+// transaktion mache, will ich immer mit passkey bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen".
+// Its only switch is wallet-api's feature transactionPasskeyConfirmation (owner rule of 2026-12-15: a feature switch
+// never exists twice; the app has no switch of its own for it and follows wallet-api). It is the one gate of the
+// wallet: `@dfx.swiss/wallet`'s BitcoinSend runs it (`confirmTransaction`) after the customer confirmed the final review
+// and before anything is signed, for every payment it signs: a send from the desk or an imported wallet, a sale to DFX
+// and the replacement that cancels a payment. While this tab reads the feature as on, nothing is signed without the
+// gate's success for exactly that prepared payment, and BitcoinSend releases the prepared payment when it fails. While
+// it reads it as off, the gate answers no confirmation and the payment is signed and submitted as before. If that
+// reading is stale (wallet-api switched the feature on since), the device signs without a ceremony and only wallet-api's
+// submit check stops the payment (403 TransactionConfirmationRequired, nothing queued, the payment released): the
+// app's reading decides whether a ceremony is asked, wallet-api's check is the only enforcement. A password wallet
+// confirms with its passkey alone, like a PRF wallet: no password is asked while the wallet is open (CONTRIBUTING.md,
+// "Password wallets are equal to PRF wallets", item 5).
+
+export const TRANSACTION_CONFIRMATION_FEATURE = 'transactionPasskeyConfirmation';
+
+// The texts of a ceremony that did not confirm the payment (passkey-error-text.ts repeats them, a test pins them).
+export const PASSKEY_CONFIRMATION_CANCELLED = 'Not confirmed with your passkey. Nothing was sent.';
+export const PASSKEY_CONFIRMATION_FAILED = 'Your passkey could not confirm this. Nothing was sent. Please try again.';
+// A session without the passkey it was opened with: kept over a page reload by an earlier version of the app, which did
+// not keep that passkey. Every sign-in with the passkey since keeps it.
+export const PASSKEY_CONFIRMATION_NO_PASSKEY =
+  'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.';
+
+// The state of wallet-api's feature per wallet session token, as the last answer of GET /v1/wallet/config this tab saw
+// says (isWalletFeatureEnabled of passkey-wallet-features.ts: only an own `true` is on, an absent switch is off). The desk hands over the config it loads anyway
+// (rememberWalletConfig), so a payment from the desk adds no request. Before any answer was seen (a sale or a page
+// opened directly, a reload), the gate loads the config itself when the payment reaches it; a load that fails confirms
+// nothing and signs nothing. A kept state can be stale: kept as off while wallet-api switched the feature on, the
+// device signs without a ceremony and wallet-api refuses the submit. A refusal that shows the state changed (the begin
+// refused because the feature is off, a submit refused because it is on) forgets it, so the next payment reads the
+// config again.
+const featureStates = new Map<string, Promise<boolean>>();
+
+export function rememberWalletConfig(token: string, config: WalletConfig): void {
+  featureStates.set(token, Promise.resolve(isWalletFeatureEnabled(config, TRANSACTION_CONFIRMATION_FEATURE)));
+}
+
+export function forgetTransactionConfirmationState(token: string): void {
+  featureStates.delete(token);
+}
+
+export function transactionConfirmationOn(token: string, loadConfig: () => Promise<WalletConfig>): Promise<boolean> {
+  const known = featureStates.get(token);
+  if (known) return known;
+  const load = loadConfig().then((config) => isWalletFeatureEnabled(config, TRANSACTION_CONFIRMATION_FEATURE));
+  featureStates.set(token, load);
+  // A failed load is not kept: the next payment tries again.
+  load.catch(() => {
+    if (featureStates.get(token) === load) featureStates.delete(token);
+  });
+  return load;
+}
+
+// What the gate needs of the wallet client: the state of wallet-api's feature, and the ceremony wallet-api binds to the
+// prepared payment (`POST prepare/:prepareId/confirm/begin`, then the assertion of the session's passkey, refused unless
+// its challenge is bound to exactly this `prepareId` and `txid`), pinned to the passkey of the session; absent when the
+// session does not know that passkey.
+export interface TransactionGateAuth {
+  featureOn(): Promise<boolean>;
+  forgetFeature(): void;
+  confirmTransaction?: (payment: ConfirmableBitcoinPayment) => Promise<WalletTransactionConfirmation>;
+}
+
+const CANCELLED = new Set([
+  'ceremony-cancelled',
+  'ceremony-superseded',
+  'NotAllowedError',
+  'AbortError',
+  'TimeoutError',
+]);
+
+// wallet-api refused the begin because its feature is off now (the package's fail-closed code, or wallet-api's own
+// refusal from a package that passes it on).
+const FEATURE_OFF = new Set(['confirmation-unavailable', 'WalletFeatureDisabled']);
+
+// The gate itself, for the payment BitcoinSend hands it: its blockchain, prepareId and the txid this device computed
+// from the PSBT it checked. With wallet-api's feature off it answers no confirmation (nothing changes); with it on it
+// answers the confirmation wallet-api checks at submit. A state that cannot be read, a session without its passkey, a
+// cancelled ceremony and every other failure end in a text of their own; BitcoinSend then releases the prepared payment
+// and signs nothing.
+export async function confirmTransactionWithPasskey(
+  auth: TransactionGateAuth,
+  payment: ConfirmableBitcoinPayment,
+): Promise<WalletTransactionConfirmation | undefined> {
+  let on: boolean;
+  try {
+    on = await auth.featureOn();
+  } catch {
+    throw new Error(PASSKEY_CONFIRMATION_FAILED);
+  }
+  if (!on) return undefined;
+  if (!auth.confirmTransaction) throw new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
+  try {
+    return await auth.confirmTransaction({
+      blockchain: payment.blockchain,
+      prepareId: payment.prepareId,
+      txid: payment.txid,
+    });
+  } catch (error) {
+    if (FEATURE_OFF.has(passkeyErrorCode(error) ?? '')) auth.forgetFeature();
+    throw gateError(error);
+  }
+}
+
+// No `cause`: the screen shows the code of a cause before an app text (passkeyErrorText), and these texts say what
+// happened to the payment, which a ceremony's own code does not.
+function gateError(error: unknown): Error {
+  const code = passkeyErrorCode(error) ?? (error as { name?: unknown } | null)?.name;
+  if (code === 'credential-required') return new Error(PASSKEY_CONFIRMATION_NO_PASSKEY);
+  return new Error(
+    typeof code === 'string' && CANCELLED.has(code) ? PASSKEY_CONFIRMATION_CANCELLED : PASSKEY_CONFIRMATION_FAILED,
+  );
+}
