@@ -594,7 +594,18 @@ test.describe('Auth area e2e', () => {
     await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/buy');
     await expectBuyFormOfLink(page, '250');
 
-    // /buy replaced the partner page: Back leaves the app instead of bouncing between `/` and /buy. The link was
+    // The way back of /buy: /buy replaced the partner page and is the first page of the tab, so the arrow of the
+    // header opens its parent page /. The session now fits the link, but the page left once in this page load: it
+    // shows its wallet tiles and stays.
+    await headerBackButton(page).click();
+    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(page.locator('[data-dfx-tile="cli"]')).toBeVisible();
+    await page.waitForTimeout(3000);
+    expect(normPath(new URL(page.url()).pathname)).toBe('/');
+    await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible();
+
+    // The arrow replaced /buy with /: Back leaves the app instead of bouncing between `/` and /buy. The link was
     // the first navigation of this page, so the entry before it is the blank start page.
     await page.goBack();
     await expect.poll(() => page.url(), { timeout: 10000 }).toBe('about:blank');
@@ -698,6 +709,15 @@ test.describe('Auth area e2e', () => {
       await signInOnCommandLine(page, wallet.address, wallet.privateKey);
 
       await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe(`/${service}`);
+
+      // The way back of /${service}: the sign-in on /login put / before it. / shows the Onramper page, as on develop,
+      // and does not send the customer to /buy.
+      await headerBackButton(page).click();
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 20000 }).toBe('/');
+      await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible({ timeout: 15000 });
+      await page.waitForTimeout(3000);
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      await expect(page.getByText(ONRAMPER_PAGE_TEXT, { exact: true })).toBeVisible();
     });
   }
 

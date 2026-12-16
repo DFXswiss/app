@@ -275,22 +275,23 @@ function HomeScreenContent(): JSX.Element {
       ? pageTarget
       : undefined;
 
-  // The page skips at most once per page load: once it has left for its service, the entry mode ends, so a later
-  // visit of the page in this page load (the way back of the service, which replaces it with `/` when the tab holds
-  // no page before it) shows the wallet tiles instead of sending the customer forward again. It ends when the page
+  // The page skips at most once per page load: once the customer has left it, by the skip or after a sign-in on it or
+  // on a sign-in route such as /login (start), the entry mode ends, so a later visit of the page in this page load
+  // (the way back of the service, which replaces it with `/` when the tab holds no page before it, or Back to the `/`
+  // a sign-in on /login pushed) shows the wallet tiles instead of sending the customer forward. It ends when the page
   // unmounts, so the tiles do not show on the way to the service.
-  const skipped = useRef(false);
+  const left = useRef(false);
 
   useEffect(() => {
     if (skipTarget) {
-      skipped.current = true;
+      left.current = true;
       navigate(skipTarget, { replace: true });
     }
   }, [skipTarget]);
 
   useEffect(
     () => () => {
-      if (skipped.current) endEntryMode();
+      if (left.current) endEntryMode();
     },
     [],
   );
@@ -347,6 +348,8 @@ function HomeScreenContent(): JSX.Element {
         navigate('/');
 
       default:
+        // A sign-in leaves the page or the sign-in route for its target: like the skip, it ends the entry mode (above).
+        left.current = true;
         // A screen that asked to be returned to (for example the guard of /sell) wins over the page's service. The
         // service replaces its page, so Back does not return to the wallet tiles of a customer who is signed in.
         const target = loginTarget(redirectPath, pathname);

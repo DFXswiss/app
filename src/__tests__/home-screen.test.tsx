@@ -1396,7 +1396,28 @@ describe('HomeScreen page service', () => {
     ]);
   });
 
-  it('keeps the entry mode when the page is left without a skip', () => {
+  it('shows the wallet tiles when the customer returns to the page after a sign-in on it', () => {
+    signedIn(['Bitcoin']);
+    mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+    const first = setup('/');
+
+    clickImage(first.container, 'metamaskrabby');
+    // The wallet signed in with a session of the requested blockchain and continues to /buy.
+    signedIn(['Ethereum']);
+    fireEvent.click(screen.getByRole('button', { name: 'complete-login' }));
+    redraw();
+    expect(mockNavigate.mock.calls).toEqual([['/buy', { replace: true }]]);
+    first.unmount();
+    expect(mockEndEntryMode).toHaveBeenCalledTimes(1);
+
+    // The way back of /buy: the session fits the link, but the page left once already.
+    setup('/');
+
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+  });
+
+  it('keeps the entry mode when the page is left without a skip or a sign-in', () => {
     signedIn(['Bitcoin']);
     mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
     const page = setup('/');
@@ -1576,6 +1597,32 @@ describe('HomeScreen page service', () => {
 
       expect(navigatedTo()).toEqual(['/', guarded]);
       view.unmount();
+    }
+  });
+
+  it('shows the wallet tiles on Back to the / a sign-in on /login with mode=onramper pushed', () => {
+    for (const guarded of ['/buy', '/sell']) {
+      signedIn(['Ethereum']);
+      mockState.appParams = { mode: 'onramper', blockchain: 'Ethereum' };
+      mockState.entryMode = 'onramper';
+      mockState.redirectPath = guarded;
+      mockNavigate.mockReset();
+      mockEndEntryMode.mockClear();
+      const login = setup('/login');
+
+      signIn(login.container, 'lw.jpg');
+      expect(navigatedTo()).toEqual(['/', guarded]);
+      login.unmount();
+      expect(mockEndEntryMode).toHaveBeenCalledTimes(1);
+
+      // Back from the guarded path returns to /, which shows the Onramper page as on develop and sends nowhere.
+      mockNavigate.mockReset();
+      mockState.redirectPath = undefined;
+      const home = setup('/');
+
+      expect(screen.getByText(ONRAMPER_TEXT)).toBeInTheDocument();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      home.unmount();
     }
   });
 
