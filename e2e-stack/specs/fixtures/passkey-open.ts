@@ -29,6 +29,20 @@ export function requireSwitches(): void {
   expect(testSwitch('walletReload'), 'test.json sets walletReload on').toBe(true);
 }
 
+/**
+ * Switches `walletPasskeyOnOpen` off for every page of `context`, before its first load: the runtime switch-off
+ * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), which only a development build and a build of the test switch
+ * set read, so the app runs as a build with the switch off (the position of stg and prd). For the cases of the reload
+ * with the switch off (passkey-reload.spec.ts, passkey-reload-pages.spec.ts); with the switch on, a load, a new tab and
+ * every load under Playwright's clock are openings (CONTRIBUTING.md, "Passkey on every opening"), which
+ * passkey-open.spec.ts covers.
+ */
+export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
+  });
+}
+
 export const ENV = 'dev';
 export const RELOAD_MARKER = 'dfx.wallet.reload.v1';
 export const LOGIN = 'Log in with your passkey';

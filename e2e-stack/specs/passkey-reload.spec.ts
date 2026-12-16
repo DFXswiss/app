@@ -27,6 +27,13 @@
  * (the app's `walletReload` and `passwordWallet` from test.json, wallet-api's `sessionReloadSecret` and
  * `passwordWallet` from its `GET /v1/wallet/config`) and is skipped, with the switch named, while one is off.
  *
+ * Every case runs with the switch `walletPasskeyOnOpen` off (the runtime switch-off of the test switch set,
+ * fixtures/passkey-open.ts switchPasskeyOnOpenOff), the position of stg and prd: these cases cover the reload as
+ * CONTRIBUTING.md "Reload of the passkey wallet" describes it while that switch is off. With it on (test.json), a new tab
+ * and every load while Playwright's clock is installed (the clock empties the navigation timing) are openings that ask
+ * for the passkey (owner order of 2026-12-15, CONTRIBUTING.md "Passkey on every opening"); passkey-open.spec.ts covers
+ * that position, with the real navigation timing kept under its clock.
+ *
  * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
  * Outcomes are checked on the screen first, then where they land: the browser's IndexedDB entry and wallet-api's
@@ -45,6 +52,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { switchPasskeyOnOpenOff } from './fixtures/passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -267,8 +275,10 @@ async function expectReloadAsksForPasskey(page: Page): Promise<void> {
 }
 
 test.describe('Passkey wallet reload with wallet-api', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     await setWalletApiReachable(true, ENV);
+    // The reload with walletPasskeyOnOpen off, the position of stg and prd (see the header).
+    await switchPasskeyOnOpenOff(context);
   });
 
   test('wallet-api in DEV has the reload secret on', async () => {

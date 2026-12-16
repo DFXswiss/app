@@ -13,6 +13,12 @@
  * view, and ends. A PRF account uses the virtual authenticator with PRF, a password account the one without
  * (fixtures/password-wallet.ts), with or without "Keep the wallet unlocked on this device" as the case says.
  *
+ * Every case runs with the switch `walletPasskeyOnOpen` off (the runtime switch-off of the test switch set,
+ * fixtures/passkey-open.ts switchPasskeyOnOpenOff), the position of stg and prd: these cases cover the reload as
+ * CONTRIBUTING.md "Reload of the passkey wallet" describes it while that switch is off. With it on (test.json), a load of
+ * a wallet page, a new tab and a reload whose restore got no answer from wallet-api ask for the passkey (owner order of
+ * 2026-12-15, CONTRIBUTING.md "Passkey on every opening"); passkey-open.spec.ts covers that position.
+ *
  * Covered (scenario IDs of the passkey wallet catalogue, #1964): PW-RL-008 and PW-XI-001 (a reload, and a new load, of /wallet,
  * /wallet/receive, /wallet/receive/address, /wallet/send, /wallet/send/address, /wallet/buy, /wallet/sell and a
  * transaction page keep the open wallet on the same page, without a passkey prompt; PRF and password), PW-RL-004
@@ -64,6 +70,7 @@ import {
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
+import { switchPasskeyOnOpenOff } from './fixtures/passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -271,8 +278,10 @@ async function transactionPage(page: Page, address: string): Promise<string> {
 }
 
 test.describe('Passkey wallet reload on every page, PRF and password', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     await setWalletApiReachable(true, ENV);
+    // The reload with walletPasskeyOnOpen off, the position of stg and prd (see the header).
+    await switchPasskeyOnOpenOff(context);
   });
 
   test.afterEach(async ({ context }, testInfo) => {
