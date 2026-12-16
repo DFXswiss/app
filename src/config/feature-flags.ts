@@ -48,6 +48,7 @@ export const FEATURE_FLAG_NAMES = [
   'complianceBankTxStaffAssign', // unassigned bank transactions: Support and Compliance assign to a buy route (PUT bankTx/:id/assign), suggestion shown
   'walletEntryPoints', // passkey wallet entry points (menu Wallet, home Wallet tile, DFX Wallet and passkey login tiles) without ?feature=Passkey
   'walletLiveUpdates', // passkey wallet: new events show at once (wallet-api event stream liveUpdates), refresh on focus; off means no stream and no refresh
+  'buyPriceEstimate', // buy page: a quote refused until verification still shows amount, rate and fees (standard fee, PUT /v1/buy/quote)
   'walletPullToRefresh', // passkey wallet home of the installed app: a reload button and pull down to reload; off means neither
   'walletAssetIcons', // passkey wallet "Your assets": the asset's icon in its row and in place of the label over its address, no subtitle that repeats the name
   'walletOnchainIcon', // passkey wallet: a small chain icon marks on-chain addresses and transactions; off means no icon

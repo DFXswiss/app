@@ -1106,8 +1106,9 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     accountId: value.accountId,
     bitcoinNetwork: client.bitcoinNetwork,
   };
+  let passkeys: unknown;
   try {
-    await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
+    passkeys = await answerWithin(client.credentials(session), RESTORE_CHECK_MS);
   } catch (error) {
     if (refused(error)) await dropEntry({ token: session.token }, true);
     else restoreUnreachable = unreachableError(error);
@@ -1119,7 +1120,11 @@ export async function restoreOpenPasskey(): Promise<OpenPasskey | undefined> {
     holdSession(session.token);
     keptEnd = value.expiresAt;
     removeAt(value.expiresAt, session.token);
-    return session;
+    // An e-mail account (wallet-api feature emailPasswordLogin) is a password account without a passkey: wallet-api lists
+    // none for it, while it lists every passkey of a passkey account, revoked ones too (with `revokedAt`). The entry keeps
+    // no mark of it and no address; the token check says it, so its screens name no passkey.
+    const emailAccount = Array.isArray(passkeys) && passkeys.length === 0;
+    return emailAccount ? { ...session, email: {} } : session;
   }
   let inner: CryptoKey;
   try {

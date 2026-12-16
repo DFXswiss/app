@@ -151,6 +151,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
+    // The address rule of an e-mail account (wallet-api feature emailPasswordLogin), checked on the device: a pure function, no request.
+    'normalizeEmail',
     // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
     // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
     // A secret it recognises stays in memory; the preview never holds it.
@@ -244,7 +246,8 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
-    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
+    // isConfirmationKeyMissing: a pure check of wallet-api's refusal 409 ConfirmationKeyMissing; no request.
+    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi', 'isConfirmationKeyMissing']),
     // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache and its RP ID, Bitcoin sending, and the
     // password wallet of a passkey without PRF (its seed as a ciphertext on wallet-api), and the device store (IndexedDB,
     // no request) where that wallet's non-extractable data key stays for at most seven days. KeyRing derives the keys of
@@ -263,6 +266,12 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'ImportedWallets',
       // Further wallets of the account (switch walletManagement) on the same WalletApi.
       'WalletManagement',
+      // The account of an e-mail address and a password (wallet-api feature emailPasswordLogin) on the same WalletApi: the login proof
+      // and the password wallet's seed on the device, only wallet-api's e-mail routes and the seed route.
+      'EmailPasswordWallet',
+      // The payment confirmation of such an account on the same WalletApi: confirm/begin of the session, the password
+      // checked against the seed's slot on the device, the challenge signed there; nothing else goes out.
+      'emailPasswordConfirmer',
     ]),
   },
   // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
