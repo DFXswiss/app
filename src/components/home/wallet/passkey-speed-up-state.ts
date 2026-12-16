@@ -292,7 +292,8 @@ export interface SpeedUpView {
 
 // The speed-up of a payment from the outbox rows of one answer, or undefined for a payment without one. `confirmedTxid`
 // is the txid of a chain row in a block the page shows: wallet-api updates its chain view and its outbox in separate
-// jobs, so a chain row in a block decides which version won while the outbox still waits.
+// jobs, so a chain row in a block decides which version won while the outbox still waits, and also over an outbox that
+// names another version in a block (after a reorg), as for the cancellation (shownCancellation of passkey-tx-detail.tsx).
 export function speedUpOf(
   payment: WalletBitcoinOutgoing | undefined,
   payments: WalletBitcoinOutgoing[],
@@ -301,11 +302,13 @@ export function speedUpOf(
   if (!payment || payment.replacesTxid) return undefined;
   const speedUps = payments.filter((row) => isSpeedUpRow(row) && row.replacesTxid === payment.txid);
   if (speedUps.length === 0) return undefined;
-  const inBlock =
-    speedUps.find((row) => row.status === 'confirmed') ?? speedUps.find((row) => row.txid === confirmedTxid);
+  const originalInBlock = confirmedTxid === payment.txid;
+  const inBlock = originalInBlock
+    ? undefined
+    : (speedUps.find((row) => row.txid === confirmedTxid) ?? speedUps.find((row) => row.status === 'confirmed'));
   if (inBlock) return { state: 'spedUp', original: payment, replacement: inBlock };
   const latest = newest(speedUps);
-  if (payment.status === 'confirmed' || confirmedTxid === payment.txid) {
+  if (payment.status === 'confirmed' || originalInBlock) {
     return { state: 'confirmedFirst', original: payment, replacement: latest };
   }
   // An earlier faster version still waits when a newer one was refused: the payment is still being sped up.

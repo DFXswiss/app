@@ -265,6 +265,15 @@ describe('the state of a speed-up', () => {
     expect(speedUpOf(row(), [row(), speedUp(S1, 'queued', '2026-12-15T00:01:00.000Z')])?.state).toBe('pending');
   });
 
+  // wallet-api lists its rows newest first and rows of the same time by txid (outgoingOfAccount): of two versions
+  // written in the same millisecond the first of its answer counts, so one answer always shows the same version.
+  it('takes the first of two faster versions of the same time, in the order of the answer', () => {
+    const first = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
+    const second = speedUp(S2, 'broadcast', '2026-12-15T00:01:00.000Z');
+    expect(speedUpOf(row(), [row(), first, second])?.replacement.txid).toBe(S1);
+    expect(speedUpOf(row(), [row(), second, first])?.replacement.txid).toBe(S2);
+  });
+
   it('is sped up once a faster version is in a block, by the outbox or by the chain row shown', () => {
     const confirmed = speedUp(S1, 'confirmed', '2026-12-15T00:01:00.000Z');
     expect(speedUpOf(row({ status: 'replaced' }), [confirmed])).toMatchObject({ state: 'spedUp' });
@@ -277,6 +286,20 @@ describe('the state of a speed-up', () => {
     expect(speedUpOf(row({ status: 'confirmed' }), [refused])?.state).toBe('confirmedFirst');
     const waiting = speedUp(S1, 'broadcast', '2026-12-15T00:01:00.000Z');
     expect(speedUpOf(row(), [waiting], P)?.state).toBe('confirmedFirst');
+  });
+
+  // After a reorg the outbox may still name the version of before in a block: the chain row shown decides.
+  it('follows the chain row in a block over an outbox that names another version in one', () => {
+    const outboxWinner = speedUp(S1, 'confirmed', '2026-12-15T00:01:00.000Z');
+    const chainWinner = speedUp(S2, 'replaced', '2026-12-15T00:02:00.000Z');
+    expect(speedUpOf(row({ status: 'replaced' }), [outboxWinner, chainWinner], S2)).toMatchObject({
+      state: 'spedUp',
+      replacement: { txid: S2 },
+    });
+    expect(speedUpOf(row({ status: 'replaced' }), [outboxWinner], P)).toMatchObject({
+      state: 'confirmedFirst',
+      replacement: { txid: S1 },
+    });
   });
 
   it('failed when the node refused the newest faster version, not sent when wallet-api could not send it', () => {
@@ -554,5 +577,8 @@ describe('the reads of the switch and of the rows: guards', () => {
     expect(paymentOfRow(faster, [other, row(), faster])?.txid).toBe(P);
     // A faster version whose payment the answer does not hold stands for itself.
     expect(paymentOfRow(faster, [other, faster])?.txid).toBe(S1);
+    // A row of that txid that is itself a replacement is no payment it could stand for.
+    const replacing = row({ replacesTxid: 'f'.repeat(64), replacementKind: 'cancel' });
+    expect(paymentOfRow(faster, [replacing, faster])?.txid).toBe(S1);
   });
 });

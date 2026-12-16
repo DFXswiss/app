@@ -512,6 +512,9 @@ describe('Cancel payment on the transaction page', () => {
       expect(liveVersionOf(undefined)).toBeUndefined();
       expect(liveVersionOf({ refusal: { replacedBy: LIVE } })).toBe(LIVE);
       expect(liveVersionOf({ cause: { replacedBy: LIVE } })).toBe(LIVE);
+      // Only a text is a txid: a list holding one, or an object that writes itself as one, is none.
+      expect(liveVersionOf({ replacedBy: [LIVE] })).toBeUndefined();
+      expect(liveVersionOf({ replacedBy: { toString: () => LIVE } })).toBeUndefined();
     });
 
     it('uses a version a refusal named only for the payment it named it for', async () => {

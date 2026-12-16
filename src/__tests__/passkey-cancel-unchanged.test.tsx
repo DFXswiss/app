@@ -41,7 +41,7 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
-import PasskeyTxDetail, { CANCELLATION_TEXTS } from '../components/home/wallet/passkey-tx-detail';
+import PasskeyTxDetail, { CANCELLATION_TEXTS, TX_REFRESH_MS } from '../components/home/wallet/passkey-tx-detail';
 import { FeatureFlags } from '../config/feature-flags';
 
 const P = 'a'.repeat(64);
@@ -56,7 +56,8 @@ type State = 'pending' | 'cancelled' | 'confirmedFirst' | 'failed';
 // CancelPending, a refused cancellation leaves the payment open to a speed-up. A replacement is never sped up.
 function speedUpOf(paymentStatus: string, cancelStatus: string): { possible: boolean; reason?: string } {
   if (paymentStatus === 'confirmed') return { possible: false, reason: 'PaymentAlreadyConfirmed' };
-  if (paymentStatus === 'replaced' || cancelStatus === 'confirmed') return { possible: false, reason: 'PaymentCancelled' };
+  if (paymentStatus === 'replaced' || cancelStatus === 'confirmed')
+    return { possible: false, reason: 'PaymentCancelled' };
   if (cancelStatus === 'queued' || cancelStatus === 'broadcast') return { possible: false, reason: 'CancelPending' };
   return { possible: true };
 }
@@ -276,6 +277,39 @@ describe.each([
       expect(screen.queryByTestId('passkey-speed-up-txs')).not.toBeInTheDocument();
     },
   );
+});
+
+// The payment in a block by its chain row and by the outbox while the outbox still says its cancellation waits: the page
+// reads wallet-api again until the outbox follows, as on develop (`overOf`).
+describe.each([
+  ['switch off, rows without its fields', false, false],
+  ['switch on, rows with its fields, never sped up', true, true],
+])('a cancellation the outbox still says waits keeps the page reading (%s)', (_name, on, fields) => {
+  it('reads wallet-api again after the refresh interval', async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetConfig.mockResolvedValue({
+        families: { bitcoin: true },
+        ...(on ? { features: { bitcoinSpeedUp: true } } : {}),
+      });
+      mockReceiveAccount.mockResolvedValue({
+        history: [chain(P, true, 282)],
+        historyComplete: true,
+        outgoing: rows('pending', 'confirmed', 'broadcast', fields),
+      });
+      render(<PasskeyTxDetail id={P} onBack={jest.fn()} onUnknown={jest.fn()} />);
+      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sent Bitcoin');
+      const reads = mockReceiveAccount.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(TX_REFRESH_MS);
+      });
+      for (let i = 0; i < 4; i += 1) await act(async () => undefined);
+      expect(mockReceiveAccount.mock.calls.length).toBeGreaterThan(reads);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 // With wallet-api's switch bitcoinSpeedUp off (absent here) a closed review of Cancel payment reloads wallet-api's

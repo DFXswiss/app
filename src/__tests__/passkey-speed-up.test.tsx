@@ -721,7 +721,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12.3');
     // The field's bounds are wallet-api's limits; the floor of a replacement is wallet-api's word alone.
     expect(screen.getByText('1 to 100 sat/vB')).toBeInTheDocument();
-    expect(screen.queryByText(/needs at least/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/this speed-up is not possible/)).not.toBeInTheDocument();
   });
 
   it('prepares at the lowest rate wallet-api names for a rate the customer applied, says so, and only once', async () => {
@@ -1466,6 +1466,9 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
     mockSubmit.mockResolvedValueOnce({ txid: S });
     fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+    // The retry shows the sending step at once, without the button of the failure.
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: SPEED_UP_RETRY })).not.toBeInTheDocument();
     await settle();
     expect(mockSubmit).toHaveBeenCalledTimes(2);
     expect(mockHold).toHaveBeenCalledTimes(3);
@@ -1730,6 +1733,7 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     const cases = [
       Object.assign(new Error('x'), { code: 'submit-unknown' }),
       Object.assign(new Error('x'), { code: 'submit-unknown', prepared: prepared() }),
+      Object.assign(new Error('x'), { code: 'submit-unknown', signed: SIGNED }),
       Object.assign(new Error('x'), { code: 'send-cancelled' }),
     ];
     for (const failure of cases) {
@@ -2187,6 +2191,173 @@ describe('the page: guards of its reads, its pairs and its offers', () => {
       await settle();
       // The review's own read of the account, and the page's read after the review.
       expect(mockReceiveAccount.mock.calls.length).toBe(reads + 2);
+    }
+  });
+});
+
+describe('the guards of the review: its opening read, the text of its field, rates off the 0.1 grid', () => {
+  // A refusal that only asks to wait, as wallet-api sends it (`retryable: true`).
+  const waitAnswer = () =>
+    new ApiException(503, 'FeeEstimatesStale', 'FeeEstimatesStale', undefined, true, undefined, 'Wait.');
+
+  it('ends the review with the wait sentence when its opening read of the fees is asked to wait (no rate asked yet)', async () => {
+    await renderPage();
+    mockFees.mockRejectedValueOnce(waitAnswer());
+    await openReview();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(PASSKEY_ERROR_SYNCING);
+  });
+
+  it('keeps the text of the field as typed, a number without its leading zeros, in the figures and the rate step', async () => {
+    await renderPage();
+    await openReview();
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '012' } });
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('12');
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'InsufficientFunds'));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '12'))).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '007,5' } });
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('7,5');
+  });
+
+  it('prepares the suggested rate on the 0.1 grid when the fast estimate is off it', async () => {
+    mockFees.mockResolvedValue({ rates: { fast: 10.04, normal: 5, slow: 1 }, custom: { min: 1, max: 100 } });
+    await renderPage();
+    await openReview();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 10.1 }),
+    );
+  });
+
+  it('takes a `min` off the 0.1 grid as the next step up: to prepare at, to offer in the field, to name', async () => {
+    await renderPage();
+    await openReview();
+    // Applied by hand and refused with min 2.15: the review prepares at 2.2.
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 2.15 }))
+      .mockResolvedValueOnce(prepared({ feeRate: 2.2, fee: 311, additionalFee: 29 }, 'su-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 2.2 }),
+    );
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.2');
+    // Refused again at 30 with min 30.05: the field offers 30.1 and the sentence names it.
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 30 }))
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 30.05 }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toHaveValue('30.1');
+    expect(
+      screen.getByText('At 30 sat/vB this speed-up is not possible. The next fee rate to try is 30.1 sat/vB.'),
+    ).toBeInTheDocument();
+  });
+
+  it('names the next step of a `min` off the grid above the highest rate', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 100.05 }));
+    await renderPage();
+    await openReview();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(
+      'At 10 sat/vB this speed-up is not possible, and the next fee rate to try, 100.1 sat/vB, is above 100 sat/vB, the highest fee rate offered here.',
+    );
+  });
+
+  it('compares the direction and the replaced version, also a child’s parent, before it signs the same speed-up', () => {
+    const child = (parentTxid: string) =>
+      ({ ...preparedChild(), prepare: { ...preparedChild().prepare, parentTxid } }) as never;
+    expect(sameSpeedUp(child(PARENT), child(PARENT))).toBe(true);
+    expect(sameSpeedUp(child(PARENT), child(S))).toBe(false);
+    expect(sameSpeedUp(prepared() as never, { ...prepared(), direction: 'incoming' } as never)).toBe(false);
+  });
+
+  it('shows no sentence of an earlier answer while it prepares anew', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'InsufficientFunds'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '20'))).toBeInTheDocument();
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    expect(screen.queryByText(SPEED_UP_RATE_FUNDS.replace('{{rate}}', '20'))).not.toBeInTheDocument();
+  });
+
+  it('shows no sentence of the review while the speed-up is being sent', async () => {
+    await renderPage();
+    await openReview();
+    const raised =
+      'At 2 sat/vB this speed-up is not possible. The figures below are prepared at 2.1 sat/vB, the next fee rate up from it that is. Because fees are whole satoshis, the new fee rate can be slightly higher.';
+    mockPrepareSpeedUp
+      .mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 2.1 }))
+      .mockResolvedValueOnce(prepared({ feeRate: 2.1, fee: 297, additionalFee: 15 }, 'su-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(raised)).toBeInTheDocument();
+    mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ feeRate: 2.1, fee: 297, additionalFee: 15 }, 'su-3'));
+    mockSign.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(screen.queryByText(raised)).not.toBeInTheDocument();
+  });
+
+  it('asks no second time at the rate a FeeRateTooLow names when that is the rate just asked', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'FeeRateTooLow', { min: 20 }));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('button', { name: SPEED_UP_CONFIRM })).not.toBeInTheDocument();
+  });
+
+  it('moves the focus to Speed up after a closed review when Cancel payment is not offered', async () => {
+    mockReceiveAccount.mockResolvedValue(account([outRow()], [payment({ cancellable: false })]));
+    await renderPage();
+    expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+    await settle();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toHaveFocus();
+  });
+
+  it('takes the end of a speed-up away when Cancel payment is pressed', async () => {
+    await renderPage();
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+    await openReview();
+    expect(screen.getByTestId('passkey-speed-up-end')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: CANCEL_PAYMENT }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+  });
+
+  it('takes the sentence of a sent speed-up away when Speed up is pressed again', async () => {
+    await renderPage();
+    await openReview();
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENT)).toBeInTheDocument();
+    await openReview();
+    expect(screen.getByTestId('passkey-speed-up')).toBeInTheDocument();
+    expect(screen.queryByText(SPEED_UP_SENT)).not.toBeInTheDocument();
+  });
+
+  it('classifies only codes of its own table, never a property every object has', () => {
+    for (const code of ['toString', 'constructor', 'hasOwnProperty']) {
+      expect(rateRefusal({ code }, 'outgoing', '7')).toBeUndefined();
     }
   });
 });
@@ -2913,7 +3084,8 @@ describe('the states of a speed-up on the transaction page', () => {
         'At 2.2 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.',
       ),
     ).toBeInTheDocument();
-    expect(within(review).queryByText(/already pays/)).not.toBeInTheDocument();
+    // The refusal names no rate to prepare at: nothing more is asked.
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
     expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('2.2');
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
@@ -3757,6 +3929,14 @@ describe('the helpers of the review', () => {
         'CHF',
       ),
     ).toBe(true);
+    // No flag and `false` both show no hint: the same review.
+    expect(
+      sameSpeedUp(
+        prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' } } }, 'x') as never,
+        prepared({ fiat: { chf: { amount: '29.01', fee: '1.02' }, testValue: false } }) as never,
+        'CHF',
+      ),
+    ).toBe(true);
     expect(shownFigures(shown, 'CHF').map((figure) => figure.label)).toEqual([
       SPEED_UP_CURRENT_RATE,
       SPEED_UP_NEW_RATE,
@@ -4163,6 +4343,8 @@ const CHILD_PAGE_TITLES: Record<string, string> = {
   'child being cancelled, the cancellation in a block (outbox behind)': 'Cancelled',
   'child being cancelled, the child in a block (outbox behind)': 'Sent to yourself',
   'child confirmed before its cancellation': 'Sent to yourself',
+  'child confirmed later, the outbox naming an older block': 'Sent to yourself',
+  'child confirmed later, the chain view behind': 'Sent to yourself',
 };
 
 describe('the incoming side: an incoming payment and its child, every reachable combination', () => {
@@ -4710,6 +4892,36 @@ describe('the incoming side: an incoming payment and its child, every reachable 
       0,
       CHILD_OWN_TEXTS.after,
       'confirmedFirst',
+      [0, 0],
+      null,
+    ],
+    // The chain view and the outbox name different blocks (the outbox behind after a reorg): the chain row's decides.
+    [
+      'child confirmed later, the outbox naming an older block',
+      true,
+      PARENT_DONE,
+      [kid({ status: 'confirmed', blockHeight: 120, ...DONE })],
+      [chainOf(CHILD, 1_664, 121)],
+      CHILD_TEXTS.after,
+      [CHILD, 'Confirmed', C_FEE],
+      0,
+      CHILD_OWN_TEXTS.after,
+      null,
+      [0, 0],
+      null,
+    ],
+    // The chain view not yet in a block for the child while the outbox is: the outbox row's block decides.
+    [
+      'child confirmed later, the chain view behind',
+      true,
+      PARENT_DONE,
+      [kid({ status: 'confirmed', blockHeight: 121, ...DONE })],
+      [chainOf(CHILD, 1_664, null)],
+      CHILD_TEXTS.after,
+      [CHILD, 'Confirmed', C_FEE],
+      0,
+      CHILD_OWN_TEXTS.after,
+      null,
       [0, 0],
       null,
     ],

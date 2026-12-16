@@ -101,6 +101,28 @@ describe('txRecipients: the exact address and amount of each recipient', () => {
   });
 });
 
+describe('cancelPair: the faster version standing first', () => {
+  it('dates and prices the first card by the faster version that stands there, not by the payment', () => {
+    const faster = payment({
+      txid: 'f'.repeat(64),
+      prepareId: 'prep-faster',
+      status: 'broadcast',
+      fee: 1_410,
+      createdAt: '2026-12-08T10:10:00.000Z',
+      broadcastAt: '2026-12-08T10:10:04.000Z',
+      replacesTxid: ORIGINAL_TXID,
+      replacementKind: 'speedUp',
+      cancellation: null,
+    });
+    const waiting = payment({
+      status: 'broadcast',
+      cancellation: { txid: REPLACEMENT_TXID, state: 'pending', fee: 251, refund: 38_181, reason: null },
+    });
+    const pair = cancelPair(waiting, [waiting, faster, replacement({ status: 'broadcast' })], 'pending', faster, true);
+    expect(pair?.original).toMatchObject({ txid: faster.txid, fee: 1_410, sent: at('2026-12-08T10:10:04.000Z') });
+  });
+});
+
 describe('cancelPair: the original and the cancellation transaction of a cancelled payment', () => {
   it('pairs the real cancelled payment with its replacement, with fees, statuses, dates and the refund', () => {
     expect(cancelPair(payment(), [payment(), replacement()])).toEqual({
@@ -183,6 +205,8 @@ describe('cancelPair: the original and the cancellation transaction of a cancell
       expect.objectContaining({ state: 'failed', refund: undefined }),
     );
     expect(cancelPair(replacement({ status: 'failed' }), [])?.state).toBe('failed');
+    // A refused cancellation without its payment in the answer: the payment reads as still on its way.
+    expect(cancelPair(replacement({ status: 'rejected' }), [])?.original.status).toBe('Sent, waiting for confirmation');
     // A payment whose newest cancellation is another replacement: this replacement's own state.
     const other = payment({
       cancellation: { txid: 'f'.repeat(64), state: 'pending', fee: 300, refund: 38_000, reason: null },
