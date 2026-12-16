@@ -59,18 +59,21 @@ export default defineConfig({
       name: 'chromium',
       use: { ...devices['Desktop Chrome'] },
       dependencies: ['setup'],
-      // route-coverage.spec.ts belongs to its own project below, not to chromium, so the
-      // default run (which selects every project) does not attempt it twice.
-      testIgnore: /route-coverage\.spec\.ts/,
+      // route-coverage.spec.ts and the unit tests of the harness's own fixtures (*.unit.spec.ts)
+      // belong to the project below, not to chromium, so the default run (which selects every
+      // project) does not attempt them twice.
+      testIgnore: /route-coverage\.spec\.ts|\.unit\.spec\.ts/,
     },
     {
       name: 'coverage-gate',
       // Depends on chromium because the gate is no longer purely static: it also reads back which
       // routes the browser actually navigated to during the run, so it has to go last. The lint job
       // of the PR workflow runs this project alone with `--no-deps` (route ownership only, no stack
-      // and no browser), so its tests must not need a page, the database or the API.
+      // and no browser), so its tests must not need a page, the database or the API. The unit tests
+      // of the harness's fixtures (*.unit.spec.ts) need none of them either and run here, so the
+      // light checks run them on every pull request.
       dependencies: ['chromium'],
-      testMatch: /route-coverage\.spec\.ts/,
+      testMatch: /route-coverage\.spec\.ts|\.unit\.spec\.ts/,
     },
   ],
 });
