@@ -21,7 +21,10 @@
  * last active one, and wallet-api marks one only while that feature is on. The password case first follows the password
  * wallet on both sides (passwordWalletOn). While one is off they prove that the block sheet shows no warning and no way
  * to the words (with the app switch off it also asks for no credential list), or that a passkey without PRF holds no
- * wallet.
+ * wallet. With the app switch off and wallet-api's feature on (CONTRIBUTING.md, the bullet `lastPasskeyWarning`), they
+ * also block the last passkey from that sheet: wallet-api refuses it with 409 `LastCredential` and blocks nothing, the
+ * sheet then shows the warning with the button to the recovery words and asks again, and the confirmed block sends
+ * `confirmLast: true` and revokes the passkey (expectRefusalThenWarning).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -53,6 +56,7 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 const ONLY_ONE =
   'This is your only passkey. After this, nothing opens this wallet in the DFX app. You can then reach your Bitcoin only with your 12 recovery words in another app.';
 const CONFIRM = 'I understand that this cannot be undone.';
+const NOW_ONLY_ONE = 'This is now your only passkey. Read the warning and confirm again.';
 const PASSKEY_HINT = 'Next, you confirm with your passkey. The words then appear on this screen.';
 const PASSWORD_HINT = 'Next, enter the password of this wallet. The words then appear on this screen.';
 const PASSWORD = 'correct horse battery last';
@@ -93,6 +97,63 @@ async function expectNoWarning(page: Page): Promise<void> {
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toHaveCount(0);
   expect(listed, 'requests for the credential list').toEqual([]);
+}
+
+/**
+ * The switch `lastPasskeyWarning` off while wallet-api's feature `lastPasskeyConfirmation` is on (CONTRIBUTING.md, the
+ * bullet `lastPasskeyWarning`): the sheet opens without the warning (expectNoWarning), and a block of the last passkey,
+ * sent without `confirmLast`, is refused by wallet-api with 409 `LastCredential` and blocks nothing. The sheet then
+ * shows the warning with the button to the recovery words, asks again (the confirmation unticked, Block disabled), and
+ * the confirmed block sends `confirmLast: true`, so wallet-api revokes the passkey of `credentialId`.
+ */
+async function expectRefusalThenWarning(page: Page, credentialId: string, env: WalletApiEnv): Promise<void> {
+  await expectNoWarning(page);
+  const sent: unknown[] = [];
+  const answers: Promise<{ status: number; code: unknown }>[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/v1/wallet/revoke/finish'))
+      sent.push((request.postDataJSON() as { confirmLast?: unknown }).confirmLast);
+  });
+  page.on('response', (response) => {
+    if (!new URL(response.url()).pathname.endsWith('/v1/wallet/revoke/finish')) return;
+    answers.push(
+      response
+        .json()
+        .catch(() => ({}))
+        .then((body) => ({ status: response.status(), code: (body as { code?: unknown }).code })),
+    );
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Danger zone' }).click();
+  await page.getByRole('button', { name: 'Block passkey' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  await dialog.getByLabel(CONFIRM).check();
+  await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+
+  // wallet-api refuses the block without the confirmation, and nothing is blocked.
+  await expect(dialog.getByRole('alert')).toHaveText(NOW_ONLY_ONE, { timeout: 30_000 });
+  await expect.poll(() => answers.length).toBe(1);
+  expect(await answers[0]).toEqual({ status: 409, code: 'LastCredential' });
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).not.toBe(true);
+  expect((await walletAccountOfCredential(credentialId, env))?.revoked_at).toBeNull();
+
+  // The sheet now shows the warning with the way to the recovery words and asks again.
+  const warning = dialog.getByTestId('passkey-revoke-last');
+  await expect(warning).toContainText(ONLY_ONE);
+  await expect(warning.getByRole('button', { name: 'Show recovery words now' })).toBeEnabled();
+  await expect(dialog.getByLabel(CONFIRM)).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Block', exact: true })).toBeDisabled();
+
+  // The confirmed block sends the confirmation, and wallet-api revokes the passkey.
+  await dialog.getByLabel(CONFIRM).check();
+  await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toBe(true);
+  await expect.poll(() => answers.length).toBe(2);
+  expect((await answers[1]).status).toBe(200);
+  expect((await walletAccountOfCredential(credentialId, env))?.revoked_at).not.toBeNull();
 }
 
 /**
@@ -158,6 +219,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await registerWallet(page, 'E2E last passkey words wallet');
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'loc');
+    if (!warning && confirmation) return expectRefusalThenWarning(page, credentialId, 'loc');
     if (!warning || !confirmation) {
       await (warning ? expectNoLastActiveMark(page) : expectNoWarning(page));
       expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
@@ -208,6 +270,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await registerPasswordWallet(page, 'E2E last passkey password wallet', PASSWORD);
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'dev');
+    if (!warning && confirmation) return expectRefusalThenWarning(page, credentialId, 'dev');
     if (!warning || !confirmation) {
       await (warning ? expectNoLastActiveMark(page) : expectNoWarning(page));
       expect((await walletAccountOfCredential(credentialId, 'dev'))?.revoked_at).toBeNull();

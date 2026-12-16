@@ -73,7 +73,8 @@ async function openExitSheet(page: Page): Promise<Locator> {
 
 /**
  * The switch `walletExit` off: the group Export, the place of the row "Open your wallet outside DFX", shows its other
- * entries (Export recovery phrase) but not that row (CONTRIBUTING.md, "The DFX feature configuration model").
+ * entries (Export recovery phrase) but not that row (CONTRIBUTING.md, "The DFX feature configuration model", the
+ * bullet `walletExit`; passkey-settings-sheet.tsx).
  */
 async function expectNoExit(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Settings' }).click();

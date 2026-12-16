@@ -38,8 +38,8 @@ export async function storedInvite(page: Page): Promise<unknown> {
   return stored ? (JSON.parse(stored) as { invite?: unknown }).invite : undefined;
 }
 
-// walletPendingInvite (on in test.json): the DFX API keeps the invite of a link until the first sign-in, and the app
-// keeps only its key, never the invite.
+// The key of a pending invite the device keeps (`dfx.srv.inviteKey`), or null. With the app switch walletPendingInvite
+// on, the DFX API keeps the invite of a link until the first sign-in, and the app keeps only its key, never the invite.
 export async function storedInviteKey(page: Page): Promise<string | null> {
   return page.evaluate(() => window.localStorage.getItem('dfx.srv.inviteKey'));
 }

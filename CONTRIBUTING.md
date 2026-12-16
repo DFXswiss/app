@@ -316,7 +316,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
-  the group "Advanced", which then holds no entry and is not shown either) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+  the group "Export", which still shows its other entries, "Export recovery phrase" and, with the merged history, the
+  CoinTracking exports) and the sheet cannot open; it has no route and no backend request of its own (the data are
+  derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
@@ -504,8 +506,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   page keeps showing the result
   of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
   unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
-  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
-  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
+  ends once wallet-api answers); the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after
+  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the passkey wallet"; the view
+  holds no open wallet, so nothing done in it counts as activity), then
+  clears that entry's reload marker at once and removes only that entry, and it ends when another tab signs out; a
+  password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
   no copy shows after a reload. It has no route and no backend request of its own.

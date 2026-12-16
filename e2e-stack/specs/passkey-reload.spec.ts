@@ -1,6 +1,6 @@
 /**
- * A page reload of the passkey wallet against the real wallet-api (switch `walletReload`, on in test.json;
- * CONTRIBUTING.md, "Reload of the passkey wallet"): a reload keeps the open wallet without a passkey sign-in while its
+ * A page reload of the passkey wallet against the real wallet-api (switch `walletReload`, its value in
+ * `src/config/features/`; CONTRIBUTING.md, "Reload of the passkey wallet"): a reload keeps the open wallet without a passkey sign-in while its
  * session is valid, a new tab while the first holds the wallet reopens nothing (one tab, M-07), the words of a wallet
  * whose seed comes from the passkey are kept only under the session's reload secret and a non-extractable key of the
  * browser, and signing out or a session wallet-api ended opens nothing. The device is a Chromium virtual authenticator
