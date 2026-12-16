@@ -11,9 +11,9 @@
  *
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"): wallet-api's `loc` environment, which the loc app of this harness uses, keeps its switch
- * `sessionReloadSecret` off and has no way to switch it on, while its `dev` environment has it on. There the loc app
- * keeps no words, which passkey-wallet.spec.ts checks. A run needs a wallet-api with the route
+ * relying parties"): the cases need wallet-api's feature `sessionReloadSecret` (its value is in wallet-api's
+ * configuration; the cases read it from `GET /v1/wallet/config`). Without it the app keeps no words, which
+ * passkey-wallet.spec.ts checks. A run needs a wallet-api with the route
  * `POST /v1/wallet/session/reload-secret` (DFXswiss/wallet-api#130; until it is merged, the `wallet_api` input of the
  * Full-stack E2E workflow names it). The first case checks that before any screen.
  *
