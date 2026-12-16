@@ -436,7 +436,7 @@ test.describe('Passkey wallet: merged history and DFX link cases with wallet-api
     if (!(await followBusinessHistory(page, CHAIN_RECEIPT))) return;
     // The password account needs the app switch passwordWallet and wallet-api's feature of the same name; with either off
     // the case proves that no password account can be made (passwordWalletOn, fixtures/password-wallet.ts) and ends.
-    if (!(await passwordWalletOn(page, 'E2E business password wallet off'))) return;
+    if (!(await passwordWalletOn(page, 'E2E business password wallet off', ENV))) return;
     const { walletAccountId } = await newDevWallet(page, 'E2E business password wallet', 'password');
     const { txid, row } = await receivePayment(page, 60_000);
     await waitForSyncJobSuccess('price-quotes', 200_000, ENV);

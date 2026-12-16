@@ -62,11 +62,15 @@ export function switchOn(name: string): boolean {
 /** The wallet-api of the loc app itself, past front-api (compose.yml). */
 export const LOC_WALLET_API_URL = process.env.E2E_WALLET_API_URL ?? 'http://wallet-api:3000';
 
-/** The wallet-api of the password pair itself, past front-api (compose.yml): wallet-api-dev or wallet-api-stg. */
-const PASSWORD_WALLET_API_URL =
-  PASSWORD_ENV === 'stg'
+/** The wallet-api of the hosted pair `env` itself, past front-api (compose.yml): wallet-api-dev or wallet-api-stg. */
+function hostedWalletApiUrl(env: HostedEnv): string {
+  return env === 'stg'
     ? (process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000')
     : (process.env.E2E_WALLET_API_DEV_URL ?? 'http://wallet-api-dev:3000');
+}
+
+/** The wallet-api of the password pair itself, past front-api (compose.yml): wallet-api-dev or wallet-api-stg. */
+const PASSWORD_WALLET_API_URL = hostedWalletApiUrl(PASSWORD_ENV);
 
 /**
  * The position of a wallet-api feature in the wallet-api of the password pair, read from its GET /v1/wallet/config (the
@@ -151,16 +155,22 @@ export async function expectNoPasswordWallet(
  * The password wallet on both sides of the pair, followed: the app switch passwordWallet and wallet-api's feature of the
  * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
  * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
- * there. Call it first in a case, on a fresh page.
+ * there. Call it first in a case, on a fresh page. `env` is the hosted pair the case runs on: the password pair by
+ * default, the DEV pair for the cases of the DFX link, which run there in both switch sets (fixtures/business-history.ts).
  */
-export async function passwordWalletOn(page: Page, walletName = 'E2E password switched off'): Promise<boolean> {
+export async function passwordWalletOn(
+  page: Page,
+  walletName = 'E2E password switched off',
+  env: HostedEnv = PASSWORD_ENV,
+): Promise<boolean> {
+  const url = hostedWalletApiUrl(env);
   const app = switchOn('passwordWallet');
-  const walletApi = await walletApiFeatureOn('passwordWallet');
+  const walletApi = await walletApiFeatureOn('passwordWallet', url);
   if (app && walletApi) return true;
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
-  await openWalletAt(page, await ensureLocalBuildPage(PASSWORD_ENV));
-  await expectNoPasswordWallet(page, device, walletName, walletApi);
+  await openWalletAt(page, await ensureLocalBuildPage(env));
+  await expectNoPasswordWallet(page, device, walletName, walletApi, env, url);
   return false;
 }
 

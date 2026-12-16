@@ -4,11 +4,16 @@
  * wallet-api: the real frontend, wallet-api with its own Postgres and sync service, and the Bitcoin regtest chain. No
  * authenticator is installed: nothing of it asks the browser for a passkey.
  *
- * The cases run on the DEV build of the app (API and public URL of scripts/build.sh dev, test.json) on
- * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
- * passkey-imports-password.spec.ts does, because they need wallet-api's features `passwordWallet` and
- * `emailPasswordLogin`, which its environment files set (src/config/environments/ of wallet-api). The first case checks
- * that they are on there. A run needs a wallet-api with the e-mail routes (DFXswiss/wallet-api#183; until it is merged,
+ * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
+ * wallet.ts; its build on http://localhost; compose.yml, "The hosted relying parties"), as
+ * passkey-imports-password.spec.ts does. Each case follows the switches the e-mail account depends on, as the app reads
+ * them (usePasskeyEmailLogin of passkey-email.tsx), and never skips: the app's `passwordWallet` in the switch set of the
+ * run and wallet-api's `emailPasswordLogin` of the pair, read at runtime from its GET /v1/wallet/config, both recorded on
+ * the case (emailLoginOn of fixtures/email-login.ts). While both are on the case runs the e-mail account; otherwise it proves that the login form
+ * offers no "Use e-mail and password" and the page sends nothing to wallet-api's e-mail routes, and, where wallet-api's
+ * feature is off, that wallet-api refuses them with 403 WalletFeatureDisabled; then it ends. The payment follows
+ * wallet-api's `transactionPasskeyConfirmation` of the pair the same way. A run proves only the positions its pair runs
+ * with. A run of the function needs a wallet-api with the e-mail routes (DFXswiss/wallet-api#183; until it is merged,
  * the `wallet_api` input of the Full-stack E2E workflow names it).
  *
  * Owns no route: the e-mail steps live on /wallet, whose routes auth.spec.ts claims (registry/auth-account.ts).
@@ -29,7 +34,9 @@
 import type { Browser, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { regtestReceiveAddress } from './fixtures/bip84';
-import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
+import { emailLoginOn as followEmailLogin } from './fixtures/email-login';
+import { followWalletApiFeature } from './fixtures/feature-switches';
+import { allowHostedNames, ensureLocalBuildPage, featurePair, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import {
   backToDesk,
   expectDesk,
@@ -45,17 +52,22 @@ import {
   waitFor,
   waitForAccountSynced,
   waitForChainTip,
-  walletApiGet,
+  walletApiAsk,
+  walletApiFeatures,
   walletApiPost,
   walletDb,
 } from './fixtures/wallet-api';
 
-/** The wallet-api of the DEV build: the environment of the harness with `passwordWallet` and `emailPasswordLogin` on. */
-const ENV = 'dev';
+/**
+ * The build and wallet-api pair of these cases (fixtures/hosted-wallet.ts, featurePair): which of wallet-api's features
+ * it has on is read at runtime (walletApiFeatures), never assumed.
+ */
+const ENV = featurePair();
 const PASSWORD = 'correct horse battery';
 const NEW_PASSWORD = 'staple battery horse 2';
 
-// The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
+// The build of the pair calls its API host (dev.api.dfx.swiss or stg.api.dfx.swiss), which only this browser resolves,
+// to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 /** A new address per run: wallet-api keeps one account per address. */
@@ -63,7 +75,12 @@ function newAddress(): string {
   return `e2e-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.com`;
 }
 
-/** /wallet of the DEV build, then "Use e-mail and password". */
+/** The switches of the e-mail account on the pair, followed and recorded (fixtures/email-login.ts). */
+function emailLoginOn(page: Page): Promise<boolean> {
+  return followEmailLogin(page, ENV);
+}
+
+/** /wallet of the build of the pair, then "Use e-mail and password". */
 async function openEmailStep(page: Page): Promise<void> {
   await allowHostedNames(page);
   const origin = await ensureLocalBuildPage(ENV);
@@ -136,16 +153,22 @@ test.describe('Wallet with e-mail and password', () => {
     await setPriceMockMode('ok');
   });
 
-  test('wallet-api in DEV has the e-mail login on', async () => {
-    // The routes check their switches first (403 WalletFeatureDisabled while one is off); an unknown address gets
-    // parameters, so the answer does not tell whether it has an account.
+  test('wallet-api of the pair answers the e-mail routes in the position it runs', async () => {
+    // The routes check their switches first (403 WalletFeatureDisabled while one is off). The app offers the e-mail
+    // account only from GET /v1/wallet/config (the app has no switch of its own for it).
+    const on = followWalletApiFeature(await walletApiFeatures(ENV), 'emailPasswordLogin');
+    if (!on) {
+      expect(await walletApiAsk('POST', '/v1/wallet/email/prelogin', ENV)).toEqual({
+        status: 403,
+        code: 'WalletFeatureDisabled',
+      });
+      return;
+    }
+    // An unknown address gets parameters, so the answer does not tell whether it has an account.
     const answer = await walletApiPost('/v1/wallet/email/prelogin', { email: newAddress() }, ENV);
     expect((answer.body as { code?: string }).code).not.toBe('WalletFeatureDisabled');
     expect(answer.status).toBeLessThan(300);
     expect((answer.body as { kdf?: unknown }).kdf).toBeDefined();
-    // The app offers the e-mail account only from this answer (the app has no switch of its own for it).
-    const config = await walletApiGet('/v1/wallet/config', ENV);
-    expect((config.body as { features?: { emailPasswordLogin?: unknown } }).features?.emailPasswordLogin).toBe(true);
   });
 
   test('creates a wallet, receives and sends on regtest, signs out, reloads and opens it in a second browser', async ({
@@ -153,6 +176,7 @@ test.describe('Wallet with e-mail and password', () => {
     browser,
   }) => {
     test.setTimeout(900_000);
+    if (!(await emailLoginOn(page))) return;
     const address = newAddress();
     await openEmailStep(page);
     const walletAccountId = await createEmailWallet(page, address, false);
@@ -194,9 +218,7 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
     // wallet-api's switch transactionPasskeyConfirmation decides the confirmation (wallet-api#176): on, the e-mail wallet
     // has no passkey and confirms the payment with its wallet password in the app's prompt; off, no prompt shows.
-    const config = await walletApiGet('/v1/wallet/config', ENV);
-    const features = (config.body as { features?: { transactionPasskeyConfirmation?: unknown } }).features;
-    const confirmationOn = features?.transactionPasskeyConfirmation === true;
+    const confirmationOn = followWalletApiFeature(await walletApiFeatures(ENV), 'transactionPasskeyConfirmation');
     await review.getByRole('button', { name: 'Confirm and send' }).click();
     const prompt = page.getByRole('dialog', { name: 'Confirm the payment' });
     const done = page.getByTestId('passkey-send-done');
@@ -246,6 +268,7 @@ test.describe('Wallet with e-mail and password', () => {
 
   test('a password change replaces the password for the next sign-in', async ({ page }) => {
     test.setTimeout(600_000);
+    if (!(await emailLoginOn(page))) return;
     const address = newAddress();
     await openEmailStep(page);
     await createEmailWallet(page, address, true);
@@ -273,6 +296,7 @@ test.describe('Wallet with e-mail and password', () => {
 
   test('refuses a second wallet for an address that has one', async ({ page }) => {
     test.setTimeout(300_000);
+    if (!(await emailLoginOn(page))) return;
     const address = newAddress();
     await openEmailStep(page);
     await createEmailWallet(page, address, true);
