@@ -939,8 +939,10 @@ export default function ConnectPasskey(
   // get out of). The views that would otherwise have no way out of /wallet at all have "Back to DFX" at the top left,
   // to the start of the main app: the platform check, a browser, in-app browser, operating system or host the wallet
   // cannot use, and the login card with its notices (signed out, revoked, locked). It is the one declared exit of this
-  // file (wallet-no-main-app-links.test.ts); the open wallet itself has none.
-  function backToDfx(): { label: string; onClick: () => void } {
+  // file (wallet-no-main-app-links.test.ts); the open wallet itself has none. Only on a wallet page, as signInBack():
+  // elsewhere (/login) the arrow of the app header is the way back, and one view shows one control at the top left.
+  function backToDfx(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
     return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
   }
 

@@ -829,16 +829,66 @@ describe('ConnectPasskey', () => {
       expect(mockOnCancel).toHaveBeenCalledTimes(1);
     });
 
-    it('shows no Close or Cancel on the same screens outside the wallet either (the header leads back)', async () => {
-      mockPathname = '/login';
-      await renderReady({ available: false, prf: 'unknown' });
-      expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    // Leaving the preparing view of a restore with "Back to DFX" removes the screen while the restore still waits for
+    // wallet-api: what it gets afterwards leaves nothing half-done. The session's keys are wiped, nothing opens, no
+    // password step or error shows, the tab claim goes back and nothing navigates again. wallet-api does not end the
+    // session here: a reload reopened it, so the entry this browser keeps stays for the next load (keptSessions,
+    // passkey-reload.ts); a lock removes it.
+    it('leaves a running restore with "Back to DFX" without opening anything afterwards', async () => {
+      let resolveRestore: (value: OpenPasskey | undefined) => void = () => undefined;
+      mockRestore.mockReturnValue(new Promise((next) => (resolveRestore = next)));
+      const view = await renderReady();
+      expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-      // a platform the wallet cannot use leads "Back to DFX" wherever it shows (owner order of 2026-12-15), as its one
-      // way back of its own at the top left
-      const back = screen.getByTestId('passkey-flow-back');
-      expect(within(back).getAllByRole('button')).toHaveLength(1);
-      expect(within(back).getByRole('button', { name: 'Back to DFX' })).toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId('passkey-flow-back')).getByRole('button', { name: 'Back to DFX' }));
+      expect(mockNavigate).toHaveBeenCalledWith('/');
+      // the route change removes the screen
+      view.unmount();
+      const ring = keys();
+      // A token of its own: the screen's module keeps the tokens a reload reopened for the whole file.
+      await act(async () => resolveRestore({ ...session(ring), token: 'left-restore-token' }));
+      expect(ring.wipe).toHaveBeenCalledTimes(1);
+      expect(getOpenPasskey()).toBeUndefined();
+      expect(mockOnLogin).not.toHaveBeenCalled();
+      expect(mockSeedState).not.toHaveBeenCalled();
+      expect(mockRelease).toHaveBeenCalledTimes(1);
+      expect(mockEndSession).not.toHaveBeenCalled();
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Outside a wallet page (/login) the arrow of the app header is the way back: the sign-in views show no control of
+  // their own at the top left, so a view never shows two (owner decision of 2026-12-15).
+  describe('outside a wallet page', () => {
+    it('shows no Close, Cancel or control of its own at the top left on the platform screens (the header leads back)', async () => {
+      mockPathname = '/login';
+      for (const report of [
+        { available: false, prf: 'unknown' },
+        { available: false, reason: 'os-too-old', prf: 'unknown', os: '16.0' },
+        { available: false, reason: 'wrong-origin', prf: 'unknown' },
+        { available: false, reason: 'in-app-browser', prf: 'unknown' },
+      ]) {
+        const view = await renderReady(report);
+        expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'start');
+        expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+        expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
+        view.unmount();
+      }
+    });
+
+    it('shows no control of its own at the top left on the login card or while the platform check is open', async () => {
+      mockPathname = '/login';
+      const view = renderPasskey();
+      await act(async () => undefined);
+      expect(screen.getByRole('status')).toHaveTextContent('Preparing your login…');
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      view.unmount();
+      await renderReady();
+      expect(screen.getByText('Log in with your passkey')).toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-flow-back')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Back to DFX' })).not.toBeInTheDocument();
     });
   });
 
@@ -891,14 +941,20 @@ describe('ConnectPasskey', () => {
     }
 
     // Inside Telegram or Instagram the customer may not open a browser at all: the card leads back to DFX as well.
+    // On /login the arrow of the app header leads back instead ("outside a wallet page").
     it('leads back to DFX from the in-app browser card', async () => {
-      await renderReady(IN_APP);
-      expect(screen.getByText('Open this page in your browser')).toBeInTheDocument();
-      const back = screen.getByRole('button', { name: 'Back to DFX' });
-      expect(screen.getByTestId('passkey-flow-back')).toContainElement(back);
-      fireEvent.click(back);
-      expect(mockNavigate).toHaveBeenCalledWith('/');
-      expect(mockOpenInSystemBrowser).not.toHaveBeenCalled();
+      mockPathname = '/wallet';
+      try {
+        await renderReady(IN_APP);
+        expect(screen.getByText('Open this page in your browser')).toBeInTheDocument();
+        const back = screen.getByRole('button', { name: 'Back to DFX' });
+        expect(screen.getByTestId('passkey-flow-back')).toContainElement(back);
+        fireEvent.click(back);
+        expect(mockNavigate).toHaveBeenCalledWith('/');
+        expect(mockOpenInSystemBrowser).not.toHaveBeenCalled();
+      } finally {
+        mockPathname = '/login';
+      }
     });
 
     it('opens the page without its hash in the system browser and hints the iPhone icon', async () => {
