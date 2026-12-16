@@ -354,7 +354,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   } = useAuthContext();
   const { createPendingInvite, getPendingInviteStatus, getInviteSwitches } = usePendingInviteApi();
   // The DFX API has answered with the switches of the invitation flow, or its request failed (both then count as off,
-  // invite-switches.ts): init and the cleanup of what the device keeps of an invitation wait for it.
+  // invite-switches.ts): the cleanup of what the device keeps of an invitation waits for it, and so does init on a start
+  // with an invitation (waitsForInviteSwitches).
   const [inviteSwitchesSettled, setInviteSwitchesSettled] = useState(false);
   const sessionAccount = useRef<{ account?: number } | undefined>(undefined);
   const restoredParams = useRef<AppParams | undefined>(undefined);
@@ -392,15 +393,16 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
   });
   // the address bar of the standalone app; a widget's address bar is the host page's and is not read
-  // Until the first init has run, the parameters are those of the address the page load opened (taken at the first
-  // render, after the URL login of index.tsx took its own): init waits for the switches of the DFX API, and a screen
-  // that mounts meanwhile may already clear parameters it has taken (the KYC screen its `address`, the support issue
-  // every parameter of its link), which init must still read as this page load's own. Read once: a later init reads
-  // the address bar as it is then, so nothing a first init or a logout consumed comes back.
   const [launchSearch] = useState(() => (window as Window).location.search);
-  const launchSearchRead = useRef(false);
-  // what setParams changed before the first init: it applies over the parameters of the opened address (loadQueryParams)
-  const changesBeforeInit = useRef<Partial<AppParams>>({});
+  // Init waits for the switches of the DFX API only on a start with an invitation (startsWithInvitation); every other
+  // start initialises at once, as it did before the app followed those switches, and takes them when they arrive.
+  const [waitsForInviteSwitches] = useState(() => startsWithInvitation(launchSearch));
+  // While init waits, the parameters are those of the address the page load opened (taken at the first render, after
+  // the URL login of index.tsx took its own): a screen that mounts meanwhile may already clear parameters it has taken
+  // (the KYC screen its `address`, the support issue every parameter of its link), which init must still read as this
+  // page load's own. Read once: a later init reads the address bar as it is then, so nothing a first init or a logout
+  // consumed comes back. A start that does not wait reads the address bar as it is, as before.
+  const launchSearchRead = useRef(!waitsForInviteSwitches);
   const query = new URLSearchParams(launchSearchRead.current ? (window as Window).location.search : launchSearch);
   // the same test as loadQueryParams: only parameters it would store count as the address's own; taken again with the
   // switches of the DFX API once they are settled, before init removes the parameters from the address
@@ -486,11 +488,12 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     inviteSession.current = { identity };
   }, [isAuthInitialized, session?.account, session?.address]);
 
-  // runs once on mount, when redirectUri is still unset; a widget does not take the redirect URI an earlier widget left
-  // in the host page's session store (see loadQueryParams). The stored values are cleaned once the switches of the DFX
-  // API are settled (applyInviteSwitches), before init reads the stored parameters.
+  // runs once on mount, when redirectUri is still unset, and before init reads the stored parameters; a widget does not
+  // take the redirect URI an earlier widget left in the host page's session store (see loadQueryParams). A start that
+  // waits for the switches of the DFX API cleans the stored values once they are settled (applyInviteSwitches).
   useEffect(() => {
     storageRemove('sessionStorage', LEGACY_LAUNCH_CREDENTIALS_KEY);
+    if (!waitsForInviteSwitches) removeLegacyStoredValues();
     if (!props.params) {
       const storedRedirectUri = storeRedirectUri.get();
       if (storedRedirectUri && isKnownReturnTarget(storedRedirectUri)) setRedirectUri(storedRedirectUri);
@@ -499,8 +502,8 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }, []);
 
   // The switches of the invitation flow come from the DFX API, once per page load. Once they are settled - answered,
-  // or the request failed - the stored values are cleaned and the stored invite key is checked, before init reads
-  // the stored parameters.
+  // or the request failed - what the device keeps of an invitation is cleaned with them and the stored invite key is
+  // checked; on a start with an invitation this happens before init reads the stored parameters.
   // A request that throws at once fails like one that is refused; one that has not answered after
   // INVITE_SWITCHES_TIMEOUT_MS leaves the switches unknown for this page load, and a later answer is ignored.
   useEffect(() => {
@@ -524,9 +527,11 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     };
   }, []);
 
+  // a start without an invitation does not wait for the switches: they change nothing init reads (startsWithInvitation)
+  const initReady = isSessionInitialized && (inviteSwitchesSettled || !waitsForInviteSwitches);
   useEffect(() => {
-    isSessionInitialized && inviteSwitchesSettled && init();
-  }, [isSessionInitialized, inviteSwitchesSettled]);
+    initReady && init();
+  }, [initReady]);
 
   useEffect(() => {
     return () => clearTimeout(handOffTimer.current);
@@ -545,11 +550,7 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     // a widget or library instance neither reads nor rewrites the host page's stored parameters (SEC-076)
     if (props.params) return;
 
-    // while the DFX API keeps the invite, what earlier versions kept of an invitation on the device is removed
-    // while it does not, a key a former start stored has no function any more and is removed
-    // while its switches are unknown, nothing of an invitation is removed
-    if (isPendingInviteOn()) removeStoredInvite();
-    else if (inviteSwitchesKnown()) removeInviteKey();
+    removeKeptInvitation();
 
     const storedParams = storeQueryParams.get();
     if (!storedParams) return;
@@ -561,21 +562,48 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     if (!urlHasStorableParams.current) restoredParams.current = cleanParams;
   }
 
+  // while the DFX API keeps the invite, what earlier versions kept of an invitation on the device is removed
+  // while it does not, a key a former start stored has no function any more and is removed
+  // while its switches are unknown, nothing of an invitation is removed; a widget leaves the host page's storage alone
+  function removeKeptInvitation() {
+    if (props.params) return;
+    if (isPendingInviteOn()) removeStoredInvite();
+    else if (inviteSwitchesKnown()) removeInviteKey();
+  }
+
+  // Whether this page load starts with an invitation, read once at the first render: an `invite` in the address it
+  // opened (a widget: in its attributes), or what an earlier visit kept of one on the device - the key of its pending
+  // invite (dfx.srv.inviteKey) or an `invite` in the stored parameters (dfx.srv.queryParams). Only these depend on the
+  // switches of the DFX API (withoutSwitchedOffParams, withoutDeviceInvite, removeUrlParams, the invite key); without
+  // them init reads the same with or without the switches. Even an empty `invite` counts: the switches decide whether
+  // the address keeps it (removeUrlParams).
+  function startsWithInvitation(search: string): boolean {
+    if (props.params) return extractWidgetParams(props.params).invite !== undefined;
+    return (
+      new URLSearchParams(search).has(APP_PARAM_URL_NAMES.invite) ||
+      readInviteKey() !== undefined ||
+      storeQueryParams.get()?.invite !== undefined
+    );
+  }
+
   function storableUrlParams(): AppParams {
     return removeBankAccount(
       removeNonStorageParams(withoutDeviceInvite(withoutSwitchedOffParams(extractUrlParams(props.params)))),
     );
   }
 
-  // The switches of the DFX API are settled: what this page load's address brought is taken again with them, the
-  // stored values are cleaned with them, and a key of a pending invite an earlier visit kept counts once the API
-  // reports it as pending.
+  // The switches of the DFX API are settled: on a start with an invitation, what this page load's address brought is
+  // taken again with them and the stored values are cleaned with them before init; a start without one cleaned them on
+  // mount, and its address brought nothing the switches change, so only what the device keeps of an invitation is
+  // cleaned with them now. A key of a pending invite counts once the API reports it as pending.
   function applyInviteSwitches() {
-    urlStoreParams.current = storableUrlParams();
-    urlHasStorableParams.current = paramsIsNotEmpty(urlStoreParams.current);
-    linkSignInParams.current = signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params)));
-    if (!linkInviteEnded.current) linkInvite.current = linkSignInParams.current.invite;
-    removeLegacyStoredValues();
+    if (waitsForInviteSwitches) {
+      urlStoreParams.current = storableUrlParams();
+      urlHasStorableParams.current = paramsIsNotEmpty(urlStoreParams.current);
+      linkSignInParams.current = signInParamsOf(withoutSwitchedOffParams(extractUrlParams(props.params)));
+      if (!linkInviteEnded.current) linkInvite.current = linkSignInParams.current.invite;
+      removeLegacyStoredValues();
+    } else removeKeptInvitation();
 
     const key = isPendingInviteOn() && !props.params ? readInviteKey() : undefined;
     inviteKeyRef.current = key;
@@ -689,25 +717,18 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
   }
 
   function setParameters(params: Partial<AppParams>) {
-    // a change before the first init (a trade tab clicked while init waits for the switches) applies over what init
-    // then loads from the opened address (loadQueryParams), as it would have after an init that had run first
-    if (!launchSearchRead.current) Object.assign(changesBeforeInit.current, params);
     setParams((p) => {
       const updatedParams = { ...p, ...params };
-      storeParams(updatedParams);
+      // a widget keeps its parameters in memory only (see loadQueryParams)
+      if (!props.params)
+        storeQueryParams.set(
+          keepStoredInvite(
+            withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(updatedParams)))),
+            storeQueryParams.get(),
+          ),
+        );
       return updatedParams;
     });
-  }
-
-  // what setParams stores; a widget keeps its parameters in memory only (see loadQueryParams)
-  function storeParams(params: AppParams) {
-    if (!props.params)
-      storeQueryParams.set(
-        keepStoredInvite(
-          withoutDeviceInvite(removeRedirectUri(removeBankAccount(removeNonStorageParams(params)))),
-          storeQueryParams.get(),
-        ),
-      );
   }
 
   function paramsIsNotEmpty(paramSet: AppParams): boolean {
@@ -769,15 +790,6 @@ export function AppHandlingContextProvider(props: AppHandlingContextProps): JSX.
     }
 
     if (linkInvite !== undefined) queryParams.invite = linkInvite;
-
-    // What the app changed with setParams while the first init waited (a trade tab clicked, a value a screen set)
-    // applies over the parameters of the opened address and is stored as setParams stores it: the snapshot supplies
-    // only what the opened address brought and undoes no change the app made meanwhile.
-    const changes = launchSearchRead.current ? {} : changesBeforeInit.current;
-    if (Object.keys(changes).length) {
-      queryParams = { ...queryParams, ...changes };
-      storeParams(queryParams);
-    }
 
     setParams(queryParams);
     return queryParams;
