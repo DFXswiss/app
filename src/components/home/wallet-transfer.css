@@ -140,6 +140,47 @@ main.passkey-receive-main {
   }
 }
 
+/* A wallet page that fills the screen and never scrolls (the bank purchase of the switch walletBuyFlow): the height
+   of the receive page, its title bar below the notch or Dynamic Island, the content fitted by FitScreen
+   (wallet-trade-kit). */
+main.passkey-fit-main {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  min-height: 0;
+  height: calc(100dvh - 24px);
+  margin-left: auto;
+  margin-right: auto;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
+  font-family: var(--passkey-font);
+}
+
+main.passkey-fit-main #passkey-wallet-page-title {
+  font-family: var(--passkey-font);
+}
+
+@media (min-width: 640px) {
+  main.passkey-fit-main {
+    margin-top: calc(24px - var(--dfx-page-padding-top, 20px));
+  }
+}
+
+@media (max-width: 639px) {
+  main.passkey-fit-main {
+    height: 100dvh;
+  }
+}
+
+/* A phone held across: as wide as the screen, for the two columns. */
+@media (max-height: 500px) and (min-aspect-ratio: 4/3) {
+  main.passkey-fit-main {
+    max-width: 920px;
+  }
+}
+
 .passkey-receive-stage {
   display: flex;
   flex: 1 1 auto;

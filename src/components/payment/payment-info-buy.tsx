@@ -32,7 +32,7 @@ interface PaymentInformationContentProps {
   };
 }
 
-type IbanSwitchTarget =
+export type IbanSwitchTarget =
   | { kind: 'personal' }
   | { kind: 'collection' }
   | {
@@ -41,8 +41,34 @@ type IbanSwitchTarget =
       onSwitch: (provider: PersonalIbanProvider) => void;
     };
 
+/**
+ * The next target of the IBAN switch, or undefined when there is nothing to switch to. Cycle: personal →
+ * collection (if offered) → provider (if offered) → wrap to personal.
+ */
+export function nextIbanSwitchTarget(
+  collectionIban: string | undefined,
+  showCollectionIban: boolean,
+  personalIbanProviderSwitch: PaymentInformationContentProps['personalIbanProviderSwitch'],
+): IbanSwitchTarget | undefined {
+  const switchTargets: IbanSwitchTarget[] = [{ kind: 'personal' }];
+  if (collectionIban !== undefined) {
+    switchTargets.push({ kind: 'collection' });
+  }
+  if (personalIbanProviderSwitch !== undefined) {
+    switchTargets.push({
+      kind: 'provider',
+      provider: personalIbanProviderSwitch.target,
+      onSwitch: personalIbanProviderSwitch.onSwitch,
+    });
+  }
+  if (switchTargets.length < 2) return undefined;
+  // Collection is always at index 1 when offered; provider is never the "current" local state.
+  const currentIndex = showCollectionIban && collectionIban !== undefined ? 1 : 0;
+  return switchTargets[(currentIndex + 1) % switchTargets.length];
+}
+
 /** Applies the next IBAN-switch target; provider targets carry their own callback. */
-function applyIbanSwitchTarget(next: IbanSwitchTarget, setShowCollectionIban: (value: boolean) => void): void {
+export function applyIbanSwitchTarget(next: IbanSwitchTarget, setShowCollectionIban: (value: boolean) => void): void {
   if (next.kind === 'personal') {
     setShowCollectionIban(false);
     return;
@@ -55,7 +81,7 @@ function applyIbanSwitchTarget(next: IbanSwitchTarget, setShowCollectionIban: (v
   next.onSwitch(next.provider);
 }
 
-function ibanSwitchLabelKey(target: IbanSwitchTarget): string {
+export function ibanSwitchLabelKey(target: IbanSwitchTarget): string {
   if (target.kind === 'personal') {
     return 'Show personal IBAN';
   }
@@ -87,24 +113,9 @@ export function PaymentInformationContent({
   const collectionIban = getOfferableCollectionIban(info);
   const offerCollectionIban = collectionIban !== undefined;
 
-  // Cycle: personal → collection (if offered) → provider (if offered) → wrap to personal.
-  const switchTargets: IbanSwitchTarget[] = [{ kind: 'personal' }];
-  if (collectionIban !== undefined) {
-    switchTargets.push({ kind: 'collection' });
-  }
-  if (personalIbanProviderSwitch !== undefined) {
-    switchTargets.push({
-      kind: 'provider',
-      provider: personalIbanProviderSwitch.target,
-      onSwitch: personalIbanProviderSwitch.onSwitch,
-    });
-  }
-
   let ibanSwitch: PaymentInformationTextProps['ibanSwitch'];
-  if (switchTargets.length >= 2) {
-    // Collection is always at index 1 when offered; provider is never the "current" local state.
-    const currentIndex = showCollectionIban && collectionIban !== undefined ? 1 : 0;
-    const nextTarget = switchTargets[(currentIndex + 1) % switchTargets.length];
+  const nextTarget = nextIbanSwitchTarget(collectionIban, showCollectionIban, personalIbanProviderSwitch);
+  if (nextTarget !== undefined) {
     ibanSwitch = {
       label: translate('screens/payment', ibanSwitchLabelKey(nextTarget)),
       onClick: () => applyIbanSwitchTarget(nextTarget, setShowCollectionIban),

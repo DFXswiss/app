@@ -1495,7 +1495,8 @@
     "This sale was confirmed before its cancellation. It was not cancelled.": "Dieser Verkauf wurde vor seiner Stornierung bestätigt. Er wurde nicht storniert.",
     "The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.": "Das Bitcoin-Netzwerk hat die Stornierung abgelehnt. Der Verkauf wartet weiterhin auf Bestätigung.",
     "This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.": "Diese Stornierung ist abgelaufen. Es wurde nichts gesendet. Verkauf stornieren bereitet eine neue vor.",
-    "The cancellation was not sent. The sale is still waiting for confirmation.": "Die Stornierung wurde nicht gesendet. Der Verkauf wartet weiterhin auf Bestätigung."
+    "The cancellation was not sent. The sale is still waiting for confirmation.": "Die Stornierung wurde nicht gesendet. Der Verkauf wartet weiterhin auf Bestätigung.",
+    "Transfer": "Überweisung"
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "Kaufen für diese Wallet ist noch nicht verfügbar.",
@@ -1520,7 +1521,30 @@
     "PDF Invoice": "PDF-Rechnung",
     "QR-bill": "QR-Rechnung",
     "The output amount is computed as the input amount minus the DFX fee, bank fee and the network fee over the base rate. That is, {{output}} {{outputSymbol}} = ({{input}} {{inputSymbol}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}) ÷ {{baseRate}}.": "Der Ausgabebetrag wird als Eingabebetrag abzüglich der DFX-Gebühr, Bankgebühr und Netzwerkgebühr über dem Basiskurs berechnet. Das heißt, {{output}} {{outputSymbol}} = ({{input}} {{inputSymbol}} - {{dfxFee}} {{feeSymbol}} - {{bankFee}} {{feeSymbol}} - {{networkFee}} {{feeSymbol}}) ÷ {{baseRate}}.",
-    "Output amount = (Input amount - DFX fee - Network fee) ÷ Base rate.": "Ausgabebetrag = (Eingabebetrag - DFX-Gebühr - Netzwerkgebühr) ÷ Basiskurs."
+    "Output amount = (Input amount - DFX fee - Network fee) ÷ Base rate.": "Ausgabebetrag = (Eingabebetrag - DFX-Gebühr - Netzwerkgebühr) ÷ Basiskurs.",
+    "Pay with": "Bezahlen mit",
+    "Loading offer": "Angebot wird geladen",
+    "The fees follow with the offer": "Die Gebühren folgen mit dem Angebot",
+    "Continue to transfer": "Weiter zur Überweisung",
+    "Not binding yet. In the next step you will see the bank details.": "Noch nicht verbindlich. Im nächsten Schritt siehst Du die Bankangaben.",
+    "Minimum amount: {{amount}} {{currency}}": "Mindestbetrag: {{amount}} {{currency}}",
+    "Maximum amount: {{amount}} {{currency}}": "Höchstbetrag: {{amount}} {{currency}}",
+    "Verify identity": "Identität bestätigen",
+    "Rate not guaranteed, it applies on receipt at DFX.": "Kurs nicht garantiert, er gilt beim Eingang bei DFX.",
+    "Choose a currency": "Währung wählen",
+    "Choose an asset": "Asset wählen",
+    "{{name}}, change": "{{name}}, ändern",
+    "View": "Darstellung",
+    "Details": "Angaben",
+    "Transfer the amount with these details via your bank.": "Überweise den Betrag mit diesen Angaben über Deine Bank.",
+    "The remittance info is important!": "Der Verwendungszweck ist wichtig!",
+    "This confirms your purchase as binding.": "Damit bestätigst Du den Kauf verbindlich.",
+    "I have transferred": "Ich habe überwiesen",
+    "for ≈ {{amount}} {{asset}}": "für ≈ {{amount}} {{asset}}",
+    "Purchase confirmed": "Kauf bestätigt",
+    "Waiting for the payment": "Wartet auf den Zahlungseingang",
+    "As soon as your {{amount}} {{currency}} arrive at DFX, the {{asset}} come into this wallet. We will keep you informed about the progress by email.": "Sobald Deine {{amount}} {{currency}} bei DFX eingehen, kommen die {{asset}} in diese Wallet. Über den Fortschritt informieren wir Dich per E-Mail.",
+    "To the wallet": "Zur Wallet"
   },
   "screens/sell": {
     "Add or select your IBAN": "Deine IBAN hinzufügen oder auswählen",

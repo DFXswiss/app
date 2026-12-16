@@ -1,0 +1,846 @@
+/* The building blocks of the passkey wallet's own trade pages (/wallet/buy, later /wallet/sell): a screen that never
+   scrolls, the amount cards with their unit, the segment choice, the exchange rate that opens in place and the
+   notices. Colours are the Tailwind theme's (tailwind.config.js), named next to each value:
+   dfxBlue-800 #072440 text, dfxBlue-400 #124370 labels on grey, dfxGray-800 #65728A secondary text on white,
+   dfxGray-500 #D6DBE2 borders, dfxGray-300 #F3F4F7 grey surfaces, dfxGray-400 #EAECF0 dividers, dfxBlue-100 #EEF2F8
+   tint, dfxRedBlue-400 #AE445F danger, dfxGreen-200 #1E8449 success, dfxGreen-50 #E9F7EF success tint. */
+
+.wtk-fit {
+  --wtk-gap: clamp(8px, 1.5dvh, 14px);
+  --wtk-pad: clamp(12px, 2dvh, 18px);
+  --wtk-big: clamp(28px, 4.8dvh, 40px);
+  --wtk-unit: clamp(18px, 2.8dvh, 22px);
+  --wtk-ctl: clamp(36px, 5dvh, 44px);
+  --wtk-row: clamp(4px, 1.1dvh, 10px);
+
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+  color: #072440;
+  font-family: var(--passkey-font, Inter, system-ui, sans-serif);
+}
+
+/* Density steps: when the screen does not fit, it gets denser step by step instead of scrolling. The space above the
+   content stays the same up to the last step, so the title never jumps when the details open. */
+.wtk-fit[data-density='1'] {
+  --wtk-big: 32px;
+  --wtk-unit: 20px;
+  --wtk-pad: 12px;
+  --wtk-gap: 8px;
+  --wtk-ctl: 38px;
+  --wtk-row: 6px;
+}
+
+.wtk-fit[data-density='2'] {
+  --wtk-big: 28px;
+  --wtk-unit: 18px;
+  --wtk-pad: 10px;
+  --wtk-gap: 7px;
+  --wtk-ctl: 34px;
+  --wtk-row: 4px;
+}
+
+.wtk-fit[data-density='3'] {
+  --wtk-big: 24px;
+  --wtk-unit: 16px;
+  --wtk-pad: 8px;
+  --wtk-gap: 5px;
+  --wtk-ctl: 32px;
+  --wtk-row: 3px;
+}
+
+.wtk-fit[data-density='2'] .wtk-optional,
+.wtk-fit[data-density='3'] .wtk-optional {
+  display: none !important;
+}
+
+.wtk-short {
+  display: none;
+}
+
+.wtk-fit[data-density='2'] .wtk-long,
+.wtk-fit[data-density='3'] .wtk-long {
+  display: none;
+}
+
+.wtk-fit[data-density='2'] .wtk-short,
+.wtk-fit[data-density='3'] .wtk-short {
+  display: block;
+}
+
+.wtk-fit[data-density='3'] .wtk-dense-hidden {
+  display: none !important;
+}
+
+.wtk-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--wtk-gap);
+  min-height: 0;
+}
+
+.wtk-col {
+  display: contents;
+}
+
+/* The content sits in the optical middle between the title and the button: two parts of space above it, three below.
+   Both give way first. */
+.wtk-space-top {
+  flex: 2 1 0;
+  min-height: 0;
+}
+
+.wtk-space-bottom {
+  flex: 3 1 0;
+  min-height: 0;
+}
+
+.wtk-actions {
+  display: grid;
+  flex: none;
+  gap: 6px;
+  padding: clamp(8px, 1.6dvh, 16px) 0 max(clamp(12px, 2.4dvh, 24px), env(safe-area-inset-bottom, 0px));
+}
+
+.wtk-fit[data-qr] .wtk-space-top {
+  display: none;
+}
+
+@media (min-height: 501px), (max-aspect-ratio: 4/3) {
+  .wtk-fit[data-qr] .wtk-space-bottom {
+    flex: 0 0 0;
+  }
+}
+
+/* A phone held across: two columns instead of scrolling. */
+@media (max-height: 500px) and (min-aspect-ratio: 4/3) {
+  .wtk-fit {
+    --wtk-big: clamp(22px, 7dvh, 30px);
+    --wtk-ctl: 34px;
+    --wtk-unit: 16px;
+  }
+
+  .wtk-fit[data-density='1'],
+  .wtk-fit[data-density='2'],
+  .wtk-fit[data-density='3'] {
+    --wtk-big: 22px;
+    --wtk-unit: 15px;
+    --wtk-ctl: 32px;
+  }
+
+  .wtk-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .wtk-col {
+    display: flex;
+    flex-direction: column;
+    gap: var(--wtk-gap);
+    min-height: 0;
+  }
+
+  .wtk-space-top {
+    display: none;
+  }
+
+  .wtk-space-bottom {
+    flex: 1 1 0;
+  }
+
+  .wtk-actions {
+    padding-top: 4px;
+  }
+
+  .wtk-primary {
+    min-height: 48px;
+  }
+
+  .wtk-done-check {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Buttons: the primary action of the passkey screens (52px, radius 12) and the quiet one under it. */
+.wtk-primary {
+  min-height: 52px;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: #072440; /* dfxBlue-800 */
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  padding: 8px 16px;
+  cursor: pointer;
+}
+
+.wtk-primary:disabled {
+  border-color: #eaecf0; /* dfxGray-400 */
+  background: #eaecf0;
+  color: #65728a; /* dfxGray-800 */
+  cursor: not-allowed;
+}
+
+.wtk-quiet {
+  min-height: 40px;
+  width: 100%;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: #072440;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wtk-primary:focus-visible,
+.wtk-quiet:focus-visible,
+.wtk-seg button:focus-visible,
+.wtk-rate:focus-visible,
+.wtk-copy:focus-visible,
+.wtk-unit-pick:focus-visible,
+.wtk-menu-option:focus-visible,
+.wtk-amount:focus-visible {
+  outline: 2px solid #072440;
+  outline-offset: 2px;
+}
+
+.wtk-micro {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #65728a; /* dfxGray-800 */
+}
+
+/* Amount cards: both built alike, the unit as text in the same form for fiat and crypto. */
+.wtk-card {
+  position: relative;
+  display: grid;
+  flex: none;
+  gap: clamp(4px, 0.9dvh, 10px);
+  border: 1px solid #d6dbe2; /* dfxGray-500 */
+  border-radius: 16px;
+  background: #fff;
+  padding: var(--wtk-pad) 16px;
+}
+
+.wtk-fit[data-density='3'] .wtk-card {
+  gap: 4px;
+}
+
+.wtk-card-label {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #65728a; /* dfxGray-800 */
+}
+
+.wtk-amount-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wtk-amount {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  margin: 0;
+  font-family: inherit;
+  font-size: var(--wtk-big);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: #072440;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  outline: none;
+}
+
+.wtk-amount::placeholder,
+.wtk-amount-empty {
+  color: #d6dbe2; /* dfxGray-500 */
+}
+
+.wtk-unit {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: var(--wtk-unit);
+  font-weight: 700;
+  line-height: 1.15;
+  color: #072440;
+}
+
+.wtk-unit-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--wtk-unit) + 6px);
+  height: calc(var(--wtk-unit) + 6px);
+  overflow: hidden;
+  border-radius: 50%;
+}
+
+.wtk-unit-icon > * {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.wtk-unit-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.wtk-unit-pick {
+  cursor: pointer;
+  gap: 6px;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+
+.wtk-unit-pick:hover {
+  background: #f3f4f7; /* dfxGray-300 */
+}
+
+.wtk-danger-line {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #ae445f; /* dfxRedBlue-400 */
+}
+
+.wtk-arrow {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: calc(var(--wtk-gap) * -1 - 12px) 0;
+  border: 1px solid #d6dbe2; /* dfxGray-500 */
+  border-radius: 12px;
+  background: #fff;
+  color: #124370; /* dfxBlue-400 */
+}
+
+/* Segment choice: the form of the fee choice on "Check the payment" (grey track, the chosen option navy). */
+.wtk-seg {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 16px;
+  background: #f3f4f7; /* dfxGray-300 */
+}
+
+.wtk-seg button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--wtk-ctl);
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #124370; /* dfxBlue-400 */
+  cursor: pointer;
+}
+
+.wtk-seg button[aria-pressed='true'] {
+  background: #072440; /* dfxBlue-800 */
+  color: #fff;
+}
+
+.wtk-seg .wtk-unit-icon {
+  width: 20px;
+  height: 20px;
+}
+
+/* Exchange rate and fees: open in place, downwards. */
+.wtk-ratebox {
+  flex: none;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #f3f4f7; /* dfxGray-300 */
+}
+
+.wtk-rate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  border-radius: 16px;
+  background: none;
+  padding: clamp(8px, 1.5dvh, 14px) 16px;
+  font-family: inherit;
+  text-align: left;
+  color: #072440;
+  cursor: pointer;
+}
+
+.wtk-rate-text {
+  display: grid;
+  min-width: 0;
+}
+
+.wtk-rate-key {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-rate-value {
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.wtk-rate-fee {
+  font-size: 13px;
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-fit[data-density='3'] .wtk-rate-fee {
+  display: none;
+}
+
+.wtk-rate-control {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wtk-chevron {
+  transition: transform 0.18s;
+}
+
+.wtk-rate[aria-expanded='true'] .wtk-chevron {
+  transform: rotate(180deg);
+}
+
+.wtk-rate-panel {
+  padding: 0 16px clamp(8px, 1.5dvh, 14px);
+}
+
+.wtk-fees {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: clamp(3px, 0.7dvh, 6px) 12px;
+  margin: 0;
+  padding-top: clamp(6px, 1dvh, 10px);
+  border-top: 1px solid #eaecf0; /* dfxGray-400 */
+  font-size: 14px;
+}
+
+.wtk-fit[data-density='3'] .wtk-fees {
+  font-size: 13px;
+}
+
+.wtk-fees dt {
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-fees dd {
+  margin: 0;
+  text-align: right;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.wtk-fees .wtk-fees-total {
+  border-top: 1px solid #eaecf0; /* dfxGray-400 */
+  padding-top: clamp(3px, 0.7dvh, 6px);
+  font-weight: 700;
+  color: #072440;
+}
+
+.wtk-disclaimer {
+  margin: clamp(4px, 1dvh, 10px) 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #124370; /* dfxBlue-400 */
+}
+
+/* Notices in the place of the exchange rate (and on the transfer step). */
+.wtk-notice {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  border-radius: 16px;
+  padding: clamp(8px, 1.5dvh, 12px) 14px;
+  font-size: 14px;
+  line-height: 1.4;
+  color: #072440;
+}
+
+.wtk-notice-info {
+  background: #eef2f8; /* dfxBlue-100 */
+}
+
+.wtk-notice-danger {
+  background: rgba(174, 68, 95, 0.1); /* dfxRedBlue-400 at 10 % */
+}
+
+.wtk-notice-danger .wtk-notice-title {
+  color: #ae445f; /* dfxRedBlue-400 */
+}
+
+.wtk-notice svg {
+  flex: none;
+}
+
+.wtk-notice-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+}
+
+.wtk-notice-title {
+  font-weight: 600;
+}
+
+.wtk-notice-action {
+  justify-self: start;
+  margin-top: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: #072440;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The menu of a unit with several choices opens at the field, not as a sheet from below. */
+.wtk-anchor {
+  position: relative;
+  flex: none;
+}
+
+.wtk-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid #d6dbe2; /* dfxGray-500 */
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 16px 38px rgba(7, 36, 64, 0.16);
+}
+
+.wtk-menu[data-up] {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.wtk-menu-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  color: #072440;
+  cursor: pointer;
+}
+
+.wtk-menu-option:hover {
+  background: #f3f4f7; /* dfxGray-300 */
+}
+
+.wtk-menu-option[aria-selected='true'] {
+  background: #eef2f8; /* dfxBlue-100 */
+}
+
+.wtk-menu-option .wtk-unit-icon {
+  width: 28px;
+  height: 28px;
+}
+
+.wtk-menu-name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wtk-menu-sub {
+  font-size: 13px;
+  font-weight: 400;
+  color: #65728a; /* dfxGray-800 */
+}
+
+/* The transfer step: the amount on top, the data list with copy buttons, the QR code that takes all free room. */
+.wtk-summary {
+  display: grid;
+  flex: none;
+  justify-items: center;
+  gap: 2px;
+  text-align: center;
+  font-size: clamp(20px, 3.4dvh, 28px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.wtk-summary-amount {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.wtk-summary-sub {
+  font-size: 14px;
+  font-weight: 600;
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-list {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  margin: 0;
+  padding: 0 4px 0 16px;
+  border-radius: 16px;
+  background: #f3f4f7; /* dfxGray-300 */
+}
+
+.wtk-list-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: var(--wtk-row) 0;
+  border-bottom: 1px solid #eaecf0; /* dfxGray-400 */
+}
+
+.wtk-list-row:last-child {
+  border-bottom: 0;
+}
+
+.wtk-list-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wtk-list-row dt {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-list-row dd {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.wtk-fit[data-density='3'] .wtk-list-row dd {
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.wtk-mono {
+  font-family: 'Source Code Pro', ui-monospace, Menlo, monospace;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+}
+
+.wtk-list-sub {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: #124370; /* dfxBlue-400 */
+}
+
+/* The remittance info: white surface, blue border. */
+.wtk-list-row.wtk-key {
+  margin: 2px 4px 2px -12px;
+  padding-left: 10px;
+  border: 2px solid #5a81bb; /* dfxBlue-300 */
+  border-radius: 12px;
+  background: #fff;
+}
+
+.wtk-copy {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: #072440;
+  cursor: pointer;
+}
+
+.wtk-fit[data-density='3'] .wtk-copy {
+  width: 36px;
+  height: 36px;
+}
+
+.wtk-copy[data-copied] {
+  color: #1e8449; /* dfxGreen-200 */
+}
+
+.wtk-qr {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 140px;
+  overflow: hidden;
+  border: 1px solid #d6dbe2; /* dfxGray-500 */
+  border-radius: 16px;
+  background: #fff;
+  container-type: size;
+}
+
+.wtk-qr-square {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(min(100cqw, 100cqh) - 12px);
+  height: calc(min(100cqw, 100cqh) - 12px);
+}
+
+.wtk-qr-square > *,
+.wtk-qr-square img {
+  width: 100%;
+  height: 100%;
+}
+
+/* The confirmation. */
+.wtk-done {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(8px, 1.8dvh, 16px);
+  text-align: center;
+}
+
+.wtk-done-check {
+  display: grid;
+  place-items: center;
+  width: clamp(56px, 10dvh, 80px);
+  height: clamp(56px, 10dvh, 80px);
+  border-radius: 50%;
+  background: #e9f7ef; /* dfxGreen-50 */
+  color: #1e8449; /* dfxGreen-200 */
+}
+
+.wtk-done-check svg {
+  width: 45%;
+  height: 45%;
+}
+
+.wtk-done-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.wtk-done-amount {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: var(--wtk-big);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.wtk-done-text {
+  margin: 0;
+  max-width: 360px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  background: #eef2f8; /* dfxBlue-100 */
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #124370; /* dfxBlue-400 */
+}
+
+.wtk-status-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a16207; /* dfxYellow-700 */
+}
+
+.wtk-loading {
+  display: grid;
+  flex: 1 1 auto;
+  place-items: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wtk-chevron {
+    transition: none;
+  }
+}

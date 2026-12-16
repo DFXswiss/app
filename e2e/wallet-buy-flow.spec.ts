@@ -1,0 +1,232 @@
+import { expect, test, type Page } from './visual/fixtures';
+import { openWalletBuy, type BuyScenario } from './helpers/wallet-buy-fixtures';
+
+/**
+ * The passkey wallet's own bank purchase on /wallet/buy (switch walletBuyFlow): the amount, the bank transfer and the
+ * confirmation. Every screen fits the display in every state, also with the fee details open: nothing scrolls, nothing
+ * sticks out, no amount is cut off. The DFX API is answered by the synthetic fixtures of helpers/wallet-buy-fixtures.ts.
+ *
+ * The fit check runs every state on every size below. Counter-check: with WALLET_BUY_FIT_OFF=1 the spec holds the
+ * screen at its loosest density step (the densification switched off), and the fit check must then fail for the states
+ * that only fit dense (the count is in the pull request that added this spec). A run without the variable is the gate.
+ */
+
+const SIZES: { width: number; height: number }[] = [
+  { width: 320, height: 568 },
+  { width: 360, height: 640 },
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+  { width: 430, height: 932 },
+  { width: 667, height: 375 },
+  { width: 844, height: 390 },
+  { width: 768, height: 1024 },
+  { width: 1280, height: 720 },
+  { width: 1440, height: 900 },
+];
+
+interface Fit {
+  fits: boolean;
+  problems: string[];
+  density: string;
+}
+
+// Whether the screen fits the window: the page and every scroll container scroll by nothing, every shown element lies
+// inside the window, and every amount shows whole.
+async function measure(page: Page): Promise<Fit> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const page = document.scrollingElement as Element;
+    const { innerHeight: height, innerWidth: width } = window;
+    if (page.scrollHeight > height + 1) problems.push(`page scrollHeight ${page.scrollHeight} > ${height}`);
+    if (page.scrollWidth > width + 1) problems.push(`page scrollWidth ${page.scrollWidth} > ${width}`);
+    const name = (element: Element) =>
+      `${element.tagName.toLowerCase()}.${String(element.getAttribute('class') ?? '').split(' ')[0]}${
+        element.getAttribute('data-testid') ? `#${element.getAttribute('data-testid')}` : ''
+      }`;
+    document.querySelectorAll('main *').forEach((element) => {
+      if (element.closest('.wtk-menu')) return;
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) return;
+      const style = window.getComputedStyle(element);
+      if (style.visibility === 'hidden') return;
+      if (box.bottom > height + 1 || box.right > width + 1 || box.top < -1 || box.left < -1) {
+        problems.push(
+          `${name(element)} outside (${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.right)},${Math.round(box.bottom)})`,
+        );
+      }
+      const scrolls = /(auto|scroll)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflowX);
+      if (
+        scrolls &&
+        (element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1)
+      ) {
+        problems.push(`${name(element)} scrolls`);
+      }
+    });
+    document.querySelectorAll('[data-fit-text]').forEach((element) => {
+      const text = element as HTMLElement;
+      const value = text instanceof HTMLInputElement ? text.value : (text.textContent ?? '');
+      if (value && text.scrollWidth > text.clientWidth + 1) problems.push(`${name(element)} cut off`);
+    });
+    const root = document.querySelector('.wtk-fit') as HTMLElement | null;
+    return { fits: problems.length === 0, problems: problems.slice(0, 5), density: root?.dataset.density ?? '-' };
+  });
+}
+
+// Waits until the screen fitted itself to the new size (FitScreen refits on every change of its size).
+async function settle(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 50)))),
+  );
+}
+
+// Counter-check only: keeps every screen at its loosest density step, so a test run shows what the densification
+// carries. A MutationObserver puts the step back to 0 after every fit.
+async function holdLoosest(page: Page): Promise<void> {
+  if (process.env.WALLET_BUY_FIT_OFF !== '1') return;
+  await page.addInitScript(() => {
+    new MutationObserver((records) => {
+      for (const record of records) {
+        const element = record.target as HTMLElement;
+        if (element.classList?.contains('wtk-fit') && element.dataset.density !== '0') element.dataset.density = '0';
+      }
+    }).observe(document, { attributes: true, attributeFilter: ['data-density'], subtree: true });
+  });
+}
+
+// Runs the fit check of the current screen on every size and fails with every size that does not fit.
+async function fitsEverywhere(page: Page, state: string): Promise<void> {
+  const failures: string[] = [];
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await settle(page);
+    const fit = await measure(page);
+    if (!fit.fits)
+      failures.push(`${state} ${size.width}x${size.height} (density ${fit.density}): ${fit.problems.join('; ')}`);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await settle(page);
+  if (failures.length)
+    console.log(`::notice title=wallet buy fit::${failures.length} of ${SIZES.length} sizes overflow in ${state}`);
+  expect(failures, `${state} must fit every size`).toEqual([]);
+}
+
+async function openForm(page: Page, scenario: BuyScenario): Promise<void> {
+  await holdLoosest(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openWalletBuy(page, scenario);
+}
+
+async function quoted(page: Page): Promise<void> {
+  await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0', { timeout: 30_000 });
+  await expect(page.getByTestId('wallet-buy-primary')).toBeEnabled();
+}
+
+async function openTransfer(page: Page): Promise<void> {
+  await quoted(page);
+  await page.getByTestId('wallet-buy-primary').click();
+  await expect(page.getByTestId('wallet-buy-transfer')).toBeVisible();
+  await expect(page.getByTestId('wallet-buy-remittance')).toBeVisible();
+}
+
+test.describe('wallet buy flow: every step fits the screen without scrolling', () => {
+  test.use({ contextOptions: { reducedMotion: 'reduce' } });
+
+  test('step 1 with an offer, the details closed and open', async ({ page }) => {
+    await openForm(page, 'ok');
+    await quoted(page);
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
+    await expect(page).toHaveScreenshot('wallet-buy-form-390.png');
+    await fitsEverywhere(page, 'form');
+
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await expect(page.getByTestId('wallet-trade-fees')).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-buy-form-fees-390.png');
+    await fitsEverywhere(page, 'form with fees');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await settle(page);
+    await expect(page).toHaveScreenshot('wallet-buy-form-fees-320.png');
+
+    await page.getByRole('button', { name: 'EUR', exact: true }).click();
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 92 150.00 EUR', { timeout: 30_000 });
+    await fitsEverywhere(page, 'form in EUR with fees');
+  });
+
+  test('step 1 while the offer loads', async ({ page }) => {
+    await openForm(page, 'loading');
+    await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page).toHaveScreenshot('wallet-buy-loading-390.png');
+    await fitsEverywhere(page, 'loading');
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await fitsEverywhere(page, 'loading with details');
+  });
+
+  test('step 1 below the minimum', async ({ page }) => {
+    await openForm(page, 'min');
+    await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
+    await expect(page).toHaveScreenshot('wallet-buy-min-390.png');
+    await fitsEverywhere(page, 'minimum');
+    await page.getByRole('button', { name: /Exchange rate/ }).click();
+    await fitsEverywhere(page, 'minimum with fees');
+  });
+
+  test('step 1 when the identity must be verified first', async ({ page }) => {
+    await openForm(page, 'kyc');
+    await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Verify identity');
+    await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
+    await expect(page).toHaveScreenshot('wallet-buy-kyc-390.png');
+    await fitsEverywhere(page, 'kyc');
+  });
+
+  test('step 1 when DFX cannot be reached', async ({ page }) => {
+    await openForm(page, 'dfx');
+    await expect(page.getByTestId('wallet-buy-error')).toContainText('DFX could not be reached', { timeout: 30_000 });
+    await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Try again');
+    await expect(page).toHaveScreenshot('wallet-buy-dfx-390.png');
+    await fitsEverywhere(page, 'dfx');
+  });
+
+  test('step 2 as details and as QR code, then the confirmation', async ({ page }) => {
+    await openForm(page, 'ok');
+    await openTransfer(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Transfer' })).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-summary')).toContainText('100.00 CHF');
+    await expect(page).toHaveScreenshot('wallet-buy-transfer-390.png');
+    await fitsEverywhere(page, 'transfer');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await settle(page);
+    await expect(page).toHaveScreenshot('wallet-buy-transfer-320.png');
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    await page.getByRole('button', { name: 'QR Code' }).click();
+    await expect(page.getByTestId('wallet-buy-qr')).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-buy-transfer-qr-390.png');
+    await fitsEverywhere(page, 'transfer as QR code');
+
+    const confirmed = page.waitForRequest(
+      (request) => request.method() === 'PUT' && /\/v1\/buy\/paymentInfos\/4711\/confirm$/.test(request.url()),
+    );
+    await page.getByTestId('wallet-buy-transferred').click();
+    await confirmed;
+    await expect(page.getByText('Purchase confirmed')).toBeVisible();
+    await expect(page).toHaveScreenshot('wallet-buy-done-390.png');
+    await fitsEverywhere(page, 'done');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await settle(page);
+    await expect(page).toHaveScreenshot('wallet-buy-done-320.png');
+  });
+
+  test('step 2 of a provisionally approved account and an unverified one', async ({ page }) => {
+    await holdLoosest(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openWalletBuy(page, 'provisional', { kycLevel: 20 });
+    await openTransfer(page);
+    await expect(page.getByTestId('wallet-buy-provisional')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-sanction')).toBeVisible();
+    await expect(page.getByTestId('wallet-buy-transferred')).toHaveCount(0);
+    await expect(page).toHaveScreenshot('wallet-buy-transfer-provisional-390.png');
+    await fitsEverywhere(page, 'transfer provisional and unverified');
+  });
+});
