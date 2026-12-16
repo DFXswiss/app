@@ -78,12 +78,15 @@ const flags = FeatureFlags as { walletBitcoinCancel: boolean };
 const initial = flags.walletBitcoinCancel;
 const t = (key: string) => key;
 
-function open(): void {
+// A PRF session, or with `password` a password session (CONTRIBUTING "Password wallets are equal to PRF wallets"): the
+// sale needs no key, so both show it alike.
+function open(password = false): void {
   setOpenPasskey({
     token: 'wallet-token',
     credentialId: 'cred',
     keys: { wipe: jest.fn() } as unknown as OpenPasskey['keys'],
     bitcoinNetwork: 'mainnet',
+    ...(password && { password: {} as NonNullable<OpenPasskey['password']> }),
   });
 }
 
@@ -165,7 +168,11 @@ afterAll(() => {
 });
 
 describe('the transaction page of a sale', () => {
-  it('shows an unconfirmed sale as a sale of BTC for EUR: no recipient, the proceeds «about», the payout account', async () => {
+  it.each([
+    ['a PRF session', false],
+    ['a password session', true],
+  ])('shows an unconfirmed sale as a sale of BTC for EUR with %s: no recipient, proceeds «about»', async (_, password) => {
+    open(password);
     await renderPage();
     expect(heading()).toHaveTextContent(SALE_TITLE);
     expect(fact('Status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
@@ -251,7 +258,11 @@ describe('the transaction page of a sale', () => {
     expect(screen.queryByText('Recipient')).not.toBeInTheDocument();
   });
 
-  it('offers Cancel sale with the review of a sale, and keeps the sale when the customer keeps it', async () => {
+  it.each([
+    ['a PRF session', false],
+    ['a password session', true],
+  ])('offers Cancel sale with the review of a sale with %s, and keeps the sale on Keep', async (_, password) => {
+    open(password);
     mockPrepare.mockResolvedValue({
       blockchain: 'Bitcoin',
       prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },

@@ -183,6 +183,29 @@ describe('passkey payment', () => {
     });
   });
 
+  // The sale the Sell page names reaches BitcoinSend's request, for a PRF session and a password session alike (it needs
+  // no key); a payment without one names none, as before.
+  it.each([
+    ['a PRF session', session],
+    ['a password session', { ...session, password: {} as NonNullable<OpenPasskey['password']> }],
+  ])('names the sale of a sell in the payment request with %s', async (_, open) => {
+    setOpenPasskey(open);
+    const sale = { currency: 'EUR', amount: '10.53', payoutAccount: 'CH…2957' };
+    const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
+    mockSend.mockImplementation(async (_params: unknown, confirm: Confirm) => {
+      await confirm(prepared([20000], 141, 3));
+      return { txid: 'txid-sale' };
+    });
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees, sale)).resolves.toBe('txid-sale');
+    expect(mockSend.mock.calls[0][0]).toMatchObject({ destination: DEPOSIT, amount: BigInt(12345), sale });
+
+    mockSend.mockClear();
+    await expect(sendPasskeyPayment(DEPOSIT, 0.00012345, loadFees)).resolves.toBe('txid-sale');
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('sale');
+    await passkeySend({ destination: 'x', amount: '1', feeRate: 'fast' }, async () => true);
+    expect(mockSend.mock.calls[1][0]).not.toHaveProperty('sale');
+  });
+
   it('signs a sell that pays for an unconfirmed parent within the fast rate, and refuses more', async () => {
     setOpenPasskey(session);
     const loadFees = jest.fn(async () => ({ rates: { fast: 5, normal: 3, slow: 1 } }));
