@@ -9,6 +9,9 @@ import {
   testWallet,
   waitForRow,
 } from './fixtures';
+import { buildSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
 
 function apiBase(): string {
   return process.env.E2E_API_URL ?? 'http://api:3000';
@@ -35,8 +38,13 @@ test.describe('e2e-stack smoke', () => {
 
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
-    await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/login');
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/login');
+      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+    } else {
+      await expect.poll(() => new URL(page.url()).pathname, { timeout: 15000 }).toBe('/');
+      await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 15000 });
+    }
     // Root shell is present (#app-root from layout.tsx) — not just a non-empty body (nginx errors count too).
     await expect(page.locator('#app-root')).toBeVisible({ timeout: 15000 });
     expect(pageErrors, `uncaught pageerror during load: ${pageErrors.join('; ')}`).toEqual([]);

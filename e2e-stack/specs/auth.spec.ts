@@ -42,7 +42,7 @@ import {
 } from './fixtures';
 import { injectWallet, recordAuthAndErrorReports, USER_REJECTION, walletAnswers } from './fixtures/injected-wallet';
 import { cleanupCreatedData, createUser, e2eMail } from './fixtures/factories';
-import { testSwitch } from './fixtures/feature-switches';
+import { buildSwitch, testSwitch } from './fixtures/feature-switches';
 import {
   createInvitationWallet,
   expectInviteKey,
@@ -51,6 +51,8 @@ import {
   storedInviteKey,
 } from './fixtures/invitation';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
+
+const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
 
 /** Parse a 6-digit verification code from a notification row (VerificationMail / EmailVerification). */
 function codeFromNotificationData(data: string): string {
@@ -385,17 +387,25 @@ test.describe('Auth area e2e', () => {
   });
 
   // ---------------------------------------------------------------------------
-  // / — bare top-level root redirects by session; a query keeps the HomeScreen root
+  // / — bare top-level root follows rootLoginRedirect; a query keeps the HomeScreen root
   // ---------------------------------------------------------------------------
 
-  test('/ redirects a signed-out visitor to the login screen', async ({ page }) => {
+  test('/ follows rootLoginRedirect: the login screen, or the home screen when it is off', async ({ page }) => {
     await page.goto('/');
     await page.waitForLoadState('networkidle');
 
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
-    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
-    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/login');
+      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('[data-dfx-tile="login-with-crypto-wallet"]')).toBeVisible();
+      await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+    } else {
+      expect(normPath(new URL(page.url()).pathname)).toBe('/');
+      await expect(page.getByText(/Access\s*DFX/i)).toBeVisible({ timeout: 15000 });
+      await expect(page.locator('img[src$="/kaufen_en.jpg"]')).toBeVisible();
+      await expect(page.locator('img[src$="/verkaufen_en.jpg"]')).toBeVisible();
+      await expect(page.locator('img[src*="swap"]')).toBeVisible();
+    }
   });
 
   test('/?lang=en keeps the home service tiles for a signed-out visitor', async ({ page }) => {
@@ -424,7 +434,7 @@ test.describe('Auth area e2e', () => {
     await expect(page.getByText('Log in to DFX', { exact: true })).toHaveCount(0);
   });
 
-  test('/ redirects a visitor who signed in through the UI to the account screen', async ({ page }) => {
+  test('/ follows rootLoginRedirect for a visitor who signed in through the UI', async ({ page }) => {
     test.setTimeout(90000);
 
     const { walletName } = await createInvitationWallet('root-account-redirect');
@@ -433,8 +443,13 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/');
 
-    await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/account');
-    await expect(page.getByText('Account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    if (ROOT_LOGIN_REDIRECT) {
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/account');
+      await expect(page.getByText('Account', { exact: true }).first()).toBeVisible({ timeout: 15000 });
+    } else {
+      await expect.poll(() => normPath(new URL(page.url()).pathname), { timeout: 15000 }).toBe('/');
+      await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible({ timeout: 15000 });
+    }
   });
 
   // ---------------------------------------------------------------------------

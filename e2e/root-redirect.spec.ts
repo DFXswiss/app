@@ -1,4 +1,13 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, imagesLoaded, test, type Page, type Route } from './visual/fixtures';
+
+const FEATURE_SWITCH_FILE = path.join(__dirname, '../src/config/features/loc.json');
+const featureSwitches = JSON.parse(fs.readFileSync(FEATURE_SWITCH_FILE, 'utf8')) as Record<string, unknown>;
+const ROOT_LOGIN_REDIRECT = featureSwitches.rootLoginRedirect;
+if (ROOT_LOGIN_REDIRECT !== true && ROOT_LOGIN_REDIRECT !== false) {
+  throw new Error(`Feature switch "rootLoginRedirect" in ${FEATURE_SWITCH_FILE} must be true or false`);
+}
 
 const LANGUAGES = [
   { id: 1, name: 'Deutsch', symbol: 'DE', enable: true },
@@ -34,13 +43,18 @@ async function installRoutes(page: Page): Promise<void> {
   });
 }
 
-test('opening the bare root signed out shows the login page', async ({ page }) => {
+test('opening the bare root signed out follows rootLoginRedirect', async ({ page }) => {
   await installRoutes(page);
 
   await page.goto('/');
 
-  await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
-  await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
+  if (ROOT_LOGIN_REDIRECT) {
+    await expect(page.locator('[data-dfx-tile="login-with-mail"]')).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/login');
+  } else {
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
+    await expect(page.locator('[data-dfx-tile="buy"]')).toBeVisible();
+  }
   await imagesLoaded(page);
-  await expect(page).toHaveScreenshot('root-redirect-login.png');
+  await expect(page).toHaveScreenshot('root-redirect-signed-out.png');
 });

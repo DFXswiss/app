@@ -261,7 +261,7 @@
   },
   "root-redirect": {
     "title": "app.dfx.swiss öffnen",
-    "description": "Wer die nackte Adresse ohne Anmeldung öffnet, sieht die Login-Seite; angemeldet öffnet sich das Konto. Mit Parametern, mit einer Rücksprungadresse eines Partners, im Widget oder in einem Frame bleibt die Startseite mit den Service-Kacheln."
+    "description": "Öffnet jemand die nackte Adresse ohne Parameter, entscheidet der Schalter rootLoginRedirect: eingeschaltet sieht man ohne Anmeldung die Login-Seite und angemeldet das Konto, ausgeschaltet bleibt die Startseite mit den Service-Kacheln. Mit Parametern, mit einer Rücksprungadresse eines Partners, im Widget oder in einem Frame bleibt die Startseite in beiden Stellungen."
   },
   "special-code-confirmation": {
     "title": "Spezialcode aus einem Link",

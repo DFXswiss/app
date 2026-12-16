@@ -27,6 +27,9 @@ import {
   waitForRow,
 } from './fixtures';
 import { cleanupCreatedData, createLimitRequest, createSupportIssue, createUser } from './fixtures/factories';
+import { buildSwitch } from './fixtures/feature-switches';
+
+const ROOT_LOGIN_REDIRECT = buildSwitch('loc', 'rootLoginRedirect');
 
 const STAFF_ROUTES = [
   '/support/dashboard',
@@ -82,24 +85,42 @@ test.describe('Support dashboard (staff)', () => {
     for (const target of STAFF_ROUTES) {
       await gotoWithSession(page, target, customer.jwt);
       await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `User role must be redirected away from ${target}`,
-          timeout: 15000,
-        })
-        .toBe('/account');
+      if (ROOT_LOGIN_REDIRECT) {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `User role must be redirected away from ${target}`,
+            timeout: 15000,
+          })
+          .toBe('/account');
+      } else {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `User role must be redirected away from ${target}`,
+            timeout: 15000,
+          })
+          .toBe('/');
+      }
     }
 
     // Explicit re-check of the four routes named in the task brief.
     for (const target of EXPLICIT_DENIAL_ROUTES) {
       await gotoWithSession(page, target, customer.jwt);
       await page.waitForLoadState('networkidle');
-      await expect
-        .poll(() => normPath(new URL(page.url()).pathname), {
-          message: `explicit denial for ${target}`,
-          timeout: 15000,
-        })
-        .toBe('/account');
+      if (ROOT_LOGIN_REDIRECT) {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `explicit denial for ${target}`,
+            timeout: 15000,
+          })
+          .toBe('/account');
+      } else {
+        await expect
+          .poll(() => normPath(new URL(page.url()).pathname), {
+            message: `explicit denial for ${target}`,
+            timeout: 15000,
+          })
+          .toBe('/');
+      }
     }
   });
 
