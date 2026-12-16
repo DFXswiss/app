@@ -197,8 +197,10 @@ async function sendToPrompt(page: Page): Promise<void> {
 }
 
 // A reload of an e-mail account without the device unlock, opened again with the password: the tab knows no address.
+// The address keeps `feature=Passkey`, which the wallet's own links carry on (openSend expects
+// `/wallet/send?feature=Passkey`).
 async function reloadAndUnlock(page: Page): Promise<void> {
-  await page.goto('/wallet?lang=en');
+  await page.goto('/wallet?feature=Passkey&lang=en');
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Unlock' }).click();

@@ -163,17 +163,61 @@ describe('the payment confirmation of an e-mail session', () => {
     ['off', { emailPasswordLogin: true, transactionPasskeyConfirmation: false }],
     ['not named', { emailPasswordLogin: true }],
   ])(
-    "gives no gate while wallet-api's payment confirmation is %s: the payment goes out as before",
+    "answers no confirmation while wallet-api's payment confirmation is %s: the payment goes out as before",
     async (_state, features) => {
       resetWalletFeatures();
       mockConfig.mockResolvedValue({ features });
       await loadWalletFeatures();
       const client = createWalletClient();
-      expect(gateOf(client.bitcoinSend(emailSession(), keys))).toBeUndefined();
-      expect(gateOf(client.importSend(emailSession(), { keys } as never))).toBeUndefined();
+      for (const send of [
+        client.bitcoinSend(emailSession(), keys),
+        client.importSend(emailSession(), { keys } as never),
+      ]) {
+        await expect(confirmerOf(send)(PAYMENT)).resolves.toBeUndefined();
+      }
       expect(mockConfirmer).not.toHaveBeenCalled();
+      expect(mockRun).not.toHaveBeenCalled();
+      expect(currentConfirmationRequest()).toBeUndefined();
     },
   );
+
+  it('reads the switch for each payment, not when the send was built', async () => {
+    resetWalletFeatures();
+    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
+    await loadWalletFeatures();
+    const send = createWalletClient().bitcoinSend(emailSession(), keys);
+    await expect(confirmerOf(send)(PAYMENT)).resolves.toBeUndefined();
+    // wallet-api switches it on; the next page load of the config (here: a reset) brings it.
+    resetWalletFeatures();
+    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true, transactionPasskeyConfirmation: true } });
+    mockRun.mockImplementation(runAsking(() => CONFIRMATION));
+    const result = confirmerOf(send)(PAYMENT);
+    await settle();
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).resolves.toBe(CONFIRMATION);
+  });
+
+  it('loads the config that failed at page load before the payment, then asks for the password', async () => {
+    resetWalletFeatures();
+    mockConfig.mockRejectedValueOnce(new Error('network'));
+    await loadWalletFeatures();
+    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true, transactionPasskeyConfirmation: true } });
+    mockRun.mockImplementation(runAsking(() => CONFIRMATION));
+    const result = confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT);
+    await settle();
+    expect(currentConfirmationRequest()).toEqual(expect.objectContaining({ askAddress: false }));
+    answerConfirmationPassword({ password: 'correct horse battery' });
+    await expect(result).resolves.toBe(CONFIRMATION);
+  });
+
+  it('refuses the payment while the config still cannot be read, and asks nothing', async () => {
+    resetWalletFeatures();
+    mockConfig.mockRejectedValue(new Error('network'));
+    const result = confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT);
+    await expect(result).rejects.toMatchObject({ code: 'confirmation-unavailable' });
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(currentConfirmationRequest()).toBeUndefined();
+  });
 
   it('confirms with the password the prompt answers, for a send and an import', async () => {
     mockRun.mockImplementation(runAsking((password) => (password === 'correct horse battery' ? CONFIRMATION : WRONG)));

@@ -161,8 +161,12 @@ Szenarienkatalog aus DFXswiss/app#1964 ist noch nicht auf `develop`, deshalb ste
 | EM-10 | Wiederherstellungswörter mit dem Passwort, sie ergeben die angezeigte Adresse          | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
 | EM-11 | Einstellungen ohne Passkey-Einträge                                                    | `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-email-screens.test.tsx`, `src/__tests__/passkey-desk.test.tsx`   |
 | EM-12 | Schalter aus: kein Eintrag, keine Anfrage an die E-Mail-Routen                         | `src/__tests__/connect-passkey-email.test.tsx`, `src/__tests__/wallet-client-email.test.ts`                          |
-| EM-13 | Zahlung mit dem Passwort bestätigen, nur mit `transactionPasskeyConfirmation`          | `e2e/passkey-email.spec.ts`, `src/__tests__/wallet-client-confirm.test.ts`                                           |
-| EM-14 | Bestätigungsschlüssel fehlt (409): neu anmelden, andere Wallet abgelehnt               | `e2e/passkey-email.spec.ts`, `src/__tests__/wallet-client-confirm.test.ts`                                           |
+| EM-13 | Zahlung mit dem Passwort bestätigen, nur mit `transactionPasskeyConfirmation`          | `src/__tests__/wallet-client-confirm.test.ts`                                                                        |
+| EM-14 | Bestätigungsschlüssel fehlt (409): neu anmelden, andere Wallet abgelehnt               | `src/__tests__/wallet-client-confirm.test.ts`                                                                        |
+
+EM-13 und EM-14 prüfen nur Unit-Tests gegen ein nachgebildetes Wallet-Paket; die Bilder der Passwortabfrage aus
+`e2e/passkey-email.spec.ts` zeigen nur die Abfrage, keine echte Bestätigung. Ein echter Fall in
+`e2e-stack/specs/passkey-email.spec.ts` wartet auf DFXswiss/wallet-api#176.
 
 ## Guthaben und Verlauf ansehen
 

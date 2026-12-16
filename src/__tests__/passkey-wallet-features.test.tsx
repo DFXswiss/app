@@ -9,6 +9,7 @@ import { act, render, screen } from '@testing-library/react';
 import {
   EMAIL_LOGIN_FEATURE,
   isLoadedWalletFeatureEnabled,
+  isWalletConfigLoaded,
   loadWalletFeatures,
   resetWalletFeatures,
   subscribeWalletFeatures,
@@ -61,9 +62,13 @@ describe('passkey-wallet-features', () => {
     mockWalletConfig.mockRejectedValueOnce(new Error('network'));
     await loadWalletFeatures();
     expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
+    expect(isWalletConfigLoaded()).toBe(false);
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
     await loadWalletFeatures();
     expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(true);
+    expect(isWalletConfigLoaded()).toBe(true);
+    resetWalletFeatures();
+    expect(isWalletConfigLoaded()).toBe(false);
     expect(mockWalletConfig).toHaveBeenCalledTimes(2);
   });
 

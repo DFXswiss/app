@@ -36,6 +36,8 @@ import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from
 import {
   EMAIL_LOGIN_FEATURE,
   isLoadedWalletFeatureEnabled,
+  isWalletConfigLoaded,
+  loadWalletFeatures,
   TRANSACTION_CONFIRMATION_FEATURE,
 } from './passkey-wallet-features';
 import { requestConfirmationPassword } from './passkey-confirm-request';
@@ -100,6 +102,14 @@ export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
 // correct." and asks again.
 function otherAccountRefusal(): Error {
   return Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' });
+}
+
+// The payment confirmation could not tell whether wallet-api asks for it: its config was not read. The code is the
+// package's for a confirmation that cannot run (`confirmation-unavailable`).
+function confirmationUnavailable(): Error {
+  return Object.assign(new Error('The payment confirmation is not available right now.'), {
+    code: 'confirmation-unavailable',
+  });
 }
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
@@ -529,14 +539,24 @@ export function createWalletClient() {
     };
   }
 
-  // The gate option of a BitcoinSend: only for an e-mail session, with the password wallet of the session, and only while
-  // wallet-api's config names its feature `transactionPasskeyConfirmation` as on (wallet-api#176). Without it wallet-api
-  // has no `confirm/begin` (or answers 403 WalletFeatureDisabled) and checks no confirmation at submit, so the payment
-  // goes out as before, with no prompt. A passkey session confirms with its passkey as before.
+  // The gate option of a BitcoinSend for an e-mail session, with the password wallet of the session. It reads wallet-api's
+  // switch `transactionPasskeyConfirmation` (wallet-api#176) for each payment, not when the send is built: it waits for
+  // the config (loadWalletFeatures, which asks again when the load at page start failed) and answers no confirmation
+  // while the switch is off, so the payment goes out as before (wallet-api then has no `confirm/begin`, or answers 403,
+  // and checks no confirmation at submit). While the config still cannot be read it rejects, as the package asks of a
+  // gate that cannot tell the switch's state, and the payment is released. While the switch is on it runs the password
+  // gate. A passkey session confirms with its passkey as before.
   function confirmationOf(session: OpenPasskey): { confirmTransaction?: BitcoinConfirmer } {
-    const confirms = isLoadedWalletFeatureEnabled(TRANSACTION_CONFIRMATION_FEATURE);
-    if (!session.email || !session.password || !confirms) return {};
-    return { confirmTransaction: emailConfirmation(session, session.email, session.password) };
+    if (!session.email || !session.password) return {};
+    const gate = emailConfirmation(session, session.email, session.password);
+    return {
+      confirmTransaction: async (payment) => {
+        await loadWalletFeatures();
+        if (!isWalletConfigLoaded()) throw confirmationUnavailable();
+        if (!isLoadedWalletFeatureEnabled(TRANSACTION_CONFIRMATION_FEATURE)) return undefined;
+        return gate(payment);
+      },
+    };
   }
 
   return {

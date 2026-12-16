@@ -24,6 +24,8 @@ export const EMAIL_LOGIN_FEATURE = 'emailPasswordLogin';
 export const TRANSACTION_CONFIRMATION_FEATURE = 'transactionPasskeyConfirmation';
 
 let loaded: unknown;
+// Whether wallet-api answered the config on this page: off because it says so, or off because it was never read.
+let answered = false;
 let loading: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
@@ -36,12 +38,18 @@ export function isLoadedWalletFeatureEnabled(name: string): boolean {
   return isWalletFeatureEnabled(loaded, name);
 }
 
+/** Whether wallet-api's config was read on this page (a failed load leaves it unread until a later try succeeds). */
+export function isWalletConfigLoaded(): boolean {
+  return answered;
+}
+
 /** Loads `GET /v1/wallet/config` once; a failure leaves every feature off and allows a later try. */
 export function loadWalletFeatures(): Promise<void> {
   loading ??= import('./wallet-client')
     .then(({ createWalletClient }) => createWalletClient().walletConfig())
     .then((config) => {
       loaded = config;
+      answered = true;
       publish();
     })
     .catch(() => {
@@ -69,6 +77,7 @@ export function useWalletFeature(name: string): boolean {
 /** Forgets the loaded features (tests). */
 export function resetWalletFeatures(): void {
   loaded = undefined;
+  answered = false;
   loading = undefined;
   publish();
 }

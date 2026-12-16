@@ -1904,10 +1904,12 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   The device keeps neither the address nor the password.
 - Payment confirmation (wallet-api#176, packages#358, packages#356): where a passkey account confirms a payment with
   its passkey, an e-mail account has none (`transactionConfirmation` and `deviceConfirmation` of `@dfx.swiss/wallet`
-  answer `credential-required`). Only while wallet-api's config names its feature `transactionPasskeyConfirmation` as
-  on (wallet-api#176; `TRANSACTION_CONFIRMATION_FEATURE` in `passkey-wallet-features.ts`) does an e-mail session get a
-  gate; without it wallet-api has no `confirm/begin` or answers 403 and checks no confirmation at submit, so the
-  payment goes out as before, without a prompt. It confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
+  answer `credential-required`). An e-mail session's gate reads wallet-api's feature `transactionPasskeyConfirmation`
+  (wallet-api#176; `TRANSACTION_CONFIRMATION_FEATURE` in `passkey-wallet-features.ts`) for each payment: it waits for
+  the config (a load that failed at page start is tried again) and answers no confirmation while the feature is off,
+  so the payment goes out as before, without a prompt (wallet-api then has no `confirm/begin` or answers 403 and checks
+  no confirmation at submit); while the config still cannot be read it rejects (`confirmation-unavailable`) and the
+  payment is released. While the feature is on it confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
   (packages#356, from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
   the wallet password through the prompt (`src/components/home/wallet/passkey-confirm-password.tsx`, request in
   `passkey-confirm-request.ts`), checks it against the seed's password slot on the device, signs the challenge with an
