@@ -11,8 +11,8 @@
  * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload (switch walletLiveUpdates), Receive
  * (unconfirmed and confirmed in the history and on the transaction page; the total, the chart and the asset row of
- * wallet-api's portfolio while the app switch walletPortfolio and wallet-api's features `assetList` and
- * `portfolioHistory`, read at runtime, are on, valued at the price source's price in CHF and EUR, kept while the price
+ * wallet-api's portfolio while wallet-api's features `portfolioHistory` and `assetList`, read at runtime, are on (the
+ * app has no switch of its own for the portfolio), valued at the price source's price in CHF and EUR, kept while the price
  * source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
@@ -411,19 +411,18 @@ test.describe('Passkey wallet with wallet-api', () => {
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
 
-    // What the desk shows follows the app switch walletPortfolio and wallet-api's features assetList and
-    // portfolioHistory, all read at runtime (as passkey-portfolio.spec.ts does). While all three are on, the card's
+    // What the desk shows follows wallet-api's features portfolioHistory and assetList, read at runtime (as
+    // passkey-portfolio.spec.ts does); the app has no switch of its own for the portfolio. While both are on, the card's
     // total, its chart and the asset list come from the portfolio the sync service pre-computes (job `portfolio`, at
     // most every 30 seconds); the history list and the transaction page come from the account in every position. The
     // desk reads the portfolio when the wallet opens, on Reload data and through its live updates (on every wallet-api
     // event, on each `ready` of the stream, every 60 s while the stream is down, when the window gets the focus and when
     // the tab becomes visible again); the case reloads the data until the new state shows, so it does not depend on
     // which of these brings it first.
-    const portfolioOn = followSwitch('walletPortfolio');
     const walletFeatures = await walletApiFeatures();
-    const assetListOn = followWalletApiFeature(walletFeatures, 'assetList');
     const portfolioHistoryOn = followWalletApiFeature(walletFeatures, 'portfolioHistory');
-    const portfolioShown = portfolioOn && assetListOn && portfolioHistoryOn;
+    const assetListOn = followWalletApiFeature(walletFeatures, 'assetList');
+    const portfolioShown = portfolioHistoryOn && assetListOn;
     // The history (merged or Bitcoin) and the form of its links follow their switches (fixtures/history-form.ts).
     const form = await historyForm();
     const history = page.getByRole('region', { name: 'History' });
@@ -459,32 +458,21 @@ test.describe('Passkey wallet with wallet-api', () => {
       expect(await holdings()).toEqual([
         { asset_id: 'BitcoinRegtest:BTC', state: 'synced', balance: '100000', value_chf: 72.51 },
       ]);
-    } else if (!portfolioOn) {
-      // The app switch walletPortfolio off: the desk shows its balance as before, without the portfolio's chart and
-      // asset list (passkey-portfolio.spec.ts proves that it asks wallet-api for none of them).
+    } else if (!portfolioHistoryOn) {
+      // The loc wallet-api has portfolioHistory off: the desk shows its balance as before, without the portfolio's chart
+      // and asset list (passkey-portfolio.spec.ts proves that it asks wallet-api for none of them).
       await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
       await expect(assets).toHaveCount(0);
       await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
     } else {
-      // The app shows the portfolio, the loc wallet-api has a feature of it off (as passkey-portfolio.spec.ts, paidWallet):
-      // the desk still shows its balance; the absence counts only once wallet-api refused the part (403), so the desk had
-      // its answer. Without assetList there is no asset list, without portfolioHistory no chart.
+      // The portfolio shows, the loc wallet-api has assetList off (as passkey-portfolio.spec.ts, paidWallet): the desk
+      // still shows its balance and no asset list; the absence counts only once wallet-api refused the registry (403),
+      // so the desk had its answer.
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }));
-      const refused = (route: RegExp) =>
-        expect
-          .poll(() => portfolioAnswers.some((answer) => route.test(answer.path) && answer.status === 403), {
-            timeout: 60_000,
-            message: `wallet-api refuses ${route.source}`,
-          })
-          .toBe(true);
-      if (!assetListOn) {
-        await refused(/\/v1\/wallet\/assets/);
-        await expect(assetRows).toHaveCount(0);
-      }
-      if (!portfolioHistoryOn) {
-        await refused(/\/v1\/wallet\/portfolio/);
-        await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
-      }
+      const registryRefused = () =>
+        portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
+      await expect.poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' }).toBe(true);
+      await expect(assetRows).toHaveCount(0);
     }
 
     // Its transaction page while it is unconfirmed, under the link form of the run: the Bitcoin page says it is not yet

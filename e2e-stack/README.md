@@ -229,7 +229,8 @@ unreachable otherwise, and never skips. The cases that pass through other switch
 DFX login (`walletTradePages`, `followTradePages`), the reload (`walletReload` and wallet-api's `sessionReloadSecret`,
 `reloadOpenWallet`), the password account (`passwordWallet` of the app and of wallet-api, `passwordWalletOn`) and
 the unit of the send amount (`walletBtcAmount`). The switches are set where the services keep them, not in the
-harness: the app switches in `src/config/features/test.json` (the set of the harness builds); the wallet-api features
+harness: the app switches in the switch set of the run (`src/config/features/test.json` or `prd.json`, see "Switch
+sets"); the wallet-api features
 `dfxHistory`, `businessReceipts`, `chainReceipts`, `opaqueHistoryIds`, `sessionReloadSecret` and `passwordWallet` in
 DFXswiss/wallet-api `src/config/environments/<env>.ts`, read by the cases from `GET /v1/wallet/config`; and the DFX
 API's switch `walletHistoryGrant` of the history-grant
@@ -288,7 +289,8 @@ from the checkout every time; there is no prebuilt image of them.
   an imported wallet (`specs/passkey-imports.spec.ts`).
 
 The desk loads the wallet when it opens, when the visitor chooses Settings › Reload data and through its
-live updates (switch `walletLiveUpdates`, on in `test.json`): on every wallet-api event, on each `ready` of
+live updates while the switch `walletLiveUpdates` of the switch set of the run and wallet-api's feature
+`liveUpdates` are on: on every wallet-api event, on each `ready` of
 the stream, every 60 s while the stream is down, when the window gets the focus and when the tab becomes
 visible again. `reloadUntilShown(page, locator)` does what a visitor
 would do until a state shows up, also one that no event announces. wallet-api
@@ -310,6 +312,36 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 `frontend-widget` is declared only in `compose.tests.yml`, as a dependency of the `tests` service — it is not part of `compose.yml`. That means `npm run e2e:stack:up` (which brings up only `compose.yml`) does **not** start it; only a full `npm run e2e:stack` / `docker compose ... run --rm tests` invocation does. If you are following "Manual exploration" above and expect to find `frontend-widget` running, you will not — bring up the `tests` service (or extend your manual `compose up` with `-f compose.tests.yml frontend-widget`) if you need it standalone.
 
 Because the widget uses a closed shadow root (`shadow: 'closed'`), inspection from tests is limited to the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. Shadow DOM internals are not reachable from outside the component by design.
+
+## frontend-pages: the app as production serves it, with a deploy
+
+The `frontend` service is nginx: it serves the files of the build and answers every other path with `index.html`. It
+does not apply `public/_headers`, `public/_routes.json` or `functions/[[path]].js`, so a missing script is answered
+with the app shell and status 200 there, where production answers 404, and no response carries the cache rules of
+production. The installable app (`pwaAppShell`, CONTRIBUTING.md "Installable app") depends on exactly these rules, so
+its update cases run on `frontend-pages` instead (`images/frontend-pages`):
+
+- It serves the app with `wrangler pages dev`, the local Cloudflare Pages runtime of the wrangler the deploy workflows
+  use, with this repository's `functions/` next to each build, so `_headers`, `_redirects`, `_routes.json` and the
+  function answer as in production.
+- It holds four builds of this checkout, made one after the other by `images/frontend-pages/build-all.sh` with the
+  settings and the switch set of the run of the `frontend` image: `a`, the commit under test; `b`, the next deploy (one change
+  in the buy chunk, `next-deploy.mjs`, and its own build ID, which the menu shows); `b-broken`, `b` without
+  `/icons/icon-512.png`, a file of the shell; and `off`, `a` with the switch `pwaAppShell` off (`switch-off.mjs`).
+  `check-builds.mjs` fails the image build when `a` and `b` do not differ in the main script, the worker and the buy
+  chunk as a deploy of that change does. The four builds take the switch set of the run (`E2E_SWITCH_SET`), and `off`
+  switches `pwaAppShell` off itself. Every case follows `pwaAppShell` as that set holds it: while it is on it runs the
+  update path or the main app under the worker; while it is off it proves that build `a` registers no worker and keeps
+  no cache of the app (`expectNoWorker` of `specs/fixtures/pages-host.ts`), and ends there.
+- Port 80 serves the live build; the control port 8099 switches it (`PUT /build/<name>`), which is a deploy for every
+  browser of the stack, and lists the files of a build (`GET /files/<name>`). `specs/fixtures/pages-host.ts` wraps
+  both and opens the service at `http://localhost:3004` (a socat forwarder in the tests container), a secure context
+  where browsers allow a service worker.
+
+`specs/pwa-update.spec.ts` (the update path) and `specs/pwa-main-app.spec.ts` (the main app under the worker) run
+there. Each case deploys the build it starts from itself and uses a browser profile of its own. `scripts/up.sh` builds
+the image on every run from the checkout, like the STG and DEV builds; its four app builds add their build time to
+the start of the stack.
 
 ## Writing tests
 

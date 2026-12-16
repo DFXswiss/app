@@ -1,7 +1,7 @@
 /**
  * Passkey wallet portfolio against the real wallet-api: the total balance chart and the asset list of the desk
- * (switch `walletPortfolio`, with the icons of its rows behind the switch `walletAssetIcons`; both followed in the switch
- * set of the run), end to end. The real frontend, wallet-api with its own
+ * (wallet-api's feature `portfolioHistory`, its only switch, read at runtime; the icons of its rows behind the app switch
+ * `walletAssetIcons`, followed in the switch set of the run), end to end. The real frontend, wallet-api with its own
  * Postgres, its sync service (job `portfolio`, which pre-computes balances, values and the value history), the asset
  * registry, the price mock, and a Bitcoin regtest chain. The device is a Chromium virtual authenticator with the PRF
  * extension, so the wallet is registered and opened by real WebAuthn ceremonies.
@@ -120,12 +120,12 @@ async function closeSettings(page: Page): Promise<void> {
 
 /**
  * Registers a new wallet, pays `sats` to its receive address, confirms the payment and returns the account id and
- * that address. `on` is true while the switch walletPortfolio in the set of the run (fixtures/feature-switches.ts) and
- * the pair's wallet-api features assetList and portfolioHistory (read at runtime, followWalletApiFeature) are on. While
- * the app switch is off this proves before it returns that the desk shows its balance as before, without the
- * portfolio's chart and asset list, and asks wallet-api for none of the portfolio, its history and the asset registry;
- * while only a wallet-api feature is off, that the desk shows its balance without the part that feature serves. A case
- * goes on with the function only while `on` is true.
+ * that address. `on` is true while the pair's wallet-api features portfolioHistory and assetList (read at runtime,
+ * followWalletApiFeature) are on; the app has no switch of its own for the portfolio (CONTRIBUTING.md, "The
+ * pre-computed portfolio of the passkey desk"). While portfolioHistory is off this proves before it returns that the
+ * desk shows its balance as before, without the portfolio's chart and asset list, and asks wallet-api for none of the
+ * portfolio, its history and the asset registry; while only assetList is off, that the desk shows its balance without
+ * the asset list once wallet-api refused the registry. A case goes on with the function only while `on` is true.
  */
 async function paidWallet(
   page: Page,
@@ -155,37 +155,27 @@ async function paidWallet(
   await payTo(address, sats);
   await mineBlocks(1);
   await waitForChainTip(await blockCount(), 60_000, ENV);
-  const app = followSwitch('walletPortfolio');
   const features = await walletApiFeatures(ENV);
-  const assets = followWalletApiFeature(features, 'assetList');
   const history = followWalletApiFeature(features, 'portfolioHistory');
-  if (!app) {
+  const assets = followWalletApiFeature(features, 'assetList');
+  if (!history) {
+    // wallet-api's config has portfolioHistory off: the desk shows its balance as before and reads none of the
+    // portfolio, its history and the asset registry.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
     await expect(assetList(page)).toHaveCount(0);
     await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
     expect(portfolioRequests, 'requests for the portfolio and the asset registry').toEqual([]);
-  } else if (!assets || !history) {
-    // The app shows the portfolio, the pair's wallet-api has a feature of it off: the desk still shows its balance;
-    // without assetList there is no asset list (wallet-api refuses the registry), without portfolioHistory no chart.
-    // The absence counts only once wallet-api refused the part (403), so the desk had its answer and settled.
+  } else if (!assets) {
+    // The portfolio shows, the pair's wallet-api has assetList off: the desk still shows its balance, and there is no
+    // asset list. The absence counts only once wallet-api refused the registry (403), so the desk had its answer and
+    // settled.
     await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
-    const refused = (route: RegExp) =>
-      expect
-        .poll(() => portfolioAnswers.some((answer) => route.test(answer.path) && answer.status === 403), {
-          timeout: 60_000,
-          message: `wallet-api refuses ${route.source}`,
-        })
-        .toBe(true);
-    if (!assets) {
-      await refused(/\/v1\/wallet\/assets/);
-      await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
-    }
-    if (!history) {
-      await refused(/\/v1\/wallet\/portfolio/);
-      await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
-    }
+    const registryRefused = () =>
+      portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
+    await expect.poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' }).toBe(true);
+    await expect(assetList(page).getByTestId('passkey-asset-row')).toHaveCount(0);
   }
-  return { accountId: account!.wallet_account_id, address, on: app && assets && history };
+  return { accountId: account!.wallet_account_id, address, on: history && assets };
 }
 
 test.describe('Passkey wallet portfolio with wallet-api', () => {

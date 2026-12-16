@@ -195,6 +195,29 @@ services:
       retries: 10
       start_period: 5s
 
+  # The app as Cloudflare Pages serves it in production (images/frontend-pages): wrangler's local Pages runtime with
+  # public/_headers, public/_redirects, public/_routes.json and functions/, and four builds of this checkout (a, the
+  # next deploy b, b without one file of its shell, and a with the switch pwaAppShell off). Port 80 serves the live
+  # build, port 8099 switches it: a deploy that the update cases of the installable app (specs/pwa-update.spec.ts)
+  # trigger. The tests open it at http://localhost:3004, a secure context where browsers allow a service worker.
+  # Built by scripts/up.sh from this checkout on every run, like frontend-stg and frontend-dev.
+  frontend-pages:
+    image: dfx-services-frontend-pages:e2e
+    build:
+      context: ..
+      dockerfile: e2e-stack/images/frontend-pages/Dockerfile
+      args:
+        # The switch set of the run (scripts/up.sh): test.json, or prd.json of this checkout.
+        E2E_SWITCH_SET: ${E2E_SWITCH_SET:-test}
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8099/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
   proxy:
     build:
       context: ./images/proxy

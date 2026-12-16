@@ -78,7 +78,6 @@ export const WALLET_API_FEATURES_OF: Readonly<Record<string, Readonly<Record<str
   walletBitcoinCancel: {
     bitcoinCancel: [{ method: 'POST', path: `/v1/wallet/bitcoin/BitcoinRegtest/outgoing/${'0'.repeat(64)}/cancel` }],
   },
-  walletPortfolio: { portfolioHistory: [{ method: 'GET', path: '/v1/wallet/portfolio' }] },
 };
 
 /**

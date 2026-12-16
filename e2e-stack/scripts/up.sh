@@ -242,6 +242,11 @@ compose build wallet-link wallet-link-stg wallet-link-dev price-mock wallet-db p
 log_info "Building the STG and DEV app images, their databases, and tls-edge..."
 compose build frontend-stg frontend-dev wallet-db-stg wallet-db-dev tls-edge
 
+# The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml, frontend-pages; the update cases of
+# specs/pwa-update.spec.ts). Always from this checkout, like the STG and DEV builds: there is no prebuilt image.
+log_info "Building the frontend-pages image (four app builds served by wrangler's Pages runtime)..."
+compose build frontend-pages
+
 # The regtest chain first: electrs leaves its start-up wait only once bitcoind is past the initial block
 # download, which on a fresh regtest chain means once a block exists.
 log_info "Starting the regtest chain (bitcoind)..."
@@ -453,6 +458,20 @@ for service in frontend-stg frontend-dev tls-edge; do
     exit 1
   fi
 done
+
+# frontend-pages: start_period 10s + retries 30 * (interval 5s + timeout 5s) = 310s, rounded up; healthy once each of
+# its four builds answers its start page.
+log_info "Starting frontend-pages..."
+if ! compose up -d --no-deps frontend-pages; then
+  log_error "frontend-pages did not start. Recent logs:"
+  service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
+if ! wait_for_healthy frontend-pages 330; then
+  log_error "frontend-pages failed to become healthy. Recent logs:"
+  service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
 
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.

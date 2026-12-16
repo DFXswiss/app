@@ -156,7 +156,7 @@ the npm package `@dfx.swiss/services-react`.
 The end-to-end and visual suites never build with the file of an environment. They build with the test switch set
 `src/config/features/test.json`, which is owned by those tests and is no environment that ships: every switch is on in
 it, so these suites test every feature, and a case that needs a feature off switches it off itself (for example the
-handbook overrides of `walletPortfolio` and `realunitCustomerExport` below). The Playwright configurations
+handbook overrides of the portfolio and of `realunitCustomerExport` below). The Playwright configurations
 (`playwright.config.ts` for the visual gate and the handbook, `playwright.local.config.ts`,
 `playwright.synpress.config.ts`) start the development server with `REACT_APP_FEATURE_ENV=test`. The full-stack suite
 builds with the switch set its run names (owner order of 2026-12-14 for the go-live of the passkey wallet: the suite
@@ -296,7 +296,7 @@ The DFX team rule set describes how a DFX repository keeps its feature switches,
 
 This app meets points 1 and 2. It meets points 4, 6 and 7 for the switches in the files, and point 5 as follows. The
 three runtime overrides can only switch off, never on: `window.__dfxHandbookPortfolioOff` (`passkey-desk.tsx`)
-switches `walletPortfolio` off, and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
+switches the portfolio off (wallet-api's feature `portfolioHistory`, below), and `window.__dfxHandbookCustomerExportOff` (`realunit-compliance.screen.tsx`)
 switches `realunitCustomerExport` off, both read only outside production builds, for the handbook and the visual gate;
 `window.__dfxWalletEntryPointsOff` (`src/hooks/feature-flag.hook.ts`) switches `walletEntryPoints` off, read only
 outside production builds and in a build of the test switch set `test.json`, which no deploy builds, so the visual
@@ -326,7 +326,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
-  the group "Advanced", which then holds no entry and is not shown either) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+  the group Export, which keeps the recovery phrase) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
@@ -407,7 +407,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `pwaAppShell`: when it is off, a page registers no service worker and leaves the viewport as it is, and it and the
   worker that build serves remove the caches and a worker an earlier build left; see
   [Installable app](#installable-app). `src/__tests__/installable-app.test.ts` and
-  `src/__tests__/app-shell-worker.test.ts` test both positions.
+  `src/__tests__/app-shell-worker.test.ts` test both positions; `e2e-stack/specs/pwa-update.spec.ts` tests in a browser
+  how a build with the switch off removes the worker of a build with it on (`e2e-stack/images/frontend-pages`).
 - `realunitCustomerExport`: when it is off, `/realunit/compliance` shows no customer export panel and sends no
   request to `GET /v1/realunit/compliance/customers/export`; `src/__tests__/realunit-compliance-screen.test.tsx`
   renders the screen in both positions. The API has its own switch, the process `RealUnitCustomerExport`, off in its
@@ -467,13 +468,17 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   [Feature configuration](#feature-configuration)). Point 5 is not met for one request: a password change (`PasswordWallet.changePassword` of
   `@dfx.swiss/wallet`) reads `GET /v1/wallet/imported-seeds` whatever the position of this switch, and the package has
   no option to leave it out.
-- `walletPortfolio`: when it is off, the passkey desk shows the balance chart and the wallet rows it showed before and
-  asks wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`. When the app has it on
-  and wallet-api answers 403 `WalletFeatureDisabled` (its switch `portfolioHistory` off), the desk shows the balance
-  chart as well, and without `assetList` it leaves out the asset list and keeps the wallet rows it showed before.
-  `src/__tests__/passkey-desk.test.tsx` tests
-  both positions. The handbook override above switches it off at runtime outside production builds, so the visual gate
-  keeps the balance chart of a build with the switch off; a production build ignores it.
+- The pre-computed portfolio of the passkey desk has no switch in this app (owner rule of 2026-12-15: a switch of a
+  feature that spans wallet-api and this app exists only in wallet-api, and the app adapts to it). It follows
+  wallet-api's feature `portfolioHistory` alone, read from `features` of `GET /v1/wallet/config`
+  (`isWalletFeatureEnabled` of `src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's
+  features). While that answer has it
+  off or names no `features`, or before it arrives, the desk shows the balance chart and the wallet rows and asks
+  wallet-api for none of `GET /v1/wallet/portfolio`, `/portfolio/history` and `/assets`; a portfolio read answered with
+  403 `WalletFeatureDisabled` shows the balance chart as well, and without `assetList` the desk leaves out the asset list
+  and keeps the wallet rows. `src/__tests__/passkey-desk.test.tsx` tests both positions. The handbook override above
+  switches it off at runtime outside production builds, so the visual gate keeps the balance chart of a wallet-api with
+  the feature off; a production build ignores it.
 - `walletOnchainIcon` (a small chain marks what is on the blockchain itself, so that it can later be told apart from
   other layers such as Lightning or Spark): when it is on, the passkey wallet shows a chain icon, named and titled
   "On-chain", beside the network of an expanded asset row's receive address (not beside the Spark address), beside the
@@ -617,11 +622,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
-- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security, Export and Help of the passkey
-  wallet settings start closed and open in place like Advanced and the danger zone (a heading button with
-  `aria-expanded`), and a visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a
-  new tab (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security, Export and Help are open groups with plain headings and there is
-  no Support row, as before. Display and Wallets stay open in both positions. It has no route and no backend request of
+- `walletSettingsGroups` (owner order of 2026-12-15): when it is on, the groups Security and Help of the passkey wallet
+  settings start closed and open in place like Export and the danger zone (a heading button with `aria-expanded`), and a
+  visible Support row above them opens the DFX FAQ on docs.dfx.swiss in the app language in a new tab
+  (`passkeySupportUrl`; another site, since the wallet links nothing of the main app). When it is off, Security and Help
+  are open groups with plain headings and there is no Support row. In both positions Display and Wallets stay open,
+  Export (the recovery phrase, Open your wallet outside DFX and the CoinTracking exports) and the danger zone start
+  closed, there is no group Advanced, Security shows only while it has an entry, and Sign out is a tile of its own at
+  the very bottom (owner order of 2026-12-15, #2090). It has no route and no backend request of
   its own; `src/__tests__/passkey-settings-sheet.test.tsx` and `src/__tests__/passkey-desk.test.tsx` test both
   positions, and the end-to-end and full-stack specs open a group before they use one of its entries
   (`openSettingsGroup` in `e2e/helpers/passkey-wallet.ts` and `e2e-stack/specs/fixtures/passkey-wallet.ts`).
@@ -1950,6 +1958,14 @@ The browser offers the installation itself (the install button of Chrome and Edg
 the app shows no install button of its own. The safe areas of a phone with a notch stay with the browser: the viewport
 does not use `viewport-fit=cover`, so the page does not extend into them and the browser lays it out as before.
 
+The full-stack harness tests this in a browser: `e2e-stack/specs/pwa-shell.spec.ts` (install, offline start and
+viewport, on the harness's nginx), `e2e-stack/specs/pwa-update.spec.ts` (the update from one build to the next, a
+next build whose worker cannot keep its shell, and the removal of the worker by a build with the switch off) and
+`e2e-stack/specs/pwa-main-app.spec.ts` (the main app, its sign-in and sign-out, a frame and the installed wallet app
+under the worker). The last two run on `frontend-pages`, which serves the builds with `public/_headers`,
+`public/_redirects`, `public/_routes.json` and `functions/` (`e2e-stack/README.md`; what that runtime does not prove is
+in `docs/test-architecture.md`).
+
 ## Compliance AML UI
 
 Manual `amlCheck = Pass` is **Admin-only**. The Compliance UI hides Pass for non-Admin roles
@@ -2845,8 +2861,10 @@ Enforced by tests:
   button whose label or text is the translation key `Close`) outside the listed
   files with their reasons, on a screen that switches the way back of the header
   off (`backButton` other than `true`, or `noHeader`) outside the listed
-  screens, and when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
-  longer puts its way back first.
+  screens, when the header, `Modal`, `PasskeySheet` or `PasskeyFlowFrame` no
+  longer puts its way back first, and on a screen that clears its URL
+  parameters by a push instead of replacing its history entry (the pushed copy
+  of the page would make its way back lead to the page itself).
 - `src/__tests__/navigation.test.tsx` and `src/__tests__/modal.test.tsx`: the
   back arrow goes back with history and to the parent page without, and the X
   of `Modal` comes before its title.
