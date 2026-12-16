@@ -121,19 +121,36 @@ describe('the state of wallet-api’s feature per session', () => {
   const token = 'gate-token';
   beforeEach(() => forgetTransactionConfirmationState(token));
 
-  it('reads transactionPasskeyConfirmation of the config, an absent switch as off', async () => {
-    expect(TRANSACTION_CONFIRMATION_FEATURE).toBe('transactionPasskeyConfirmation');
-    for (const [features, on] of [
-      [{ transactionPasskeyConfirmation: true }, true],
-      [{ transactionPasskeyConfirmation: false }, false],
-      [{}, false],
-      [undefined, false],
-    ] as const) {
-      forgetTransactionConfirmationState(token);
-      const load = jest.fn(async () => ({ families, ...(features ? { features } : {}) }));
+  // The cases of the one reader of wallet-api's features (passkey-wallet-features.ts): only a switch the answer names
+  // itself as `true` is on; an absent one, an inherited one and any other value are off.
+  const inherited = Object.create({ transactionPasskeyConfirmation: true }) as Record<string, boolean>;
+  const featureCases: [string, Record<string, unknown> | undefined, boolean][] = [
+    ['on', { transactionPasskeyConfirmation: true }, true],
+    ['off', { transactionPasskeyConfirmation: false }, false],
+    ['absent', {}, false],
+    ['without features', undefined, false],
+    ['inherited, not its own', inherited, false],
+    ['a text instead of true', { transactionPasskeyConfirmation: 'true' }, false],
+  ];
+
+  it.each(featureCases)(
+    'reads transactionPasskeyConfirmation of the config it loads: %s',
+    async (_case, features, on) => {
+      expect(TRANSACTION_CONFIRMATION_FEATURE).toBe('transactionPasskeyConfirmation');
+      const load = jest.fn(async () => ({ families, ...(features ? { features } : {}) }) as never);
       await expect(transactionConfirmationOn(token, load)).resolves.toBe(on);
-    }
-  });
+    },
+  );
+
+  it.each(featureCases)(
+    'reads transactionPasskeyConfirmation of the config the desk saw: %s',
+    async (_case, features, on) => {
+      rememberWalletConfig(token, { families, ...(features ? { features } : {}) } as never);
+      const load = jest.fn();
+      await expect(transactionConfirmationOn(token, load)).resolves.toBe(on);
+      expect(load).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps the answer the desk saw, without a request, until it is forgotten', async () => {
     rememberWalletConfig(token, { families, features: { transactionPasskeyConfirmation: true } });

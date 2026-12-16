@@ -1,6 +1,7 @@
-import { isWalletFeatureEnabled, type WalletConfig, type WalletTransactionConfirmation } from '@dfx.swiss/core';
+import type { WalletConfig, WalletTransactionConfirmation } from '@dfx.swiss/core';
 import type { ConfirmableBitcoinPayment } from '@dfx.swiss/wallet';
 import { passkeyErrorCode } from './passkey-error-text';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 
 // The passkey confirmation of every transaction of the passkey wallet, the owner's order of 2026-12-15: "wenn ich eine
 // transaktion mache, will ich immer mit passkey bestätigen müssen, bei passkey ohne PRF soll Passkey alleine reichen".
@@ -28,7 +29,7 @@ export const PASSKEY_CONFIRMATION_NO_PASSKEY =
   'Nothing was sent. To confirm payments, sign out and open your wallet again with your passkey.';
 
 // The state of wallet-api's feature per wallet session token, as the last answer of GET /v1/wallet/config this tab saw
-// says (isWalletFeatureEnabled: an absent switch is off). The desk hands over the config it loads anyway
+// says (isWalletFeatureEnabled of passkey-wallet-features.ts: only an own `true` is on, an absent switch is off). The desk hands over the config it loads anyway
 // (rememberWalletConfig), so a payment from the desk adds no request. Before any answer was seen (a sale or a page
 // opened directly, a reload), the gate loads the config itself when the payment reaches it; a load that fails confirms
 // nothing and signs nothing. A kept state can be stale: kept as off while wallet-api switched the feature on, the

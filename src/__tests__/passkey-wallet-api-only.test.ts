@@ -118,9 +118,7 @@ const NETWORK_MODULES: RegExp[] = [
  */
 const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   // WalletApi itself only in wallet-client.ts (FILE_EXCEPTIONS); as a type it is free like every type-only import.
-  // isWalletFeatureEnabled: a pure read of `features` of wallet-api's own config answer (absent counts as off), the one
-  // way the wallet follows a switch of wallet-api (CONTRIBUTING.md, "A feature switch exists only once"); no request.
-  '@dfx.swiss/core': new Set(['ApiException', 'isWalletFeatureEnabled']),
+  '@dfx.swiss/core': new Set(['ApiException']),
   '@dfx.swiss/react': new Set(['useWalletApi', 'Blockchain']),
   // Not the whole package: it also exports its own data paths (EsploraClient, DfxData, PricePolicy, Blocklists,
   // PasskeyAuth, Spark), which are known violations in DFXswiss/packages.

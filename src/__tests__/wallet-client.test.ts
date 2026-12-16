@@ -106,9 +106,6 @@ jest.mock('@dfx.swiss/core', () => ({
     mockWalletApiCreated(http, api);
     return api;
   },
-  // As @dfx.swiss/core defines it (its ES module build is not transformed here): an absent switch is off.
-  isWalletFeatureEnabled: (config: { features?: Record<string, unknown> } | undefined, feature: string) =>
-    config?.features?.[feature] === true,
 }));
 
 jest.mock('../components/home/wallet/passkey-host', () => ({

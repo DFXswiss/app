@@ -688,8 +688,9 @@ are open bugs. Each is fixed in a pull request of its own, and changing what a p
 Owner rule of 2026-12-15, binding: a feature switch never exists twice across repositories. When a feature spans the
 backend and this app, its switch lives only in the backend (wallet-api for a feature of the passkey wallet), and the app
 has no switch of its own for it in `src/config/features/`: it reads the backend's state and follows it. For wallet-api
-that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of `@dfx.swiss/core`, where an
-absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
+that state is `features` of `GET /v1/wallet/config`, read with `isWalletFeatureEnabled` of
+`src/components/home/wallet/passkey-wallet-features.ts`, the one reader of wallet-api's features, where only a switch
+the answer names itself as `true` is on and an absent switch (an older wallet-api) counts as off. Unit tests set that answer themselves and cover both positions; the
 full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/specs/fixtures/wallet-api.ts` does.
 
 - wallet-api `transactionPasskeyConfirmation` (the passkey confirmation of every transaction, the owner's order of
@@ -1651,9 +1652,7 @@ DFXswiss/packages (`packages/core/src/__tests__/wallet-api-base-url.test.ts`), a
 the review. It allows the wallet files only a fixed list of named imports from `@dfx.swiss/core`, `@dfx.swiss/react`,
 `@dfx.swiss/wallet` (subpaths included; `@dfx.swiss/wallet` also exports its own data paths such as `EsploraClient`
 and `DfxData`, which stay out) and the app's modules outside the wallet folder, because the app's contexts and hooks
-wrap the DFX API; of `@dfx.swiss/core` every wallet file may use `ApiException` and `isWalletFeatureEnabled` (a pure
-read of `features` of wallet-api's own config answer, see [A feature switch exists only once](#a-feature-switch-exists-only-once));
-`wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
+wrap the DFX API; `wallet-client.ts` may also import what it builds its `WalletApi` with (`DfxHttpClient`,
 `BitcoinSend`, `CredentialCache`, `PasskeyCeremonies`, `PasswordWallet`, `WalletApiAuth`, `rpIdFor`,
 `walletApiBitcoinNetwork`, `WalletManagement`, and `ImportedWallets` for the imported seeds of M-03 part B on the same
 `WalletApi`), the device store of a password wallet (`createDefaultKeyValueStore`), the key ring of the words a reload
