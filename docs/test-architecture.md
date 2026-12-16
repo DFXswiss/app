@@ -1269,9 +1269,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   The stack credits no balance, so the cases open `/wallet/fiat-balance` with a real signed-in session and stop at the API's
   refusal of a buy and a payout from an empty balance. The harness switches the fiat balance routes on (`!FiatBalance`
   in `DISABLED_PROCESSES` of the api service in `e2e-stack/compose.yml`), so a case fails on HTTP 503
-  `TRANSACTIONS_PAUSED` instead of passing on it. A green run does not prove the wallet's balance section (see the
-  next entry), a buy or payout the API accepts, the payment of a sale from the passkey wallet, or the paused answer of
-  the fiat balance routes.
+  `TRANSACTIONS_PAUSED` instead of passing on it. One case signs in through the injected MetaMask of
+  `e2e-stack/specs/fixtures/injected-wallet.ts`, places a real sale and lets the wallet reject the transfer of "Pay from
+  wallet" with code -32603 and `Already processing eth_sendTransaction. Please wait.`; it proves that the page shows the
+  hint to confirm or close the pending request instead of that text and that `POST /v1/log/clientError` carries
+  exactly the hint's key. A green run does not prove the wallet's balance section (see the next entry), a buy or payout
+  the API accepts, the payment of a sale from the passkey wallet, that a real wallet rejects with that text, or the
+  paused answer of the fiat balance routes.
 - **`e2e-stack/specs/passkey-fiat-balances.spec.ts`: the link case accepts notSynced or the balances; skipped while
   wallet-api does not offer them.**
   The cases register a new passkey wallet through the screen and plant nothing. The first two run on the local build:
@@ -2474,7 +2478,10 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   transfer the visitor cancels in the wallet ends without an error, a report or a held hash, and the next tap pays;
   that another wallet error of a tap (code -32603) shows with Pay, nothing is reported or held, and the next tap
   sends the API's transaction, is recorded and shows the payment as sent; that such an error is dropped once the
-  wallet reports a switch of its network or account, and the page shows the new check's answer instead;
+  wallet reports a switch of its network or account, and the page shows the new check's answer instead; that a wallet
+  still processing an earlier request (`Already processing … Please wait.`, code -32603), rejecting the account request
+  or the transfer of a tap, shows the hint to confirm or close the pending request instead of its text, with no wallet
+  check after the refused account request and with Pay, nothing reported and nothing held after the refused transfer;
   that the message of a report the API refuses (400, reached here with an invalid transaction id) is shown, holds
   nothing, and the next tap pays; that a report lost on its way (answered once with 503 by the browser's own
   `page.route`, so it never reaches the API) shows its error and "Report the payment again" instead of Pay, and that
