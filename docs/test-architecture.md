@@ -1475,7 +1475,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   offline view, only the login form; they do not read the reload entry, which the reload keeps. Its first case checks only that this wallet-api names the
   feature and follows it on that route, in either position, and the password wallet case, which needs no reload
   secret, follows `passwordWallet` and `walletReload`. The case of `e2e-stack/specs/passkey-wallet.spec.ts` on the loc
-  build checks that without a reload secret a reload asks for the passkey and nothing of the words is kept. The DEV case of a session wallet-api ended sets `expires_at` of that
+  build follows `walletReload` and the loc wallet-api's `sessionReloadSecret` the same way: while both are on, wallet-api
+  hands out the secret and a reload keeps the wallet without a passkey sign-in; while one is off, nothing of the words is
+  kept and a reload asks for the passkey again. The DEV case of a session wallet-api ended sets `expires_at` of that
   session's row to now instead of waiting 12 hours, and so does the case of a password wallet kept unlocked in
   `e2e-stack/specs/passkey-reload-pages.spec.ts`; neither proves the end of the token's own `exp`, which only the
   app's unit tests cover. They read the kept entry through the page, so a green run does not prove what a copy of a

@@ -386,7 +386,11 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     await expect(back).toBeVisible();
     await back.click();
     await expect(tab.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await expect(tab.getByTestId('passkey-flow-back')).toHaveCount(0);
+    // The login card's one control at the top left is "Back to DFX", the step out of the wallet, as in
+    // e2e/wallet-entry.spec.ts; the Back of the other-tab card is gone.
+    const loginBack = tab.getByTestId('passkey-flow-back');
+    await expect(loginBack.getByRole('button')).toHaveCount(1);
+    await expect(loginBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(tab.getByRole('button', { name: 'Settings' })).toHaveCount(0);
     expect(tabSignIns()).toBe(0);
     await tab.close();

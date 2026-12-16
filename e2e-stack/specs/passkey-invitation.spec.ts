@@ -68,6 +68,7 @@ import {
 import { required } from './fixtures/index';
 import {
   installPrfAuthenticator,
+  loginWallet,
   openSettingsGroup,
   openWallet,
   registerPasswordWallet,
@@ -307,14 +308,21 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     // A reload neither hands the invite to the DFX API again nor signs in again for it. Whether the reload keeps this PRF
     // wallet follows the app switch walletReload (the switch set the harness builds with) and the feature
     // sessionReloadSecret of the loc build's wallet-api (its GET /v1/wallet/config), both recorded on the case: while both
-    // are on the wallet opens again, otherwise Log in shows. The reload is one of the same tab (no clock, the real
-    // navigation timing), so the switch walletPasskeyOnOpen leaves that alone; its position is recorded too.
+    // are on the wallet opens again, otherwise Log in shows and the visitor logs in with the passkey. The reload is one of
+    // the same tab (no clock, the real navigation timing), so the switch walletPasskeyOnOpen leaves that alone; its
+    // position is recorded too. The open desk then settles (settleDesk), so a sign-in it would start at its first idle
+    // moment has been sent before the count.
     const kept = switchOn('walletReload') && (await walletApiFeatureOn('sessionReloadSecret', LOC_WALLET_API_URL));
     switchOn('walletPasskeyOnOpen');
     const before = inviteRequests.length;
     await page.reload();
-    if (kept) await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
-    else await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+    if (kept) {
+      await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 30_000 });
+    } else {
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await loginWallet(page);
+    }
+    await settleDesk(page);
     expect(inviteRequests.filter((request) => request.method === 'POST')).toHaveLength(mode === 'pending' ? 1 : 0);
     expect(inviteRequests.length).toBe(before);
     expect(signIns).toHaveLength(1);
