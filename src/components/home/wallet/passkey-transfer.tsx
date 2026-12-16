@@ -842,6 +842,10 @@ export function PasskeyReceivePanel({
   // shows the one the user chose, with its QR code, copy and share.
   const lightning = useLightningAddress(family === 'spark' ? readLightningAddress : undefined);
   const [lightningChosen, setLightningChosen] = useState(false);
+  // Every change of the open family, by a button or by a new list of families, starts again on the Spark address.
+  useEffect(() => {
+    setLightningChosen(false);
+  }, [family]);
   const lightningAddress = lightning?.status === 'registered' ? lightning.address : undefined;
   const shownLightning = lightningChosen && lightningAddress !== undefined;
   const shown = shownLightning ? lightningAddress : address;
@@ -887,7 +891,6 @@ export function PasskeyReceivePanel({
                 if (item === family) return;
                 setFamily(item);
                 setReceived(undefined);
-                setLightningChosen(false);
               }}
               className={
                 family === item

@@ -276,6 +276,31 @@ describe('Receive screen with the Lightning address', () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 
+  it('starts on the Spark address again after a new list of families moved the open family away and back', async () => {
+    const mocked = source(async () => ({ status: 'registered', address: OWN }));
+    const read = () => readLightningAddress(mocked, 'wallet-token', keys);
+    const panel = (families: ReceiveFamily[]) => (
+      <PasskeyReceivePanel
+        families={families}
+        bitcoinLabel="Bitcoin"
+        readReceive={readReceive}
+        readLightningAddress={read}
+        onReceiveError={jest.fn()}
+      />
+    );
+    const view = render(panel(['spark']));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lightning address' }));
+    expect(shownAddress()).toBe(OWN);
+
+    // The wallet config drops Spark and brings it back as the only family; no family button is pressed.
+    view.rerender(panel(['bitcoin']));
+    await waitFor(() => expect(shownAddress()).toBe('bcrt1qreceive'));
+    view.rerender(panel(['spark']));
+    expect(await screen.findByRole('button', { name: 'Spark address' })).toHaveAttribute('aria-pressed', 'true');
+    expect(shownAddress()).toBe(SPARK_ADDRESS);
+    expect(mockShownQr.at(-1)).toBe(SPARK_ADDRESS);
+  });
+
   it('drops an answer that comes after the Spark family was left', async () => {
     const answer = deferred<LightningAddressAnswer>();
     const { read } = renderReceive(() => answer.promise, ['bitcoin', 'spark']);
