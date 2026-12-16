@@ -906,7 +906,9 @@ test.describe('Passkey wallet with wallet-api', () => {
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }));
       const registryRefused = () =>
         portfolioAnswers.some((answer) => /\/v1\/wallet\/assets/.test(answer.path) && answer.status === 403);
-      await expect.poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' }).toBe(true);
+      await expect
+        .poll(registryRefused, { timeout: 60_000, message: 'wallet-api refuses the asset registry' })
+        .toBe(true);
       await expect(assetRows).toHaveCount(0);
     }
 
@@ -2991,11 +2993,13 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     // address of another account for that session with 409 'Address already linked to another account'; the sign-in
     // then repeats once without the bearer (the SDK's useAuth().authenticate and the app's sign-in-challenge.hook.ts),
     // which opens the wallet's own session.
-    await expect.poll(() => signInAnswers, { timeout: 60_000 }).toEqual([
-      { address, status: 201 },
-      { address, status: 409 },
-      { address, status: 201 },
-    ]);
+    await expect
+      .poll(() => signInAnswers, { timeout: 60_000 })
+      .toEqual([
+        { address, status: 201 },
+        { address, status: 409 },
+        { address, status: 201 },
+      ]);
     expect(signIns).toEqual([address, address, address]);
     const sell = walletPage(page, 'Sell');
     await expect(sell.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 60_000 });
@@ -3108,7 +3112,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(sold).toContainText(/≈ \+\d+(\.\d{1,2})? [A-Z]{3}/);
     await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
     await sold.click();
-    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({
+      timeout: 30_000,
+    });
     await expect(page.getByText('Proceeds', { exact: true })).toBeVisible();
     await expect(page.getByText(/about \d+(\.\d{1,2})? [A-Z]{3}/)).toBeVisible();
     await expect(page.getByText('Payout account', { exact: true })).toBeVisible();

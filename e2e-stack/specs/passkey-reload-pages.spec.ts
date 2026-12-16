@@ -36,7 +36,7 @@
  * Every case records the position of walletPasskeyOnOpen in the switch set of the run (followSwitch). The cases whose
  * outcome it decides (a load of each wallet page, a new tab, a new tab past the idle limit, a reload while wallet-api
  * cannot be reached and while the browser is offline) run in both positions where a run can reach them
- * (passkeyOnOpenRuns of fixtures/feature-switches.ts): in the test switch set, whose build has the switch on, once in
+ * (passkeyOnOpenRuns of fixtures/feature-switches.ts): while the test switch set holds the switch on, once in
  * that position and once with the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff` (followPasskeyOnOpen, title
  * suffix "[walletPasskeyOnOpen switched off at runtime]", annotation `runtime-switch-off` `walletPasskeyOnOpen=off`);
  * in a set that holds the switch off, and in a build of prd.json, which reads no override, once in the position of the

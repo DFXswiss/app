@@ -82,8 +82,7 @@ export function followSwitch(name: string): boolean {
 }
 
 /**
- * Runs every page of `context` as a build with the switch `walletPasskeyOnOpen` off has it, as the stg and prd builds do:
- * the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, set before the first load of each page, which only a
+ * Runs every page of `context` as a build whose switch set holds `walletPasskeyOnOpen` off has it: the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, set before the first load of each page, which only a
  * development build and a build of the test switch set read (`passkeyOnOpen` in
  * src/components/home/wallet/passkey-opening.ts; CONTRIBUTING.md, "Feature switches"). It can only switch off, never on.
  */

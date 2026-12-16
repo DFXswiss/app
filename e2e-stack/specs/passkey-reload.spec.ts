@@ -35,8 +35,8 @@
  * (CONTRIBUTING.md, "Passkey on every opening"), and the second tab while the first holds the wallet shows the other-tab
  * view. Every case that loads the app (all but the first, which only asks wallet-api) records the switch's position in
  * the switch set of the run (followSwitch) and runs in both positions where a run can reach them (passkeyOnOpenRuns of
- * fixtures/feature-switches.ts): in the test switch set, whose build has the switch on, once in that position and once
- * with the runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, the position of the stg and prd builds
+ * fixtures/feature-switches.ts): while the test switch set holds the switch on, once in that position and once with the
+ * runtime switch-off `window.__dfxWalletPasskeyOnOpenOff`, the position of a build whose switch set holds it off
  * (followPasskeyOnOpen, title suffix "[walletPasskeyOnOpen switched off at runtime]", annotation `runtime-switch-off`
  * `walletPasskeyOnOpen=off`); in a set that holds the switch off, and in a build of prd.json, which reads no override,
  * once in the position of the set. Playwright's clock alone empties the navigation timing, which makes every load an

@@ -256,8 +256,6 @@ async function openQuoteCapableBuy(page: Page, tag: string) {
   return user;
 }
 
-
-
 /** Capture the successful PUT /v1/buy/paymentInfos response for one exact request. */
 function attachPaymentInfoCapture(
   page: Page,
@@ -781,11 +779,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
     const [activeUserResponse, rejectedResponse] = await Promise.all([
       activeUserResponsePromise,
       rejectedResponsePromise,
@@ -817,7 +811,10 @@ test.describe('Buy flow', () => {
 
     // createUser always sets a mail, so ContactData is complete and /link reaches the no-match result.
     await expect(page.getByText('No matching account was found.', { exact: true })).toBeVisible({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Back', exact: true }).filter({ hasText: /^Back$/ }).click();
+    await page
+      .getByRole('button', { name: 'Back', exact: true })
+      .filter({ hasText: /^Back$/ })
+      .click();
 
     await page.waitForURL((url) => normPath(url.pathname) === '/buy', { timeout: 15000 });
     await expect(page.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
@@ -851,11 +848,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=100&blockchain=Ethereum', user.jwt);
     const [activeUserResponse, rejectedResponse] = await Promise.all([
       activeUserResponsePromise,
       rejectedResponsePromise,
@@ -914,11 +907,7 @@ test.describe('Buy flow', () => {
     );
 
     if (!estimateOn) {
-      await gotoWithSession(
-        page,
-        '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum',
-        user.jwt,
-      );
+      await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum', user.jwt);
       const rejected = await rejectedResponsePromise;
       expect(rejected.status()).toBe(400);
       expect(((await rejected.json()) as { message?: string }).message).toBe('KycRequired');
@@ -940,11 +929,7 @@ test.describe('Buy flow', () => {
       { timeout: 45000 },
     );
 
-    await gotoWithSession(
-      page,
-      '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum',
-      user.jwt,
-    );
+    await gotoWithSession(page, '/buy?asset-in=CHF&asset-out=ETH&amount-in=300&blockchain=Ethereum', user.jwt);
     const [rejectedResponse, estimateResponse] = await Promise.all([rejectedResponsePromise, estimateResponsePromise]);
 
     // the account's quote stays refused
@@ -1016,7 +1001,7 @@ test.describe('Buy flow', () => {
     );
     await confirmBtn.click();
     const confirmResponse = await confirmResponsePromise;
-    expect(confirmResponse.status(), 'the UI\'s own confirm call must receive the real 409').toBe(409);
+    expect(confirmResponse.status(), "the UI's own confirm call must receive the real 409").toBe(409);
 
     await expect(page.getByText(/Nice! You are all set!/i)).toBeVisible({ timeout: 15000 });
   });
@@ -1130,10 +1115,10 @@ test.describe('Buy flow', () => {
     await expect(spendAmountInput(page)).toHaveValue('150');
 
     await expect
-      .poll(
-        () => capture.get()?.amount,
-        { timeout: 10000, message: 'PUT /buy/paymentInfos must quote the retyped amount' },
-      )
+      .poll(() => capture.get()?.amount, {
+        timeout: 10000,
+        message: 'PUT /buy/paymentInfos must quote the retyped amount',
+      })
       .toBeCloseTo(150, 2);
   });
 
