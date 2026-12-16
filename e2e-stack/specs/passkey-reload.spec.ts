@@ -27,12 +27,16 @@
  * (the app's `walletReload` and `passwordWallet` from test.json, wallet-api's `sessionReloadSecret` and
  * `passwordWallet` from its `GET /v1/wallet/config`) and is skipped, with the switch named, while one is off.
  *
- * Every case runs with the switch `walletPasskeyOnOpen` off (the runtime switch-off of the test switch set,
- * fixtures/passkey-open.ts switchPasskeyOnOpenOff), the position of stg and prd: these cases cover the reload as
- * CONTRIBUTING.md "Reload of the passkey wallet" describes it while that switch is off. With it on (test.json), a new tab
- * and every load while Playwright's clock is installed (the clock empties the navigation timing) are openings that ask
- * for the passkey (owner order of 2026-12-15, CONTRIBUTING.md "Passkey on every opening"); passkey-open.spec.ts covers
- * that position, with the real navigation timing kept under its clock.
+ * The cases run with the switch `walletPasskeyOnOpen` as the test switch set has it (on in test.json): a reload of the
+ * tab that holds the wallet is no opening (CONTRIBUTING.md, "Passkey on every opening"), and the second tab while the
+ * first holds the wallet shows the other-tab view. Playwright's clock alone empties the navigation timing, which makes
+ * every load an opening (DFXswiss/app#2148), so the cases that need the clock install it with installClock of
+ * fixtures/passkey-open.ts, which keeps the real navigation timing and performance timeline.
+ *
+ * Known defect these cases show until it is fixed: a reload right after a sign-in, before the kept entry is stored,
+ * shows the sign-in again (DFXswiss/app#2154). "a reload keeps the open wallet ..." and "a PRF wallet whose session
+ * wallet-api found idle ..." reload that early (after the reload secret, and after a new sign-in) and stay red until it is
+ * fixed; they do not wait for the kept entry, which would hide the defect.
  *
  * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
@@ -52,7 +56,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
-import { switchPasskeyOnOpenOff } from './fixtures/passkey-open';
+import { installClock } from './fixtures/passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -275,10 +279,8 @@ async function expectReloadAsksForPasskey(page: Page): Promise<void> {
 }
 
 test.describe('Passkey wallet reload with wallet-api', () => {
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The reload with walletPasskeyOnOpen off, the position of stg and prd (see the header).
-    await switchPasskeyOnOpenOff(context);
   });
 
   test('wallet-api in DEV has the reload secret on', async () => {
@@ -483,7 +485,8 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   }) => {
     test.setTimeout(240_000);
     await requireSwitches(['walletReload'], ['sessionReloadSecret']);
-    await page.clock.install();
+    // The clock with the real navigation timing kept: the reload stays the reload of this tab (DFXswiss/app#2148).
+    await installClock(page.context());
     const secrets = recordReloadSecrets(page);
     await newWallet(page, 'E2E idle reload wallet');
     await waitForKeptEntry(page);
@@ -562,7 +565,8 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   test('activity within the limit keeps the wallet across a reload', async ({ page }) => {
     test.setTimeout(240_000);
     await requireSwitches(['walletReload'], ['sessionReloadSecret']);
-    await page.clock.install();
+    // The clock with the real navigation timing kept: the reload stays the reload of this tab (DFXswiss/app#2148).
+    await installClock(page.context());
     const { accountId, address } = await newWallet(page, 'E2E active reload wallet');
     await waitForSignal(accountId);
 

@@ -32,10 +32,8 @@ export function requireSwitches(): void {
 /**
  * Switches `walletPasskeyOnOpen` off for every page of `context`, before its first load: the runtime switch-off
  * `window.__dfxWalletPasskeyOnOpenOff` (passkey-opening.ts), which only a development build and a build of the test switch
- * set read, so the app runs as a build with the switch off (the position of stg and prd). For the cases of the reload
- * with the switch off (passkey-reload.spec.ts, passkey-reload-pages.spec.ts); with the switch on, a load, a new tab and
- * every load under Playwright's clock are openings (CONTRIBUTING.md, "Passkey on every opening"), which
- * passkey-open.spec.ts covers.
+ * set read, so the app runs as a build with the switch off. For the variant with the switch off of a case whose step is
+ * an opening with the switch on (a load of a wallet page, a new tab; CONTRIBUTING.md, "Passkey on every opening").
  */
 export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
@@ -101,7 +99,7 @@ const clocked = new WeakSet<BrowserContext>();
  * `runFor('02:01')`, and a two-minute timer still runs forward). No source file of the app under `src/` but
  * passkey-opening.ts reads the time origin or `performance.now`. Installed once per context: a second install would come after that answer.
  */
-async function installClock(context: BrowserContext): Promise<void> {
+export async function installClock(context: BrowserContext): Promise<void> {
   if (clocked.has(context)) return;
   clocked.add(context);
   await context.addInitScript(() => {
