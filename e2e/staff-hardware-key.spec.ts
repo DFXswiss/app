@@ -36,6 +36,8 @@ interface Scenario {
   verifyStatus?: number; // HTTP status of a refused verification
   // code of a refused WebAuthn verification (status 403) when it differs from the helper's (default: verifyCode)
   webAuthnVerifyCode?: string;
+  approvalWaiting?: boolean; // the API's approval switch is on and no active key is approved (status nextStep Approval)
+  approveCode?: string; // code of a refused approval
 }
 
 function jwt(claims: Record<string, unknown>): string {
@@ -85,8 +87,27 @@ const staffKeys = {
       path: 'Piv',
       created: '2026-11-20T09:00:00.000Z',
       lastUsed: '2026-12-06T07:45:00.000Z',
+      approved: true,
+      approvedAt: '2026-11-20T10:30:00.000Z',
+      approvedBy: 4001,
     },
   ],
+};
+
+// an active key that no admin approved yet, next to the approved one
+const WAITING_KEY = {
+  id: 9,
+  userDataId: 4104,
+  name: 'Test Marketing',
+  mail: 'marketing@example.com',
+  fingerprint: 'SHA256:Mk3Pq8Ls1Vt6Xw0Zb4Nc7Fg2Hj5Rd9Ae1Iu3Oy6Ty8E',
+  publicKey: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAISyntheticWaitingKey',
+  serial: 31234002,
+  firmware: '5.7.2',
+  status: 'Active',
+  path: 'Piv',
+  created: '2026-12-06T09:20:00.000Z',
+  approved: false,
 };
 
 // the answers of the admin key list per status (a WebAuthn key has no serial and no firmware)
@@ -136,7 +157,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
         fingerprint: keyState === 'None' ? undefined : FINGERPRINT,
         proven: false,
         paths,
-        nextStep: paths.length ? 'Login' : 'Register',
+        approvalRequired: scenario.approvalWaiting === true,
+        nextStep: scenario.approvalWaiting ? 'Approval' : paths.length ? 'Login' : 'Register',
       });
     }
     if (method === 'POST' && path === '/v1/auth/hardwareKey/challenge') {
@@ -215,7 +237,8 @@ async function installSyntheticApi(page: Page, scenario: Scenario, keys: KeyList
     }
     if (method === 'PUT' && /^\/v1\/hardwareKey\/\d+\/(approve|reject|revoke)$/.test(path)) {
       const status = scenario.approve ?? 200;
-      return fulfillJson(route, status === 200 ? {} : { statusCode: status, message: 'synthetic' }, status);
+      const refusal = { statusCode: status, message: 'synthetic', code: scenario.approveCode };
+      return fulfillJson(route, status === 200 ? {} : refusal, status);
     }
     if (
       method === 'GET' &&
@@ -540,6 +563,26 @@ test.describe('Staff hardware-key gate', () => {
     await shot(page, 'hardware-key-30-helper-outdated-error.png');
   });
 
+  // only while the API's approval switch is on: no key of the account is approved yet, the page waits for an admin
+  const WAITS = 'Dein YubiKey wartet auf die Freigabe durch einen Admin';
+
+  test('31 the YubiKey waits for the approval of an admin', async ({ page }) => {
+    await openGate(page, { approvalWaiting: true }, WAITS);
+    await expect(page.getByRole('button', { name: 'Erneut prüfen' })).toBeVisible();
+    await shot(page, 'hardware-key-31-approval-pending.png');
+  });
+
+  test('32 the first YubiKey added in the browser waits for the approval of an admin', async ({ page }) => {
+    await openGate(
+      page,
+      { keyState: 'None', helper: 'down', webAuthnRegister: 403, enrollCode: 'HardwareKeyApprovalPending' },
+      'Deinen YubiKey hinzufügen',
+    );
+    await page.getByRole('button', { name: 'Diesen YubiKey hinzufügen' }).click();
+    await expect(page.getByRole('heading', { name: WAITS })).toBeVisible();
+    await shot(page, 'hardware-key-32-approval-pending-webauthn.png');
+  });
+
   test('13 the proof runs out soon: the touch returns over the open screen', async ({ page }) => {
     await installSyntheticApi(page, WEBAUTHN);
     await page.goto(`/sitemap?session=${provenAdminToken(9 * 60)}`);
@@ -731,6 +774,17 @@ test.describe('Page for a further YubiKey', () => {
     await addInBrowserAfterOutdated(page, { webAuthnRegister: 500 }, 'Verbindungsproblem');
     await shot(page, 'hardware-key-add-22-helper-outdated-error.png');
   });
+
+  // only while the API's approval switch is on: the browser registration stores the YubiKey and signs nothing in
+  test('23 added in the browser, waiting for the approval of an admin', async ({ page }) => {
+    await addAndExpect(
+      page,
+      { helper: 'down', webAuthnRegister: 403, enrollCode: 'HardwareKeyApprovalPending' },
+      'Dein YubiKey ist hinzugefügt',
+    );
+    await expect(page.getByText('Er wartet auf die Freigabe durch einen Admin', { exact: false })).toBeVisible();
+    await shot(page, 'hardware-key-add-23-added-approval-pending.png');
+  });
 });
 
 test.describe('Admin page of the staff YubiKeys', () => {
@@ -813,5 +867,51 @@ test.describe('Admin page of the staff YubiKeys', () => {
     await openAdmin(page, { Pending: [], Active: [...staffKeys.Active, webAuthnKey] });
     await expect(page.getByText('Browser (WebAuthn)')).toBeVisible();
     await shot(page, 'hardware-keys-admin-09-webauthn.png');
+  });
+
+  const WITH_WAITING: KeyLists = { Pending: [], Active: [...staffKeys.Active, WAITING_KEY] };
+  const approveWaiting = async (page: Page) => {
+    await page
+      .getByRole('row', { name: /Test Marketing/ })
+      .getByRole('button', { name: 'Freigeben', exact: true })
+      .click();
+    await expect(page.getByText('Diesen YubiKey freigeben?')).toBeVisible();
+  };
+
+  test('10 an active key waits for the approval of an admin', async ({ page }) => {
+    await openAdmin(page, WITH_WAITING);
+    await expect(page.getByRole('cell', { name: 'Warten auf Freigabe' })).toBeVisible();
+    await expect(page.getByText('von #4001')).toBeVisible();
+    await shot(page, 'hardware-keys-admin-10-approval-waiting.png');
+  });
+
+  test('11 approval of an active key', async ({ page }) => {
+    await openAdmin(page, WITH_WAITING);
+    await approveWaiting(page);
+    await shot(page, 'hardware-keys-admin-11-approve-active.png');
+  });
+
+  test('12 an admin cannot approve a key of their own account', async ({ page }) => {
+    await openAdmin(page, WITH_WAITING, { approve: 403, approveCode: 'HardwareKeySelfApproval' });
+    await approveWaiting(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Du kannst keinen YubiKey deines eigenen Kontos freigeben.');
+    await shot(page, 'hardware-keys-admin-12-self-approval.png');
+  });
+
+  test('13 the approval needs a sign-in confirmed with the YubiKey', async ({ page }) => {
+    await openAdmin(page, WITH_WAITING, { approve: 403, approveCode: 'HardwareKeyProofRequired' });
+    await approveWaiting(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Diese Änderung braucht eine mit deinem YubiKey bestätigte');
+    await shot(page, 'hardware-keys-admin-13-proof-required.png');
+  });
+
+  test('14 the key changed meanwhile', async ({ page }) => {
+    await openAdmin(page, WITH_WAITING, { approve: 409, approveCode: 'HardwareKeyStatusConflict' });
+    await approveWaiting(page);
+    await page.getByRole('dialog').getByRole('button', { name: 'Freigeben', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('Der YubiKey ist nicht mehr in einem Zustand');
+    await shot(page, 'hardware-keys-admin-14-status-conflict.png');
   });
 });

@@ -2120,4 +2120,146 @@ describe('HardwareKeyGate', () => {
       expect(screen.queryByText('Connection problem')).not.toBeInTheDocument();
     });
   });
+
+  // The API's approval switch: the app has none of its own and follows the status (approvalRequired, nextStep Approval)
+  // and the refusal HardwareKeyApprovalPending.
+  describe('approval of the key by an admin', () => {
+    const WAITS = 'Your YubiKey waits for approval by an admin';
+    const WAITS_TEXT =
+      'Your YubiKey is registered, but it opens the staff area only after a DFX administrator approved it. Ask an administrator to approve it. This page checks again by itself.';
+    const approvalPending = () => apiError(403, 'HardwareKeyApprovalPending');
+    const waiting = status({ approvalRequired: true, nextStep: 'Approval' });
+    const approved = status({ approvalRequired: true });
+
+    async function poll(times = 1): Promise<void> {
+      await act(async () => {
+        jest.advanceTimersByTime(times * (HARDWARE_KEY_POLL_MS['approval-pending'] as number));
+      });
+    }
+
+    it('with the status Approval, the helper signs nothing and the page waits; it signs in by itself once approved', async () => {
+      jest.useFakeTimers();
+      mockApi.getStatus.mockResolvedValue(waiting);
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(screen.getByText(WAITS_TEXT)).toBeInTheDocument();
+      expect(screen.getByTestId('hardware-key-gate-approval-pending')).toBeInTheDocument();
+      expect(mockApi.createLoginChallenge).not.toHaveBeenCalled();
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+      expect(mockApi.enroll).not.toHaveBeenCalled();
+
+      // still waiting: the re-check keeps the screen and signs nothing
+      await poll();
+      expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+      expect(mockHelper.signWithHelper).not.toHaveBeenCalled();
+
+      mockApi.getStatus.mockResolvedValue(approved);
+      await poll();
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(1);
+    });
+
+    it('with the status Approval and without the helper, no touch is offered; once approved the touch screen shows', async () => {
+      jest.useFakeTimers();
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(
+        status({ approvalRequired: true, nextStep: 'Approval', paths: ['WebAuthn'] }),
+      );
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Confirm with YubiKey' })).not.toBeInTheDocument();
+      expect(mockApi.createWebAuthnLoginOptions).not.toHaveBeenCalled();
+
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      await poll();
+      expect(await heading('Confirm with your YubiKey')).toBeInTheDocument();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+    });
+
+    it('a helper sign-in refused as waiting for approval shows the wait, and "Check again" signs in after the approval', async () => {
+      mockApi.getStatus.mockResolvedValue(approved);
+      mockApi.verifyLogin.mockRejectedValueOnce(approvalPending());
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'This is not your registered YubiKey' })).not.toBeInTheDocument();
+
+      await click('Check again');
+      expect(await tool()).toBeInTheDocument();
+      expect(mockApi.verifyLogin).toHaveBeenCalledTimes(2);
+    });
+
+    it('the first YubiKey added through the helper waits for the approval instead of a failure', async () => {
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.verifyLogin.mockRejectedValue(approvalPending());
+      renderGate();
+
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockApi.enroll).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('heading', { name: 'Connection problem' })).not.toBeInTheDocument();
+    });
+
+    it('a WebAuthn sign-in refused as waiting for approval after the touch shows the wait, not the wrong-key screen', async () => {
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      mockApi.verifyWebAuthnLogin.mockRejectedValueOnce(approvalPending());
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(screen.queryByTestId('hardware-key-further-key')).not.toBeInTheDocument();
+    });
+
+    it('WebAuthn login options refused as waiting for approval show the wait without a touch', async () => {
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: true, paths: ['WebAuthn'] }));
+      mockApi.createWebAuthnLoginOptions.mockRejectedValueOnce(approvalPending());
+      renderGate();
+
+      await click('Confirm with YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockWebAuthn.get).not.toHaveBeenCalled();
+    });
+
+    it('a WebAuthn registration that stores the key but refuses the sign-in shows the wait', async () => {
+      withoutHelper();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(approvalPending());
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(screen.queryByRole('heading', { name: 'The YubiKey could not be registered' })).not.toBeInTheDocument();
+    });
+
+    it('keeps looking by itself after a browser registration of an outdated helper', async () => {
+      jest.useFakeTimers();
+      withOutdatedHelper();
+      mockApi.getStatus.mockResolvedValue(noKey);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(approvalPending());
+      renderGate();
+
+      await click('Add this YubiKey');
+      expect(await heading(WAITS)).toBeInTheDocument();
+      // the wait names no outdated helper
+      expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
+      const calls = mockApi.getStatus.mock.calls.length;
+
+      mockApi.getStatus.mockResolvedValue(waiting);
+      await poll();
+      expect(mockApi.getStatus.mock.calls.length).toBeGreaterThan(calls);
+      expect(screen.getByRole('heading', { name: WAITS })).toBeInTheDocument();
+    });
+
+    it('with the API switch off, the sign-in runs as before', async () => {
+      mockApi.getStatus.mockResolvedValue(status({ approvalRequired: false }));
+      renderGate();
+
+      expect(await tool()).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: WAITS })).not.toBeInTheDocument();
+    });
+  });
 });

@@ -29,7 +29,9 @@ import { useNavigation } from './navigation.hook';
 // comes first: when it answers, the whole proof - and, for an account without any active key, the registration of its
 // first YubiKey - runs without a touch, a prompt or a click. Only when the helper does not answer does the gate fall back
 // to WebAuthn in the browser: one button, one touch; an account whose keys are on the helper path only adds its YubiKey
-// for this browser there. No screen waits for an approval or for a proof with another key. Through the helper the
+// for this browser there. No screen waits for a proof with another key. Only while the API's approval switch is on
+// (status approvalRequired, nextStep Approval, refusal HardwareKeyApprovalPending; the app has no switch of its own) does
+// a key without the approval of an admin wait for it on its own screen, which looks again by itself. Through the helper the
 // sign-in adds no further YubiKey to an account that has a key (owner decision 2026-12-12), also not for an account
 // whose keys are WebAuthn credentials only: that happens on /hardware-key/add. Only the account's own Pending key is
 // still registered here, which activates it.
@@ -43,6 +45,7 @@ export type HardwareKeyGateStep =
   | 'touch' // WebAuthn: the browser waits for the touch of the YubiKey
   | 'cancelled' // WebAuthn: the prompt was cancelled or ran out
   | 'wrong-key' // a YubiKey that is revoked, rejected or registered for another account answered
+  | 'approval-pending' // the API's approval switch is on and the key waits for the approval of an admin
   | 'unsupported' // neither the helper nor WebAuthn is available in this browser
   | 'session-expired' // the sign-in ran out: sign in again
   | 'error'; // network or API error, or a refusal with its own explanation
@@ -88,6 +91,8 @@ interface GateState {
 export const HARDWARE_KEY_POLL_MS: Partial<Record<HardwareKeyGateStep, number>> = {
   'key-missing': 2000,
   'wrong-key': 3000, // helper only: another YubiKey may be plugged in
+  // an admin may approve the key meanwhile: the helper then signs in by itself, the WebAuthn path shows its touch
+  'approval-pending': 15000,
   unsupported: 5000, // the helper may be started
   error: 15000,
 };
@@ -328,6 +333,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
 
       const apiError = error as Partial<ApiError> | undefined;
       switch (apiError?.code) {
+        case HardwareKeyErrorCode.APPROVAL_PENDING:
+          // the key is the account's (a WebAuthn registration stored it), but an admin has not approved it yet: the
+          // screen waits for the approval and reads the status again by itself, never with a touch of its own
+          retryAction.current = 'run';
+          return update({ step: 'approval-pending' });
         case HardwareKeyErrorCode.NOT_REGISTERED:
         case HardwareKeyErrorCode.PENDING:
         case HardwareKeyErrorCode.REJECTED:
@@ -533,6 +543,11 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
         // open the WebAuthn registration later, and a WebAuthn attempt must not keep a helper retry from the helper path
         retryAction.current = 'run';
 
+        // the API's approval switch is on and none of the account's active keys is approved yet: no key of the account
+        // can sign in, so neither the helper nor the browser is asked; the screen looks again by itself
+        if (nextStep === HardwareKeyNextStep.APPROVAL)
+          return update({ step: 'approval-pending', mode: helper ? 'helper' : 'webauthn' });
+
         if (!helper) return toWebAuthn(paths);
 
         // the helper answers and takes over; a WebAuthn refusal of before no longer matters
@@ -683,9 +698,10 @@ export function useHardwareKeyGate(proofFor: string[]): HardwareKeyGate {
   const waitsForTouch = state.step === 'wrong-key' && state.mode === 'webauthn';
   // an outdated helper stays outdated until it is set up again: a re-check by itself would only ask the API for another
   // registration challenge, so every screen of that step, its connection error included, waits for the click on its
-  // button ("Check again", "Try again")
+  // button ("Check again", "Try again"). The wait for an approval registers nothing, so it looks again in every case
+  const waitsForApproval = state.step === 'approval-pending';
   const interval =
-    (isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated
+    !waitsForApproval && ((isError && state.errorKind !== 'network') || waitsForTouch || state.helperOutdated)
       ? undefined
       : HARDWARE_KEY_POLL_MS[state.step];
   // The next re-check is planned only after the previous one finished, so a slow signature is never cut off.

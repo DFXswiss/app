@@ -58,6 +58,9 @@ interface AddState {
   // challenge): the page took the WebAuthn path, and its screens ask to set the helper up again. "Try again" asks the
   // helper again
   helperOutdated?: boolean;
+  // 'added' while the API's approval switch is on: the new YubiKey counts only after an admin approved it (the app has
+  // no switch of its own; the WebAuthn registration answers HardwareKeyApprovalPending, the status approvalRequired)
+  approvalPending?: boolean;
 }
 
 export interface HardwareKeyAdd extends AddState {
@@ -69,6 +72,8 @@ export interface HardwareKeyAdd extends AddState {
 }
 
 const STALE = Symbol('stale');
+
+const codeOf = (error: unknown): string | undefined => (error as { code?: string } | undefined)?.code;
 
 // The step of a refusal. Every refusal is shown with its own screen: the page never fails silently.
 export function addErrorState(error: unknown): AddState {
@@ -242,7 +247,16 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
           attestationIntermediate: attestation.attestationIntermediate,
         }),
       );
-      setState({ step: 'added', mode: 'helper' });
+      // the key is stored: whether it waits for an approval says the API's switch in the status. Without an answer the
+      // page says nothing about an approval; the staff sign-in shows the wait itself
+      const approvalPending = await guard(apiRef.current.getStatus()).then(
+        (status) => status.approvalRequired === true,
+        (e) => {
+          if (e === STALE) throw e;
+          return false;
+        },
+      );
+      setState({ step: 'added', mode: 'helper', approvalPending });
     } catch (e) {
       // an outdated helper cannot register its YubiKey: the browser adds it with one touch, after a new click (the
       // touch needs the gesture of the person); every other refusal keeps its own screen
@@ -271,6 +285,16 @@ export function useHardwareKeyAdd(): HardwareKeyAdd {
       setAuthTokenRef.current(accessToken);
       webAuthnStep('added');
     } catch (e) {
+      // the API's approval switch is on: the registration stored the YubiKey but signs in only after an admin approved
+      // it, so the session stays as it is
+      if (e !== STALE && codeOf(e) === HardwareKeyErrorCode.APPROVAL_PENDING) {
+        return setState((prev) => ({
+          step: 'added',
+          mode: 'webauthn',
+          helperOutdated: prev.helperOutdated,
+          approvalPending: true,
+        }));
+      }
       fail(e);
     }
   }, [fail, startAttempt]);

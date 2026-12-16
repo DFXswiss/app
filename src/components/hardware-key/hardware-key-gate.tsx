@@ -160,6 +160,18 @@ function useStepContent(gate: Gate): StepContent | undefined {
             primary: { label: t('Try again'), onClick: gate.retry },
           };
 
+    case 'approval-pending':
+      // only while the API's approval switch is on: the key is the account's, an admin has not approved it yet. The page
+      // looks again by itself; after the approval the DFX YubiKey app signs in by itself, the browser asks for the touch
+      return {
+        title: t('Your YubiKey waits for approval by an admin'),
+        text: t(
+          'Your YubiKey is registered, but it opens the staff area only after a DFX administrator approved it. Ask an administrator to approve it. This page checks again by itself.',
+        ),
+        plugged: true,
+        primary: { label: t('Check again'), onClick: gate.retry },
+      };
+
     case 'unsupported':
       return {
         title: t('This browser cannot use your YubiKey'),

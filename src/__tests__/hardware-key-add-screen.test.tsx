@@ -172,6 +172,8 @@ beforeEach(() => {
     expiry: '2026-12-12T12:00:00.000Z',
   });
   mockApi.enroll.mockResolvedValue({ id: 3, fingerprint: 'SHA256:new', status: 'Active', path: 'Piv' });
+  // the API's approval switch off: the status after a helper registration names no approval
+  mockApi.getStatus.mockResolvedValue({ required: true, approvalRequired: false, nextStep: 'Login', paths: ['Piv'] });
   mockApi.createWebAuthnRegistrationOptions.mockResolvedValue({ challenge: 'wr1', rp: { id: 'app.dfx.swiss' } });
   mockApi.registerWebAuthn.mockResolvedValue({
     key: { id: 4, status: 'Active', path: 'WebAuthn' },
@@ -781,6 +783,87 @@ describe('HardwareKeyAddScreen', () => {
       expect(await heading('Your YubiKey is added')).toBeInTheDocument();
       expect(mockApi.enroll).toHaveBeenCalledTimes(1);
       expect(mockHelper.signWithHelper).toHaveBeenCalledWith('enroll me', ENROLLMENT_NAMESPACE);
+    });
+  });
+
+  // The API's approval switch: the app has none of its own and follows the status (approvalRequired) and the refusal
+  // HardwareKeyApprovalPending of the WebAuthn registration.
+  describe('approval of the new YubiKey by an admin', () => {
+    const WAITS =
+      'The new YubiKey is a key of your account now. It waits for approval by an admin and counts only after a DFX administrator approved it.';
+
+    it('with the helper: says that the new YubiKey waits for the approval while the API requires it', async () => {
+      mockApi.getStatus.mockResolvedValue({
+        required: true,
+        approvalRequired: true,
+        nextStep: 'Login',
+        paths: ['Piv'],
+      });
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(
+        screen.queryByText(
+          'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
+        ),
+      ).not.toBeInTheDocument();
+      expect(mockApi.getStatus).toHaveBeenCalledTimes(1);
+
+      await click('Continue');
+      expect(mockNavigate).toHaveBeenCalledWith('/hardware-key');
+    });
+
+    it('with the helper: a status without an answer says nothing about an approval', async () => {
+      mockApi.getStatus.mockRejectedValue(apiError(500));
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          'The new YubiKey is a key of your account now and counts at once. Sign in with it on the staff sign-in.',
+        ),
+      ).toBeVisible();
+      expect(screen.queryByText(WAITS)).not.toBeInTheDocument();
+    });
+
+    it('ignores the status answer that arrives after the page went away', async () => {
+      const answer = deferred<unknown>();
+      mockApi.getStatus.mockReturnValue(answer.promise);
+      const { unmount } = renderPage();
+      await click('Add this YubiKey');
+      await waitFor(() => expect(mockApi.getStatus).toHaveBeenCalled());
+
+      unmount();
+      await act(async () => answer.reject(apiError(500)));
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it('without the helper: a registration refused as waiting for approval is added, without a sign-in', async () => {
+      withoutHelper();
+      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(403, 'HardwareKeyApprovalPending', 'waits'));
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(mockSetToken).not.toHaveBeenCalled();
+      expect(screen.queryByText('waits')).not.toBeInTheDocument();
+    });
+
+    it('without the helper: keeps the hint of an outdated helper off the result', async () => {
+      mockHelper.getHelperStatus.mockResolvedValue(OUTDATED_HELPER);
+      mockApi.registerWebAuthn.mockRejectedValueOnce(apiError(403, 'HardwareKeyApprovalPending'));
+      renderPage();
+
+      await click('Add this YubiKey');
+      expect(await screen.findByTestId('hardware-key-helper-outdated')).toBeInTheDocument();
+      await click('Add this YubiKey');
+      expect(await heading('Your YubiKey is added')).toBeInTheDocument();
+      expect(screen.getByText(WAITS)).toBeVisible();
+      expect(screen.queryByTestId('hardware-key-helper-outdated')).not.toBeInTheDocument();
     });
   });
 });
