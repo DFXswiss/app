@@ -17,8 +17,9 @@
 # Secret: E2E_API_CHECKOUT_KEY, the read-only deploy key of the private API repository; without it the run fails in
 # "Resolve heads" and says so. The private API source and its image never leave a job unencrypted: the API image is
 # passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), no
-# layer of it is written to the GitHub Actions cache, its build output is not printed, and the container logs of the
-# API and its database (services api, db) stay out of the shard artifact and the job logs.
+# layer of it is written to the GitHub Actions cache, its build output is not printed, and only the services listed in
+# e2e-stack/public-log-services.txt have their container logs published; the processes of the private API image and
+# its database never do, neither in the shard artifact nor in the job logs.
 #
 # What ran, in a checkable form (the release gates of the four repositories read it; keep both formats stable):
 # - the run name (the API's display_title) names the inputs, `-` for an empty override:
@@ -359,8 +360,8 @@ jobs:
       E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
       E2E_FRONT_API_IMAGE: dfx-front-api:e2e
       E2E_TESTS_IMAGE: dfx-e2e-stack-tests:e2e
-      # Job logs of a public repository are public: up.sh and lib.sh leave the logs of the private API and its
-      # database out of their failure output (scripts/lib.sh, service_logs).
+      # Job logs of a public repository are public: the failure output of up.sh and lib.sh prints only the logs of the
+      # services listed in e2e-stack/public-log-services.txt (scripts/lib.sh, service_logs).
       E2E_PUBLIC_LOGS: '1'
     steps:
       - name: Check out the app (harness)
@@ -579,7 +580,7 @@ jobs:
             row front-api front_api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
             echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
-            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs, except those of the private API and its database.'
+            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds the logs of the services listed in `e2e-stack/public-log-services.txt` of the tested app (none when that file is missing).'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Every part passed
