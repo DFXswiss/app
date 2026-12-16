@@ -127,7 +127,7 @@ import {
 } from './passkey-transfer';
 import PasskeyWalletActions, { WalletAction } from './passkey-wallet-actions';
 import PasskeyWalletCard from './passkey-wallet-card';
-import { businessPending, linkDfxAccountAtLogin, type BusinessEntry } from './passkey-business';
+import { businessPending, linkDfxAccountAtLogin, type BusinessEntry, type DfxLinkState } from './passkey-business';
 import PasskeyBusinessHistory, { type HistoryPayments, useBusinessClient } from './passkey-business-history';
 import PasskeyWalletHistory, { PasskeyHistory } from './passkey-wallet-history';
 import PasskeyUltra from './passkey-ultra';
@@ -472,6 +472,9 @@ export default function PasskeyDesk({
   const [fiatTarget, setFiatTarget] = useState<FiatPendingAction>();
   // Only the newest fiat load may set the section; an older answer that arrives later is dropped.
   const fiatGeneration = useRef(0);
+  // The balances shown now, for the DFX link that answers after the render that started its sign-in.
+  const fiatRef = useRef<ShownFiatBalances>();
+  fiatRef.current = fiat;
   const busyRef = useRef(false);
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet | undefined>(undefined);
@@ -783,6 +786,16 @@ export default function PasskeyDesk({
     }
   }
 
+  // The DFX link of this wallet answered active at a DFX login of the desk (#2149): a section that still says the account
+  // is not linked reads GET /v1/wallet/fiat once more, without a reload. The desk stays mounted on its trade and order
+  // pages, so no other load would ask again. Nothing is read for a link in any other state, a section that shows
+  // something else (balances, a failure, nothing while wallet-api has them off) or a session that is no longer open.
+  function refreshFiatAfterLink(session: OpenPasskey, state: DfxLinkState | undefined): void {
+    const shown = fiatRef.current;
+    if (state !== 'active' || !isLive(session) || typeof shown !== 'object' || shown.state !== 'notLinked') return;
+    void loadFiat(session, true);
+  }
+
   // A live refresh never replaces a foreground load (the first load of a session, a reload): a replaced load ends
   // quietly, so its failure would show nothing and the chart would wait forever. A live event during a foreground load
   // only marks itself pending; once the last foreground load has ended, failed or not, one background load follows.
@@ -897,7 +910,12 @@ export default function PasskeyDesk({
         // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
         // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
         const grant = dfxAccount.sessionHistoryGrant();
-        if (grant) linkDfxAccountAtLogin(businessClient, grant, session.token).catch(() => undefined);
+        // Once the link answers active, the cash balances that said not linked read wallet-api again.
+        if (grant) {
+          linkDfxAccountAtLogin(businessClient, grant, session.token)
+            .then((state) => refreshFiatAfterLink(session, state))
+            .catch(() => undefined);
+        }
         if (getDeskSend()?.operation) {
           if (origin === 'page') pageAttempt.current = undefined;
           return;
