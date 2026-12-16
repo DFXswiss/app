@@ -233,6 +233,9 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await field.fill('5');
       await review.getByRole('button', { name: 'Apply' }).click();
       await expect(note).toHaveText(TEXT.ratePaidNote('5'), { timeout: 30_000 });
+      // The rate-only step, without figures, still shows the owner's hint.
+      await expect(review.getByText('New fee rate', { exact: true })).toHaveCount(0);
+      await expect(review.getByTestId('passkey-speed-up-hint')).toHaveText(TEXT.hint);
       expect(await livePrepares(accountId, parent)).toBe(0);
       // A higher rate prepares the child with its figures.
       await applyReviewRate(review, 20);

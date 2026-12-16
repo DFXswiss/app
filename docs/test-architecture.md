@@ -1471,7 +1471,8 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   sat/vB, and an incoming review may open without figures when the parent already pays the suggested rate (the cases
   then apply their own rate); the first prepare of a speed-up after
   the page opened can answer 409 AccountSyncPending (wallet-api starts watching the addresses the app sends on that
-  request), and the visitor clicks again (`clickSpeedUp`); wallet-api allows 10 prepares per account and minute
+  request), which the review now asks again by itself after 2 s, up to 3 times, so one click suffices and `clickSpeedUp`
+  asserts that the sync sentence never shows (a case reports how often wallet-api asked to wait); wallet-api allows 10 prepares per account and minute
   (`PREPARE_REQUESTS_PER_WINDOW`, shared by send, cancel and both speed-up routes), so the steps wait for room in that
   window (`paceForPrepares`); and the send review's fee carries its value in CHF next to the sats. It also confirmed
   `prioritisetransaction` (a refused replacement, a payment kept out of a block), the 503 of front-api classed

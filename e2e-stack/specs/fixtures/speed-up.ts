@@ -456,25 +456,47 @@ export async function openSpeedUpReview(page: Page, reopen: (page: Page) => Prom
   return review;
 }
 
+/** The speed-up prepares wallet-api answered 409 AccountSyncPending on `page` (counted from the first click on). */
+const syncAnswers = new WeakMap<Page, number>();
+
+function countSyncAnswers(page: Page): void {
+  if (syncAnswers.has(page)) return;
+  syncAnswers.set(page, 0);
+  page.on('response', (response) => {
+    if (response.request().method() !== 'POST' || response.status() !== 409) return;
+    if (!/\/(outgoing|incoming)\/[^/]+\/speed-up$/.test(new URL(response.url()).pathname)) return;
+    void response
+      .json()
+      .then((body: { code?: string }) => {
+        if (body.code === 'AccountSyncPending') syncAnswers.set(page, (syncAnswers.get(page) ?? 0) + 1);
+      })
+      .catch(() => undefined);
+  });
+}
+
+/** How often wallet-api asked the review of `page` to wait for the sync of the account (AccountSyncPending). */
+export function speedUpSyncWaits(page: Page): number {
+  return syncAnswers.get(page) ?? 0;
+}
+
 /**
- * Clicks Speed up on the transaction page until `shown` is visible. The prepare sends the account's addresses, and
- * wallet-api starts watching an address on that request: until its sync service read them (a pass every 2 s in the
- * harness) it answers 409 AccountSyncPending, the review ends with TEXT.syncing in its place and Speed up is offered
- * again, so the visitor tries again, as sendAtRate does for Send.
+ * Clicks Speed up on the transaction page once and waits until `shown` is visible. The prepare sends the account's
+ * addresses, and wallet-api starts watching an address on that request: until its sync service read them (a pass every
+ * 2 s in the harness) it answers 409 AccountSyncPending, retryable. The review then stays in its preparing step and
+ * prepares again by itself after 2 s, up to 3 times (passkey-speed-up.tsx), so the visitor clicks once and never sees
+ * the sync sentence (TEXT.syncing) unless wallet-api still waits after the bound.
  */
 export async function clickSpeedUp(page: Page, shown: Locator): Promise<void> {
+  countSyncAnswers(page);
   const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
+  const review = page.getByTestId('passkey-speed-up');
+  // The first prepare, up to 3 more after an AccountSyncPending, and once more at the lowest rate wallet-api names.
+  await paceForPrepares(page, 5);
+  await button.click();
+  await expect(shown.or(page.getByTestId('passkey-speed-up-end'))).toBeVisible({ timeout: 45_000 });
+  await expect(review.getByText(TEXT.syncing, { exact: true })).toHaveCount(0);
   const end = page.getByTestId('passkey-speed-up-end');
-  for (let attempt = 0; ; attempt += 1) {
-    // A prepare at the suggested rate, and once more at the lowest rate wallet-api names (FeeRateTooLow).
-    await paceForPrepares(page);
-    await button.click();
-    await expect(shown.or(end)).toBeVisible({ timeout: 30_000 });
-    if (!(await end.isVisible()) || (await end.textContent()) !== TEXT.syncing) return;
-    expect(attempt, 'the speed-up still waits for the sync of the account').toBeLessThan(10);
-    await page.waitForTimeout(3_000);
-    await expect(button).toBeVisible({ timeout: 30_000 });
-  }
+  if (await end.isVisible()) expect(await end.textContent()).not.toBe(TEXT.syncing);
 }
 
 /** The value of a row of the review (`dt` label, `dd` value). */

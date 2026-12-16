@@ -54,6 +54,7 @@ import {
   showHistoryRow,
   speedUpAt,
   speedUpFeatureOn,
+  speedUpSyncWaits,
   waitForStored,
   TEXT,
   totalBalance,
@@ -130,7 +131,10 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       // The review shows what the device checked: the recipient and the amount of the payment, unchanged; the rate
       // paid now; the fast rate suggested; and wallet-api's bounds of the rate (the floor of a replacement is no bound:
       // a rate below it is prepared at the floor, with a note).
+      // One click: if wallet-api asks to wait for the sync of the fresh addresses (AccountSyncPending), the review
+      // prepares again by itself and shows its figures without the sync sentence (clickSpeedUp asserts both).
       const review = await openSpeedUpReview(page, reopenOutgoing);
+      test.info().annotations.push({ type: 'AccountSyncPending answers', description: String(speedUpSyncWaits(page)) });
       await expect(review.getByRole('heading', { name: TEXT.titleOutgoing })).toBeVisible();
       await expect(reviewValue(review, 'Recipient')).toHaveText(destination);
       expect(satsOfShown(await reviewValue(review, 'Amount').textContent())).toBe(PAYMENT_SATS);
