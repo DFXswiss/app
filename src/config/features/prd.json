@@ -34,5 +34,6 @@
   "buyPriceEstimate": false,
   "walletPullToRefresh": false,
   "walletAssetIcons": false,
-  "walletOnchainIcon": false
+  "walletOnchainIcon": false,
+  "realUnitStaffRoleAccess": false
 }

@@ -2,7 +2,7 @@ import { useAuthContext, useSessionContext } from '@dfx.swiss/react';
 import { useEffect, type JSX } from 'react';
 import { useLocation } from 'react-router-dom';
 import { HardwareKeyGate } from 'src/components/hardware-key/hardware-key-gate';
-import { REALUNIT_DASHBOARD_ROLES } from 'src/config/realunit-dashboard-roles';
+import { realunitDashboardRoles } from 'src/config/realunit-dashboard-roles';
 import { useWalletContext } from 'src/contexts/wallet.context';
 import { useNavigation } from 'src/hooks/navigation.hook';
 import { HARDWARE_KEY_ROLES, hardwareKeyTarget } from 'src/util/hardware-key-session';
@@ -48,10 +48,10 @@ function StaffHomeRedirect(): null {
   return null;
 }
 
-// The RealUnit dashboard follows REALUNIT_DASHBOARD_ROLES: a role it leaves out (today RealUnit's own) gets the home
-// page instead of a dashboard that would send it away.
+// The RealUnit dashboard follows realunitDashboardRoles(): a role it leaves out (RealUnit's own while the switch
+// realUnitStaffRoleAccess is off) gets the home page instead of a dashboard that would send it away.
 function staffHome(role: string | undefined): string {
   if (!role) return '/';
   const path = STAFF_HOME[role] ?? '/';
-  return path === '/realunit' && !(REALUNIT_DASHBOARD_ROLES as string[]).includes(role) ? '/' : path;
+  return path === '/realunit' && !(realunitDashboardRoles() as string[]).includes(role) ? '/' : path;
 }

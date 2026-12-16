@@ -417,6 +417,16 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   download with HTTP 503 `TRANSACTIONS_PAUSED`, whose message the panel shows (`e2e-stack/specs/realunit.spec.ts`
   pauses the process on purpose). The handbook and the visual gate switch the panel off with
   `window.__dfxHandbookCustomerExportOff`.
+- `realUnitStaffRoleAccess`: when it is off, the RealUnit dashboard admits DFX internal staff only: the RealUnit role
+  is sent away from every `/realunit` route, has no RealUnit menu entry and no section tabs, and the staff sign-in
+  sends it to the home page. When it is on, the RealUnit role is one of the dashboard roles
+  (`realunitDashboardRoles()` in `src/config/realunit-dashboard-roles.ts`, the one accessor every guard, menu entry,
+  tab and the staff sign-in read), but in either position the payment confirmation of a quote and the manual prize of
+  a relation stay with Admin and Compliance (`REALUNIT_PRIVILEGED_ROLES`). The API has its own service switch of the
+  same name, which admits the RealUnit role on its staff routes except confirm-payment, manual-prize and payout retry.
+  `src/__tests__/realunit-dashboard-roles.test.ts`, `realunit-section-nav.test.tsx`, `navigation.test.tsx` and
+  `hardware-key-screen.test.tsx` test both positions; `e2e-stack/specs/realunit.spec.ts` follows the position of the
+  set it was built with.
 - `walletTradePages`: when it is off, the passkey wallet's Bank purchase and To bank tiles keep the earlier hand-off:
   after the DFX sign-in they push the app's `/buy` and `/sell`, and `/wallet/buy` and `/wallet/sell` replace
   themselves with them after their sign-in, so the wallet's own buy and sell pages show no form. Neither position has

@@ -1,16 +1,53 @@
 import { UserRole } from '@dfx.swiss/react';
-import { REALUNIT_DASHBOARD_ROLES, REALUNIT_QUOTES_ROLES } from 'src/config/realunit-dashboard-roles';
+import { FeatureFlags } from 'src/config/feature-flags';
+import {
+  isRealunitPrivilegedRole,
+  REALUNIT_PRIVILEGED_ROLES,
+  realunitDashboardRoles,
+  realunitQuotesRoles,
+} from 'src/config/realunit-dashboard-roles';
 
-// The RealUnit dashboard is for DFX internal staff only. RealUnit's own role comes back by adding it to
-// REALUNIT_DASHBOARD_ROLES; until then this test pins that it is left out everywhere.
+// The RealUnit dashboard admits DFX internal staff, and RealUnit's own role while the switch realUnitStaffRoleAccess
+// is on. Each case sets the switch itself, so the result does not depend on the value a configuration file gives it.
 describe('RealUnit dashboard roles', () => {
-  it('admits Admin and Compliance to the dashboard, and not the RealUnit role', () => {
-    expect(REALUNIT_DASHBOARD_ROLES).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE]);
-    expect(REALUNIT_DASHBOARD_ROLES).not.toContain(UserRole.REALUNIT);
+  const original = FeatureFlags.realUnitStaffRoleAccess;
+  afterEach(() => {
+    FeatureFlags.realUnitStaffRoleAccess = original;
   });
 
-  it('admits Support to the pending quotes in addition, and not the RealUnit role', () => {
-    expect(REALUNIT_QUOTES_ROLES).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT]);
-    expect(REALUNIT_QUOTES_ROLES).not.toContain(UserRole.REALUNIT);
+  it('admits Admin and Compliance to the dashboard, and not the RealUnit role, while the switch is off', () => {
+    FeatureFlags.realUnitStaffRoleAccess = false;
+    expect(realunitDashboardRoles()).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE]);
+    expect(realunitQuotesRoles()).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.SUPPORT]);
+  });
+
+  it('admits the RealUnit role to the dashboard and the pending quotes while the switch is on', () => {
+    FeatureFlags.realUnitStaffRoleAccess = true;
+    expect(realunitDashboardRoles()).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.REALUNIT]);
+    expect(realunitQuotesRoles()).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE, UserRole.REALUNIT, UserRole.SUPPORT]);
+  });
+
+  it('follows the switch at each call, not at import', () => {
+    FeatureFlags.realUnitStaffRoleAccess = true;
+    expect(realunitDashboardRoles()).toContain(UserRole.REALUNIT);
+    FeatureFlags.realUnitStaffRoleAccess = false;
+    expect(realunitDashboardRoles()).not.toContain(UserRole.REALUNIT);
+    expect(realunitQuotesRoles()).not.toContain(UserRole.REALUNIT);
+  });
+
+  it('hands out a fresh list, so a caller cannot change the roles of the next one', () => {
+    FeatureFlags.realUnitStaffRoleAccess = false;
+    realunitDashboardRoles().push(UserRole.REALUNIT);
+    expect(realunitDashboardRoles()).not.toContain(UserRole.REALUNIT);
+  });
+
+  it.each([true, false])('keeps the privileged actions with Admin and Compliance (switch on: %p)', (on) => {
+    FeatureFlags.realUnitStaffRoleAccess = on;
+    expect(REALUNIT_PRIVILEGED_ROLES).toEqual([UserRole.ADMIN, UserRole.COMPLIANCE]);
+    expect(isRealunitPrivilegedRole(UserRole.ADMIN)).toBe(true);
+    expect(isRealunitPrivilegedRole(UserRole.COMPLIANCE)).toBe(true);
+    expect(isRealunitPrivilegedRole(UserRole.REALUNIT)).toBe(false);
+    expect(isRealunitPrivilegedRole(UserRole.SUPPORT)).toBe(false);
+    expect(isRealunitPrivilegedRole(undefined)).toBe(false);
   });
 });
