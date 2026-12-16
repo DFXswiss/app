@@ -1,8 +1,9 @@
 /**
  * What the Custom fee field of the passkey wallet takes, against the real wallet-api (switch `walletCustomFee` of the
- * app, followed in the switch set of the run; wallet-api's feature `customFeeRate`): only a number of sat/vB in steps of
- * 0.1 from the relay minimum 0.1 names a rate (1.5 is the rate 1.5; #2015). A comma in English (2,5), an exponent (1e1), a sign, letters, digits of
- * another script, inner spaces and 0 stay in the field as typed and are refused on the device with the bounds it checks;
+ * app, followed in the switch set of the run; wallet-api's feature `customFeeRate`): a rate is a number of sat/vB in
+ * steps of 0.1 from the relay minimum 0.1 (#2015), so a decimal rate such as 1.5 is the rate 1.5, not a whole number
+ * only. A comma in English (2,5), an exponent (1e1), a sign, letters, digits of another script, inner spaces and 0 stay
+ * in the field as typed and are refused on the device with the bounds it checks;
  * none of them is turned into the number its digits make, and none reaches wallet-api. Spaces around a number are no
  * part of it. Before the fix of this case the field dropped every character but digits, so 1.5 became the rate 15 and
  * was prepared. The bounds are wallet-api's while its feature customFeeRate is on, else the app's own (0.1 to 1000);
@@ -66,7 +67,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     await setWalletApiReachable(true, ENV);
   });
 
-  test('only a number in steps of 0.1 is a rate: exponents, signs, letters and other digits are refused, never read as their digits', async ({
+  test('a rate is a number in steps of 0.1 from 0.1, such as 1.5: exponents, signs, letters and other digits are refused, never read as their digits', async ({
     page,
   }) => {
     test.setTimeout(480_000);
@@ -221,7 +222,7 @@ test.describe('Passkey wallet: what the Custom fee field takes', () => {
     );
     expect(afterFraction.map(Number), 'no payment prepared at the rate 15').not.toContain(15);
 
-    // A whole number with spaces around it is that rate: prepared at 7 and confirmable.
+    // A number with spaces around it is that rate: prepared at 7 and confirmable.
     await field.fill(' 7 ');
     await apply.click();
     await expect(custom).toContainText('7 sat/vB', { timeout: 30_000 });

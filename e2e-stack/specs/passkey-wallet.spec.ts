@@ -394,6 +394,12 @@ test.describe('Passkey wallet with wallet-api', () => {
     // for a run of its price job (every 30 seconds).
     test.setTimeout(2_200_000);
     const device = await installPrfAuthenticator(page);
+    // wallet-api's answers to the asset registry and the portfolio, for the settled state of a feature it has off.
+    const portfolioAnswers: { path: string; status: number }[] = [];
+    page.on('response', (response) => {
+      const path = new URL(response.url()).pathname;
+      if (/\/v1\/wallet\/(portfolio|assets)/.test(path)) portfolioAnswers.push({ path, status: response.status() });
+    });
     await openWallet(page);
     await registerWallet(page, 'E2E receive wallet');
     const account = await waitFor(
@@ -459,6 +465,26 @@ test.describe('Passkey wallet with wallet-api', () => {
       await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible({ timeout: 30_000 });
       await expect(assets).toHaveCount(0);
       await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
+    } else {
+      // The app shows the portfolio, the loc wallet-api has a feature of it off (as passkey-portfolio.spec.ts, paidWallet):
+      // the desk still shows its balance; the absence counts only once wallet-api refused the part (403), so the desk had
+      // its answer. Without assetList there is no asset list, without portfolioHistory no chart.
+      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }));
+      const refused = (route: RegExp) =>
+        expect
+          .poll(() => portfolioAnswers.some((answer) => route.test(answer.path) && answer.status === 403), {
+            timeout: 60_000,
+            message: `wallet-api refuses ${route.source}`,
+          })
+          .toBe(true);
+      if (!assetListOn) {
+        await refused(/\/v1\/wallet\/assets/);
+        await expect(assetRows).toHaveCount(0);
+      }
+      if (!portfolioHistoryOn) {
+        await refused(/\/v1\/wallet\/portfolio/);
+        await expect(page.getByRole('img', { name: /^Total balance over / })).toHaveCount(0);
+      }
     }
 
     // Its transaction page while it is unconfirmed, under the link form of the run: the Bitcoin page says it is not yet
