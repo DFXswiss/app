@@ -183,6 +183,10 @@ services:
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
       DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+    # This process of the private API image keeps no container log until the list of published services (pull request
+    # #2138) is on this branch, so the shard artifact cannot carry its log; that pull request removes these two lines.
+    logging:
+      driver: none
     networks:
       - sandbox
     depends_on:
