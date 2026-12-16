@@ -5,8 +5,9 @@
  *
  * Covered: the operator wallet-api's renderer writes (pdf-lib's drawText with a standard font: `<hex> Tj` only), the
  * forms the reader also accepts though the renderer does not write them (`(literal) Tj` with its escapes, and the `TJ`
- * array with kerning numbers in every form a number takes: whole, decimal, negative, leading dot, and an array of
- * numbers only), a Flate-compressed content stream, and the bounded time of a malformed array (`[` followed by many
+ * array with kerning numbers in every form ISO 32000-1, 7.3.3 gives a number: whole, decimal, negative, plus-signed,
+ * leading dot, trailing dot, and an array of numbers only), a Flate-compressed content stream, and the bounded time of
+ * a malformed array (`[` followed by many
  * dots, or by many digit-and-dot runs), which the earlier number pattern `-?[\d.]+` matched in exponentially many ways.
  */
 
@@ -27,7 +28,7 @@ test.describe('PDF text reader', () => {
       'BT /F1 12 Tf 50 700 Td',
       '<52656365697074> Tj',
       '(Amount \\(CHF\\): 12\\05650) Tj',
-      '[(Tot) -250 (al) 12.5 (:) -.5 ( 1) 3 <30> -1000.25 (0)] TJ',
+      '[(Tot) -250 (al) 12.5 (:) -.5 4. ( 1) +17 <30> -1000.25 (0)] TJ',
       '[ (Spaced) ] TJ',
       '[ -250 ] TJ',
       'ET',

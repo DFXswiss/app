@@ -38,12 +38,14 @@ export function pdfText(pdf: Buffer): string {
 
 /**
  * A text-showing operator: `<hex> Tj` or `(literal) Tj` (group 1), or the array of `TJ` (group 2) with its strings and
- * its kerning numbers. A number is read in exactly one way (`-?(?:\d+(?:\.\d+)?|\.\d+)`, and no digit or dot may follow
- * it), so the repeated group cannot split a run of digits and dots in many ways: a malformed array such as `[` with many
- * dots fails in linear time instead of backtracking exponentially (pdf-text.unit.spec.ts).
+ * its kerning numbers. A number takes every form of ISO 32000-1, 7.3.3 (a sign, digits with or without a dot and
+ * further digits, or a leading dot: `34.5 -3.62 +123.6 4. -.002`) and is read in exactly one way
+ * (`[+-]?(?:\d+(?:\.\d*)?|\.\d+)`, and no digit or dot may follow it), so the repeated group cannot split a run of
+ * digits and dots in many ways: a malformed array such as `[` with many dots fails in linear time instead of
+ * backtracking exponentially (pdf-text.unit.spec.ts).
  */
 const TEXT_SHOWING =
-  /(<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\)])*\))\s*Tj|\[((?:\s*(?:<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\)])*\)|-?(?:\d+(?:\.\d+)?|\.\d+)(?![\d.])))*)\s*\]\s*TJ/g;
+  /(<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\)])*\))\s*Tj|\[((?:\s*(?:<[0-9A-Fa-f\s]*>|\((?:\\.|[^\\)])*\)|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?![\d.])))*)\s*\]\s*TJ/g;
 
 /** The texts one content stream draws, in drawing order. Exported for its unit test (pdf-text.unit.spec.ts). */
 export function streamTexts(content: string): string[] {
