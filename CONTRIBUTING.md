@@ -641,7 +641,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
   `src/__tests__/wallet-ungated.test.tsx` test both positions. `e2e-stack/specs/wallet-entry-points.spec.ts` runs in
   the position the switch set of the run holds, and with the set `test`, where the switch is on, also off through
-  `window.__dfxWalletEntryPointsOff`, which no build of an environment's file reads (with the set `prd` only the
+  `window.__dfxWalletEntryPointsOff`, which only a development build and a build of `test.json` read (with the set `prd` only the
   position of `prd.json` runs): it opens `/wallet` by a direct link and uses each entry point, the passkey login tile
   of `/login` as a link to `/wallet`, without the flag while the switch is on and with `?feature=Passkey` while it is
   off, creates a wallet from each, checks that a visit with a `redirect-uri` offers none of them, and, where the

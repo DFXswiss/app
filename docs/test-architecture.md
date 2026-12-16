@@ -162,8 +162,8 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   cases follow the API's `invitation` and `pendingInvite` as its `GET /v1/auth/invite/config` answers them, recorded as
   `api:<switch>`), the DEV pair (the hosted DEV relying party keeps running wallet-api's `dev` environment), or a
   position of two switches together that the run does not hold (for example `invitation` on with `pendingInvite` off is
-  proven only by the cases' own branch of it, run when the API holds it). The step that turns the customer entry points on is a switch of its own;
-  until it is in the files, the harness follows it like any other once it is.
+  proven only by the cases' own branch of it, run when the API holds it). The customer entry points are the switch
+  `walletEntryPoints`, which `wallet-entry-points.spec.ts` follows like any other.
 
 - **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
   `POST /v1/support/debug` with a fixed three-row result, a 400 with two validation messages and a 403

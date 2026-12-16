@@ -456,8 +456,9 @@ E2E_SWITCH_SET=prd npm run e2e:stack
 ```
 
 A case that depends on a switch asks `followSwitch(name)` (`specs/fixtures/feature-switches.ts`), which reads the set
-of the run and records the position on the case; it runs the function while the switch is on and proves the feature
-unreachable while it is off (`specs/fixtures/switch-off.ts`: `expectUnknownPage`, `expectWalletApiSideOff`,
+of the run and records the position on the case; it runs the function while the switch is on and proves the off
+position the switch defines while it is off (a feature unreachable, an option absent, or the earlier behaviour;
+CONTRIBUTING.md, "The switch set of a run"; `specs/fixtures/switch-off.ts`: `expectUnknownPage`, `expectWalletApiSideOff`,
 `recordRequests`; `specs/fixtures/passkey-wallet.ts`: `expectNoSettingsEntry`). It never skips and copies no value.
 `followWalletApiFeature` records the position of a wallet-api feature as its `GET /v1/wallet/config` answers it.
 `scripts/switch-report.mjs <report.json> <set>` reads Playwright's JSON report of a run and lists per switch the cases

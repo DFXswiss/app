@@ -71,8 +71,8 @@ export const SWITCH_ANNOTATION = 'switch';
 /**
  * The position of an app switch for the running case, recorded on the case (annotation `switch`, `<name>=on|off`), so
  * the run lists per switch which cases ran in which position (scripts/switch-report.mjs). A case that depends on a
- * switch asks here, not appSwitch, and runs its function while it is on and proves the feature unreachable while it is
- * off; it never skips.
+ * switch asks here, not appSwitch, and runs its function while it is on and proves the off position the switch defines
+ * while it is off (a feature unreachable, an option absent, or the earlier behaviour); it never skips.
  */
 export function followSwitch(name: string): boolean {
   const on = appSwitch(name);

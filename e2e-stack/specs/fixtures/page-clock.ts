@@ -13,7 +13,8 @@ const clocked = new WeakSet<BrowserContext>();
  * `performance.now`, and one after it answers them again; the clock's own timers and `Date` stay fake (probed: a reload
  * keeps its mark inside the navigation, also after `runFor('02:01')`, and a two-minute timer still runs forward). No
  * source file of the app under `src/` but passkey-opening.ts reads the time origin or `performance.now`. Installed once
- * per context, before its first page loads: a second install would come after that answer.
+ * per context, before a page of the context that it must affect loads (pages loaded before keep the real clock); a
+ * second install would come after that answer.
  */
 export async function installClock(context: BrowserContext): Promise<void> {
   if (clocked.has(context)) return;

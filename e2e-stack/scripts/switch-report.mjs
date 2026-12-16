@@ -9,8 +9,8 @@
 //    switch no case follows is a switch whose positions nothing proves, and a switch only one set names would escape
 //    the run of the other set.
 // 3. Fails on a skipped case. A skipped case is no evidence, whatever its reason: a case that depends on a switch runs
-//    its function while the switch is on and proves the feature unreachable while it is off, and a case whose backend
-//    offers no feature proves that and ends. Only one kind of skip stays, and it is listed: a pending case
+//    its function while the switch is on and proves the off position the switch defines while it is off, and a case
+//    whose backend offers no feature proves that and ends. Only one kind of skip stays, and it is listed: a pending case
 //    (`test.fixme`, a gap the spec declares in every switch set).
 // 4. Fails when a case failed, or when the report holds no case at all.
 //

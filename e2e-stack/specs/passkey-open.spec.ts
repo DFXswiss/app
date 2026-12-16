@@ -10,7 +10,8 @@
  * installed once per browser context with the real navigation timing kept (installClock: the clock alone hides every
  * reload from the app); a session the page kept itself ends at once. A reload of the open tab keeps the wallet as `walletReload` does, the idle lock after 15 minutes is
  * unchanged, and with the switch off (the position of a set that holds it off, or, in the test switch set, the runtime
- * switch-off `window.__dfxWalletPasskeyOnOpenOff`, which only a build of that set reads) a reopened tab opens the kept
+ * switch-off `window.__dfxWalletPasskeyOnOpenOff`, which only a development build and a build of that set read) a
+ * reopened tab opens the kept
  * wallet without the passkey as before (a password wallet not kept unlocked with its password step first).
  *
  * An opening while wallet-api cannot be reached (front-api answers 503 for it, and the installed app started offline

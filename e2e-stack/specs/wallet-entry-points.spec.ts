@@ -46,7 +46,8 @@ const SET_POSITION = appSwitch('walletEntryPoints');
 
 /**
  * The positions a case can reach: the one of the set, and, in a build of the test switch set with the switch on, off as
- * well through the runtime override, which no build of an environment's file reads. Each position is defined only
+ * well through the runtime override, which only a development build and a build of test.json read. Each position is
+ * defined only
  * where it can be reached: a case that is not defined is not skipped either.
  */
 const POSITIONS: Position[] = SET_POSITION ? (switchSet() === 'test' ? [ON, OFF] : [ON]) : [OFF];

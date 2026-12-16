@@ -24,7 +24,8 @@
 # app image with the tests' own set src/config/features/test.json and runs wallet-api of the loc app in its `loc`
 # environment, as before. `prd` builds them with the file of Production src/config/features/prd.json of the app commit
 # under test and runs that wallet-api in its `stg` environment (wallet-api's stg.ts equals its prd.ts); every case then
-# follows that set: a switch that is on runs its function, one that is off proves the feature unreachable. A run at the
+# follows that set: a switch that is on runs its function, one that is off proves the off position the switch defines
+# (CONTRIBUTING.md, "The switch set of a run"). A run at the
 # heads of activation pull requests (`-f app=<number> -f wallet_api=<number>`) tests the coming production set before
 # they are merged, and a run on staging tests what goes to main. Neither set is copied here: the build reads the file.
 #
