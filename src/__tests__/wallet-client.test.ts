@@ -28,6 +28,7 @@ const mockDiagnostics = jest.fn();
 const mockApiLogout = jest.fn();
 const mockReloadSecret = jest.fn();
 const mockBitcoinAccount = jest.fn();
+const mockWalletSeed = jest.fn();
 const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 // Set by the cases that follow what happens to further wallets the client builds and then drops (`wipe`).
 let mockManagementWipe: jest.Mock | undefined;
@@ -97,6 +98,7 @@ jest.mock('@dfx.swiss/core', () => ({
       logout: mockApiLogout,
       sessionReloadSecret: mockReloadSecret,
       bitcoinAccount: mockBitcoinAccount,
+      walletSeed: mockWalletSeed,
     };
     mockWalletApiCreated(http, api);
     return api;
@@ -718,6 +720,69 @@ describe('createWalletClient', () => {
       expect(mockAuth.syncAddresses).toHaveBeenCalledWith('wallet-token', fromDevice);
       expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
+    });
+
+    // DFXswiss/app#2088: the sign-in of a kept password wallet reads the seed state and then opens the wallet from the
+    // device; the device unlock gets the state already read, so a load spends one of wallet-api's seed reads, not two.
+    describe('one seed read per sign-in of a kept password wallet', () => {
+      const stored = { seedProtection: 'password', walletSeed: { id: 'seed-1' } };
+      const apiOfLastWallet = () => {
+        const calls = mockPasswordWalletCreated.mock.calls;
+        return (calls[calls.length - 1][0] as { api: { walletSeed: (token: string) => Promise<unknown> } }).api;
+      };
+
+      it('hands the state the sign-in read to the device unlock once, and asks wallet-api for every later read', async () => {
+        const fresh = { seedProtection: 'password', walletSeed: { id: 'seed-2' } };
+        mockPasswordWallet.state.mockResolvedValueOnce(stored);
+        mockWalletSeed.mockResolvedValueOnce(fresh);
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        const client = createWalletClient();
+        const realApi = mockWalletApiCreated.mock.calls[0][1] as { walletSeed: jest.Mock };
+
+        await expect(client.seedState(locked)).resolves.toBe(stored);
+        await expect(client.unlockFromDevice(locked)).resolves.toBeUndefined();
+        const deviceApi = apiOfLastWallet();
+        expect(deviceApi).not.toBe(realApi);
+        // The device unlock's first read answers the state already read, without a request.
+        await expect(deviceApi.walletSeed('wallet-token')).resolves.toBe(stored);
+        expect(mockWalletSeed).not.toHaveBeenCalled();
+        // Every later read of that wallet goes to wallet-api with its token.
+        await expect(deviceApi.walletSeed('wallet-token')).resolves.toBe(fresh);
+        expect(mockWalletSeed).toHaveBeenCalledTimes(1);
+        expect(mockWalletSeed).toHaveBeenCalledWith('wallet-token');
+
+        // The state is used up: the next device unlock of the session reads from wallet-api.
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        await client.unlockFromDevice(locked);
+        expect(apiOfLastWallet()).toBe(realApi);
+      });
+
+      it('reads from wallet-api in a device unlock without a state read before it, or of another session', async () => {
+        mockPasswordWallet.state.mockResolvedValueOnce(stored);
+        for (let call = 0; call < 3; call += 1) mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        const client = createWalletClient();
+        const realApi = mockWalletApiCreated.mock.calls[0][1];
+
+        await client.unlockFromDevice(locked);
+        expect(apiOfLastWallet()).toBe(realApi);
+        await client.seedState(locked);
+        await client.unlockFromDevice({ ...locked });
+        expect(apiOfLastWallet()).toBe(realApi);
+        // Another client of the page keeps no state of this one: its wallet gets a plain wallet api.
+        await createWalletClient().unlockFromDevice(locked);
+        expect(Object.getPrototypeOf(apiOfLastWallet())).toBe(Object.prototype);
+      });
+
+      it('keeps no state when wallet-api refuses the read, and passes the refusal on', async () => {
+        const limited = Object.assign(new Error('rate limited'), { statusCode: 429 });
+        mockPasswordWallet.state.mockRejectedValueOnce(limited);
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        const client = createWalletClient();
+
+        await expect(client.seedState(locked)).rejects.toBe(limited);
+        await client.unlockFromDevice(locked);
+        expect(apiOfLastWallet()).toBe(mockWalletApiCreated.mock.calls[0][1]);
+      });
     });
 
     it('answers undefined when this device keeps no usable data key', async () => {

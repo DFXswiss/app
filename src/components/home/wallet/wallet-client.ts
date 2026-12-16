@@ -297,11 +297,42 @@ export function createWalletClient() {
 
   // The password wallet of a session: its seed is a ciphertext on wallet-api that only this device opens with the
   // password. The package draws, encrypts, stores and opens it; this app only passes the password through.
-  function passwordWallet(session: OpenPasskey): PasswordWallet {
+  function passwordWallet(session: OpenPasskey, walletApi: WalletApi = api): PasswordWallet {
     return new PasswordWallet(
-      { api, bitcoinNetwork, env },
+      { api: walletApi, bitcoinNetwork, env },
       { token: session.token, walletAccountId: accountIdOf(session) },
     );
+  }
+
+  // The seed state `seedState` read for a session, kept until the device unlock of the same sign-in uses it: the login
+  // reads the state and then opens a kept password wallet from the device, and both read `GET wallet/seed`. Read twice,
+  // every load of a kept password wallet spent two of wallet-api's 30 seed reads per account and hour, so the password
+  // step showed after about 15 reloads (DFXswiss/app#2088). The state is used once and only by the next device unlock of
+  // that session; every other read goes to wallet-api.
+  const seedStates = new WeakMap<OpenPasskey, WalletSeedState>();
+
+  // A session without an account id throws at once, as before.
+  function readSeedState(session: OpenPasskey): Promise<WalletSeedState> {
+    const wallet = passwordWallet(session);
+    return wallet.state().then((state) => {
+      seedStates.set(session, state);
+      return state;
+    });
+  }
+
+  // The wallet api of a device unlock: its first `GET wallet/seed` answers the state the sign-in just read, if any; every
+  // later one (a password entered for the further wallets, say) asks wallet-api again.
+  function deviceUnlockApi(session: OpenPasskey): WalletApi {
+    let known = seedStates.get(session);
+    seedStates.delete(session);
+    if (!known) return api;
+    const once = Object.create(api) as WalletApi;
+    once.walletSeed = (token: string) => {
+      const state = known;
+      known = undefined;
+      return state ? Promise.resolve(state) : api.walletSeed(token);
+    };
+    return once;
   }
 
   // The wallet account of a password session; the password wallet and its imported seeds are bound to it.
@@ -361,7 +392,7 @@ export function createWalletClient() {
   // The device keeps no password key, so the session carries no imported seeds: their screen asks for the password
   // (openImportsWithPassword).
   async function openFromDevice(session: OpenPasskey): Promise<OpenPasskey | undefined> {
-    const wallet = passwordWallet(session);
+    const wallet = passwordWallet(session, deviceUnlockApi(session));
     const keys = await wallet.unlockOnDevice(passwordDeviceStore());
     if (!keys) return undefined;
     await syncPasswordRing(session, wallet, keys);
@@ -391,8 +422,8 @@ export function createWalletClient() {
     // (seedProtection "password") and comes back locked, without keys: the customer then sets the password.
     register: async (walletName: string, allowPassword = false): Promise<OpenPasskey> =>
       open(await auth.register(allowPassword ? { walletName, allowPassword: true } : { walletName })),
-    // GET /v1/wallet/seed of the session's account.
-    seedState: (session: OpenPasskey): Promise<WalletSeedState> => passwordWallet(session).state(),
+    // GET /v1/wallet/seed of the session's account; the next device unlock of the session reuses the answer.
+    seedState: readSeedState,
     // A new password account: the package draws the seed, encrypts it under the password and stores the ciphertext.
     createPasswordWallet: (session: OpenPasskey, password: string, remember: boolean): Promise<OpenPasskey> =>
       openWithPassword(session, remember, (wallet) => wallet.create(password)),
