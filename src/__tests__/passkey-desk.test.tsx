@@ -29,6 +29,7 @@ const mockClient = {
   exportMnemonic: jest.fn(),
   diagnostics: jest.fn(),
   changePassword: jest.fn(),
+  changeEmailPassword: jest.fn(),
   renewImports: jest.fn(),
   deviceUnlockUntil: jest.fn(),
   forgetOnDevice: jest.fn(),
@@ -4125,6 +4126,39 @@ describe('PasskeyDesk', () => {
     await click('Settings');
     await click('Use another passkey');
     expect(lock).toHaveBeenCalledTimes(1);
+  });
+
+  // wallet-api feature emailPasswordLogin: an account of an e-mail address and a password has no passkey. Its settings show Change
+  // password (confirmed by the current password through wallet-api's e-mail route) and Sign out, no passkey entry.
+  it('changes the password of an e-mail account with its address and offers no passkey entry', async () => {
+    const session = open(ring(), {
+      accountId: 'account-1',
+      password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      email: { address: 'person@example.com' },
+    });
+    mockClient.changeEmailPassword.mockResolvedValue(undefined);
+    mockClient.renewImports.mockReturnValue(undefined);
+    mockClient.deviceUnlockUntil.mockResolvedValue(undefined);
+    await renderDesk();
+    await click('Settings');
+    expect(screen.queryByRole('button', { name: 'Use another passkey' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check passkey status' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    await click('Change password');
+    const dialog = screen.getByRole('dialog', { name: 'Change password' });
+    expect(within(dialog).getByText('Your current password confirms the change.')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Current password'), { target: { value: 'old password 1' } });
+    fireEvent.change(within(dialog).getByLabelText('New password'), { target: { value: 'correct horse battery' } });
+    fireEvent.change(within(dialog).getByLabelText('Confirm password'), { target: { value: 'correct horse battery' } });
+    await click('Change password', dialog);
+    expect(mockClient.changeEmailPassword).toHaveBeenCalledWith(
+      expect.objectContaining({ token: session.token, email: { address: 'person@example.com' } }),
+      'person@example.com',
+      'old password 1',
+      'correct horse battery',
+    );
+    expect(mockClient.changePassword).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('The password was changed.')).toBeInTheDocument();
   });
 
   it('opens the words of a password wallet with its password, and names a wrong one', async () => {
