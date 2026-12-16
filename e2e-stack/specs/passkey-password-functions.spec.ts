@@ -23,12 +23,12 @@
  * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
  *
  * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-IN-007 / PW-XI-006 (a new wallet
- * through an invitation link) need the DFX sign-in of the wallet, and the DFX sign-in of the STG and DEV builds cannot
- * succeed in the harness: the API runs its `loc` environment and hands out the `loc` login text, while their signer
- * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text and refuses before `POST /v1/auth`. The
- * PRF cases of both run on the loc app (passkey-wallet.spec.ts); their password twins need a password account on the loc
- * app's pair, whose positions those cases would then follow, or an API process with the `dev` login text behind
- * front-api-dev. Tracked in DFXswiss/app#2091 (PW-IN-007) and DFXswiss/app#2108 (PW-TR-006, PW-XI-006).
+ * through an invitation link) need the DFX sign-in of the wallet. Their signer (LoginAutoSigner of @dfx.swiss/wallet)
+ * signs only the login text of the build's environment and refuses any other before `POST /v1/auth`. Front-api-dev
+ * reaches the API process `api-dev-login` (compose.yml), which hands out the `dev` login text once the harness's API
+ * image has the loc-only setting LOC_LOGIN_MESSAGE_ENVIRONMENT (DFXswiss/backend#6964), so the DFX sign-in of this
+ * build can succeed; these password twins are not written yet. The PRF cases of both run on the loc app
+ * (passkey-wallet.spec.ts). Tracked in DFXswiss/app#2091 (PW-IN-007) and DFXswiss/app#2108 (PW-TR-006, PW-XI-006).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -158,17 +158,14 @@ async function sendUnconfirmed(page: Page, accountId: string): Promise<string> {
 }
 
 /**
- * The portfolio of the desk, followed (CONTRIBUTING.md, `walletPortfolio`): `portfolio` while the app switch
- * walletPortfolio and wallet-api's portfolioHistory are on (the total from the portfolio and its chart; otherwise the
- * earlier balance chart), `assetList` while the app switch and wallet-api's assetList are on (otherwise no asset list).
- * The wallet-api features are read only while the app switch is on, since the app asks for neither otherwise.
+ * The portfolio of the desk, followed: it has no app switch, only wallet-api's portfolioHistory (its config). `portfolio`
+ * while portfolioHistory is on (the total from the portfolio and its chart; otherwise the earlier balance chart),
+ * `assetList` while portfolioHistory and wallet-api's assetList are on (otherwise no asset list). assetList is read only
+ * while portfolioHistory is on, since the app asks for the asset registry only then.
  */
 async function portfolioSwitches(): Promise<{ portfolio: boolean; assetList: boolean }> {
-  if (!switchOn('walletPortfolio')) return { portfolio: false, assetList: false };
-  return {
-    portfolio: await walletApiFeatureOn('portfolioHistory'),
-    assetList: await walletApiFeatureOn('assetList'),
-  };
+  if (!(await walletApiFeatureOn('portfolioHistory'))) return { portfolio: false, assetList: false };
+  return { portfolio: true, assetList: await walletApiFeatureOn('assetList') };
 }
 
 /** The history region of the desk. */
@@ -245,8 +242,8 @@ test.describe('Every wallet function with a password account', () => {
     test.setTimeout(600_000);
     if (!(await passwordWalletOn(page))) return;
     const requests = recordWalletRequests(page);
-    // The portfolio follows the app switch walletPortfolio and, while it is on, wallet-api's portfolioHistory (the
-    // total and its chart) and assetList (the asset list).
+    // The portfolio follows wallet-api's portfolioHistory (the total and its chart) and, while it is on, assetList
+    // (the asset list).
     const { portfolio, assetList } = await portfolioSwitches();
     const { accountId } = await registerPasswordWallet(page, 'E2E password receive');
     const address = await openReceiveAddress(page);
@@ -285,7 +282,7 @@ test.describe('Every wallet function with a password account', () => {
       });
       await expect(balanceChart).toHaveCount(0);
     } else {
-      // No portfolio (the app switch off, or wallet-api's portfolioHistory off): the total and the earlier balance
+      // No portfolio (wallet-api's portfolioHistory off): the total and the earlier balance
       // chart show, without the chart of the portfolio.
       await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance / }), 180_000);
       await reloadUntilShown(page, balanceChart, 180_000);
@@ -297,8 +294,8 @@ test.describe('Every wallet function with a password account', () => {
     } else {
       await expect(assets).toHaveCount(0);
     }
-    if (!switchOn('walletPortfolio')) {
-      // The app switch off: no request for the portfolio or the asset registry.
+    if (!portfolio) {
+      // wallet-api's portfolioHistory off: no request for the portfolio or the asset registry.
       expect(
         requests.filter((request) => /\/v1\/wallet\/(portfolio|assets)(\/|$)/.test(request.replace(/^\w+ /, ''))),
       ).toEqual([]);

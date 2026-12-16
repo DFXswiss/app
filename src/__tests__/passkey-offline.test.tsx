@@ -64,8 +64,11 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   usePasskeyDfxAccount: () => ({
     connect: mockConnect,
+    // no DFX session of another account is live, so no sign-in asks first
+    replacesSession: () => false,
     disconnect: mockDisconnect,
     isOwnSession: () => mockOwnSession,
     invitationPending: false,
@@ -83,6 +86,13 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-transfer'),
   PasskeySendPanel: () => <div data-testid="send-panel" />,
   PasskeyReceivePanel: () => <div data-testid="receive-panel" />,
+}));
+// The switch walletPasskeyOnOpen stays off here, whatever src/config/features/ holds: these cases are about the offline
+// desk, and most of them give passkey-reload.ts no device (mockReloadDevice above), which the held sign-outs and the
+// retried removal of that switch would use. passkey-reload.test.ts and connect-passkey.test.tsx cover the switch.
+jest.mock('../components/home/wallet/passkey-opening', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-opening'),
+  passkeyOnOpen: () => false,
 }));
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
@@ -531,6 +541,14 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
   });
 }
 
+// wallet-api's config answers its feature portfolioHistory on: the desk reads the pre-computed portfolio.
+function portfolioOnInWalletApi(): void {
+  mockGetConfig.mockResolvedValue({
+    families: { bitcoin: true, evm: false, spark: false },
+    features: { portfolioHistory: true },
+  });
+}
+
 function offlineLine(): string {
   return `Last synchronized on ${formatSyncedTime(SYNCED, 'en-US')}`;
 }
@@ -545,7 +563,6 @@ describe('PasskeyDesk offline', () => {
     FeatureFlags.walletDataCentral = false;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletTradePages = true;
     clearChartCache();
     clearPortfolioCache();
@@ -589,7 +606,6 @@ describe('PasskeyDesk offline', () => {
   });
 
   afterAll(() => {
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
   });
 
@@ -752,7 +768,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps the total and the asset rows when a reload cannot reach wallet-api', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
@@ -1194,7 +1210,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps the asset list and the total of the portfolio', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
@@ -1214,7 +1230,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps no total while the portfolio names none, and the Bitcoin row while wallet-api has no registry', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency, null)));
     mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
     open();
