@@ -25,7 +25,7 @@
  * What the tests plant: nothing in wallet-api. The starting state is a payment from the funding wallet of the
  * regtest chain to the address the wallet shows, and the blocks the test mines. Outcomes are checked on the screen
  * first, then where the sync service left them: the portfolio tables of wallet-api. Two cases take wallet-api away: an
- * outage (wallet-link-dev cut, front-api's 503), which the desk answers with the last synced state read-only (switch
+ * outage (the wallet link of the pair cut, wallet-link-dev or wallet-link-stg; front-api's 503), which the desk answers with the last synced state read-only (switch
  * `walletOfflineView`, followed in the switch set of the run), and a refusal of wallet-api itself (the account's budget of portfolio requests
  * used up with the page's own request, 429 PortfolioRateLimited), which the desk answers with "Chart not available"
  * and "Assets not available".

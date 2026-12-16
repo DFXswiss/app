@@ -224,16 +224,16 @@ fi
 log_info "Building wallet-link, wallet-link-stg, wallet-link-dev, price-mock, wallet-db and proxy images..."
 compose build wallet-link wallet-link-stg wallet-link-dev price-mock wallet-db proxy
 
-# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the DEV build also for
-# specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
+# The hosted relying parties (compose.yml, specs/passkey-wallet-hosted.spec.ts; the build of the pair of the switch
+# set of the run, featurePair() in specs/fixtures/hosted-wallet.ts, also for specs/passkey-portfolio.spec.ts, specs/passkey-reload.spec.ts, specs/passkey-wallets.spec.ts,
 # specs/passkey-wallets-scan.spec.ts, specs/passkey-wallets-recognition.spec.ts,
 # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
 # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
 # specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
 # specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
-# specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
-# specs/passkey-business-history-cases.spec.ts and specs/offline-start.spec.ts): the app
+# specs/passkey-reload-pages.spec.ts and specs/offline-start.spec.ts; the DEV build in both sets for
+# specs/passkey-business-history.spec.ts and specs/passkey-business-history-cases.spec.ts): the app
 # built
 # for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,

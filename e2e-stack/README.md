@@ -199,15 +199,16 @@ rates there.
 `@dfx.swiss/wallet` uses the page host as relying party on `stg-app.dfx.swiss` and `dev-app.dfx.swiss`, and
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
-`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
+`sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the build and wallet-api pair of the switch set of the run,
+`featurePair()` in `specs/fixtures/hosted-wallet.ts` (DEV with the set `test`, STG with `prd`), also for
 `specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
-`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
-`specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts` and
-`specs/offline-start.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
+`specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts` and
+`specs/offline-start.spec.ts`; the DEV pair in both sets for `specs/passkey-business-history.spec.ts` and
+`specs/passkey-business-history-cases.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -215,9 +216,9 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 | `wallet-sync-stg`, `wallet-sync-dev` | their sync services, on the same regtest chain and price mock as `wallet-sync`                                                                          |
 | `wallet-db-stg`, `wallet-db-dev`     | their databases (`images/wallet-db`)                                                                                                                    |
 | `front-api-stg`, `front-api-dev`     | front-api for `stg.api.dfx.swiss` / `dev.api.dfx.swiss` (same image as `front-api`)                                                                     |
-| `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage case of `specs/passkey-portfolio.spec.ts`)  |
+| `wallet-link-dev`                    | passes front-api-dev's wallet requests to `wallet-api-dev`; its control port switches that link off (outage cases on the DEV pair)                     |
 | `frontend-stg`, `frontend-dev`       | the app with the hosted API URL and public URL of `scripts/build.sh stg` / `dev`; feature switches: the switch set of the run (see "Switch sets")       |
-| `wallet-link-stg`                    | passes front-api-stg's wallet requests to `wallet-api-stg`; its control port switches that link off (outage case on the STG build, switch set `prd`)    |
+| `wallet-link-stg`                    | passes front-api-stg's wallet requests to `wallet-api-stg`; its control port switches that link off (outage cases on the STG pair)                     |
 | `tls-edge`                           | HTTPS for the four hosted names with a certificate authority made at its first start, per run (`images/tls-edge`)                                       |
 
 **The merged business history and the DFX link** (`specs/passkey-business-history.spec.ts`,
