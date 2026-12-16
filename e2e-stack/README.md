@@ -221,12 +221,11 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
 `specs/passkey-load-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
-`specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`,
-which also runs the STG build and reads its wallet-api through `E2E_WALLET_API_STG_URL`; the password wallet's helpers
-are in `specs/fixtures/password-wallet.ts`):
-the link case of `specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts` and `specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and
-reads its wallet-api through `E2E_WALLET_API_STG_URL`; the password wallet's helpers are in
-`specs/fixtures/password-wallet.ts`):
+`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and
+`specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
+`E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
+`specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
 
 | Service                              | What it is                                                                                                                                              |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
