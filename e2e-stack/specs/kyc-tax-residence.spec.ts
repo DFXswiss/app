@@ -1,7 +1,7 @@
 /**
  * The KYC step TaxResidence (tax self-certification of the crypto AEOI / CARF), end to end: a customer declares the
  * states of tax residence in the real frontend, the real API checks them against the country settings of its database
- * and stores the self-certification, and staff see it in the review tab Steuerdomizil. A quote of a customer without
+ * and stores the self-certification, and staff see it in the review tab Steuerlicher Wohnsitz. A quote of a customer without
  * the self-certification is refused with TaxResidenceRequired, and its hint leads into the step.
  *
  * Needs an API with the step (DFXswiss/backend#6927; its `loc` configuration has the switch `kycTaxResidence` on) and

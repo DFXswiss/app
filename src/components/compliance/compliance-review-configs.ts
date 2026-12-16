@@ -377,7 +377,7 @@ export const reviewTabs: ReviewTabConfig[] = [
   {
     // the tax self-certification (CARF); the submitted data show above the checks (TaxResidenceResult)
     key: 'taxResidence',
-    label: 'Steuerdomizil',
+    label: 'Steuerlicher Wohnsitz',
     group: 'kyc',
     feature: 'kycTaxResidence',
     stepName: 'TaxResidence',
@@ -386,7 +386,7 @@ export const reviewTabs: ReviewTabConfig[] = [
     decisionLabel: 'Die Selbstauskunft wird:',
     rejectionReasons: [
       'Angaben unvollständig',
-      'Steuerdomizil stimmt nicht mit der Wohnsitzadresse überein',
+      'Steuerlicher Wohnsitz stimmt nicht mit der Wohnsitzadresse überein',
       'TIN nicht plausibel',
       'Klassifikation der Organisation nicht plausibel',
       'Beherrschende Personen unvollständig',
@@ -405,11 +405,11 @@ export const reviewTabs: ReviewTabConfig[] = [
       { id: 'infoBirthday', label: 'Geburtsdatum', value: '{birthday}', type: 'info' },
       {
         id: 'residenceCountryDeclared',
-        label: 'Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als Steuerdomizil angegeben',
+        label: 'Das Land der Wohnsitzadresse (bei Organisationen: des Sitzes) ist als steuerlicher Wohnsitz angegeben',
       },
       {
         id: 'verifiedCountryDeclared',
-        label: 'Das bei der Identifikation verifizierte Land ist als Steuerdomizil angegeben',
+        label: 'Das bei der Identifikation verifizierte Land ist als steuerlicher Wohnsitz angegeben',
         visibleCondition: (userData) => !isOrganizationAccount(userData),
       },
       {
@@ -425,7 +425,7 @@ export const reviewTabs: ReviewTabConfig[] = [
       },
       {
         id: 'controllingPersonsComplete',
-        label: 'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und Steuerdomizilen',
+        label: 'Eine passive Organisation nennt alle beherrschenden Personen mit Rollen und steuerlichen Wohnsitzen',
         visibleCondition: isOrganizationAccount,
       },
     ],

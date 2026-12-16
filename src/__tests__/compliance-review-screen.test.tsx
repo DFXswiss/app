@@ -1005,7 +1005,7 @@ describe('tax residence tab (switch kycTaxResidence)', () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
-    expect(tab('Steuerdomizil')).toBeInTheDocument();
+    expect(tab('Steuerlicher Wohnsitz')).toBeInTheDocument();
     expect(screen.getByText('Selbstauskunft')).toBeInTheDocument();
     expect(mockReviewProps?.step).toEqual(expect.objectContaining({ name: 'TaxResidence' }));
   });
@@ -1023,7 +1023,7 @@ describe('tax residence tab (switch kycTaxResidence)', () => {
     mockTabParam = 'taxResidence';
     await renderLoaded(mockData({ kycSteps: [mockStep('TaxResidence', 'ManualReview', 2, result)] }));
 
-    expect(screen.queryByRole('button', { name: /^Steuerdomizil/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Steuerlicher Wohnsitz/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Selbstauskunft')).not.toBeInTheDocument();
   });
 });

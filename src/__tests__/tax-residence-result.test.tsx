@@ -1,4 +1,4 @@
-// The submitted tax self-certification as staff see it in the review tab Steuerdomizil.
+// The submitted tax self-certification as staff see it in the review tab Steuerlicher Wohnsitz.
 
 import { render, screen, within } from '@testing-library/react';
 import { TaxResidenceResult } from 'src/components/compliance/tax-residence-result';
@@ -58,7 +58,7 @@ describe('TaxResidenceResult', () => {
     expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent('CH');
     expect(rowValue('Geburtsdatum')).toHaveTextContent('1980-01-31');
     expect(rowValue('Bestätigt')).toHaveTextContent('Ja (2026-12-15T10:00:00.000Z)');
-    const residences = within(rowValue('Steuerdomizile')).getAllByRole('row').slice(1);
+    const residences = within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row').slice(1);
     // a country without a TIN, a TIN, and the declaration "no TIN received" of an optional TIN
     expect(residences.map((r) => r.textContent)).toEqual([
       'CHkeine TIN',
@@ -102,7 +102,7 @@ describe('TaxResidenceResult', () => {
     expect(rowValue('Klassifikation')).toHaveTextContent('PassiveEntity');
     expect(rowValue('Kriterium')).toHaveTextContent('StartUp');
     expect(rowValue('Land der Wohnsitzadresse')).toHaveTextContent('-');
-    expect(within(rowValue('Steuerdomizile')).getAllByRole('row')[1]).toHaveTextContent('#7');
+    expect(within(rowValue('Steuerliche Wohnsitze')).getAllByRole('row')[1]).toHaveTextContent('#7');
     expect(rowValue('Bestätigt')).toHaveTextContent(/^Ja$/);
 
     const [first, second] = screen.getAllByText(/^Beherrschende Person \d$/).map((h) => h.parentElement as HTMLElement);
@@ -123,14 +123,14 @@ describe('TaxResidenceResult', () => {
       within(second)
         .getAllByRole('cell')
         .map((c) => c.textContent),
-    ).toEqual(expect.arrayContaining(['Name', '-', 'Adresse', 'Geburtsdatum', 'Rollen', 'Steuerdomizile']));
+    ).toEqual(expect.arrayContaining(['Name', '-', 'Adresse', 'Geburtsdatum', 'Rollen', 'Steuerliche Wohnsitze']));
   });
 
   it('shows an unconfirmed record without states', () => {
     render(<TaxResidenceResult step={step({ confirmed: false })} />);
 
     expect(rowValue('Kontotyp')).toHaveTextContent('-');
-    expect(rowValue('Steuerdomizile')).toHaveTextContent('-');
+    expect(rowValue('Steuerliche Wohnsitze')).toHaveTextContent('-');
     expect(rowValue('Bestätigt')).toHaveTextContent('Nein');
   });
 });

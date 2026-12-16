@@ -7,7 +7,7 @@ import { expect, Locator, Page, Route, test } from './visual/fixtures';
  * and the API's format finding for that row, the classification and a controlling person of a passive entity, the findings of a refused
  * submission, the hint when the step is not available, the criterion of an active entity and of an excluded person,
  * the quote hint TaxResidenceRequired with "Declare tax residence" on buy, sell and swap, the staff review tab
- * Steuerdomizil of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
+ * Steuerlicher Wohnsitz of an individual (with a row declared "no TIN received") and of a passive entity, and a row of a country
  * whose TIN is optional, declared as not received. The spec answers the API itself and only brings each screen
  * into its state; what a submission does is the real test's job in e2e-stack/.
  */

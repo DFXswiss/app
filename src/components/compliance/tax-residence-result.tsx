@@ -107,7 +107,7 @@ export function TaxResidenceResult({ step }: { step: KycStepInfo | undefined }):
             {step.comment && <Row label="Gründe der manuellen Prüfung">{step.comment}</Row>}
             <Row label="Kontotyp">{result.accountType ?? '-'}</Row>
             <Row label="Land der Wohnsitzadresse">{countryText(result.residenceCountry)}</Row>
-            <Row label="Steuerdomizile">
+            <Row label="Steuerliche Wohnsitze">
               <ResidenceTable residences={result.taxResidences} />
             </Row>
             {result.birthday && <Row label="Geburtsdatum">{result.birthday}</Row>}
@@ -136,7 +136,7 @@ export function TaxResidenceResult({ step }: { step: KycStepInfo | undefined }):
                 </Row>
                 <Row label="Geburtsdatum">{person.birthday ?? '-'}</Row>
                 <Row label="Rollen">{person.roles?.length ? person.roles.join(', ') : '-'}</Row>
-                <Row label="Steuerdomizile">
+                <Row label="Steuerliche Wohnsitze">
                   <ResidenceTable residences={person.taxResidences} />
                 </Row>
               </tbody>

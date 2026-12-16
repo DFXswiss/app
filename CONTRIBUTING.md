@@ -635,7 +635,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   Optional a TIN or the tick "no TIN received", which the API sends to manual review, NotIssued neither; the date of birth where the API asks it, the classification and controlling persons of an
   organization, the confirmation) and asks `GET` and `PUT /v2/kyc/data/tax/:id`; a quote with the error
   `TaxResidenceRequired` shows its hint with "Declare tax residence", which starts the step; the compliance review
-  has the tab Steuerdomizil with the submitted self-certification, and the Pending Reviews overview its row. When it
+  has the tab Steuerlicher Wohnsitz with the submitted self-certification, and the Pending Reviews overview its row. When it
   is off, the step shows nothing, like a step this app does not know, and sends no request; the quote error is left
   alone, as before the switch existed; the tab and the row are not shown. The step only appears when the API hands
   it out, which the API's own switch `kycTaxResidence` decides. `src/__tests__/kyc-screen-steps-changes.test.tsx`,
