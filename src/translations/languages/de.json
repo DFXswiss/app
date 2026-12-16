@@ -744,6 +744,7 @@
     "Open your passkey wallet first.": "Öffne zuerst Deine Passkey-Wallet.",
     "This passkey does not match the addresses of this wallet. The wallet was not opened.": "Dieser Passkey passt nicht zu den Adressen dieser Wallet. Die Wallet wurde nicht geöffnet.",
     "The wallet is not available on this host.": "Die Wallet ist auf diesem Host nicht verfügbar.",
+    "Back to DFX": "Zurück zu DFX",
     "Something went wrong. Your bitcoin is safe. Please try again.": "Etwas ist schiefgelaufen. Dein Bitcoin ist sicher. Bitte versuche es erneut.",
     "The wallet service cannot be reached right now. Your bitcoin is safe. Check your connection and try again in a moment.": "Der Wallet-Dienst ist gerade nicht erreichbar. Dein Bitcoin ist sicher. Prüfe Deine Verbindung und versuche es gleich noch einmal.",
     "The data is being updated. Please try again in a minute.": "Die Daten werden gerade aktualisiert. Versuche es in einer Minute erneut.",
