@@ -61,8 +61,24 @@ beforeEach(() => {
   clipboard({ writeText });
 });
 afterEach(() => {
+  // The timer spies first: restored after useRealTimers they would put the fake timers back.
+  jest.restoreAllMocks();
   jest.useRealTimers();
 });
+
+// Counts the feedback timers useCopyFeedback started and has not cleared yet. React and Testing Library start timers
+// of their own under fake timers, so jest.getTimerCount() counts more than the hook's; only the hook waits
+// COPY_FEEDBACK_MS. Call it after jest.useFakeTimers(), so the spies wrap the fake timers.
+function spyFeedbackTimers(): () => number {
+  const set = jest.spyOn(global, 'setTimeout');
+  const clear = jest.spyOn(global, 'clearTimeout');
+  return () =>
+    set.mock.calls.filter(([, ms], index) => {
+      if (ms !== COPY_FEEDBACK_MS) return false;
+      const id: unknown = set.mock.results[index]?.value;
+      return !clear.mock.calls.some(([cleared]) => cleared === id);
+    }).length;
+}
 
 describe('writeClipboard', () => {
   it('answers whether the text is on the clipboard', async () => {
@@ -151,8 +167,10 @@ describe('useCopyFeedback', () => {
 
   it('drops the feedback and a copy still running on reset', async () => {
     jest.useFakeTimers();
+    const feedbackTimers = spyFeedbackTimers();
     const { result } = renderHook(() => useCopyFeedback());
     await act(async () => result.current.copy('a', ADDRESS_COPIED));
+    expect(feedbackTimers()).toBe(1);
     act(() => result.current.reset());
     expect(result.current.feedback).toBeUndefined();
     let finish: () => void = () => undefined;
@@ -168,11 +186,12 @@ describe('useCopyFeedback', () => {
     });
     expect(result.current.feedback).toBeUndefined();
     // No timer of a dropped copy is left behind.
-    expect(jest.getTimerCount()).toBe(0);
+    expect(feedbackTimers()).toBe(0);
   });
 
   it('sets nothing after the screen is gone, and leaves no timer behind', async () => {
     jest.useFakeTimers();
+    const feedbackTimers = spyFeedbackTimers();
     let finish: () => void = () => undefined;
     writeText.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
     const { result, unmount } = renderHook(() => useCopyFeedback());
@@ -187,16 +206,17 @@ describe('useCopyFeedback', () => {
     });
     expect(result.current.feedback).toBeUndefined();
     // A copy that finishes after the screen is gone starts no feedback timer (React drops its state update anyway).
-    expect(jest.getTimerCount()).toBe(0);
+    expect(feedbackTimers()).toBe(0);
   });
 
   it('stops a running feedback timer when the screen is gone', async () => {
     jest.useFakeTimers();
+    const feedbackTimers = spyFeedbackTimers();
     const { result, unmount } = renderHook(() => useCopyFeedback());
     await act(async () => result.current.copy('x', TXID_COPIED));
-    expect(jest.getTimerCount()).toBe(1);
+    expect(feedbackTimers()).toBe(1);
     unmount();
-    expect(jest.getTimerCount()).toBe(0);
+    expect(feedbackTimers()).toBe(0);
   });
 });
 
