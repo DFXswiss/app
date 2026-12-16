@@ -232,15 +232,14 @@ export function shownFigures(
 // The rate «New fee rate» shows next to «Current fee rate». For a payment that pays for unconfirmed ancestors
 // (DFXswiss/wallet-api#204) `currentFeeRate` is the live version's package rate and `feeRate` the replacement's own rate
 // (which the device checks against the PSBT, BitcoinSend), so the rate of the same kind is `packageFeeRate`, the
-// replacement's package rate (equal to `feeRate` without such ancestors). A wallet-api without the field, an incoming
-// speed-up (its `feeRate` is already the rate of child, parent and ancestors) and a value that is no positive finite
-// number show `feeRate`, as before.
+// replacement's package rate (equal to `feeRate` without such ancestors). An incoming speed-up reads the same field
+// where wallet-api sends it (the child with its parent and their ancestors, beside the parent's package rate in
+// `currentFeeRate`), its `feeRate` staying what the device checks. A wallet-api without the field and a value that is no
+// positive finite number show `feeRate`, as before. Every comparison of the shown rate goes through shownFigures.
 export function newFeeRate(prepared: PreparedBitcoinSpeedUp): number {
-  if (prepared.direction === 'outgoing') {
-    const value = (prepared.prepare as { packageFeeRate?: unknown }).packageFeeRate;
-    // Number.isFinite is false for anything but a finite number (it converts nothing).
-    if (Number.isFinite(value) && (value as number) > 0) return value as number;
-  }
+  const value = (prepared.prepare as { packageFeeRate?: unknown }).packageFeeRate;
+  // Number.isFinite is false for anything but a finite number (it converts nothing).
+  if (Number.isFinite(value) && (value as number) > 0) return value as number;
   return prepared.prepare.feeRate;
 }
 

@@ -401,8 +401,8 @@ one this wallet accepts. It cannot be sped up now.** **New fee rate** zeigt die 
 wallet-api auf ganze Satoshis aufrundet; sie kann deshalb einen Schritt über der gewählten Rate liegen. Zahlt die
 Zahlung für unbestätigte Vorgänger mit, ist **Current fee rate** die Rate, zu der ein Miner die laufende Version mit
 ihnen nimmt, und **New fee rate** dieselbe Rate der Beschleunigung (`packageFeeRate` von wallet-api#204), nicht die viel
-höhere eigene Rate der Beschleunigung, die das Gerät prüft; ohne dieses Feld steht wie bisher die Rate, die wallet-api
-sendet. Zahlt eine eingehende Zahlung die Rate schon, bleibt die Prüfung mit dem Feld der Rate offen: **This
+höhere eigene Rate der Beschleunigung, die das Gerät prüft; sendet wallet-api das Feld auch für eine eingehende
+Zahlung, steht es dort ebenso; ohne dieses Feld steht wie bisher die Rate, die wallet-api sendet. Zahlt eine eingehende Zahlung die Rate schon, bleibt die Prüfung mit dem Feld der Rate offen: **This
 transaction already pays 3 sat/vB or more. Enter a higher fee rate to speed it up.**, und erst eine höhere Rate bereitet
 etwas vor), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
 **Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter

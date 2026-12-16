@@ -1207,8 +1207,55 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null, undefined, {}]) {
       expect(newFeeRate(prepared({ feeRate: 69.4, packageFeeRate }) as never)).toBe(69.4);
     }
-    // The incoming answer has no such field: its `feeRate` is already the rate of child, parent and ancestors.
-    expect(newFeeRate(preparedChild({ feeRate: 6.1, packageFeeRate: 2 }) as never)).toBe(6.1);
+    // The incoming answer reads it the same way (DFXswiss/wallet-api#204 may send it there too), else its `feeRate`.
+    expect(newFeeRate(preparedChild({ feeRate: 6.1, packageFeeRate: 2 }) as never)).toBe(2);
+    expect(newFeeRate(preparedChild({ feeRate: 6.1 }) as never)).toBe(6.1);
+    for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null]) {
+      expect(newFeeRate(preparedChild({ feeRate: 6.1, packageFeeRate }) as never)).toBe(6.1);
+    }
+  });
+
+  it('shows the package rate of an incoming speed-up when wallet-api sends it, and compares it before signing', async () => {
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [
+          {
+            txid: PARENT,
+            confirmed: false,
+            height: null,
+            time: null,
+            netAmount: 60_000,
+            fee: null,
+            direction: 'incoming',
+            speedUp: { possible: true },
+          },
+        ],
+        [],
+      ),
+    );
+    const child = { currentFeeRate: 1.5, feeRate: 18.3, packageFeeRate: 10 };
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild(child));
+    await renderPage(PARENT);
+    await openReview();
+    let review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(SPEED_UP_CURRENT_RATE).nextSibling?.textContent).toBe('1.5 sat/vB');
+    expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('10 sat/vB');
+    // The confirmation's prepare differs only in the package rate: shown anew, nothing signed.
+    mockPrepareSpeedUp
+      .mockResolvedValueOnce(preparedChild({ ...child, packageFeeRate: 10.1 }, 'cp-2'))
+      .mockResolvedValueOnce(preparedChild({ ...child, packageFeeRate: 10.1 }, 'cp-3'));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(mockSign).not.toHaveBeenCalled();
+    expect(screen.getByText(SPEED_UP_CHANGED)).toBeInTheDocument();
+    expect(screen.getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('10.1 sat/vB');
+    // Without the field the incoming review shows `feeRate`, as before.
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRate: 12 }, 'cp-4'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '12' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(SPEED_UP_NEW_RATE).nextSibling?.textContent).toBe('12 sat/vB');
   });
 
   it('signs with the requested rate and the shown fee, and shows anew when only the package rate changed', async () => {
