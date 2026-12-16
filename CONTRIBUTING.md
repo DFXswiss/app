@@ -460,10 +460,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
-  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` follows it
-  in the switch set of the run: every way of opening while it is on, also while wallet-api cannot be reached, and a
-  reopened tab with it off, in a set that holds it off or, in the test switch set, through
-  `window.__dfxWalletPasskeyOnOpenOff`.
+  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` and
+  `e2e-stack/specs/passkey-open-bfcache.spec.ts` (the back/forward cache cases) follow it in the switch set of the run:
+  every way of opening while it is on, also while wallet-api cannot be reached, and a reopened tab with it off, in a
+  set that holds it off or, in the test switch set, through `window.__dfxWalletPasskeyOnOpenOff`.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -3474,9 +3474,13 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   branch at the end of the run. The merged Playwright HTML report, with
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
-  results and the logs of all services except the private API and its
-  database (`api`, `db`). Those two logs and the build output of the API
-  image are never published, neither in an artifact nor in a job log.
+  results and the logs of the services listed in
+  `e2e-stack/public-log-services.txt` only (public code, no private data); a
+  service that is not listed is not published. The logs of the private API
+  processes
+  (`api`, `api-webauthn`, `api-switch-off`, `api-dev-login`)
+  and of its database (`db`) and the build output of the API image are never
+  published, neither in an artifact nor in a job log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.
@@ -3543,7 +3547,10 @@ therefore means adding a claim in `e2e-stack/specs/registry/` and a test that
 navigates there. The ownership half — one claim per route, and every claim
 naming an existing suite — needs no stack, so the lint job runs it with the light
 checks (step `Check route ownership`; see [CI start rule](#ci-start-rule)); a route added without its claim fails
-there (#1686, #1699, #1717, #1719). The navigation half runs in
+there (#1686, #1699, #1717, #1719). The same step loads every spec file of the harness (`playwright test --list`, no
+stack and no browser), so a spec file Playwright refuses to load fails there instead of stopping every shard of
+`Full-stack E2E` before its first test (as `test.use({ channel, launchOptions })` inside a describe group did in run
+49740268281). The navigation half runs in
 `Full-stack E2E` over the navigations of all shards together. Opening a route
 satisfies only this route gate. It does not satisfy
 [Real tests](#real-tests).
@@ -3572,7 +3579,8 @@ the app built with the API and public URL of STG and DEV and the switch set of t
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
 network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the build of the
 pair of the switch set of the run, `featurePair()`, DEV with the set `test` and STG with `prd`, also for
-`passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-wallets.spec.ts`,
+`passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-open-bfcache.spec.ts`,
+`passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,

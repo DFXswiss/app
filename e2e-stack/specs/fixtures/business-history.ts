@@ -50,7 +50,12 @@ export const ENV = 'dev' as const;
 /** wallet-api's opaque id of a history entry while its feature `opaqueHistoryIds` is on: h- and 22 base64url characters. */
 export const HISTORY_ID = /^h-[A-Za-z0-9_-]{22}$/;
 
-/** The hints about the link of the DFX account the history once showed; the app shows none in any link state. */
+/**
+ * The hints about the link of the DFX account the history once showed; the history shows none in any link state, so
+ * the cases look for them inside historyRegion. The Cash balances section beside the history
+ * (passkey-fiat-balances.tsx, shown while wallet-api offers fiatBalances) says on its own that no DFX account is linked
+ * yet, which is true before the link: that sentence belongs to the section, not to the history.
+ */
 export const LINK_HINT = /DFX account is (not )?linked|link to your DFX account/i;
 
 export const COINTRACKING_HEADER =
@@ -198,7 +203,7 @@ async function expectHistoryOff(page: Page): Promise<void> {
     .filter({ hasText: 'Received Bitcoin' })
     .filter({ hasText: `+${btc(100_000)}` });
   await reloadUntilShown(page, received.filter({ hasNotText: /Pending|Processing|Unconfirmed/ }), 180_000);
-  await expect(page.getByText(LINK_HINT)).toHaveCount(0);
+  await expect(historyRegion(page).getByText(LINK_HINT)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /\(CSV\)$/ })).toHaveCount(0);
   await received.click();
   // The Bitcoin page under the link form of the run (fixtures/history-form.ts): h-… with walletOpaqueTxIds and
