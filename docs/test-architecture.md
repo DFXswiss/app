@@ -23,6 +23,9 @@ built yet; nothing here may describe a capability as existing when it does not.
 The full stack runs on demand, with the current heads of one branch in all four repositories or a
 pull request as override (see "Tests on demand" in `CONTRIBUTING.md`).
 
+Every scenario of the passkey wallet, with the full-stack case that drives it or the note that none does, is listed in
+`docs/passkey-wallet-scenarios.md`.
+
 The processing chain behind the API — incoming transfers, AML, purchase calculation, liquidity,
 payout, ledger booking — is **not** testable from this repository. It belongs to the integration
 layer in `DFXswiss/backend`, which runs against a real database. Do not try to cover it from here.
