@@ -27,8 +27,8 @@
  *   showed the login form instead of the offline view until #2084 fixed it (#2085); the case guards that fix while the
  *   switch is off.
  *
- * PW-OF-004 runs Playwright's clock with the real navigation timing kept (installNavigationClock of
- * fixtures/navigation-clock.ts): the clock alone hides the reload from the app, which then takes it for an opening.
+ * PW-OF-004 runs Playwright's clock with the real navigation timing kept (installClock of fixtures/passkey-open.ts,
+ * DFXswiss/app#2148): the clock alone hides the reload from the app, which then takes it for an opening.
  *
  * Every case follows the app switches `walletReload` and `walletOfflineView` (the start case also `pwaAppShell` and
  * `walletPasskeyOnOpen`) of the
@@ -64,7 +64,7 @@ import {
   registerWallet,
 } from './fixtures/passkey-wallet';
 import { expectWalletApiRefuses, walletApiFeatureOn } from './fixtures/password-wallet';
-import { installNavigationClock } from './fixtures/navigation-clock';
+import { installClock } from './fixtures/passkey-open';
 import { followAppSwitch } from './fixtures/switch-positions';
 import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
@@ -156,9 +156,9 @@ test.describe('Offline view of a kept passkey wallet', () => {
     page,
   }) => {
     test.setTimeout(300_000);
-    // The clock with the real navigation timing kept (installNavigationClock): the clock alone hides the reload from the
-    // app, which then takes it for an opening while the switch walletPasskeyOnOpen is on and shows no offline view.
-    await installNavigationClock(page.context());
+    // The clock with the real navigation timing kept (installClock): the clock alone hides the reload from the app,
+    // which then takes it for an opening while the switch walletPasskeyOnOpen is on and shows no offline view.
+    await installClock(page.context());
     const { kept } = await keptWallet(page, 'E2E offline idle wallet');
     if (!kept) return expectNoKeptOfflineView(page);
     await reloadIntoOfflineView(page);

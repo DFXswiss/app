@@ -13,6 +13,12 @@ kommt die Passkey-Anmeldung, danach öffnet der auf dem Gerät gemerkte Schlüss
 device“) die Wallet, sonst fragt sie nach dem Passwort. Ohne Verbindung zum Wallet-Server erscheint beim Öffnen nur die
 Passkey-Anmeldung, keine gespeicherte Ansicht.
 
+Eine Wallet mit E-Mail und Passwort hat keinen Passkey: Beim Öffnen meldest du dich mit **Use e-mail and password** an,
+mit deiner E-Mail-Adresse und deinem Passwort; nach einem Passkey fragt sie nie. Sperrt die Wallet in demselben Tab
+(auch wenn du mit **Zurück** auf die Seite zurückkehrst), zeigt sie wieder den Anmeldeschritt mit E-Mail und Passwort.
+Lädst du denselben, noch offenen Tab neu, bleibt sie offen, wenn du sie auf diesem Gerät entsperrt gelassen hast, sonst
+fragt sie nur nach dem Passwort (**Enter the password of your e-mail wallet.**).
+
 Ohne diesen Schalter gilt: Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Browsers, bleibt sie offen, ohne erneute
 Passkey-Anmeldung, solange die Sitzung gültig ist und du die Wallet in den letzten 15 Minuten benutzt hast (Tippen,
 Klicken, Tastatur oder Scrollen auf der sichtbaren Seite; höchstens 12 Stunden nach der Anmeldung; wo eingeschaltet).
@@ -56,14 +62,16 @@ right now. Your bitcoin is safe. Check your connection and try again in a moment
 
 ![Hinweis auf einen Passkey, der keine Wallet speichern kann](../screenshots/baseline/passkey-login.spec.ts-passkey-login-prf-chromium-darwin.png)
 
-Während der neue Passkey entsteht, zeigt zuerst die Wallet-Karte den gewählten Namen, darunter steht **Creating your wallet**.
+Während der neue Passkey entsteht, zeigt zuerst die Wallet-Karte den gewählten Namen, darunter steht **Creating your wallet** mit der DFX-Ladeanimation.
 Dein Browser bittet, den Passkey zu speichern. **Cancel** schliesst diese Ansicht, und die App öffnet danach keine Wallet. Die Abfrage des Browsers und die Anfrage an wallet-api laufen dabei weiter, ein Passkey und ein Konto können also trotzdem entstehen.
 
-![Creating your wallet mit der Wallet-Karte, dem Hinweis zum Speichern des Passkeys und der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-creating-chromium-darwin.png)
+![Creating your wallet mit der Wallet-Karte, der DFX-Ladeanimation, dem Hinweis zum Speichern des Passkeys und der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-creating-chromium-linux.png)
 
-Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation. **Close** schliesst diese Ansicht, und die App öffnet danach keine Wallet, auch wenn die Anmeldung im Browser noch zu Ende läuft.
+Während der Vorbereitung einer Anmeldung siehst du die DFX-Ladeanimation: Die Buchstaben des DFX-Logos heben sich nacheinander leicht an, und hinter dem Status laufen drei Punkte. Ist auf deinem Gerät reduzierte Bewegung eingestellt, steht das Logo still, und die drei Punkte stehen fest. Läuft die Passkey-Abfrage schon, schliesst **Cancel** diese Ansicht, und die App öffnet danach keine Wallet, auch wenn die Anmeldung im Browser noch zu Ende läuft.
 
-![DFX-Ladeanimation mit Status der Passkey-Anmeldung und der Schaltfläche Close](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-darwin.png)
+![DFX-Ladeanimation mit Status der Passkey-Anmeldung und Back to DFX oben links](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-chromium-linux.png)
+
+![DFX-Ladeanimation während der Passkey-Abfrage mit der Schaltfläche Cancel](../screenshots/baseline/passkey-login.spec.ts-passkey-login-preparing-ceremony-chromium-linux.png)
 
 Falls sich die Wallet mit dem gewählten Passkey nicht öffnen lässt, wähle **Log in** und bestätige den Passkey dieser Wallet.
 
@@ -90,6 +98,103 @@ available.** Auf dem iPhone zeigt der Hinweis, wo du das Browsersymbol findest.
 ![In-App-Browser: der Link konnte nicht kopiert werden](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard-chromium-linux.png)
 
 ![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-darwin.png)
+
+### Mit E-Mail und Passwort, ohne Passkey
+
+Bietet der Wallet-Server die Anmeldung mit E-Mail und Passwort an (seine Funktion `emailPasswordLogin`, die die App
+aus seiner Konfiguration liest; ein eigener Schalter der App existiert dafür nicht), bietet die Anmeldung unter
+**Log in** auch **Use e-mail and password** an, und der
+Willkommensschritt **Use e-mail and password instead**. Die Wallet braucht dann keinen Passkey: Sie ist eine
+Passwort-Wallet, deren Passkey-Anmeldung durch die E-Mail-Adresse und das Passwort ersetzt ist. Das Passwort verlässt
+das Gerät nie. Das Gerät leitet daraus einen Anmeldenachweis ab, den allein der Wallet-Server prüft, und getrennt
+davon den Schlüssel, der die Wiederherstellungswörter auf dem Gerät öffnet. Der Server speichert die E-Mail-Adresse
+nicht im Klartext und verschickt keine E-Mail; die Adresse wird nicht bestätigt.
+
+![Anmeldeschritt mit E-Mail-Adresse und Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-login-chromium-linux.png)
+
+Für eine neue Wallet wählst du **Create a new wallet**, gibst die E-Mail-Adresse, zweimal das Passwort (mindestens 10
+Zeichen) und den Namen der Wallet ein und bestätigst **Create wallet**. Ein vergessenes Passwort kann niemand
+zurücksetzen, auch DFX nicht: Dann öffnen nur noch die zwölf Wiederherstellungswörter die Wallet. Das Absichern dauert
+einige Sekunden; währenddessen steht **Securing your wallet. This can take a few seconds…** da.
+
+![Erstellschritt mit E-Mail-Adresse, Passwort, Wiederholung und Wallet-Name](../screenshots/baseline/passkey-email.spec.ts-passkey-email-create-chromium-linux.png)
+
+![Erstellschritt während das Gerät die Wallet absichert](../screenshots/baseline/passkey-email.spec.ts-passkey-email-create-busy-chromium-linux.png)
+
+Gehört zur Adresse schon eine Wallet, steht **There is already a wallet with this e-mail address. Log in instead.**
+da, und **I already have a wallet with this e-mail address** führt mit derselben Adresse zur Anmeldung. Eine falsche
+Adresse und ein falsches Passwort ergeben dieselbe Meldung **The e-mail address or the password is not correct.**
+Nach zu vielen Versuchen nennt die Meldung, nach wie vielen Minuten ein neuer Versuch möglich ist. Ist die Anmeldung
+mit E-Mail und Passwort auf dem Server ausgeschaltet, sagt die Wallet das; ohne Verbindung erscheint der übliche
+Hinweis, dass der Wallet-Dienst nicht erreichbar ist.
+
+![Hinweis auf eine falsche E-Mail-Adresse oder ein falsches Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-login-failed-chromium-linux.png)
+
+![Hinweis auf zu viele Versuche mit der Wartezeit](../screenshots/baseline/passkey-email.spec.ts-passkey-email-login-rate-limited-chromium-linux.png)
+
+![Hinweis auf eine bestehende Wallet zu dieser E-Mail-Adresse](../screenshots/baseline/passkey-email.spec.ts-passkey-email-create-taken-chromium-linux.png)
+
+Danach ist alles wie bei einer Passwort-Wallet: Guthaben, Verlauf, Senden, Empfangen, Kaufen, Verkaufen und die
+Wiederherstellungswörter (sie öffnen sich mit dem Passwort). **Keep the wallet unlocked on this device for 7 days.**
+lässt die Wallet auf diesem Gerät entsperrt; ohne diese Wahl fragt die Wallet nach dem Neuladen der Seite nach dem
+Passwort. Nach **Sign out** und nach dem automatischen Sperren zeigt die Wallet wieder den Anmeldeschritt mit der
+Adresse, die dieser Tab kennt. In den Einstellungen stehen **Change password** (bestätigt mit dem aktuellen Passwort)
+und **Sign out**; Passkey-Einträge wie **Use another passkey** und **Block passkey** fehlen.
+
+![Anmeldeschritt nach Sign out mit der bekannten Adresse](../screenshots/baseline/passkey-email.spec.ts-passkey-email-signed-out-chromium-linux.png)
+
+![Einstellungen einer Wallet mit E-Mail und Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-settings-chromium-linux.png)
+
+![Passwortänderung einer Wallet mit E-Mail und Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-password-change-chromium-linux.png)
+
+![Entsperren nach dem Neuladen der Seite](../screenshots/baseline/passkey-email.spec.ts-passkey-email-reload-unlock-chromium-linux.png)
+
+Wo eine Wallet mit Passkey jede Zahlung mit ihrem Passkey bestätigt (Senden, Senden aus einer importierten Wallet,
+Verkaufen und Stornieren einer Zahlung), bestätigt eine Wallet mit E-Mail und Passwort mit ihrem Passwort; nach einem
+Passkey fragt sie nie. Das gilt nur, solange der Wallet-Server die Bestätigung von Zahlungen anbietet (seine Funktion
+`transactionPasskeyConfirmation`). Ohne sie geht die Zahlung wie bisher ohne Abfrage hinaus. Kann die Wallet gerade
+nicht lesen, ob der Server die Bestätigung verlangt, sendet sie nichts und zeigt **The payment cannot be confirmed right
+now. Nothing was sent. Please try again in a moment.** Nach **Confirm and send** fragt die Wallet **Enter the password
+of your wallet to confirm this payment.**; das Passwort prüft das Gerät, es verlässt das Gerät nicht. Ein falsches Passwort
+zeigt **This password is not correct.** und fragt erneut; **X**, Escape oder ein Klick neben die Abfrage brechen die
+Zahlung ab, und nichts wird gesendet. Fehlt dem Server noch der Bestätigungsschlüssel einer älteren Wallet, meldet sich
+die Wallet einmal neu an; nach dem Neuladen der Seite fragt sie dafür auch die E-Mail-Adresse. Eine Anmeldung bei
+einer anderen Wallet zählt nicht und ergibt **The e-mail address or the password is not correct.**
+
+![Passwortabfrage beim Bestätigen einer Zahlung](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-chromium-linux.png)
+
+![Passwortabfrage nach einem falschen Passwort](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-refused-chromium-linux.png)
+
+![Passwortabfrage mit E-Mail-Adresse nach dem Neuladen](../screenshots/baseline/passkey-email.spec.ts-passkey-email-confirm-password-address-chromium-linux.png)
+
+Szenarien der Wallet mit E-Mail und Passwort und ihre Tests (wie die PW-Szenarien der Passwort-Wallet; der
+Szenarienkatalog aus DFXswiss/app#1964 ist noch nicht auf `develop`, deshalb stehen sie hier):
+
+| ID    | Szenario                                                                               | Tests                                                                                                                |
+| ----- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| EM-01 | Wallet mit E-Mail und Passwort erstellen                                               | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/connect-passkey-email.test.tsx` |
+| EM-02 | Anmeldung in einem zweiten Browser mit Adresse und Passwort                            | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
+| EM-03 | Falsche Adresse oder falsches Passwort (401), zu viele Versuche mit Wartezeit (429)    | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-email.test.tsx`         |
+| EM-04 | Adresse hat schon eine Wallet (409)                                                    | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`                                                 |
+| EM-05 | Anmeldung mit E-Mail auf dem Server ausgeschaltet (403), keine Verbindung              | `e2e/passkey-email.spec.ts`, `src/__tests__/connect-passkey-email.test.tsx`                                          |
+| EM-06 | Neuladen der Seite: mit gemerkter Entsperrung offen, sonst Passwortabfrage             | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-reload.test.ts`         |
+| EM-07 | Sign out und automatisches Sperren zeigen den E-Mail-Schritt mit der bekannten Adresse | `e2e-stack/specs/passkey-email.spec.ts`, `src/__tests__/connect-passkey-email.test.tsx`                              |
+| EM-08 | Passwort ändern, danach öffnet nur das neue Passwort                                   | `e2e-stack/specs/passkey-email.spec.ts`, `e2e/passkey-email.spec.ts`, `src/__tests__/wallet-client-email.test.ts`    |
+| EM-09 | Empfangen und Senden auf Regtest                                                       | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
+| EM-10 | Wiederherstellungswörter mit dem Passwort, sie ergeben die angezeigte Adresse          | `e2e-stack/specs/passkey-email.spec.ts`                                                                              |
+| EM-11 | Einstellungen ohne Passkey-Einträge                                                    | `e2e/passkey-email.spec.ts`, `src/__tests__/passkey-email-screens.test.tsx`, `src/__tests__/passkey-desk.test.tsx`   |
+| EM-12 | Schalter aus: kein Eintrag, keine Anfrage an die E-Mail-Routen                         | `src/__tests__/connect-passkey-email.test.tsx`, `src/__tests__/wallet-client-email.test.ts`                          |
+| EM-13 | Zahlung mit dem Passwort bestätigen, nur mit `transactionPasskeyConfirmation`          | `e2e-stack/specs/passkey-email.spec.ts`, `src/__tests__/wallet-client-confirm.test.ts`                               |
+| EM-14 | Bestätigungsschlüssel fehlt (409): neu anmelden, andere Wallet abgelehnt               | `src/__tests__/wallet-client-confirm.test.ts`                                                                        |
+| EM-15 | Passwortabfrage auch beim Verkauf über /sell, Sperren oder Abmelden bricht sie ab      | `src/__tests__/passkey-confirm-host.test.tsx`                                                                        |
+
+EM-13 prüft `e2e-stack/specs/passkey-email.spec.ts` gegen das echte wallet-api: Der Fall liest
+`features.transactionPasskeyConfirmation` aus `GET /v1/wallet/config`. Ist der Schalter an, bestätigt die Wallet die
+Zahlung in der Passwortabfrage mit ihrem Passwort, und die Zahlung wird gesendet; ist er aus, erscheint keine Abfrage.
+EM-14 prüfen nur Unit-Tests gegen ein nachgebildetes Wallet-Paket; die Bilder der Passwortabfrage aus
+`e2e/passkey-email.spec.ts` zeigen nur die Abfrage, keine echte Bestätigung. Die Passwortabfrage steht einmal in der
+App (`src/components/home/wallet/passkey-confirm-host.tsx`), daher fragt auch ein Verkauf über `/sell` nach dem
+Passwort (EM-15).
 
 ## Guthaben und Verlauf ansehen
 
@@ -176,9 +281,30 @@ Sobald sie bestätigt ist, kann die ursprüngliche Zahlung nicht mehr ankommen.
 Ob eine Zahlung storniert werden kann, entscheidet wallet-api: nur dann steht auf der Transaktionsseite der Zahlung
 **Cancel payment**. Die Startseite selbst bietet **Cancel payment** nicht an: tippe auf die Zeile der Zahlung im
 Verlauf, dann öffnet sich ihre Transaktionsseite. wallet-api baut die Ersatz-Transaktion und berechnet ihre
-Gebühr; das Gerät prüft nur, dass sie ausschliesslich an diese Wallet zurückzahlt, und signiert sie.
+Gebühr; das Gerät prüft, dass sie ausschliesslich an diese Wallet zurückzahlt und ihre Gebühr die Grenze unten nicht
+übersteigt, und signiert sie erst dann.
 **Cancel this payment?** zeigt zuerst **Preparing the cancellation…**, dann **Refund to your wallet** (was
-zurückkommt), **New network fee** und **Network fee paid so far**. **Cancel payment** signiert und sendet (**Sending the
+zurückkommt), **New network fee** und, wenn das Gerät sie nachgewiesen hat, **Network fee paid so far**. Nachgewiesen
+ist die Gebühr der ursprünglichen Zahlung, wenn wallet-api deren signierte Transaktion mitschickt und das Paket
+`@dfx.swiss/wallet` sie auf dem Gerät prüft: ihr Hash ist die Transaktions-ID der gewählten Zahlung, sie gibt genau die
+Eingänge der Ersatz-Transaktion aus, deren Beträge das Gerät belegt hat, die Wallet hat sie signiert (jeder Eingang
+trägt eine gültige Signatur des Schlüssels, dem der ausgegebene Betrag gehört), und ihre Gebühr (Eingänge minus
+Ausgänge) ist nicht negativ und die, die wallet-api meldet; sonst lehnt das Gerät ab (**The cancellation could not be
+verified on this device. Nothing was signed.**, derselbe Satz wie für eine Stornierung, die nicht an diese Wallet
+zurückzahlt). Die neue Gebühr darf höchstens das
+Grössere von zwei Grenzen sein: was eine Ersatz-Transaktion zum aktuellen schnellen Satz braucht, oder was die
+Ersatzregeln für genau diese Zahlung verlangen (ihre Gebühr plus 0,1 sat/vB der Ersatzgrösse, oder mehr als ihr eigener
+Satz) plus 1 sat/vB Reserve. Darüber lehnt das Gerät ab, bevor die Stornierung angezeigt wird (**The network fee rate of
+this payment is above the current fast rate.**). Eine Zahlung mit einem eigenen Satz über dem schnellen bleibt so
+stornierbar. Schickt wallet-api die signierte Transaktion nicht mit, rechnet das Gerät mit der gemeldeten Gebühr
+(höchstens 1000 sat/vB) und zeigt sie nicht an; eine Zahlung, deren eigene Gebühr darüber liegt (etwa weil sie
+unbestätigte Vorgänger mitbezahlt hat), kann dann nicht storniert werden, bis wallet-api die signierte Transaktion
+mitschickt (DFXswiss/wallet-api#173). Weil ein Server die signierte Transaktion auch weglassen kann, ist diese Grenze
+der schlimmste Fall, bis die App eine Stornierung ohne sie ablehnt. Ohne die signierte Transaktion bindet nichts die
+Eingänge der Ersatz-Transaktion an die gewählte Zahlung (das Gerät prüft nur, dass es die von wallet-api gemeldeten
+Eingänge dieser Wallet sind): ein lügender Server bestimmt also, wie viele Münzen der Wallet sie ausgibt, und mit jedem
+weiteren Eingang wächst die Grenze, im schlimmsten Fall um etwa 69 000 sats; das Geld kommt trotzdem an die Wallet
+zurück, abzüglich dieser Gebühr. **Cancel payment** signiert und sendet (**Sending the
 cancellation…**), **Keep payment** schliesst die Prüfung sofort und gibt die vorbereitete Stornierung frei; ebenso,
 wenn du die Seite verlässt. Bleibt das Einreichen ohne Antwort, steht **The cancellation may have been sent.** mit
 **Try again**, das dieselbe signierte Stornierung noch einmal einreicht, nie eine neue. Lehnt wallet-api das Einreichen

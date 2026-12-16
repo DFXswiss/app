@@ -851,6 +851,17 @@ describe('Navigation', () => {
           expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
         });
 
+        // The wallet never returns to an integrator's redirect-uri, so an integrator's visit gets no entry into it.
+        it('is hidden with an integrator return (redirect-uri)', () => {
+          mockCanClose = true;
+          window.history.replaceState({}, '', '/');
+          renderNavigation({ title: 'Login' });
+          openMenu();
+
+          expect(walletLink()).toBeUndefined();
+          expect(linkLabels().slice(0, 4)).toEqual(['Buy', 'Sell', 'Swap', 'Account']);
+        });
+
         it('stays out of the small menu', () => {
           renderNavigation({ title: 'Login', small: true });
           openMenu();

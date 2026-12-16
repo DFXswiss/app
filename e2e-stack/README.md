@@ -170,8 +170,8 @@ login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` 
 variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
 `front-api-dev` forwards to it, so the DEV build and `wallet-sync-dev` reach this process; the STG build keeps the
 `loc` text of `api` through `front-api-stg`. An API image without that setting hands out the `loc` text here too.
-It keeps no container log (`logging: driver: none`), so `docker compose logs api-dev-login` has nothing to show, until
-the list of published services of #2138 is in this repository; that pull request removes the setting.
+Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
+processes of the API image it is not in `public-log-services.txt`.
 
 ## wallet-api
 
@@ -213,14 +213,15 @@ rates there.
 `localhost` for a STG or DEV build served from `localhost` (README, "Developing against STG"); wallet-api in
 STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. The harness runs both inside the
 `sandbox` network (`specs/passkey-wallet-hosted.spec.ts`; the DEV build and wallet-api in DEV also for
-`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-wallets.spec.ts`,
+`specs/passkey-portfolio.spec.ts`, `specs/passkey-reload.spec.ts`, `specs/passkey-open.spec.ts`, `specs/passkey-open-bfcache.spec.ts`, `specs/passkey-wallets.spec.ts`,
 `specs/passkey-wallets-scan.spec.ts`, `specs/passkey-wallets-recognition.spec.ts`, `specs/passkey-password-once.spec.ts`,
 `specs/passkey-password-manager.spec.ts`, `specs/passkey-imports-password.spec.ts`, `specs/passkey-custom-fee.spec.ts`,
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
-`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, `specs/offline-start.spec.ts` and
+`specs/passkey-offline-kept.spec.ts`, `specs/passkey-offline-password.spec.ts`, the link case of
+`specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts` and
 `specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
 `E2E_WALLET_API_STG_URL`, and the password wallet cases of `specs/passkey-last-passkey.spec.ts` and
 `specs/passkey-exit.spec.ts`; the password wallet's helpers are in `specs/fixtures/password-wallet.ts`):
