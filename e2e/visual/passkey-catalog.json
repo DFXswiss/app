@@ -1432,6 +1432,18 @@
       "description": "wallet-api refuses the amount: its message on the prepare-error notice (desktop)"
     },
     {
+      "id": "desk-send-fee-fallback",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-fee-fallback",
+      "description": "The preselected fee cannot pay the amount: Normal selected with the note (desktop)"
+    },
+    {
+      "id": "desk-send-change-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-desk-send-change-amount",
+      "description": "A refusal only the amount resolves: Change amount without the fee choice (desktop)"
+    },
+    {
       "id": "desk-send-manual",
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-desk-send-manual",
@@ -1550,6 +1562,18 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet.spec.ts-passkey-phone-insufficient-funds",
       "description": "wallet-api refuses the amount: its message on the prepare-error notice (phone)"
+    },
+    {
+      "id": "phone-send-fee-fallback",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-fee-fallback",
+      "description": "The preselected fee cannot pay the amount: Normal selected with the note (phone)"
+    },
+    {
+      "id": "phone-send-change-amount",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet.spec.ts-passkey-phone-send-change-amount",
+      "description": "A refusal only the amount resolves: Change amount without the fee choice (phone)"
     },
     {
       "id": "phone-receive-bank-error",

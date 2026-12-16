@@ -729,12 +729,59 @@ test.describe('Passkey wallet', () => {
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
-      expect(await sendCount()).toBe(1);
+      // The preselected Fast falls back to Normal once when wallet-api refuses it for the amount (DFXswiss/app#2110);
+      // the mock refuses both, so the screen keeps the fee choice and Change amount.
+      await expect.poll(sendCount).toBe(2);
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
+      await expect(notice).toContainText('Nothing was sent. Choose another network fee below or change the amount.');
       await expect(notice).not.toContainText('InsufficientFunds');
+      await expect(review.getByRole('group', { name: 'Network fee' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Change amount' })).toBeVisible();
       const name =
         viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
       await shootFitted(page, name, review);
+    });
+
+    // DFXswiss/app#2110: the preselected Fast cannot pay the amount; Normal is prepared and the review says so.
+    test(`shows the visible fallback of the preselected fee at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'fee-fallback');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '0.00001');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await expect(review.getByTestId('passkey-send-fee-fallback')).toHaveText(
+        'Fast is not possible for this amount, so Normal is selected.',
+      );
+      await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+      await shootFitted(page, sendShot(viewport.tag, 'send-fee-fallback'), review);
+    });
+
+    // DFXswiss/app#2110: a refusal only the amount resolves keeps Change amount, without the fee choice.
+    test(`shows Change amount after a refusal of the amount at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'too-many-coins');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '0.001');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await expect(review.getByTestId('passkey-send-review-error')).toContainText(
+        'This amount needs too many coins for one payment. Please send a smaller amount.',
+      );
+      await expect(review.getByRole('group', { name: 'Network fee' })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Change amount' })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-change-amount'), review);
     });
   }
 
