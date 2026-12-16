@@ -86,9 +86,8 @@ export function hasApprovalColumns(): Promise<boolean> {
 }
 
 /**
- * Records the approval of an admin on a planted key as part of its starting state, so the key counts also while the
- * API's switch hardwareKeyAdminApproval is on (the api service of this harness runs the loc file). approvedBy stays
- * NULL: no admin of this run decided, and the API reads only approvedAt. A case about the approval itself plants the key
+ * Records the approval of an admin on a planted key as part of its starting state, so the key counts in both positions
+ * of the API's switch hardwareKeyAdminApproval. approvedBy stays NULL: no admin of this run decided, and the API reads only approvedAt. A case about the approval itself plants the key
  * without it and lets an admin approve it through the app.
  */
 export async function approvePlantedKey(id: number): Promise<void> {

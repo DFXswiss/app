@@ -158,8 +158,9 @@ services:
       start_period: 60s
     restart: "no"
 
-  # One more process of the same API image on the same database, with the API switch hardwareKeyAdminApproval as the loc
-  # file sets it (on), while every other API process of this harness turns it off with
+  # One more process of the same API image on the same database, with the API switch hardwareKeyAdminApproval as the
+  # API's loc environment file sets it (DFXswiss/backend src/config/environments/loc.ts), while every other API process
+  # of this harness turns it off with
   # LOC_HARDWARE_KEY_ADMIN_APPROVAL=off (env/api.env): the existing hardware-key cases register keys and sign in with
   # them at once, as an environment with the switch off does. The empty value here clears that override for this process
   # only. The API honours the override in loc only, never turns the switch on with it, and refuses any other non-empty
