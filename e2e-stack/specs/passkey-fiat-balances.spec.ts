@@ -16,28 +16,66 @@
  * otherwise each case is reported as skipped with that reason, never as passed. The hand-off case also needs the DFX API
  * order routes (GET /v1/fiatBalance/deposit) in the API the harness builds.
  *
+ * After the DFX link (DFXswiss/app#2149), on the DEV pair (the DEV build on http://localhost:3003, wallet-api in DEV
+ * with its sync service, as passkey-business-history.spec.ts; wallet-api's switch fiatBalances is on in DEV): a PRF and
+ * a password wallet see "not linked", the DFX login of a buy links the DFX account (the helpers of
+ * fixtures/business-history.ts), and back on the desk, without a reload, the section no longer says "not linked". It
+ * shows what wallet-api answers to the one read the desk makes after the link: notSynced ("Your balances are being
+ * loaded.") while the sync service of DEV has not read the new link yet, or the balances once it has (its link job runs
+ * every 10 seconds and takes a new link at its next run, so both can happen; a read right after the link is usually
+ * answered notSynced). The case accepts either and checks that exactly one GET /v1/wallet/fiat followed the stored link.
+ * It follows the switches it passes through (walletBusinessHistory and dfxHistory, walletTradePages, passwordWallet) as
+ * the business history cases do, and skips, like the cases above, while wallet-api in DEV does not offer the balances.
+ * The DEV build calls dev.api.dfx.swiss, which only this browser resolves (HOSTED_RESOLVER_ARGS, set for the file; the
+ * cases above open localhost and resolve no hosted name).
+ *
  * Not covered here (see docs/test-architecture.md, "passkey-fiat-balances.spec.ts"):
- * - Synced balances (ok, stale) and notSynced: they need a linked DFX account. wallet-api links one with
- *   PUT /v1/wallet/dfx-link (behind its switch dfxHistory); the app calls it only with the merged
- *   business history (#1804, switch walletBusinessHistory), not with this section. A link row written by the test
- *   would plant the outcome of that link.
+ * - The balances showing by themselves once wallet-api has synced the link: the app reads them once after the link and
+ *   asks no more (no poll), so after notSynced only a reload shows them (left open in DFXswiss/app#2149).
  * - The switch off (a config without it, and the 403 WalletFeatureDisabled answer): wallet-api's switch is fixed per
  *   environment, so the harness cannot turn it off for one case; Jest covers the app's handling (passkey-desk.test.tsx).
- * - A password wallet: no harness spec registers one (fixtures/passkey-wallet.ts registers only with the PRF
- *   authenticator, and passkey-reload.spec.ts leaves the password wallet to the unit tests as well). The section and
- *   its DFX sign-in use no PRF-specific key; Jest runs them, and the sale payment, with a PRF and a password session
- *   (passkey-desk.test.tsx, passkey-payment.test.ts).
+ * - A password wallet before the link and in the hand-off case: those cases register only with the PRF authenticator
+ *   (fixtures/passkey-wallet.ts) on the local build; the link case runs both kinds. Jest runs the section, its DFX
+ *   sign-in and the sale payment with a PRF and a password session (passkey-desk.test.tsx, passkey-payment.test.ts).
  */
 
 import { expect, test } from './fixtures';
+import {
+  DFX_LINK,
+  ENV,
+  expectLinked,
+  expectLinkRequests,
+  followBusinessHistory,
+  HISTORY,
+  leaveBuyAfterLink,
+  newDevWallet,
+  openBuy,
+  recordLinkCalls,
+  recordLinkRequests,
+  type AccountKind,
+} from './fixtures/business-history';
+import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installPrfAuthenticator, openWallet, registerWallet } from './fixtures/passkey-wallet';
-import { walletAccountOfCredential, walletApiGet, walletDb, setWalletApiReachable } from './fixtures/wallet-api';
+import { passwordWalletOn } from './fixtures/password-wallet';
+import {
+  resetWalletLink,
+  setPriceMockMode,
+  setWalletApiReachable,
+  walletAccountOfCredential,
+  walletApiGet,
+  walletDb,
+  type WalletApiEnv,
+} from './fixtures/wallet-api';
+
+// The link cases run on the DEV build, which calls dev.api.dfx.swiss; only this browser resolves it, to tls-edge.
+test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const NOT_LINKED = 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.';
+const NOT_SYNCED = 'Your balances are being loaded.';
 const ACTIONS = ['Deposit', 'Buy', 'Sell', 'Pay out'];
 
-async function walletApiOffersFiatBalances(): Promise<boolean> {
-  const config = await walletApiGet('/v1/wallet/config');
+async function walletApiOffersFiatBalances(env: WalletApiEnv = 'loc'): Promise<boolean> {
+  const config = await walletApiGet('/v1/wallet/config', env);
   return (config.body as { features?: { fiatBalances?: unknown } } | null)?.features?.fiatBalances === true;
 }
 
@@ -113,4 +151,63 @@ test.describe('Passkey wallet: EUR and CHF balances with wallet-api', () => {
     await expect(page.getByRole('button', { name: 'Complete verification' })).toBeVisible();
     await expect(page.getByTestId('fiat-deposit-details')).toHaveCount(0);
   });
+});
+
+test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wallet-api in DEV', () => {
+  test.beforeEach(async () => {
+    // Reachable and on wallet-api-dev, also after a case of passkey-business-history-cases.spec.ts that ended inside
+    // whileWalletApiDevUnlinked.
+    await resetWalletLink(ENV);
+    await setPriceMockMode('ok');
+    test.skip(
+      !(await walletApiOffersFiatBalances(ENV)),
+      'wallet-api in DEV in the harness does not report features.fiatBalances',
+    );
+  });
+
+  for (const kind of ['prf', 'password'] as const satisfies readonly AccountKind[]) {
+    test(`a ${kind} wallet leaves "not linked" after the DFX login of a buy links its DFX account, without a reload`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      if (!(await followBusinessHistory(page, HISTORY))) return;
+      if (kind === 'password' && !(await passwordWalletOn(page, 'E2E fiat link password wallet off'))) return;
+      const { walletAccountId } = await newDevWallet(page, `E2E fiat link ${kind} wallet`, kind);
+      const section = page.getByRole('region', { name: 'Cash balances' });
+      await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
+
+      // The reads of the balances that leave the page after wallet-api stored the link (its answer to the PUT arrived).
+      let linkStored = false;
+      const readsAfterLink: string[] = [];
+      page.on('response', (response) => {
+        const path = new URL(response.url()).pathname;
+        if (response.request().method() === 'PUT' && DFX_LINK.test(path) && response.ok()) linkStored = true;
+      });
+      page.on('request', (request) => {
+        const path = new URL(request.url()).pathname;
+        if (linkStored && request.method() === 'GET' && path === '/v1/wallet/fiat') readsAfterLink.push(path);
+      });
+      const calls = recordLinkCalls(page);
+      const requests = recordLinkRequests(page);
+
+      await openBuy(page);
+      await expectLinked(calls, walletAccountId);
+      await leaveBuyAfterLink(page);
+      expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
+
+      // Back on the desk, no reload: the section shows what wallet-api answered to the read after the link, notSynced or
+      // the balances (ok, or stale with its note), never "not linked" again.
+      const answered = section
+        .getByTestId('passkey-fiat-state')
+        .filter({ hasText: NOT_SYNCED })
+        .or(section.getByTestId('passkey-fiat-available-EUR'));
+      await expect(answered.first()).toBeVisible({ timeout: 60_000 });
+      await expect(section.getByText(NOT_LINKED)).toHaveCount(0);
+      await expect(section.getByRole('alert')).toHaveCount(0);
+      // One read after the link, and no poll: none follows while the desk stays open.
+      await page.waitForTimeout(15_000);
+      expect(readsAfterLink, 'GET /v1/wallet/fiat after the stored link').toHaveLength(1);
+      await expect(section.getByText(NOT_LINKED)).toHaveCount(0);
+    });
+  }
 });

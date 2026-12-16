@@ -5702,8 +5702,9 @@ describe('PasskeyDesk', () => {
       expect(screen.queryByRole('region', { name: 'Cash balances' })).not.toBeInTheDocument();
     });
 
-    // #2149: the desk stays mounted on its trade pages, so the DFX link made at a login there reads the balances again
-    // itself, once, while the section still says the account is not linked.
+    // #2149: the DFX link made at a DFX login of the desk marks its wallet session outside the desk (the sign-in mounts the
+    // desk anew in the app, and the link answers to the desk that started it); the live desk of that session then reads
+    // the balances once more, once, while its section says the account is not linked.
     describe('after the DFX link at a login of the desk', () => {
       const notLinked = { state: 'notLinked', syncedAt: null, balances: [] };
       const NOT_LINKED = 'Your DFX account is not linked to this wallet yet. An action below signs you in to DFX.';
@@ -5910,6 +5911,56 @@ describe('PasskeyDesk', () => {
         );
         await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
         await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(3);
+      });
+
+      // The order of the traced run in the app: the remounted desk already rests on notLinked, then the link answers
+      // active, with no navigation and no other render: the mark's notification alone makes that desk read once more.
+      async function remountedDeskAtRest(): Promise<(value: unknown) => void> {
+        offerFiat(true);
+        mockGetFiatBalances.mockResolvedValueOnce(notLinked);
+        let save: (value: unknown) => void = () => undefined;
+        const { saveDfxLink } = withLink('none', () => new Promise((resolve) => (save = resolve)));
+        openSession();
+        const desk = await renderDesk();
+        await buy();
+        await waitFor(() => expect(saveDfxLink).toHaveBeenCalledTimes(1));
+        desk.unmount();
+
+        mockGetFiatBalances.mockResolvedValueOnce(notLinked).mockResolvedValue(fiat);
+        await renderDesk();
+        await waitFor(() => expect(screen.getByTestId('passkey-fiat-state')).toHaveTextContent(NOT_LINKED));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+        return save;
+      }
+
+      it('reads the balances once more in a desk that rests on not linked when the link answers', async () => {
+        const save = await remountedDeskAtRest();
+
+        await act(async () => save({ state: 'active' }));
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
+        await waitFor(() => expect(screen.getByTestId('passkey-fiat-available-EUR')).toHaveTextContent('€ 50.00'));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(3);
+      });
+
+      // No session is open any more when the link answers (the wallet was locked): nothing is read with the token of the
+      // session that ended, and the mark ends.
+      it('reads nothing when the session was closed before the link answered', async () => {
+        const save = await remountedDeskAtRest();
+
+        act(() => setOpenPasskey(undefined));
+        await act(async () => save({ state: 'active' }));
+        await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+        expect(mockGetFiatBalances).toHaveBeenCalledTimes(2);
+
+        // The mark ended: the same session opened again reads its balances once with its first load, and nothing more.
+        act(() => {
+          openSession();
+        });
+        await waitFor(() => expect(mockGetFiatBalances).toHaveBeenCalledTimes(3));
         await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
         expect(mockGetFiatBalances).toHaveBeenCalledTimes(3);
       });

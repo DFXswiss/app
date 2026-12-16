@@ -392,19 +392,24 @@ function fiatAfterLinkSnapshot(): number {
   return fiatAfterLinkVersion;
 }
 
-// Whether the balances of the open session read wallet-api once more after the link: only while they say the account
-// is not linked. The mark ends with that read, with any other answer of the balances, with a config answer that does not
-// offer them (`off`) and with another open session; while the balances still load (or the section waits for its config
+// The open session whose balances read wallet-api once more after the link, read when the effect runs: only while they
+// say the account is not linked. The mark ends with that read, with any other answer of the balances, with a config
+// answer that does not offer them (`off`), with another open session and with none (a wallet locked meanwhile, so no read
+// carries the token of a session that ended); while the balances still load (or the section waits for its config
 // answer) it stays for their answer.
-function takeFiatAfterLink(walletSession: string | undefined, shown: ShownFiatBalances, off: boolean): boolean {
-  if (fiatAfterLink === undefined) return false;
-  if (walletSession !== fiatAfterLink || off) {
+function takeFiatAfterLink(
+  session: OpenPasskey | undefined,
+  shown: ShownFiatBalances,
+  off: boolean,
+): OpenPasskey | undefined {
+  if (fiatAfterLink === undefined) return undefined;
+  if (session === undefined || session.token !== fiatAfterLink || off) {
     fiatAfterLink = undefined;
-    return false;
+    return undefined;
   }
-  if (shown === undefined) return false;
+  if (shown === undefined) return undefined;
   fiatAfterLink = undefined;
-  return typeof shown === 'object' && shown.state === 'notLinked';
+  return typeof shown === 'object' && shown.state === 'notLinked' ? session : undefined;
 }
 
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
@@ -1019,9 +1024,8 @@ export default function PasskeyDesk({
   // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
   // The families come from the same config answer as fiatOffered: with them known, the balances are offered or not.
   useEffect(() => {
-    if (takeFiatAfterLink(token, fiat, families !== undefined && !fiatOffered)) {
-      void loadFiat(getOpenPasskey() as OpenPasskey, true);
-    }
+    const session = takeFiatAfterLink(getOpenPasskey(), fiat, families !== undefined && !fiatOffered);
+    if (session) void loadFiat(session, true);
   }, [fiat, fiatOffered, families, fiatLinkMark, token]);
 
   // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
