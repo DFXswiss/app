@@ -137,7 +137,7 @@ async function ensureFactoryWalletCounterSeeded(): Promise<void> {
 // reliably slower than one local Postgres round trip) the promise has typically already
 // resolved. Note this only affects `factoryWalletCounter`; `uniqueTag()`/`e2eMail()` use the
 // independent `factoryTagCounter`, seeded separately below.
-void ensureFactoryWalletCounterSeeded();
+void ensureFactoryWalletCounterSeeded().catch(() => {});
 
 /**
  * Scans user_data.mail for the highest numeric suffix already used by an e2e-generated address
