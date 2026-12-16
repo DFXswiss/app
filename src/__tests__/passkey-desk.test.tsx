@@ -2903,6 +2903,32 @@ describe('PasskeyDesk', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/sell', expect.anything());
   });
 
+  describe('switch walletBuyFlow', () => {
+    const original = FeatureFlags.walletBuyFlow;
+
+    afterEach(() => {
+      FeatureFlags.walletBuyFlow = original;
+    });
+
+    it('fits the bank purchase to the screen when it is on, and only the bank purchase', async () => {
+      FeatureFlags.walletBuyFlow = true;
+      open();
+      await renderDesk({}, '/wallet/buy');
+      expect(page('Buy').closest('main')).toHaveClass('passkey-fit-main');
+      expect(page('Buy').closest('main')).not.toHaveClass('pb-10');
+      await browse('/wallet/sell');
+      expect(page('Sell').closest('main')).not.toHaveClass('passkey-fit-main');
+    });
+
+    it('frames the bank purchase as before when it is off', async () => {
+      FeatureFlags.walletBuyFlow = false;
+      open();
+      await renderDesk({}, '/wallet/buy');
+      expect(page('Buy').closest('main')).not.toHaveClass('passkey-fit-main');
+      expect(page('Buy').closest('main')).toHaveClass('pb-10');
+    });
+  });
+
   it('signs a trade page reached directly in on unlock and keeps it in place', async () => {
     await renderDesk({}, '/wallet/buy');
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();

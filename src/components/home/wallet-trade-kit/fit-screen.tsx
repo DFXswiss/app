@@ -5,12 +5,15 @@ import './wallet-trade-kit.css';
 export const MAX_DENSITY = 3;
 // The smallest size a long amount shrinks to before it may wrap nothing more.
 const MIN_FIT_TEXT_PX = 14;
+// The parts whose size the screen watches besides its own: the amounts and the units beside them.
+const FIT_WATCHED = '[data-fit-text], .wtk-unit';
 
 // By how many pixels the screen overflows: the page itself, and every shown element of the screen that reaches below
-// or right of it. 0 or less fits.
+// or right of it or of the window. 0 or less fits.
 export function overflowOf(root: HTMLElement): number {
   const page = document.scrollingElement;
-  const frame = root.getBoundingClientRect();
+  const box = root.getBoundingClientRect();
+  const frame = { bottom: Math.min(box.bottom, window.innerHeight), right: Math.min(box.right, window.innerWidth) };
   let worst = Math.max(
     page ? page.scrollHeight - window.innerHeight : 0,
     page ? page.scrollWidth - window.innerWidth : 0,
@@ -70,21 +73,36 @@ interface FitScreenProps {
 // (fitScreen) after every render and every change of its size.
 export function FitScreen({ main, side, actions, qr = false, testId }: FitScreenProps): JSX.Element {
   const root = useRef<HTMLDivElement>(null);
+  const sizes = useRef<ResizeObserver>();
 
+  // After every render: fit, and watch the size of the amounts and their units, whose room changes without the
+  // screen's size (an icon that arrives after the fit).
   useLayoutEffect(() => {
-    if (root.current) fitScreen(root.current);
+    const element = root.current as HTMLDivElement;
+    fitScreen(element);
+    element.querySelectorAll(FIT_WATCHED).forEach((part) => sizes.current?.observe(part));
   });
 
   useLayoutEffect(() => {
     const element = root.current as HTMLDivElement;
     const refit = () => fitScreen(element);
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(refit);
+    sizes.current = observer;
     observer?.observe(element);
+    element.querySelectorAll(FIT_WATCHED).forEach((part) => observer?.observe(part));
+    // A part that renders on its own (the details that open, a notice that comes) changes the content, not the size.
+    const content = new MutationObserver(refit);
+    content.observe(element, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', refit);
-    void document.fonts?.ready.then(refit);
+    // A font face loads when a text first needs it (a weight, a size step) and changes the widths after the fit.
+    const fonts = document.fonts as FontFaceSet | undefined;
+    void fonts?.ready.then(refit);
+    fonts?.addEventListener?.('loadingdone', refit);
     return () => {
       observer?.disconnect();
+      content.disconnect();
       window.removeEventListener('resize', refit);
+      fonts?.removeEventListener?.('loadingdone', refit);
     };
   }, []);
 

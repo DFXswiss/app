@@ -402,8 +402,8 @@ function BuyTransfer({
       ? toCollectionIbanGiroCode(buy.paymentRequest, buy.iban, buy.remittanceInfo, buy.amount, buy.currency?.name)
       : buy.paymentRequest;
 
-  function onCopy(key: string, value: string | number | undefined): void {
-    copy(value === undefined ? undefined : String(value));
+  function onCopy(key: string, value: string | number): void {
+    copy(String(value));
     setCopied(key);
     clearTimeout(copiedTimer.current);
     copiedTimer.current = setTimeout(() => setCopied(undefined), COPIED_MS);

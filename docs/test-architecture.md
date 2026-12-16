@@ -2312,6 +2312,18 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `/v2/**` call outside `/v1/wallet/` gets `404` and fails the test. A green run proves how `/wallet/sell` and
   `/wallet/buy` render their notice instead of the form. It does not prove what the real API reports for a chain;
   the closed-chain case of `e2e-stack/specs/passkey-wallet.spec.ts` drives both notices against the real API.
+- **The wallet buy flow visuals answer the DFX API themselves.** `e2e/wallet-buy-flow.spec.ts` opens the fixture
+  wallet of `e2e/helpers/passkey-wallet.ts` (its login routes load CHF and EUR at the start) and answers the DFX API of
+  `/wallet/buy` with the synthetic fixtures of `e2e/helpers/wallet-buy-fixtures.ts`: the DFX sign-in as above,
+  `GET /v2/user` (KYC level 50, or 20 for the unverified case), one BitcoinRegtest BTC, `GET /v1/fiat`,
+  `GET /v1/bankAccount` and `GET /v1/buy/personalIban`, `PUT /v1/buy/paymentInfos` with a quote whose bank details are
+  placeholders of zeros (or `AmountTooLow`, `KycRequired`, a provisional approval, a `503`, or no answer at all),
+  `PUT /v1/buy/quote` for the estimate, `PUT /v1/buy/paymentInfos/:id/confirm` and `POST /v1/log/clientError`; any
+  other call outside `/v1/wallet/` gets `404`. A green run proves that every step and state of the flow fits the ten
+  sizes of the spec without scrolling, that nothing sticks out of the window and no amount is cut off, and how the
+  screens look; it does not prove a quote, a fee or bank details of the real API, nor that the confirmation sets the
+  order to waiting for the payment. The real test is the buy case of `e2e-stack/specs/passkey-wallet.spec.ts`, which
+  quotes and confirms against the real API; no real bank transfer is part of either.
 - **The account-merge visual answers the API itself.** `e2e/account-merge.spec.ts` opens
   `/account-merge?otp=synthetic-merge-otp&lang=en` without a session and without a real login, and fulfils the
   bootstrap GETs (`/v1/language`, `/v1/fiat`, `/v1/asset` with an empty list, `/v1/country` with an empty list,

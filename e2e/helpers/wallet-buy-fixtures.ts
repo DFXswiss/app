@@ -166,7 +166,8 @@ export async function openWalletBuy(
   scenario: BuyScenario,
   options: { kycLevel?: number } = {},
 ): Promise<string[]> {
-  await openDesk(page, 'unlocked', true);
+  // The app loads its currencies at the start: the buy offers CHF and EUR.
+  await openDesk(page, 'unlocked', true, {}, [CHF, EUR]);
   await registerThroughGuidance(page);
   await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible();
   const unexpected = await installBuyRoutes(page, scenario, options);

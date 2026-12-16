@@ -158,6 +158,12 @@ main.passkey-fit-main {
   font-family: var(--passkey-font);
 }
 
+/* The page padding below the page would let the app's scroll container scroll by its height (the selector outweighs
+   the padding of wallet-design.css). */
+.dfx-wallet-shell .dfx-wallet-content.dfx-layout-content[data-dfx-padding]:has(main.passkey-fit-main) {
+  padding-bottom: 0;
+}
+
 main.passkey-fit-main #passkey-wallet-page-title {
   font-family: var(--passkey-font);
 }
@@ -174,10 +180,12 @@ main.passkey-fit-main #passkey-wallet-page-title {
   }
 }
 
-/* A phone held across: as wide as the screen, for the two columns. */
+/* A phone held across: as wide as the screen, for the two columns, and as high, without the page padding above. */
 @media (max-height: 500px) and (min-aspect-ratio: 4/3) {
   main.passkey-fit-main {
     max-width: 920px;
+    height: 100dvh;
+    margin-top: calc(-1 * var(--dfx-page-padding-top, 20px));
   }
 }
 

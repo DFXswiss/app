@@ -43,23 +43,26 @@ async function measure(page: Page): Promise<Fit> {
       `${element.tagName.toLowerCase()}.${String(element.getAttribute('class') ?? '').split(' ')[0]}${
         element.getAttribute('data-testid') ? `#${element.getAttribute('data-testid')}` : ''
       }`;
-    document.querySelectorAll('main *').forEach((element) => {
-      if (element.closest('.wtk-menu')) return;
-      const box = element.getBoundingClientRect();
-      if (box.width === 0 && box.height === 0) return;
+    // No element of the page scrolls (the app's own scroll containers included).
+    document.querySelectorAll('*').forEach((element) => {
       const style = window.getComputedStyle(element);
-      if (style.visibility === 'hidden') return;
-      if (box.bottom > height + 1 || box.right > width + 1 || box.top < -1 || box.left < -1) {
-        problems.push(
-          `${name(element)} outside (${Math.round(box.left)},${Math.round(box.top)},${Math.round(box.right)},${Math.round(box.bottom)})`,
-        );
-      }
       const scrolls = /(auto|scroll)/.test(style.overflowY) || /(auto|scroll)/.test(style.overflowX);
       if (
         scrolls &&
         (element.scrollHeight > element.clientHeight + 1 || element.scrollWidth > element.clientWidth + 1)
       ) {
         problems.push(`${name(element)} scrolls`);
+      }
+    });
+    // Every shown element of the page lies inside the window.
+    document.querySelectorAll('main *').forEach((element) => {
+      if (element.closest('.wtk-menu')) return;
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 && box.height === 0) return;
+      if (window.getComputedStyle(element).visibility === 'hidden') return;
+      if (box.bottom > height + 1 || box.right > width + 1 || box.top < -1 || box.left < -1) {
+        const edges = [box.left, box.top, box.right, box.bottom].map(Math.round).join(',');
+        problems.push(`${name(element)} outside (${edges})`);
       }
     });
     document.querySelectorAll('[data-fit-text]').forEach((element) => {
@@ -99,7 +102,12 @@ async function fitsEverywhere(page: Page, state: string): Promise<void> {
   for (const size of SIZES) {
     await page.setViewportSize(size);
     await settle(page);
-    const fit = await measure(page);
+    // The screen refits in the frame after the change of size; a busy runner may need a few frames for it.
+    let fit = await measure(page);
+    for (let attempt = 0; !fit.fits && attempt < 5; attempt++) {
+      await page.waitForTimeout(100);
+      fit = await measure(page);
+    }
     if (!fit.fits)
       failures.push(`${state} ${size.width}x${size.height} (density ${fit.density}): ${fit.problems.join('; ')}`);
   }

@@ -1,0 +1,384 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+
+jest.mock('@dfx.swiss/react-components', () => ({
+  AssetIconSize: { MD: 'md' },
+  AssetIconVariant: { BTC: 'BTC', CHF: 'CHF', EUR: 'EUR' },
+  DfxAssetIcon: ({ asset }: { asset: string }) => <svg data-testid={`icon-${asset}`} />,
+}));
+
+import { FitScreen, fitScreen, fitTexts, MAX_DENSITY, overflowOf } from '../components/home/wallet-trade-kit/fit-screen';
+import { RateDisclosure } from '../components/home/wallet-trade-kit/rate-disclosure';
+import {
+  ArrowDownIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  InfoIcon,
+  SwapIcon,
+} from '../components/home/wallet-trade-kit/trade-icons';
+import {
+  AmountCard,
+  CardArrow,
+  Segment,
+  TradeNotice,
+  TradeUnit,
+  UnitIcon,
+} from '../components/home/wallet-trade-kit/trade-parts';
+
+// jsdom lays nothing out: each test gives the elements it measures their boxes and sizes.
+function box(element: Element, rect: Partial<DOMRect>): void {
+  const full = { x: 0, y: 0, top: 0, left: 0, bottom: 0, right: 0, width: 0, height: 0, ...rect };
+  element.getBoundingClientRect = () => ({ ...full, toJSON: () => full }) as DOMRect;
+}
+
+function size(element: Element, sizes: Record<string, number | (() => number)>): void {
+  for (const [name, value] of Object.entries(sizes)) {
+    Object.defineProperty(element, name, {
+      configurable: true,
+      get: typeof value === 'function' ? value : () => value,
+    });
+  }
+}
+
+describe('fit-screen', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('measures the overflow of the page, the screen and the elements that reach out of it, ignoring an open menu', () => {
+    document.body.innerHTML = `<div id="root"><p id="a"></p><p id="b"></p><ul class="wtk-menu"><li id="m"></li></ul></div>`;
+    const root = document.getElementById('root') as HTMLElement;
+    box(root, { bottom: 500, right: 300, width: 300, height: 500 });
+    box(document.getElementById('a') as Element, { bottom: 520, right: 100, width: 100, height: 20 });
+    box(document.getElementById('b') as Element, { bottom: 0, right: 0, width: 0, height: 0 });
+    box(document.getElementById('m') as Element, { bottom: 900, right: 900, width: 10, height: 10 });
+    expect(overflowOf(root)).toBe(20);
+
+    box(document.getElementById('a') as Element, { bottom: 400, right: 330, width: 100, height: 20 });
+    expect(overflowOf(root)).toBe(30);
+  });
+
+  it('counts the page itself and the screen scrolling, and works without a scrolling element', () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    box(root, { bottom: 500, right: 300 });
+    size(root, { scrollHeight: 560, clientHeight: 500, scrollWidth: 300, clientWidth: 300 });
+    expect(overflowOf(root)).toBe(60);
+
+    // jsdom has no scrolling element; a browser's page scrolls by its own sizes.
+    const page = document.createElement('div');
+    Object.defineProperty(document, 'scrollingElement', { configurable: true, get: () => page });
+    try {
+      size(page, { scrollHeight: window.innerHeight + 90, scrollWidth: 0 });
+      expect(overflowOf(root)).toBe(90);
+      size(page, { scrollHeight: 0, scrollWidth: window.innerWidth + 120 });
+      expect(overflowOf(root)).toBe(120);
+    } finally {
+      delete (document as unknown as Record<string, unknown>).scrollingElement;
+    }
+  });
+
+  it('shrinks a long amount until it shows whole, never below 14px, and resets it first', () => {
+    document.body.innerHTML = '<div id="root"><span id="a" data-fit-text style="font-size: 20px"></span></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    const amount = document.getElementById('a') as HTMLElement;
+    const getComputed = jest.spyOn(window, 'getComputedStyle').mockReturnValue({ fontSize: '20px' } as CSSStyleDeclaration);
+    size(amount, { clientWidth: 100, scrollWidth: () => (parseFloat(amount.style.fontSize || '20') > 17 ? 120 : 100) });
+    fitTexts(root);
+    expect(amount.style.fontSize).toBe('17px');
+
+    size(amount, { clientWidth: 100, scrollWidth: 400 });
+    fitTexts(root);
+    expect(amount.style.fontSize).toBe('14px');
+    getComputed.mockRestore();
+  });
+
+  it('gets denser step by step while the screen overflows, up to the densest step', () => {
+    document.body.innerHTML = '<div id="root"></div>';
+    const root = document.getElementById('root') as HTMLElement;
+    box(root, { bottom: 500, right: 300 });
+    size(root, {
+      clientHeight: 500,
+      clientWidth: 300,
+      scrollWidth: 300,
+      scrollHeight: () => 560 - Number(root.dataset.density) * 30,
+    });
+    expect(fitScreen(root)).toBe(2);
+    expect(root.dataset.density).toBe('2');
+
+    size(root, { scrollHeight: 900 });
+    expect(fitScreen(root)).toBe(MAX_DENSITY);
+
+    size(root, { scrollHeight: 400 });
+    expect(fitScreen(root)).toBe(0);
+    expect(root.dataset.density).toBe('0');
+  });
+
+  it('lays out content, side and actions and fits again on resize, with and without ResizeObserver', async () => {
+    const observed: Element[] = [];
+    const disconnect = jest.fn();
+    let callback: () => void = () => undefined;
+    (window as unknown as { ResizeObserver: unknown }).ResizeObserver = class {
+      constructor(run: () => void) {
+        callback = run;
+      }
+      observe(element: Element) {
+        observed.push(element);
+      }
+      disconnect = disconnect;
+    };
+    const ready = Promise.resolve();
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+    const { unmount } = render(
+      <FitScreen main={<p>content</p>} side={<p>side</p>} actions={<button>go</button>} qr testId="fit" />,
+    );
+    const root = screen.getByTestId('fit');
+    expect(root).toHaveAttribute('data-qr', 'true');
+    expect(root).toHaveAttribute('data-density', '0');
+    expect(observed).toEqual([root]);
+    root.dataset.density = '3';
+    act(() => callback());
+    expect(root.dataset.density).toBe('0');
+    root.dataset.density = '2';
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(root.dataset.density).toBe('0');
+    unmount();
+    expect(disconnect).toHaveBeenCalled();
+
+    // A font face that loads later fits the screen again.
+    const listeners: Record<string, () => void> = {};
+    const fonts = {
+      ready,
+      addEventListener: jest.fn((name: string, run: () => void) => (listeners[name] = run)),
+      removeEventListener: jest.fn(),
+    };
+    Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+    const second = render(<FitScreen main={<p>fonts</p>} actions={<button>go</button>} testId="fonts" />);
+    const fontRoot = screen.getByTestId('fonts');
+    fontRoot.dataset.density = '1';
+    act(() => listeners.loadingdone());
+    expect(fontRoot.dataset.density).toBe('0');
+    second.unmount();
+    expect(fonts.removeEventListener).toHaveBeenCalledWith('loadingdone', listeners.loadingdone);
+
+    // Content that changes on its own (details that open) fits the screen again.
+    delete (window as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+    delete (document as unknown as { fonts?: unknown }).fonts;
+    const Toggle = () => {
+      const [open, setOpen] = useState(false);
+      return (
+        <button type="button" onClick={() => setOpen(true)}>
+          {open ? 'open' : 'closed'}
+        </button>
+      );
+    };
+    render(<FitScreen main={<Toggle />} actions={<button>go</button>} testId="plain" />);
+    const plain = screen.getByTestId('plain');
+    expect(plain).not.toHaveAttribute('data-qr');
+    plain.dataset.density = '2';
+    fireEvent.click(screen.getByRole('button', { name: 'closed' }));
+    await waitFor(() => expect(plain.dataset.density).toBe('0'));
+  });
+});
+
+describe('trade icons', () => {
+  it('draws every symbol as a decorative SVG', () => {
+    const { container } = render(
+      <>
+        <ChevronDownIcon />
+        <ArrowDownIcon />
+        <CopyIcon />
+        <CheckIcon />
+        <CheckIcon size={24} strokeWidth={2.4} />
+        <InfoIcon />
+        <SwapIcon />
+      </>,
+    );
+    const icons = container.querySelectorAll('svg');
+    expect(icons).toHaveLength(7);
+    icons.forEach((icon) => expect(icon).toHaveAttribute('aria-hidden', 'true'));
+    expect(icons[4]).toHaveAttribute('width', '24');
+  });
+});
+
+describe('trade parts', () => {
+  const BTC = { value: 'Bitcoin/BTC', symbol: 'BTC', name: 'Bitcoin' };
+  const ETH = { value: 'Ethereum/ETH', symbol: 'ETH', name: 'Ethereum', detail: 'Ethereum mainnet' };
+
+  it('shows the round icon only for a symbol of the icon set', () => {
+    const { container, rerender } = render(<UnitIcon symbol="BTC" />);
+    expect(screen.getByTestId('icon-BTC')).toBeInTheDocument();
+    rerender(<UnitIcon symbol="XYZ" />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('shows a single unit as text named for a screen reader', () => {
+    render(<TradeUnit options={[BTC]} value="Bitcoin/BTC" menuLabel="Choose" changeLabel={() => 'change'} />);
+    expect(screen.getByRole('img', { name: 'Bitcoin' })).toHaveTextContent('BTC');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the first option and stays text without a change handler', () => {
+    render(<TradeUnit options={[BTC, ETH]} value="unknown" menuLabel="Choose" changeLabel={() => 'change'} />);
+    expect(screen.getByRole('img', { name: 'Bitcoin' })).toBeInTheDocument();
+  });
+
+  it('opens the menu of several units at the field, chooses one and closes on Escape or outside', () => {
+    const onChange = jest.fn();
+    const innerHeight = window.innerHeight;
+    render(
+      <div>
+        <p>outside</p>
+        <div>
+          <TradeUnit
+            options={[BTC, ETH]}
+            value="Bitcoin/BTC"
+            onChange={onChange}
+            menuLabel="Choose an asset"
+            changeLabel={(option) => `${option.name}, change`}
+          />
+        </div>
+      </div>,
+    );
+    const button = screen.getByRole('button', { name: 'Bitcoin, change' });
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    // Not enough room below: the menu turns upwards.
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      return { bottom: innerHeight + 50 } as DOMRect;
+    };
+    fireEvent.click(button);
+    Element.prototype.getBoundingClientRect = rect;
+    const menu = screen.getByRole('listbox', { name: 'Choose an asset' });
+    expect(menu).toHaveAttribute('data-up', 'true');
+    expect(button).toHaveAttribute('aria-controls', menu.id);
+    expect(screen.getByRole('option', { name: /BTC/ })).toHaveFocus();
+    expect(screen.getByText('Ethereum mainnet')).toBeInTheDocument();
+
+    // Another key and a click inside keep it open; Escape closes it and returns the focus.
+    fireEvent.keyDown(document, { key: 'Enter' });
+    fireEvent.pointerDown(menu);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+
+    // A click outside closes it.
+    fireEvent.click(button);
+    expect(screen.getByRole('listbox')).not.toHaveAttribute('data-up');
+    fireEvent.pointerDown(screen.getByText('outside'));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    // The chosen unit again changes nothing; another one is handed on.
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('option', { name: /BTC/ }));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole('option', { name: /ETH/ }));
+    expect(onChange).toHaveBeenCalledWith('Ethereum/ETH');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+    // The button toggles the menu.
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('offers a segment choice with the chosen option pressed', () => {
+    const onChange = jest.fn();
+    render(
+      <Segment
+        label="Pay with"
+        options={[
+          { value: 'CHF', label: 'CHF', symbol: 'CHF', name: 'Swiss franc' },
+          { value: 'EUR', label: 'EUR' },
+        ]}
+        value="CHF"
+        onChange={onChange}
+        testId="seg"
+      />,
+    );
+    expect(screen.getByRole('group', { name: 'Pay with' })).toBe(screen.getByTestId('seg'));
+    expect(screen.getByRole('button', { name: 'Swiss franc' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'EUR' }));
+    expect(onChange).toHaveBeenCalledWith('EUR');
+  });
+
+  it('labels an amount card and draws the arrow between the cards', () => {
+    render(
+      <>
+        <AmountCard label="You spend" labelId="spend" testId="card">
+          <p>100</p>
+        </AmountCard>
+        <CardArrow />
+      </>,
+    );
+    expect(screen.getByRole('region', { name: 'You spend' })).toBe(screen.getByTestId('card'));
+    expect(document.querySelector('.wtk-arrow')).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('shows an information notice with a title and an action, and a fault as an alert', () => {
+    const onClick = jest.fn();
+    const { rerender } = render(
+      <TradeNotice title="Verify identity" action={{ label: 'Continue', onClick }} testId="notice">
+        <span>text</span>
+      </TradeNotice>,
+    );
+    expect(screen.getByTestId('notice')).toHaveClass('wtk-notice-info');
+    expect(screen.getByText('Verify identity')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(onClick).toHaveBeenCalled();
+
+    rerender(<TradeNotice tone="danger">fault</TradeNotice>);
+    expect(screen.getByRole('alert')).toHaveClass('wtk-notice-danger');
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('RateDisclosure', () => {
+  const texts = { key: 'Exchange rate', details: 'Details' };
+  const pending = { title: 'Loading offer', subtitle: 'The fees follow', details: 'Fees come with the offer.' };
+
+  it('shows the pending offer and opens its details in place', () => {
+    render(<RateDisclosure texts={texts} pending={pending} testId="rate" />);
+    const toggle = screen.getByRole('button', { name: /Exchange rate/ });
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('Loading offer');
+    expect(screen.getByText('The fees follow')).toBeInTheDocument();
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('wallet-trade-fees')).toHaveTextContent('Fees come with the offer.');
+    fireEvent.click(toggle);
+    expect(screen.queryByTestId('wallet-trade-fees')).not.toBeInTheDocument();
+  });
+
+  it('shows the rate, the total and the fee lines with hint and both disclaimers', () => {
+    const quote = {
+      rate: '1 BTC = 86 420.50 CHF',
+      totalFee: 'Total fee 1.44 CHF',
+      rows: [
+        { label: 'DFX fee', value: '0.99 CHF (0.99%)' },
+        { label: 'Total fee', value: '1.44 CHF', total: true },
+      ],
+      hint: 'Use Lightning',
+      disclaimer: 'Not guaranteed, long',
+      disclaimerShort: 'Not guaranteed',
+    };
+    const { rerender } = render(<RateDisclosure texts={texts} pending={pending} quote={quote} />);
+    expect(screen.getByTestId('wallet-trade-rate')).toHaveTextContent('1 BTC = 86 420.50 CHF');
+    fireEvent.click(screen.getByRole('button', { name: /Exchange rate/ }));
+    expect(screen.getByText('DFX fee').tagName).toBe('DT');
+    expect(screen.getByText('0.99 CHF (0.99%)')).not.toHaveClass('wtk-fees-total');
+    expect(screen.getByText('1.44 CHF')).toHaveClass('wtk-fees-total');
+    expect(screen.getByText('Use Lightning')).toHaveClass('wtk-optional');
+    expect(screen.getByText('Not guaranteed, long')).toHaveClass('wtk-long');
+    expect(screen.getByText('Not guaranteed')).toHaveClass('wtk-short');
+
+    rerender(<RateDisclosure texts={texts} pending={pending} quote={{ ...quote, hint: undefined }} />);
+    expect(screen.queryByText('Use Lightning')).not.toBeInTheDocument();
+  });
+});

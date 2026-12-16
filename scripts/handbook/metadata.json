@@ -79,6 +79,10 @@
     "title": "Wallet-Kauf und -Verkauf: nicht verfügbar",
     "description": "Bietet DFX für die Blockchain des Passkey-Wallets nichts zum Kaufen bzw. Verkaufen an, zeigt die Kaufseite (/wallet/buy) „Buying into this wallet is not available yet.“ und die Verkaufsseite (/wallet/sell) „Selling from this wallet is not available yet.“ statt eines leeren Formulars."
   },
+  "wallet-buy-flow": {
+    "title": "Wallet: Kaufen per Bank",
+    "description": "Der eigene Kauf des Passkey-Wallets auf /wallet/buy (Schalter walletBuyFlow) in zwei Schritten und einer Bestätigung. Schritt 1 „Kaufen“: Betrag mit Einheit und dem Schalter CHF | EUR, darunter „Du erhältst ungefähr“ in BTC und der Wechselkurs mit der Gesamtgebühr; „Details“ klappt die Gebühren an Ort und Stelle auf (auch auf 320 × 568). Dazu die Zustände: Angebot lädt, Mindestbetrag unterschritten, Identität bestätigen und DFX nicht erreichbar. Schritt 2 „Überweisung“: Betrag, Angaben mit hervorgehobenem Verwendungszweck und Kopierknöpfen, oder der Zahlungs-QR-Code; eine vorläufige Freigabe und ein nicht verifiziertes Konto zeigen ihre Hinweise und keinen Knopf „Ich habe überwiesen“. Bestätigung „Kauf bestätigt“: der Auftrag wartet auf den Zahlungseingang. Kein Schritt scrollt."
+  },
   "sell-bitcoin": {
     "title": "Bitcoin verkaufen",
     "description": "Sell-Flow für Bitcoin mit BTC-Betrag, CHF-Schätzung, Wechselkurs, synthetischem Auszahlungskonto und Zahlungsinformationen."

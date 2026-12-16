@@ -37,15 +37,17 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const button = useRef<HTMLButtonElement>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
   const current = options.find((option) => option.value === value) ?? options[0];
 
+  // Escape and a press outside the unit and its menu close the menu.
   useEffect(() => {
     if (!open) return;
     const close = (event: Event) => {
-      if (event instanceof KeyboardEvent) {
-        if (event.key !== 'Escape') return;
-        button.current?.focus();
-      } else if ((event.target as Node | null) && button.current?.parentElement?.contains(event.target as Node)) {
+      if (event.type === 'keydown') {
+        if ((event as KeyboardEvent).key !== 'Escape') return;
+        (button.current as HTMLButtonElement).focus();
+      } else if ((anchor.current as HTMLSpanElement).contains(event.target as Node)) {
         return;
       }
       setOpen(false);
@@ -68,7 +70,7 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
   }
 
   return (
-    <>
+    <span ref={anchor} className="contents">
       <button
         ref={button}
         type="button"
@@ -92,12 +94,12 @@ export function TradeUnit({ options, value, onChange, menuLabel, changeLabel }: 
           value={current.value}
           onChoose={(next) => {
             setOpen(false);
-            button.current?.focus();
+            (button.current as HTMLButtonElement).focus();
             if (next !== current.value) onChange(next);
           }}
         />
       ) : null}
-    </>
+    </span>
   );
 }
 
@@ -121,7 +123,7 @@ function UnitMenu({
   useLayoutEffect(() => {
     const element = menu.current as HTMLUListElement;
     if (element.getBoundingClientRect().bottom > window.innerHeight - 8) setUp(true);
-    element.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+    (element.querySelector('[aria-selected="true"]') as HTMLButtonElement).focus();
   }, []);
 
   return (
