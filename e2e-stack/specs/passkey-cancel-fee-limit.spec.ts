@@ -15,7 +15,8 @@
  * - A payment sent at Normal is cancelled: the review shows the refund, the new fee and, when proven, the fee paid so
  *   far (the payment's fee in wallet-api's outbox); the replacement goes out.
  * - A payment sent at the highest Custom rate wallet-api allows (five times Fast, at least 10 sat/vB) is cancelled too:
- *   its replacement pays more than that rate, far above Fast, and stays inside the replacement limit.
+ *   its replacement pays more than that rate, far above Fast, and stays inside the replacement limit. With the switch
+ *   `walletUltraFee` on, the review asks for an explicit confirmation of such a high fee, which the visitor gives.
  *
  * The cases run on the DEV build of the app on http://localhost:3003 against wallet-api in DEV behind front-api-dev
  * (compose.yml, "The hosted relying parties"), as passkey-cancel.spec.ts does. They are a file of their own so that
@@ -30,6 +31,7 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import {
   backToDesk,
@@ -115,14 +117,30 @@ async function walletWithUnconfirmedPayment(
   if (rate === 'highest-custom') {
     // wallet-api's bounds of a Custom rate: 1 sat/vB to five times Fast, at least 10.
     const fastText = (await review.getByRole('button', { name: /^Fast/ }).textContent()) ?? '';
-    const fast = Number(/(\d+) sat\/vB/.exec(fastText)?.[1]);
-    expect(Number.isInteger(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
-    const max = Math.min(1000, Math.max(10, 5 * fast));
+    // Rates are multiples of 0.1 sat/vB (feeRateText of passkey-transfer.tsx), so Fast may be 1.5.
+    const fast = Number(/(\d+(?:\.\d)?) sat\/vB/.exec(fastText)?.[1]);
+    expect(Number.isFinite(fast) && fast > 0, `Fast: ${fastText}`).toBe(true);
+    const max = Math.min(1000, Math.max(10, Math.round(5 * fast * 10) / 10));
     expect(max, 'the highest Custom rate lies far above Fast').toBeGreaterThanOrEqual(2 * fast);
     await review.getByRole('button', { name: 'Custom', exact: true }).click();
     await review.getByLabel('Fee rate (sat/vB)').fill(String(max));
     await review.getByRole('button', { name: 'Apply' }).click();
     await expect(review.getByRole('button', { name: /^Custom/ })).toContainText(`${max} sat/vB`, { timeout: 30_000 });
+    // A payment at a custom rate this high asks for an explicit confirmation of its fee (switch walletUltraFee,
+    // highFeeReasons of passkey-transfer.tsx): a rate above max(10, twice the highest rate offered, Ultra or else Fast),
+    // or a fee above a tenth of the amount. Confirm and send stays disabled until the visitor confirms it.
+    const ultra = review.getByRole('button', { name: /^Ultra/ });
+    const ultraRate =
+      (await ultra.count()) > 0
+        ? Number(/(\d+(?:\.\d)?) sat\/vB/.exec((await ultra.textContent()) ?? '')?.[1])
+        : undefined;
+    const offered = Math.max(fast, ultraRate !== undefined && Number.isFinite(ultraRate) ? ultraRate : 0);
+    const highFee = page.getByTestId('passkey-send-high-fee');
+    if (testSwitch('walletUltraFee') && max > Math.max(10, 2 * offered)) await expect(highFee).toBeVisible();
+    if (await highFee.isVisible()) {
+      await expect(confirm).toBeDisabled();
+      await highFee.getByRole('checkbox', { name: 'I have checked the network fee and want to pay it.' }).check();
+    }
     await expect(confirm).toBeEnabled();
   }
   await confirm.click();
