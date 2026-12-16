@@ -13,18 +13,23 @@
  *   password of the wallet instead of the passkey; a wrong password shows no word, the right one shows this wallet's
  *   words; the block then sends the confirmation and wallet-api revokes the passkey. It runs on the DEV build
  *   (test.json) on http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying
- *   parties"), because it needs wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration).
+ *   parties").
  *
  * Both cases follow the app switch `lastPasskeyWarning` (fixtures/switch-positions.ts) and wallet-api's feature
  * `lastPasskeyConfirmation` of the wallet-api they run against, as its GET /v1/wallet/config names it
- * (walletApiFeatureOn of fixtures/password-wallet.ts): the warning shows only for a passkey that wallet-api marks as the
- * last active one, and wallet-api marks one only while that feature is on. The password case first follows the password
- * wallet on both sides (passwordWalletOn). While one is off they prove that the block sheet shows no warning and no way
- * to the words (with the app switch off it also asks for no credential list), or that a passkey without PRF holds no
- * wallet. With the app switch off and wallet-api's feature on (CONTRIBUTING.md, the bullet `lastPasskeyWarning`), they
- * also block the last passkey from that sheet: wallet-api refuses it with 409 `LastCredential` and blocks nothing, the
- * sheet then shows the warning with the button to the recovery words and asks again, and the confirmed block sends
- * `confirmLast: true` and revokes the passkey (expectRefusalThenWarning).
+ * (walletApiFeatureOn of fixtures/password-wallet.ts); the password case first follows the password wallet on both sides
+ * (passwordWalletOn), and while it is off proves that a passkey without PRF holds no wallet. wallet-api marks the only
+ * active passkey of an account as `lastActive` in its credential list in every position of `lastPasskeyConfirmation`
+ * (passkey.service.ts of wallet-api), and the app warns from that mark alone; the feature decides only whether
+ * `POST /v1/wallet/revoke/finish` refuses the last passkey without `confirmLast: true` (409 `LastCredential`). So:
+ * - the app switch on: the warning and its way to the words show, in either position of the feature, and the case runs
+ *   as above (the app's block sends `confirmLast: true`, which wallet-api takes in either position);
+ * - the app switch off, the feature on (CONTRIBUTING.md, the bullet `lastPasskeyWarning`): the sheet shows no warning,
+ *   no way to the words and asks for no credential list; a block from it is refused with 409 `LastCredential` and blocks
+ *   nothing, the sheet then shows the warning with the button to the recovery words and asks again, and the confirmed
+ *   block sends `confirmLast: true` and revokes the passkey (expectRefusalThenWarning);
+ * - both off: the same sheet without the warning, and a block from it, sent without `confirmLast`, is not refused:
+ *   wallet-api revokes the passkey (expectBlockWithoutWarning).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -157,21 +162,33 @@ async function expectRefusalThenWarning(page: Page, credentialId: string, env: W
 }
 
 /**
- * wallet-api's feature `lastPasskeyConfirmation` off (the app's warning on): wallet-api marks no passkey of the list as
- * the last active one, so the sheet shows no warning and no way to the words; the sheet is closed again with Cancel and
- * nothing is blocked.
+ * The switch `lastPasskeyWarning` off and wallet-api's feature `lastPasskeyConfirmation` off: the sheet opens without
+ * the warning (expectNoWarning), and a block of the last passkey, sent without `confirmLast`, is not refused (the
+ * feature gates only that refusal, passkey.service.ts of wallet-api): wallet-api answers 200 and revokes the passkey of
+ * `credentialId`, without a 409 on the way.
  */
-async function expectNoLastActiveMark(page: Page): Promise<void> {
-  const rows = await openBlockSheet(page);
-  expect(rows.filter((row) => row.lastActive === true)).toEqual([]);
-  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
-  await expect(dialog.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
-    timeout: 30_000,
+async function expectBlockWithoutWarning(page: Page, credentialId: string, env: WalletApiEnv): Promise<void> {
+  await expectNoWarning(page);
+  const sent: unknown[] = [];
+  const statuses: number[] = [];
+  page.on('request', (request) => {
+    if (new URL(request.url()).pathname.endsWith('/v1/wallet/revoke/finish'))
+      sent.push((request.postDataJSON() as { confirmLast?: unknown }).confirmLast);
   });
-  await expect(dialog.getByTestId('passkey-revoke-last')).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
-  await expect(dialog).toHaveCount(0);
+  page.on('response', (response) => {
+    if (new URL(response.url()).pathname.endsWith('/v1/wallet/revoke/finish')) statuses.push(response.status());
+  });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Danger zone' }).click();
+  await page.getByRole('button', { name: 'Block passkey' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Block passkey' });
+  await dialog.getByLabel(CONFIRM).check();
+  await dialog.getByRole('button', { name: 'Block', exact: true }).click();
+  await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
+  expect(statuses).toEqual([200]);
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).not.toBe(true);
+  expect((await walletAccountOfCredential(credentialId, env))?.revoked_at).not.toBeNull();
 }
 
 /** The warning's button opens the words sheet; ticks every warning of it. */
@@ -212,18 +229,20 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
   }) => {
     test.setTimeout(180_000);
     const warning = followAppSwitch('lastPasskeyWarning');
-    // The mark of the last active passkey comes from the wallet-api of the loc build.
+    // The feature of the wallet-api of the loc build, which this case runs against.
     const confirmation = await walletApiFeatureOn('lastPasskeyConfirmation', LOC_WALLET_API_URL);
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E last passkey words wallet');
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'loc');
-    if (!warning && confirmation) return expectRefusalThenWarning(page, credentialId, 'loc');
-    if (!warning || !confirmation) {
-      await (warning ? expectNoLastActiveMark(page) : expectNoWarning(page));
-      expect((await walletAccountOfCredential(credentialId))?.revoked_at).toBeNull();
-      return;
+    // The warning comes from wallet-api's mark of the last active passkey, which it sets in every position of
+    // lastPasskeyConfirmation; that feature decides only whether a block without the confirmation is refused, which
+    // matters only while the app shows no warning.
+    if (!warning) {
+      return confirmation
+        ? expectRefusalThenWarning(page, credentialId, 'loc')
+        : expectBlockWithoutWarning(page, credentialId, 'loc');
     }
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');
@@ -261,7 +280,7 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     // passwordWalletOn proves that a passkey without PRF holds no wallet, and the case ends there.
     if (!(await passwordWalletOn(page, 'E2E last passkey password wallet'))) return;
     const warning = followAppSwitch('lastPasskeyWarning');
-    // The mark of the last active passkey comes from the wallet-api behind front-api-dev.
+    // The feature of the wallet-api behind front-api-dev, which this case runs against.
     const confirmation = await walletApiFeatureOn('lastPasskeyConfirmation');
     await allowHostedNames(page);
     const device = await installPrfAuthenticator(page, { prf: false });
@@ -270,11 +289,10 @@ test.describe('Passkey wallet: from the last-passkey warning to the recovery wor
     await registerPasswordWallet(page, 'E2E last passkey password wallet', PASSWORD);
     const credentialId = await device.onlyCredentialId();
     await accountOfDevice(credentialId, 'dev');
-    if (!warning && confirmation) return expectRefusalThenWarning(page, credentialId, 'dev');
-    if (!warning || !confirmation) {
-      await (warning ? expectNoLastActiveMark(page) : expectNoWarning(page));
-      expect((await walletAccountOfCredential(credentialId, 'dev'))?.revoked_at).toBeNull();
-      return;
+    if (!warning) {
+      return confirmation
+        ? expectRefusalThenWarning(page, credentialId, 'dev')
+        : expectBlockWithoutWarning(page, credentialId, 'dev');
     }
     const address = await openReceiveAddress(page);
     await backToDesk(page, 'Receive');

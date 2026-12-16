@@ -7,8 +7,8 @@
  *
  * The device is the Chromium virtual authenticator without PRF (fixtures/passkey-wallet.ts, `prf: false`), so the app
  * opens the wallet as a password account. The cases run on the DEV build of the app (test.json) on
- * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"), because
- * they need wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration). The reload entry of a
+ * http://localhost:3003 against wallet-api behind front-api-dev (compose.yml, "The hosted relying parties"). The
+ * reload entry of a
  * password wallet keeps nothing of the seed and needs no reload secret (passkey-reload.ts), so wallet-api's
  * `sessionReloadSecret` does not decide these cases.
  *

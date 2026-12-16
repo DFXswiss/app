@@ -1666,7 +1666,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   and the password wallet, with a page of the test for the guide.**
   The words the warning's button shows are checked against the wallet by the first receive address the test derives
   from them itself (`fixtures/bip84.ts`). The password cases run on the DEV build against wallet-api behind
-  front-api-dev, because they need wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration).
+  front-api-dev. The last-passkey cases follow `lastPasskeyWarning` and wallet-api's `lastPasskeyConfirmation`, which
+  decides only whether a block of the last passkey without `confirmLast` is refused (409 `LastCredential`); wallet-api
+  marks the last active passkey in every position, so the warning follows the app switch alone.
   The guide link opens a new tab whose address is the guide on docs.dfx.swiss; the harness has no route to the internet, so the browser context answers that address with a page of
   the test. A green run does not prove that the guide on docs.dfx.swiss exists or what it says.
 - **`e2e-stack/specs/passkey-invitation.spec.ts`: the pending invite with a planted unknown key, a planted end of
@@ -1683,11 +1685,10 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   keeps the invite and the sign-in sends its key). Outside the last position each case first asks the DFX API's invite
   routes itself: with `pendingInvite` off both answer 404, with `pendingInvite` on and `invitation` off the POST is
   refused with 400 `INVITE_INVALID` (the route checks `pendingInvite` first). A green run does not prove a pending invite
-  that ran out by itself. The invitation of a password wallet (PW-IN-007) has no full-stack case: a password wallet needs wallet-api's
-  feature `passwordWallet` (its value is in wallet-api's configuration), so the case would run on the DEV build against
-  wallet-api behind front-api-dev, and that build signs its DFX login with the login text of `dev`, which the one DFX
-  API of the harness (`loc`) does not send, so `LoginAutoSigner` refuses it and no sign-in goes out. The gap is issue
-  #2091; until it is closed, only the unit tests of the invitation and of the password wallet cover it.
+  that ran out by itself. The invitation of a password wallet (PW-IN-007) runs on the loc build against the wallet-api
+  of the loc build, so its DFX login is signed with the login text of the one DFX API of the harness; it follows the
+  password wallet on both sides of that build (`passwordWalletOn` with the loc wallet-api) and the DFX API's switches
+  like the other invitation cases.
 - **The framing full-stack case uses a loopback embedder page and a counting WebAuthn wrapper.**
   In `e2e-stack/specs/auth.spec.ts`, `a third-party page that frames the app never gets the passkey wallet` serves
   the embedding page from a Node server on `127.0.0.1` inside the tests container (an iframe with

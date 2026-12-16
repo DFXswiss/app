@@ -5,6 +5,7 @@ import {
   expectDesk,
   installPrfAuthenticator,
   openSettingsGroup,
+  openWallet,
   type SettingsGroup,
   type VirtualPasskeyDevice,
 } from './passkey-wallet';
@@ -149,12 +150,24 @@ export async function expectNoPasswordWallet(
  * The password wallet on both sides of the pair, followed: the app switch passwordWallet and wallet-api's feature of the
  * same name. While both are on it returns true and the case goes on with a password account; while one is off it proves
  * on `page` that a passkey without PRF holds no wallet (expectNoPasswordWallet) and returns false, and the case ends
- * there. Call it first in a case, on a fresh page.
+ * there. Call it first in a case, on a fresh page. With `target` `loc` it follows the loc app and the wallet-api of the
+ * loc build instead (LOC_WALLET_API_URL) and proves the refusal on the loc build.
  */
-export async function passwordWalletOn(page: Page, walletName = 'E2E password switched off'): Promise<boolean> {
+export async function passwordWalletOn(
+  page: Page,
+  walletName = 'E2E password switched off',
+  target: 'password pair' | 'loc' = 'password pair',
+): Promise<boolean> {
+  const loc = target === 'loc';
   const app = switchOn('passwordWallet');
-  const walletApi = await walletApiFeatureOn('passwordWallet');
+  const walletApi = await walletApiFeatureOn('passwordWallet', loc ? LOC_WALLET_API_URL : PASSWORD_WALLET_API_URL);
   if (app && walletApi) return true;
+  if (loc) {
+    const device = await installPrfAuthenticator(page, { prf: false });
+    await openWallet(page);
+    await expectNoPasswordWallet(page, device, walletName, walletApi, 'loc', LOC_WALLET_API_URL);
+    return false;
+  }
   await allowHostedNames(page);
   const device = await installPrfAuthenticator(page, { prf: false });
   await openWalletAt(page, await ensureLocalBuildPage(PASSWORD_ENV));

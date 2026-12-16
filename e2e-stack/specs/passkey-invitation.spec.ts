@@ -4,7 +4,7 @@
  * model", and src/util/invite-switches.ts; scenario IDs PW-IN-005 to PW-IN-008 of the passkey wallet catalogue, #1964).
  * passkey-wallet.spec.ts covers the first sign-in of a new wallet through a link, a redeemed invitation, an open DFX
  * session of another account and the in-app browser (PW-IN-001 to PW-IN-004); this file covers how the invitation
- * reaches the wallet's own sign-in, a stale key and a launch after the link.
+ * reaches the wallet's own sign-in, a stale key, the invitation of a password wallet and a launch after the link.
  *
  * Every case follows the DFX API's switches `invitation` (its Config.walletInvitationEnabled) and `pendingInvite` (its
  * Config.pendingInviteEnabled) as the running DFX API reports them in its public `GET /v1/auth/invite/config`, the
@@ -34,16 +34,13 @@
  *   API, also when the account keeps its own referrer); with `invitation` off the link left nothing, and the launch's
  *   sign-in carries no invitation. That sign-in ends the invitation on the device (SEC-275: an invitation is used once
  *   and ends with every change of the DFX session): no key and no stored invite are left, and the passkey wallet
- *   created after the launch signs in to DFX on its own no more.
- *
- * Not covered here: PW-IN-007, the invitation of a password wallet (a passkey without PRF). A password wallet needs
- * wallet-api's feature `passwordWallet` (its value is in wallet-api's configuration), so such a case runs on the DEV
- * build against wallet-api behind front-api-dev, as the other password cases do. That build signs its DFX login with
- * the login text of the `dev` environment (`LoginAutoSigner` of `@dfx.swiss/wallet`, environment from
- * `walletEnvForHost`), while the one DFX API of the harness (`loc`) answers with the text of `loc`: the signer refuses
- * it (`LoginMessageMismatchError`) and no sign-in is sent. The gap of
- * the harness is DFXswiss/app#2091; until it is closed, the unit tests of the invitation and the password wallet cover it
- * (docs/test-architecture.md).
+ *   created after the launch signs in to DFX on its own no more;
+ * - PW-IN-007: a password wallet (a passkey without PRF) created through an invitation link, on the loc build against
+ *   the wallet-api of the loc build, signs in to DFX on its own with the invitation once, as a PRF wallet does (the
+ *   invite as `wallet`, or the key of the pending invite, which the DFX API then reports redeemed), and the account is
+ *   the referrer's confirmed wallet invitation; with `invitation` off nothing is taken and no sign-in follows. It first
+ *   follows the password wallet on both sides of the loc build (passwordWalletOn of fixtures/password-wallet.ts with the
+ *   loc wallet-api): while one is off it proves that a passkey without PRF holds no wallet.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -67,11 +64,20 @@ import {
   storedInviteKey,
 } from './fixtures/invitation';
 import { required } from './fixtures/index';
-import { installPrfAuthenticator, openSettingsGroup, openWallet, registerWallet } from './fixtures/passkey-wallet';
+import {
+  installPrfAuthenticator,
+  openSettingsGroup,
+  openWallet,
+  registerPasswordWallet,
+  registerWallet,
+} from './fixtures/passkey-wallet';
+import { passwordWalletOn } from './fixtures/password-wallet';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 import { PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 const INVITE_KEY_FORMAT = /^[A-Za-z0-9_-]{43}$/;
+/** The personal password of the password wallet of PW-IN-007 (at least 10 characters). */
+const PASSWORD = 'correct horse battery invite';
 
 /**
  * How an invitation link works in this stack, after the DFX API's switches, which the app follows
@@ -460,6 +466,60 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
         ['GET', key, 200],
       ]);
     }
+  });
+
+  // PW-IN-007: a password wallet (a passkey without PRF) created through an invitation link, on the loc build against
+  // the wallet-api of the loc build, whose DFX login the one DFX API of the harness accepts.
+  test('a password wallet created through an invitation link signs in to DFX on its own as the invitation, once', async ({
+    page,
+  }) => {
+    test.setTimeout(240_000);
+    const { referrer, walletName } = await createInvitationWallet('passkey-password-invite-referrer');
+    const mode = await invitationMode(walletName);
+    // The password wallet on both sides of the loc build (the app switch and the feature of the loc build's wallet-api):
+    // while one is off, passwordWalletOn proves that a passkey without PRF holds no wallet, and the case ends there.
+    if (!(await passwordWalletOn(page, 'E2E password invite switched off', 'loc'))) return;
+    await installPrfAuthenticator(page, { prf: false });
+    const inviteRequests = recordInviteRequests(page);
+    const signIns = recordSignIns(page);
+
+    await openWallet(page, `/wallet?invite=${encodeURIComponent(walletName)}`);
+    if (mode === 'off') {
+      await registerPasswordWallet(page, 'E2E password invite wallet', PASSWORD);
+      return expectNoInvitationTaken(page, signIns, inviteRequests, walletName);
+    }
+
+    let key: string | undefined;
+    if (mode === 'pending') {
+      key = await expectInviteKey(page);
+      await expect.poll(() => inviteRequests.map(({ method, status }) => [method, status])).toEqual([['POST', 201]]);
+      expect(await inviteStatus(key)).toBe('Pending');
+    } else {
+      await expect.poll(() => storedInvite(page)).toBe(walletName);
+      expect(await storedInviteKey(page)).toBeNull();
+    }
+    expect(signIns).toEqual([]);
+
+    // The new password wallet signs in to DFX on its own, with the invitation, as a PRF wallet does.
+    await registerPasswordWallet(page, 'E2E password invite wallet', PASSWORD);
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+    expect(signIns[0].wallet).toBe(walletName);
+    expect(signIns[0].inviteKey).toBe(key);
+    if (key !== undefined) {
+      await expect.poll(() => storedInviteKey(page), { timeout: 30_000 }).toBeNull();
+      expect(await inviteStatus(key)).toBe('Redeemed');
+    } else {
+      await expect.poll(() => deliveredInvites(page)).toEqual([walletName]);
+      await expect.poll(() => storedInvite(page)).toBeUndefined();
+      expect(inviteRequests).toEqual([]);
+    }
+    await expectWalletInvitation(await accountOf(signIns[0].address), referrer.userDataId);
+
+    // Once: the desk does not sign in again for the invitation, and nothing more goes to the invite routes.
+    const before = inviteRequests.length;
+    await settleDesk(page);
+    expect(signIns).toHaveLength(1);
+    expect(inviteRequests.length).toBe(before);
   });
 });
 

@@ -22,13 +22,14 @@
  * password, and the confirmed block), PW-OF-007 (the offline view of a password wallet, with
  * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
  *
- * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-IN-007 / PW-XI-006 (a new wallet
- * through an invitation link) need the DFX sign-in of the wallet, and the DFX sign-in of the STG and DEV builds cannot
- * succeed in the harness: the API runs its `loc` environment and hands out the `loc` login text, while their signer
+ * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-XI-006 (a new wallet through an
+ * invitation link) need the DFX sign-in of the wallet, and the DFX sign-in of the STG and DEV builds cannot succeed in
+ * the harness: the API runs its `loc` environment and hands out the `loc` login text, while their signer
  * (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text and refuses before `POST /v1/auth`. The
  * PRF cases of both run on the loc app (passkey-wallet.spec.ts); their password twins need a password account on the loc
  * app's pair, whose positions those cases would then follow, or an API process with the `dev` login text behind
- * front-api-dev. Tracked in DFXswiss/app#2091 (PW-IN-007) and DFXswiss/app#2108 (PW-TR-006, PW-XI-006).
+ * front-api-dev. Tracked in DFXswiss/app#2108 (PW-TR-006, PW-XI-006). PW-IN-007, the invitation of a password wallet,
+ * runs on the loc app's pair in passkey-invitation.spec.ts.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
