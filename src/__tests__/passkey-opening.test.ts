@@ -75,7 +75,9 @@ describe('passkey-opening', () => {
       ['a reload without unload timing', { type: 'reload' }],
       ['no navigation timing', undefined],
     ])('is an opening for %s', (_name, navigation) => {
-      expect(reloadedEntryOf(navigation, markAt(3), ORIGIN)).toBeUndefined();
+      // A mark 1 ms after the start of the navigation lies inside the tolerance even of a navigation without unload
+      // timing, so only the type and `unloadEventEnd > 0` decide here.
+      expect(reloadedEntryOf(navigation, markAt(1), ORIGIN)).toBeUndefined();
     });
 
     // Review 2 on 3a631c3b, defect 2: the tab left to another site, came back with Back (an opening whose script did
@@ -101,7 +103,9 @@ describe('passkey-opening', () => {
   });
 
   describe('reloadedEntry', () => {
-    beforeEach(() => timelineIs(ORIGIN));
+    // The app starts 800 ms after the start of the navigation: the decision compares the mark with the start of the
+    // navigation (`timeline(0)`), not with the time the app's script runs.
+    beforeEach(() => timelineIs(ORIGIN, 800));
 
     it('takes the mark of this tab once, at the first call, and keeps its answer for the document', () => {
       const opening = freshOpening();
