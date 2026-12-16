@@ -47,14 +47,21 @@
  *
  * A reload of the tab that holds the wallet is no opening in either position of the switch `walletPasskeyOnOpen`
  * (CONTRIBUTING.md, "Passkey on every opening"), and the second tab while the first holds the wallet shows the
- * other-tab view. Playwright's clock alone empties the navigation timing, which makes every load an opening while that
- * switch is on (DFXswiss/app#2148), so the two cases that run the clock install it with installClock of
+ * other-tab view in either position; the steps that are an opening with the switch on run in both positions in
+ * passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts. Playwright's clock alone empties the navigation
+ * timing, which makes every load an opening while that switch is on (DFXswiss/app#2148), so the two cases that run the
+ * clock install it with installClock of
  * fixtures/passkey-open.ts, which keeps the real navigation timing and performance timeline.
  *
- * Known defect these cases show until it is fixed: a reload right after a sign-in, before the kept entry is stored,
- * shows the sign-in again (DFXswiss/app#2154). "a reload keeps the open wallet ..." and "a PRF wallet whose session
- * wallet-api found idle ..." reload that early (after the reload secret, and after a new sign-in) and stay red until it is
- * fixed; they do not wait for the kept entry, which would hide the defect.
+ * A probable, unproven defect (DFXswiss/app#2154): a reload right after a sign-in, before the kept entry is stored, shows
+ * the sign-in again. Three cases end a sign-in and reload without waiting for the kept entry, and stay unchanged so that
+ * they do not hide it: "a session wallet-api ended ..." and "a PRF wallet whose session wallet-api found idle ..." end
+ * with loginWallet and a reload at once, so their outcome depends on timing (the first passed in the full-stack run
+ * 49751656980, the second failed there). "a reload keeps the open wallet ..." waits only for wallet-api's answer to the
+ * reload secret before it reloads, and the app stores the kept entry after that answer (recordOf, then store.set in
+ * keepTask of passkey-reload.ts), so its steps do not rule out the window of #2154; newWallet's way through the receive
+ * page before it only makes that window unlikely. It failed in that run too, and its cause is not established, because
+ * the error text of that run was never read.
  *
  * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
@@ -671,6 +678,9 @@ test.describe('Passkey wallet reload with wallet-api', () => {
     const wallet = await reloadWallet(page, 'E2E active reload wallet');
     if (!wallet) return;
     const { accountId, address } = wallet;
+    // The kept entry of the sign-in is stored after the desk shows; this case is about the activity, not about a reload
+    // right after the sign-in (DFXswiss/app#2154), so it waits for the entry as the case of the 15 minutes does.
+    await waitForKeptEntry(page);
     await waitForSignal(accountId);
 
     // 14 minutes without use on wallet-api; then a key, more than the app's 30-second step after the sign-in's signal.

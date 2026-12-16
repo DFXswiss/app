@@ -2963,15 +2963,15 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   `passkey-custom-fee.spec.ts`, `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`,
   `passkey-fiat-values-bound.spec.ts`, `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`,
   `passkey-password-wallet.spec.ts`, `passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`,
-  `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
-  `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password wallet cases of
-  `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only `passkey-reload-pages.spec.ts` and the PRF
-  wallet case of `offline-start.spec.ts` (each waits until the DEV build's worker controls the page and reloads offline
-  under it) and the app-shell case of `passkey-offline-kept.spec.ts` (PW-XI-003, a start while the browser is offline,
-  checking that the document came from the worker; the start is an opening and shows the passkey sign-in or, with
-  `walletPasskeyOnOpen` off, the offline view) use the worker; none checks an update of the worker or its removal.
-  The update from one build to the next and the removal of the worker by a build with `pwaAppShell` off are the cases
-  of `pwa-update.spec.ts` (below).
+  `passkey-load-reload-pages.spec.ts`, `passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`,
+  `passkey-offline-kept.spec.ts`, `passkey-offline-password.spec.ts` and `offline-start.spec.ts`, and the password
+  wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`. Of these only
+  `passkey-reload-pages.spec.ts` and the PRF wallet case of `offline-start.spec.ts` (each waits until the DEV build's
+  worker controls the page and reloads offline under it) and the app-shell case of `passkey-offline-kept.spec.ts`
+  (PW-XI-003, a start while the browser is offline, checking that the document came from the worker; the start is an
+  opening and shows the passkey sign-in or, with `walletPasskeyOnOpen` off, the offline view) use the worker; none
+  checks an update of the worker or its removal. The update from one build to the next and the removal of the worker
+  by a build with `pwaAppShell` off are the cases of `pwa-update.spec.ts` (below).
 - **`e2e-stack/specs/pwa-update.spec.ts` and `pwa-main-app.spec.ts` run on wrangler's local Pages runtime, not on
   Cloudflare's edge.** `frontend-pages` (`e2e-stack/images/frontend-pages`) serves the builds with `wrangler pages dev`
   and this repository's `public/_headers`, `public/_redirects`, `public/_routes.json` and `functions/`. A green run
