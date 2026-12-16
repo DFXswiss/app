@@ -146,11 +146,13 @@ test.describe('Passkey wallet offline view sends nothing', () => {
     await failed;
     const notice = page.getByTestId('passkey-offline');
 
-    // Switch walletOfflineView off: the failed load shows no offline view; the desk stays as it was.
+    // Switch walletOfflineView off: the failed load shows no offline view, the desk stays as it was, and no display
+    // copy is kept.
     if (!followAppSwitch('walletOfflineView')) {
       await page.waitForTimeout(2_000);
       await expect(notice).toHaveCount(0);
       await expect(page.getByText(OFFLINE_LINE)).toHaveCount(0);
+      expect(await keptDisplayCopy(page)).toBeUndefined();
       return;
     }
     await expect(notice).toBeVisible({ timeout: 30_000 });

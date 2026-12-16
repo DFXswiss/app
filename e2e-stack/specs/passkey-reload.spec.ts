@@ -11,15 +11,17 @@
  *
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003, whose relying party is `localhost`, against wallet-api in DEV behind front-api-dev on dev.api.dfx.swiss (compose.yml, "The hosted
- * relying parties"). Each reload case of a PRF wallet follows the app switch `walletReload` (and the further switches
- * it needs) of the switch set the harness builds with (switchOn of fixtures/password-wallet.ts) and wallet-api's
- * feature `sessionReloadSecret` as the GET /v1/wallet/config of the wallet-api behind front-api-dev names it
- * (walletApiFeatureOn; its value is in wallet-api's configuration), recorded on the case (annotation `switch`). While
- * all are on, the case runs the reload; while one is off, it proves that a reload keeps nothing: no kept entry,
- * wallet-api refuses the reload secret itself while `sessionReloadSecret` is off (403 `WalletFeatureDisabled`), and a
- * reload shows only the login form. The first case checks only wallet-api's reload-secret route and so follows only
- * `sessionReloadSecret`; the password wallet case needs no reload secret and follows `passwordWallet` and
- * `walletReload` (below). A run needs a
+ * relying parties"). Each reload case of a PRF wallet follows the app switch `walletReload` of the switch set the
+ * harness builds with (switchOn of fixtures/password-wallet.ts) and wallet-api's feature `sessionReloadSecret` as the
+ * GET /v1/wallet/config of the wallet-api behind front-api-dev names it (walletApiFeatureOn; its value is in
+ * wallet-api's configuration), each recorded on the case (annotation `switch`). While both are on, the case runs the
+ * reload; while one is off, it proves that a reload keeps nothing: no kept entry, wallet-api refuses the reload secret
+ * itself while `sessionReloadSecret` is off (403 `WalletFeatureDisabled`), and a reload shows only the login form. The
+ * two cases of the offline view also follow the app switch `walletOfflineView`, recorded the same way: while it is off
+ * and the reload keeps the wallet, they prove that no display copy is kept and that a reload while wallet-api cannot be
+ * reached shows no offline view, only the login form; they do not read the reload entry, which the reload keeps. The
+ * first case checks only wallet-api's reload-secret route and so follows only `sessionReloadSecret`; the password
+ * wallet case needs no reload secret and follows `passwordWallet` and `walletReload` (below). A run needs a
  * wallet-api that names the feature, with the route `POST /v1/wallet/session/reload-secret` (DFXswiss/wallet-api#130;
  * until it is merged, the `wallet_api` input of the Full-stack E2E workflow names it). The first case checks that
  * before any screen, in either position of the feature.

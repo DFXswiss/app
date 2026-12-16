@@ -42,7 +42,7 @@ import {
 } from './fixtures/passkey-wallet';
 import { passwordWalletOn } from './fixtures/password-wallet';
 import { expectNoOfflineView, followAppSwitch } from './fixtures/switch-positions';
-import { keptDisplayCopy } from './fixtures/wallet-device';
+import { keptDisplayCopy, keptReloadEntry, reloadMarker } from './fixtures/wallet-device';
 import { setWalletApiReachable } from './fixtures/wallet-api';
 
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
@@ -96,12 +96,18 @@ test.describe('Offline view of a password wallet', () => {
     const offline = followAppSwitch('walletOfflineView');
     if (!(await passwordWallet(page, 'E2E offline password kept', true))) return;
     if (!offline) return expectNoOfflineView(page, () => keptDisplayCopy(page));
-    // Switch walletReload off: nothing is kept for a reload, so no copy lies on the device and a reload asks for the passkey.
+    // Switch walletReload off: nothing is kept for a reload (no reload entry, no marker, no copy), and a
+    // reload asks for the passkey without a password step.
     if (!reload) {
+      expect(await keptReloadEntry(page)).toBeUndefined();
+      expect(await reloadMarker(page)).toBeNull();
       expect(await keptDisplayCopy(page)).toBeUndefined();
       await page.reload();
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
       await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
+      expect(await keptReloadEntry(page)).toBeUndefined();
+      expect(await reloadMarker(page)).toBeNull();
       return;
     }
     await expect.poll(async () => (await keptDisplayCopy(page)) !== undefined, { timeout: 30_000 }).toBe(true);
@@ -170,11 +176,13 @@ test.describe('Offline view of a password wallet', () => {
     await setWalletApiReachable(true, ENV);
     await page.reload();
     if (!followAppSwitch('walletReload')) {
-      // Switch walletReload off: nothing of the session is restored, the reload asks for the passkey and shows no
-      // password step.
+      // Switch walletReload off: nothing is kept for a reload (no reload entry, no marker) and nothing of the session is
+      // restored, the reload asks for the passkey and shows no password step.
       await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+      expect(await keptReloadEntry(page)).toBeUndefined();
+      expect(await reloadMarker(page)).toBeNull();
       return;
     }
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 60_000 });
