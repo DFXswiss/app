@@ -160,6 +160,19 @@ honours the variable in `loc` only and refuses any value other than `off`). It t
 `api`. The switch-off cases of `specs/hardware-key.spec.ts` log in there and send their page's API requests there
 (`specs/fixtures/hardware-key-switch-off.ts`).
 
+## api-dev-login
+
+The DEV build's passkey wallet signs its DFX login with `LoginAutoSigner` of `@dfx.swiss/wallet`, which signs only the
+login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` text of the `api` service before
+`POST /v1/auth` (DFXswiss/app#2091). `api-dev-login` is a fourth process of the same image on the same database
+(`CRON_ROLE=api`, `SQL_SYNCHRONIZE=false`), with the `loc` environment and the hooks of `api`, and with
+`LOC_LOGIN_MESSAGE_ENVIRONMENT=dev`, which makes it hand out and verify the `dev` login text (the API honours the
+variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
+`front-api-dev` forwards to it, so the DEV build and `wallet-sync-dev` reach this process; the STG build keeps the
+`loc` text of `api` through `front-api-stg`. An API image without that setting hands out the `loc` text here too.
+It keeps no container log (`logging: driver: none`), so `docker compose logs api-dev-login` has nothing to show, until
+the list of published services of #2138 is in this repository; that pull request removes the setting.
+
 ## wallet-api
 
 The passkey wallet talks to [DFXswiss/wallet-api](https://github.com/DFXswiss/wallet-api) below
@@ -234,13 +247,14 @@ harness: the app switches in `src/config/features/test.json` (the set of the har
 DFXswiss/wallet-api `src/config/environments/<env>.ts`, read by the cases from `GET /v1/wallet/config`; and the DFX
 API's switch `walletHistoryGrant` of the history-grant
 routes (`POST /v1/historyGrant`, `DELETE /v1/historyGrant/:id`, `GET /v1/historyGrant/transactions`) in DFXswiss/backend
-`src/config/environments/<env>.ts`, of the environment the `api` service runs. The cases that make the link need
+`src/config/environments/<env>.ts`, of the environment the `api` service and `api-dev-login` run. The DFX login of
+the DEV build goes to `api-dev-login`, the API process with the `dev` login text its wallet signs (above). The cases that make the link need
 `walletHistoryGrant` on and do not follow it: the harness can neither read its position nor run an API process with it
 off, so such a case fails at `POST /v1/historyGrant` against an API with the switch off (DFXswiss/app#2107).
 `scripts/up.sh` makes an X25519 test key pair per run (in
 `.env.generated`, never committed): `wallet-api-dev` seals the DFX history credentials to its public key
 (`WALLET_DFX_CREDENTIAL_PUBLIC_KEY`), and `wallet-sync-dev` opens them with its private key (`SYNC_DFX_CREDENTIAL_KEY`)
-and reads the linked DFX account from the harness's DFX API through `front-api-dev` (`SYNC_DFX_API_URL`). One more
+and reads the linked DFX account from the harness's DFX API (`api-dev-login`) through `front-api-dev` (`SYNC_DFX_API_URL`). One more
 service belongs to it:
 
 | Service                   | What it is                                                                                                                                                                                      |
