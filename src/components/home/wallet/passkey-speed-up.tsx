@@ -1,4 +1,4 @@
-import type { WalletBitcoinFees, WalletTransactionConfirmation } from '@dfx.swiss/core';
+import type { WalletBitcoinFees, WalletSubmitConfirmation } from '@dfx.swiss/core';
 import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '@dfx.swiss/wallet';
 import { useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -95,9 +95,10 @@ type SubmitFailure = {
   prepared: PreparedBitcoinSpeedUp;
   signed: Parameters<BitcoinSend['submit']>[1];
   refusal?: { retryable?: boolean };
-  // The passkey confirmation the speed-up was signed after (wallet-api transactionPasskeyConfirmation), as for Cancel
-  // payment: Try again sends the same one, so the same signed speed-up needs no second ceremony.
-  confirmation?: WalletTransactionConfirmation;
+  // The confirmation the speed-up was signed after (wallet-api transactionPasskeyConfirmation; the passkey's, or an
+  // e-mail session's with its password), as for Cancel payment: Try again sends the same one, so the same signed
+  // speed-up needs no second ceremony.
+  confirmation?: WalletSubmitConfirmation;
 };
 
 // wallet-api's refusals that say the shown state of the transaction is old (confirmed meanwhile, replaced by the
@@ -337,7 +338,8 @@ export default function PasskeySpeedUp({
   sale = false,
 }: {
   target: BitcoinSpeedUpTarget;
-  send: BitcoinSend;
+  // The send of a passkey or of an e-mail session (wallet-client.ts WalletBitcoinSend), as for Cancel payment.
+  send: BitcoinSend<WalletSubmitConfirmation>;
   t: Translate;
   locale: string;
   online: boolean;
