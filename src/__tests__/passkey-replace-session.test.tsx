@@ -208,7 +208,6 @@ describe('the passkey wallet asks before its DFX sign-in replaces another accoun
   beforeEach(() => {
     FeatureFlags.walletTradePages = true;
     FeatureFlags.walletBusinessHistory = false;
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletOfflineView = false;
     FeatureFlags.walletDataCentral = false;
     FeatureFlags.walletPullToRefresh = false;

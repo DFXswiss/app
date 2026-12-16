@@ -534,6 +534,14 @@ async function click(name: string | RegExp, root: HTMLElement = document.body): 
   });
 }
 
+// wallet-api's config answers its feature portfolioHistory on: the desk reads the pre-computed portfolio.
+function portfolioOnInWalletApi(): void {
+  mockGetConfig.mockResolvedValue({
+    families: { bitcoin: true, evm: false, spark: false },
+    features: { portfolioHistory: true },
+  });
+}
+
 function offlineLine(): string {
   return `Last synchronized on ${formatSyncedTime(SYNCED, 'en-US')}`;
 }
@@ -548,7 +556,6 @@ describe('PasskeyDesk offline', () => {
     FeatureFlags.walletDataCentral = false;
     mockClient.walletSettings.mockReset();
     mockClient.saveWalletSettings.mockReset();
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletTradePages = true;
     clearChartCache();
     clearPortfolioCache();
@@ -592,7 +599,6 @@ describe('PasskeyDesk offline', () => {
   });
 
   afterAll(() => {
-    FeatureFlags.walletPortfolio = false;
     FeatureFlags.walletDataCentral = walletDataCentralDefault;
   });
 
@@ -755,7 +761,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps the total and the asset rows when a reload cannot reach wallet-api', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
@@ -1197,7 +1203,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps the asset list and the total of the portfolio', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     open();
     await renderDesk();
     await waitFor(() => expect(getWalletDisplay()?.display.assets).toHaveLength(1));
@@ -1217,7 +1223,7 @@ describe('PasskeyDesk offline', () => {
   });
 
   it('keeps no total while the portfolio names none, and the Bitcoin row while wallet-api has no registry', async () => {
-    FeatureFlags.walletPortfolio = true;
+    portfolioOnInWalletApi();
     mockGetPortfolio.mockImplementation((currency: string) => Promise.resolve(portfolioAnswer(currency, null)));
     mockGetAssets.mockRejectedValue({ statusCode: 403, code: 'WalletFeatureDisabled' });
     open();
