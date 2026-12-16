@@ -9,9 +9,8 @@
  */
 
 import { expect, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
-import { switchPasskeyOnOpenOff } from './feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, openWalletAt } from './hosted-wallet';
-import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey } from './passkey-open';
+import { expectAsksForPasskey, PASSWORD_KEPT, PRF, signInWithPasskey, switchPasskeyOnOpenOff } from './passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,

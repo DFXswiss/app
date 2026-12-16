@@ -10,7 +10,6 @@
  * the frontend images build; from a repository checkout the helper reads src/config/features.
  */
 
-import type { BrowserContext } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -45,20 +44,4 @@ export function testSwitch(name: string): boolean {
   const value = testSwitches()[name];
   if (value === undefined) throw new Error(`The test switch set holds no switch ${name}`);
   return value;
-}
-
-/**
- * Runs every page of `context` as a build with the switch `walletPasskeyOnOpen` off has it: the runtime switch-off
- * `window.__dfxWalletPasskeyOnOpenOff`, set before the first load of each page, which only a development build and a
- * build of the test switch set read (`passkeyOnOpen` in src/components/home/wallet/passkey-opening.ts; CONTRIBUTING.md,
- * "Feature switches"). It can only switch off, never on. The test switch set has the switch on, so the cases run with it
- * on by default; a case calls this only for its variant with the switch off, where a step of it is an opening with the
- * switch on (a load of a wallet page, a new tab, a reload whose restore got no answer; CONTRIBUTING.md, "Passkey on every
- * opening"): passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts through setOnOpen of
- * fixtures/reload-pages.ts.
- */
-export async function switchPasskeyOnOpenOff(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
-    (window as unknown as { __dfxWalletPasskeyOnOpenOff?: boolean }).__dfxWalletPasskeyOnOpenOff = true;
-  });
 }

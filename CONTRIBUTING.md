@@ -453,7 +453,7 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
   `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
   load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
-  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/feature-switches.ts`).
+  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,

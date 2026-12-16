@@ -16,7 +16,7 @@
  * The switch `walletPasskeyOnOpen` (on in test.json; CONTRIBUTING.md, "Passkey on every opening"): a reload of the tab
  * that holds the wallet is no opening, so every reload runs as the test switch set has the switch. Steps that are an
  * opening with the switch on run in both positions, the position off as a build with the switch off has it
- * (switchPasskeyOnOpenOff of fixtures/feature-switches.ts, through setOnOpen of fixtures/reload-pages.ts):
+ * (switchPasskeyOnOpenOff of fixtures/passkey-open.ts, through setOnOpen of fixtures/reload-pages.ts):
  * - a load of a wallet page: the cases of a load and a reload of each page are in passkey-load-reload-pages.spec.ts, a
  *   file of their own so that the two files can fall into different shards of the full-stack run (Playwright's --shard
  *   deals whole files); the helpers both files use are in fixtures/reload-pages.ts;
