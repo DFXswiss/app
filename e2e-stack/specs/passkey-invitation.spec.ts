@@ -471,7 +471,7 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
   });
 
   // PW-IN-007 and PW-XI-006: a password wallet (a passkey without PRF) created through an invitation link, on the loc
-  // build against the wallet-api of the loc build, whose DFX login the one DFX API of the harness accepts.
+  // build against the wallet-api of the loc build, whose DFX login the harness's `api` accepts (the `loc` login text).
   test('a password wallet created through an invitation link signs in to DFX on its own as the invitation, once', async ({
     page,
   }) => {

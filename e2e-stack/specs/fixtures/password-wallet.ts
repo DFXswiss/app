@@ -21,8 +21,9 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * The harness runs the password wallet on two builds: mostly on the DEV build of the app (http://localhost:3003)
  * against wallet-api in DEV behind front-api-dev (the password pair, PASSWORD_ENV), and in some cases on the loc build
  * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`), among them every
- * case that needs the DFX sign-in of the wallet: the DFX API of the harness hands out the login text of the loc build,
- * which the signer of the DEV build refuses.
+ * case of this pull request that needs the DFX sign-in of the wallet: the loc build signs the `loc` login text of the
+ * harness's `api`, while the DEV build signs in only through `api-dev-login` once the harness's API image has
+ * DFXswiss/backend#6964 (compose.yml).
  *
  * The cases follow every switch they depend on: the app switches as the harness builds hold them
  * (fixtures/feature-switches.ts, testSwitch), the wallet-api features as that wallet-api's GET /v1/wallet/config names

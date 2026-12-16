@@ -22,13 +22,15 @@
  * password, and the confirmed block), PW-OF-007 (the offline view of a password wallet, with
  * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
  *
- * Run elsewhere, on the loc app's pair: the cases that need the DFX sign-in of the wallet cannot run on the build of the
- * password pair, because the API of the harness runs its `loc` environment and hands out the `loc` login text, while
- * the signer of the STG and DEV builds (LoginAutoSigner of @dfx.swiss/wallet) signs only the `stg` or `dev` login text
- * and refuses before `POST /v1/auth`. Their password twins therefore run on the loc build against the wallet-api of the
- * loc build, following the password wallet on both sides of that build (passwordWalletOn with target `loc`):
- * PW-XI-006 and PW-IN-007 (a new password wallet through an invitation link, the same scenario) in
- * passkey-invitation.spec.ts, and PW-TR-006 (the wallet's own buy and sell pages) in passkey-wallet.spec.ts.
+ * Run elsewhere, on the loc app's pair: the password twins that need the DFX sign-in of the wallet run on the loc build
+ * against the wallet-api of the loc build, following the password wallet on both sides of that build (passwordWalletOn
+ * with target `loc`): PW-XI-006 and PW-IN-007 (a new password wallet through an invitation link, the same scenario) in
+ * passkey-invitation.spec.ts, and PW-TR-006 (the wallet's own buy and sell pages) in passkey-wallet.spec.ts, next to
+ * their PRF cases. The signer of a build (LoginAutoSigner of @dfx.swiss/wallet) signs only the login text of the build's
+ * environment and refuses any other before `POST /v1/auth`; the loc build signs the `loc` text of the harness's `api`.
+ * On the build of the password pair, front-api-dev reaches the API process `api-dev-login` (compose.yml), which hands
+ * out the `dev` login text once the harness's API image has the loc-only setting LOC_LOGIN_MESSAGE_ENVIRONMENT
+ * (DFXswiss/backend#6964); these twins are not written for that build.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *

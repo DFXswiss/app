@@ -1999,9 +1999,10 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   });
 
   // PW-TR-006, the password twin of the case above: a password account (a passkey without PRF) on the loc build against
-  // the wallet-api of the loc build, whose DFX login the one DFX API of the harness accepts. It follows the password
-  // wallet on both sides of that build (passwordWalletOn with the loc wallet-api) and the app switch walletTradePages:
-  // while that one is off, the tile hands off to the app's earlier /buy (expectBuyOpen) and the case ends there.
+  // the wallet-api of the loc build, whose DFX login the harness's `api` accepts (the `loc` login text). It follows the
+  // password wallet on both sides of that build (passwordWalletOn with the loc wallet-api) and the app switch
+  // walletTradePages: while that one is off, the tile hands off to the app's earlier /buy (expectBuyOpen) and the case
+  // ends there.
   test('for a password wallet the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
     page,
   }) => {
@@ -2328,13 +2329,36 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     );
     expect(sent.destination).toBe(deposit);
     expect(await mempoolTxids()).toContain(sent.txid);
-    await mineBlocks(1);
-    await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
 
     // Close returns to the wallet, not to the app's account page.
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page).toHaveURL(/\/wallet(\?|$)/);
     await expectDesk(page);
+
+    // The production case of 15 December 2026: the payment of the sale is a sale from the first second, in the list and
+    // on its page, never "Sent" with DFX's deposit address as its recipient.
+    const history = page.getByRole('region', { name: 'History' });
+    const sold = history.getByRole('button').filter({ hasText: 'Sold' });
+    await reloadUntilShown(page, sold.filter({ hasText: 'Sale waits for confirmation' }));
+    await expect(sold).toHaveCount(1);
+    await expect(sold).toContainText(/≈ \+\d+(\.\d{1,2})? [A-Z]{3}/);
+    await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
+    await sold.click();
+    await expect(page.getByRole('heading', { level: 1, name: /Sale of Bitcoin|Sold/ })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('Proceeds', { exact: true })).toBeVisible();
+    await expect(page.getByText(/about \d+(\.\d{1,2})? [A-Z]{3}/)).toBeVisible();
+    await expect(page.getByText('Payout account', { exact: true })).toBeVisible();
+    await expect(page.getByText('Recipient', { exact: true })).toHaveCount(0);
+    await expect(page.getByText(deposit)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await expectDesk(page);
+
+    // In a block, DFX not done yet: still a sale.
+    await mineBlocks(1);
+    await expect.poll(() => receivedSats(deposit, 1), { timeout: 60_000 }).toBeGreaterThan(0);
+    await reloadUntilShown(page, sold.filter({ hasNotText: 'Sale waits for confirmation' }));
+    await expect(sold).toHaveCount(1);
+    await expect(history.getByRole('button').filter({ hasText: /Sent|Bitcoin gesendet/ })).toHaveCount(0);
   });
 
   test('a sell above the wallet balance is blocked on the page, one without room for the fee is refused by wallet-api', async ({
