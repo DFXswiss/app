@@ -47,14 +47,18 @@ describe('PasskeyWelcome', () => {
     render(<Harness initial="DFX Wallet 2026-11-28 09:05" />);
     const custody = screen.getByTestId('passkey-welcome-custody');
     expect(custody).toHaveTextContent('You alone hold your bitcoin. DFX can neither access it nor restore it.');
-    expect(custody).toHaveTextContent('You can find your 12 recovery words at any time under Settings → Security.');
+    expect(custody).toHaveTextContent('You can find your 12 recovery words at any time under Settings → Export.');
     const link = screen.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' });
     expect(link).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     // Informational only: no checkbox, no extra button, nothing to confirm before Create wallet.
     expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Create wallet', 'Back']);
+    // the way back at the top left, then Create wallet
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual([
+      'Back',
+      'Create wallet',
+    ]);
     fireEvent.click(screen.getByRole('button', { name: 'Create wallet' }));
     expect(onCreate).toHaveBeenCalledWith('DFX Wallet 2026-11-28 09:05');
   });
@@ -83,8 +87,11 @@ describe('PasskeyWelcome', () => {
     );
     expect(screen.getByRole('button', { name: 'Create wallet' })).toHaveClass('bg-dfxBlue-800');
     expect(screen.getByRole('button', { name: 'Create wallet' }).querySelector('svg')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Back' })).toHaveClass('border-dfxGray-500', 'bg-white');
-    expect(screen.getByRole('button', { name: 'Back' }).querySelector('svg')).toBeNull();
+    // the way back at the top left, before the card (CONTRIBUTING.md, "Navigation: the way back")
+    expect(screen.getByTestId('passkey-flow-back')).toContainElement(screen.getByRole('button', { name: 'Back' }));
+    expect(
+      screen.getByRole('button', { name: 'Back' }).compareDocumentPosition(screen.getByTestId('passkey-welcome-card')),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByTestId('passkey-flow')).toHaveAttribute('data-variant', 'signup');
     expect(screen.getByTestId('passkey-flow')).toHaveClass('max-w-[560px]');
 

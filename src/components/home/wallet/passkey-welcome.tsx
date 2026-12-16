@@ -11,7 +11,7 @@ export const PASSKEY_WELCOME_SECURE = 'You log in to your wallet only with this 
 // Self-custody, informational only (gap analysis M-22): no question, no checkbox, no extra step and no reminder.
 // Creating the wallet never requires or nags for a backup (product owner decision, DFXswiss/app#1763).
 export const PASSKEY_WELCOME_CUSTODY = 'You alone hold your bitcoin. DFX can neither access it nor restore it.';
-export const PASSKEY_WELCOME_WORDS = 'You can find your 12 recovery words at any time under Settings → Security.';
+export const PASSKEY_WELCOME_WORDS = 'You can find your 12 recovery words at any time under Settings → Export.';
 // The M-04 guide answers how to reach the funds with the 12 words; the help per loss case ("What happens if …") is
 // M-17 and does not exist yet, so the link says what its page is.
 export const PASSKEY_WELCOME_EXIT_LINK = 'How to open your wallet with your 12 words, without DFX';
@@ -70,12 +70,8 @@ export default function PasskeyWelcome({
   return (
     <PasskeyFlowFrame
       variant="signup"
-      actions={
-        <>
-          <PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />
-          <PasskeyFlowButton tone="secondary" label={t('Back')} onClick={onBack} />
-        </>
-      }
+      back={{ label: t('Back'), onClick: onBack }}
+      actions={<PasskeyFlowButton tone="primary" icon label={t(PASSKEY_CREATE_WALLET)} onClick={submit} />}
     >
       <PasskeyMiniCard testId="passkey-welcome-card" idPrefix="dfxwelcome" walletLabel={t('Wallet')} name={preview} />
 

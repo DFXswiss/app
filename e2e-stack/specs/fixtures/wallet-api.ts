@@ -218,6 +218,82 @@ export async function whileWalletApiUnreachable<T>(run: () => Promise<T>, env: W
   }
 }
 
+/** The submit of a signed payment: `<api>/v1/wallet/bitcoin/<blockchain>/submit`. */
+export const isSubmit = (url: URL): boolean => /\/v1\/wallet\/bitcoin\/[^/]+\/submit$/.test(url.pathname);
+
+/**
+ * Runs `run` and cuts wallet-api off the moment the page submits a signed payment: everything before it (the prepare,
+ * the passkey confirmation of the payment while wallet-api has transactionPasskeyConfirmation on) reaches wallet-api, the submit and its
+ * retries meet front-api's 503, so nobody can tell whether it was sent. Switches wallet-api back on at the end.
+ */
+export async function whileSubmitUnreachable<T>(
+  page: import('@playwright/test').Page,
+  run: () => Promise<T>,
+  env: WalletApiEnv = 'loc',
+): Promise<T> {
+  let cut = false;
+  const handler = async (route: import('@playwright/test').Route) => {
+    if (!cut && route.request().method() === 'POST') {
+      cut = true;
+      await setWalletApiReachable(false, env);
+    }
+    await route.continue();
+  };
+  await page.route(isSubmit, handler);
+  try {
+    const result = await run();
+    if (!cut) throw new Error('the page submitted no signed payment');
+    return result;
+  } finally {
+    await setWalletApiReachable(true, env);
+    await page.unroute(isSubmit, handler);
+  }
+}
+
+/**
+ * Whether the harness's wallet-api of `env` has the feature `name` on, as the app reads it: `features` of
+ * GET /v1/wallet/config, an absent switch is off. A feature that spans wallet-api and the app has its switch only in
+ * wallet-api (CONTRIBUTING.md, "A feature switch exists only once"), so a case reads it here, never from test.json.
+ */
+export async function walletApiFeature(name: string, env: WalletApiEnv = 'loc'): Promise<boolean> {
+  const answer = await walletApiGet('/v1/wallet/config', env);
+  if (answer.status !== 200) throw new Error(`GET /v1/wallet/config of wallet-api ${env}: HTTP ${answer.status}`);
+  return (answer.body as { features?: Record<string, unknown> } | null)?.features?.[name] === true;
+}
+
+/** Counts the passkey confirmations of a payment the page begins from now on (`prepare/:prepareId/confirm/begin`). */
+export function countPaymentConfirmations(page: import('@playwright/test').Page): () => number {
+  let begins = 0;
+  page.on('request', (request) => {
+    if (/\/prepare\/[^/]+\/confirm\/begin$/.test(new URL(request.url()).pathname)) begins += 1;
+  });
+  return () => begins;
+}
+
+/**
+ * Runs `run` while the link between front-api-dev and wallet-api in DEV passes every request to the second wallet-api
+ * process in DEV, the one without the DFX link key (wallet-api-dev-unlinked, compose.yml), on the same database and
+ * session secret; always switches back to wallet-api-dev.
+ */
+export async function whileWalletApiDevUnlinked<T>(run: () => Promise<T>): Promise<T> {
+  await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'alternate' });
+  try {
+    return await run();
+  } finally {
+    await control(`${SERVICES.dev.linkControl}/wallet-api`, { upstream: 'primary' });
+  }
+}
+
+/**
+ * Puts the link of `env` back into its normal state: wallet-api reachable and the requests passed to its own wallet-api
+ * (upstream `primary`). For the beforeEach of a case, so that a case that was ended before its own clean-up (a timeout
+ * inside whileWalletApiUnreachable or whileWalletApiDevUnlinked) leaves no later case on an unreachable or the
+ * unlinked wallet-api.
+ */
+export async function resetWalletLink(env: WalletApiEnv = 'loc'): Promise<void> {
+  await control(`${SERVICES[env].linkControl}/wallet-api`, { reachable: true, upstream: 'primary' });
+}
+
 export type PriceMockMode = 'ok' | 'malformed' | 'error' | 'rate-limited';
 
 /** Sets the answer of the price mock: a valid price, a malformed answer, HTTP 500 or CoinGecko's 429. */

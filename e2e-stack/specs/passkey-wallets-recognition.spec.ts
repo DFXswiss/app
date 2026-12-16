@@ -12,7 +12,7 @@
  *
  * The browser of this file has no camera: Add wallet opens the camera at once, and the page answers "No camera was
  * found" (or "Camera access is off"), so Paste and Enter are what the visitor uses. The camera read is in
- * passkey-wallets.spec.ts. Paste reads the real clipboard of the browser.
+ * passkey-wallets-scan.spec.ts. Paste reads the real clipboard of the browser.
  *
  * The password case runs a passkey without PRF (fixtures/passkey-wallet.ts): it needs wallet-api's `passwordWallet` on
  * in the harness, as the password steps of the app do.
@@ -38,17 +38,19 @@ import {
   withDescriptorChecksum,
 } from './fixtures/bip84';
 import {
+  accountSeedImports,
   accountWallets,
   carries,
   FURTHER_WALLETS_BROWSER_ARGS,
   FURTHER_WALLETS_ENV as ENV,
   newWallet,
   openWallets,
+  seedImportAddresses,
   submitAdd,
   walletAddresses,
   walletRow,
 } from './fixtures/further-wallets';
-import { loginWallet } from './fixtures/passkey-wallet';
+import { loginWallet, openSettingsGroup } from './fixtures/passkey-wallet';
 import { blockCount, mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import { setPriceMockMode, setWalletApiReachable, waitFor, waitForChainTip } from './fixtures/wallet-api';
 
@@ -188,6 +190,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     const { walletAccountId, sent } = await newWallet(page, 'E2E recognise kept key', password, true);
     // Sign out locks the wallet; the passkey sign-in opens it again with the key this device kept, without the password.
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Help');
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
     await loginWallet(page);
@@ -288,6 +291,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const { walletAccountId, sent } = await newWallet(page, 'E2E names kept key', password, true);
       const key = await addKey(page, walletAccountId, name);
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Help');
       await page.getByRole('button', { name: 'Sign out' }).click();
       await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible({ timeout: 30_000 });
       await loginWallet(page);
@@ -306,6 +310,7 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
       const key = await addKey(page, walletAccountId, name);
 
       await page.getByRole('button', { name: 'Settings' }).click();
+      await openSettingsGroup(page, 'Security');
       await page.getByRole('button', { name: 'Change password' }).click();
       const change = page.getByRole('dialog', { name: 'Change password' });
       await change.getByLabel('Current password').fill(password);
@@ -346,14 +351,21 @@ test.describe('Passkey wallet: Add wallet recognises what the visitor brings', (
     await submitAdd(page);
     await expect(walletRow(page, 'Paper wallet')).toBeVisible();
 
+    // The words are an import (ImportedWallets.add of @dfx.swiss/wallet): a ciphertext with four account descriptors.
     const [stored] = await waitFor(
       'the recovery-words wallet',
-      () => accountWallets(walletAccountId),
-      (r) => r.length === 1,
+      () => accountSeedImports(walletAccountId),
+      (r) => r.length === 1 && r[0].descriptors === 4,
     );
-    expect(stored.kind).toBe('seed');
+    expect(stored.purpose).toBe('imported-seed');
+    expect(await accountWallets(walletAccountId)).toEqual([]);
     // wallet-api watches the words' BIP-84 account: its first receive address is the one computed here.
-    expect(await walletAddresses(stored.id)).toContain(regtestReceiveAddress(mnemonic, 0));
+    const firstAddress = regtestReceiveAddress(mnemonic, 0);
+    await waitFor(
+      "the words' first receive address to be watched",
+      () => seedImportAddresses(stored.id),
+      (addresses) => addresses.includes(firstAddress),
+    );
     expect(
       sent.filter((request) => carries(request, mnemonic)),
       'a request carried the recovery words',

@@ -31,9 +31,11 @@ import { Api } from '../config/api';
 // The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
 // for the app's existing buy and sell flows and reads the DFX session contexts for it. With that same login it may ask
 // the DFX API (`useApi`, POST historyGrant) for the read-only history credential, which it hands only to wallet-api
-// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). Wallet data (balances, history, prices,
-// fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is reported like
-// any SDK with its own connections.
+// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
+// extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
+// files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
+// through the DFX API. There is no exception for Spark: the Breez SDK is reported like any SDK with its own
+// connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -166,8 +168,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
-  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
-  'config/feature-flags': new Set(['FeatureFlags']),
+  // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
+  // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
+  // and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
   // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.

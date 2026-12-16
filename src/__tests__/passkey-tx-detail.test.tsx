@@ -32,6 +32,10 @@ jest.mock('../contexts/settings.context', () => ({
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 import PasskeyTxDetail, {
   outgoingRow,
   TX_LOAD_ERROR,
@@ -175,6 +179,21 @@ describe('PasskeyTxDetail', () => {
     expect(mockGetConfig).not.toHaveBeenCalled();
   });
 
+  // A cancellation from this page passes the passkey gate, which follows wallet-api's transactionPasskeyConfirmation of
+  // the config this page loads anyway, without a config request of its own (passkey-transaction-gate.ts).
+  it.each([true, false])('hands the gate the transaction confirmation of its config (%s)', async (on) => {
+    forgetTransactionConfirmationState('wallet-token');
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true }, features: { transactionPasskeyConfirmation: on } });
+    open();
+    await renderDetail('in1');
+    const load = jest.fn(async () => {
+      throw new Error('the gate asked for a config of its own');
+    });
+    await expect(transactionConfirmationOn('wallet-token', load)).resolves.toBe(on);
+    expect(load).not.toHaveBeenCalled();
+    forgetTransactionConfirmationState('wallet-token');
+  });
+
   it('shows a confirmed incoming payment with every wallet-api field and a mainnet explorer link', async () => {
     open();
     await renderDetail('in1');
@@ -239,6 +258,33 @@ describe('PasskeyTxDetail', () => {
       'href',
       'https://mempool.space/testnet4/tx/self1',
     );
+  });
+
+  describe('chain icon of the network line', () => {
+    const original = FeatureFlags.walletOnchainIcon;
+    afterEach(() => {
+      FeatureFlags.walletOnchainIcon = original;
+    });
+
+    it('marks the network of the transaction as on-chain while walletOnchainIcon is on', async () => {
+      FeatureFlags.walletOnchainIcon = true;
+      open();
+      await renderDetail('in1');
+      const icons = screen.getAllByRole('img', { name: 'On-chain' });
+      // Only the network line carries it.
+      expect(icons).toHaveLength(1);
+      expect(fact('Network')).toContainElement(icons[0]);
+      expect(fact('Network')).toHaveTextContent(/^Bitcoin$/);
+      expect(icons[0]).toHaveAttribute('title', 'On-chain');
+    });
+
+    it('marks nothing while walletOnchainIcon is off', async () => {
+      FeatureFlags.walletOnchainIcon = false;
+      open();
+      await renderDetail('in1');
+      expect(fact('Network')).toHaveTextContent(/^Bitcoin$/);
+      expect(screen.queryByRole('img', { name: 'On-chain' })).toBeNull();
+    });
   });
 
   it('omits a fee wallet-api did not report', async () => {

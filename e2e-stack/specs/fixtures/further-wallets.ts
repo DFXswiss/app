@@ -4,11 +4,12 @@ import { installPrfAuthenticator, registerPasswordWallet, registerWallet } from 
 import { waitFor, walletAccountOfCredential, walletDb } from './wallet-api';
 
 /**
- * The further wallets of the passkey wallet (switch walletManagement) as passkey-wallets.spec.ts and
- * passkey-wallets-recognition.spec.ts reach them: a new passkey wallet, Settings › Manage wallets, the list and what
- * wallet-api stored. Nothing here plants a wallet; the tables are read only.
+ * The further wallets of the passkey wallet (switch walletManagement) as the specs that import this file reach them
+ * (passkey-wallets.spec.ts, passkey-wallets-scan.spec.ts, passkey-wallets-recognition.spec.ts,
+ * passkey-password-once.spec.ts and passkey-password-manager.spec.ts): a new passkey wallet, Settings › Manage wallets,
+ * the list and what wallet-api stored. Nothing here plants a wallet; the tables are read only.
  *
- * Both specs run on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
+ * Every spec that imports this file runs on the DEV build of the app (scripts/build.sh dev, test.json) on http://localhost:3003 against
  * wallet-api in its `dev` environment, as passkey-portfolio.spec.ts does: wallet-api's `loc` environment keeps
  * `walletManagement` off and has no way to switch it on. The DEV build calls dev.api.dfx.swiss, which only a browser
  * started with `FURTHER_WALLETS_BROWSER_ARGS` resolves, to tls-edge.
@@ -36,6 +37,34 @@ export async function walletAddresses(walletId: string): Promise<string[]> {
   const rows = await walletDb<{ address: string }>(
     `SELECT address FROM account_wallet_address WHERE wallet_id = $1 ORDER BY chain NULLS FIRST, derivation_index`,
     [walletId],
+    FURTHER_WALLETS_ENV,
+  );
+  return rows.map((row) => row.address);
+}
+
+export type SeedImport = { id: string; purpose: string; descriptors: number };
+
+/**
+ * The imports wallet-api keeps for the account, oldest first. Recovery words added through Add wallet are one of them:
+ * `@dfx.swiss/wallet` adds them through the flow of `ImportedWallets.add` (a ciphertext of purpose `imported-seed` with
+ * four account descriptors), never as a row of `account_wallet`.
+ */
+export async function accountSeedImports(walletAccountId: string): Promise<SeedImport[]> {
+  return walletDb<SeedImport>(
+    `SELECT s.id::text, s.purpose,
+            (SELECT count(*)::int FROM btc_wallet_descriptor d WHERE d.encrypted_secret_id = s.id) AS descriptors
+       FROM encrypted_secret s WHERE s.wallet_account_id = $1 ORDER BY s.created_at`,
+    [walletAccountId],
+    FURTHER_WALLETS_ENV,
+  );
+}
+
+/** The addresses wallet-api watches for the descriptors of one import. */
+export async function seedImportAddresses(importId: string): Promise<string[]> {
+  const rows = await walletDb<{ address: string }>(
+    `SELECT w.address FROM btc_watched_address w JOIN btc_wallet_descriptor d ON d.id = w.descriptor_id
+      WHERE d.encrypted_secret_id = $1`,
+    [importId],
     FURTHER_WALLETS_ENV,
   );
   return rows.map((row) => row.address);
