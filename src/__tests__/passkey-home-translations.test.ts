@@ -246,7 +246,7 @@ const addedHomeKeys = [
   'Loading chart',
   '{{label}} over {{period}}: from {{start}} to {{end}}.',
   'You alone hold your bitcoin. DFX can neither access it nor restore it.',
-  'You can find your 12 recovery words at any time under Settings → Security.',
+  'You can find your 12 recovery words at any time under Settings → Export.',
   'How to open your wallet with your 12 words, without DFX',
   'Would you like to check that you wrote them down correctly?',
   'Check my words',
@@ -494,6 +494,13 @@ const walletApiRefusalKeys = [
   'A payment can only spend the coins of one wallet. Please send from one wallet at a time.',
   'This imported wallet is not known. Please reload the wallet.',
   'This wallet cannot be shown this way. Please reload the wallet.',
+  // FeeExceedsAmount with a share for an unconfirmed parent (packageFee, DFXswiss/wallet-api#197).
+  'The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.',
+  // The fee choice and Change amount after a refused prepare (DFXswiss/app#2110).
+  'Nothing was sent. Choose another network fee below or change the amount.',
+  'Nothing was sent. Choose another network fee below.',
+  '{{from}} is not possible for this amount, so {{to}} is selected.',
+  'Change amount',
 ];
 
 it("translates wallet-api's added and reworded refusal sentences in German, French and Italian", () => {

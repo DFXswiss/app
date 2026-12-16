@@ -140,6 +140,15 @@ const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
 const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).trim().replace(/\n/g, '<br>');
 process.stdout.write('E2E_PAYMENT_WEBHOOK_PRIVATE_KEY=' + pem + '\n');
 " >> "$generated_env"
+# A fresh X25519 test key pair for the DFX link of the merged business history, made in memory and never committed:
+# wallet-api in DEV seals the DFX history credentials to the public key, its sync service opens them with the private
+# key (compose.yml, wallet-api-dev and wallet-sync-dev). Both raw 32 bytes in base64url, as wallet-api reads them.
+node -e "
+const { generateKeyPairSync } = require('crypto');
+const { publicKey, privateKey } = generateKeyPairSync('x25519');
+process.stdout.write('E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY=' + publicKey.export({ format: 'jwk' }).x + '\n');
+process.stdout.write('E2E_SYNC_DFX_CREDENTIAL_KEY=' + privateKey.export({ format: 'jwk' }).d + '\n');
+" >> "$generated_env"
 
 if [[ -z "$frontend_prebuilt" ]]; then
   log_info "Building frontend image..."
@@ -186,7 +195,10 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # specs/passkey-password-once.spec.ts, specs/passkey-password-manager.spec.ts,
 # specs/passkey-imports-password.spec.ts, specs/passkey-custom-fee.spec.ts,
 # specs/passkey-custom-fee-entry.spec.ts, specs/passkey-fiat-values.spec.ts,
-# specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts and specs/passkey-tx-links.spec.ts): the app
+# specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts, specs/passkey-tx-links.spec.ts,
+# specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
+# specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
+# specs/passkey-business-history-cases.spec.ts and specs/offline-start.spec.ts): the app
 # built
 # for STG and DEV,
 # their databases, and tls-edge (their front-api uses the front-api image). The two app builds always run here,
@@ -194,6 +206,11 @@ compose build wallet-link wallet-link-dev price-mock wallet-db proxy
 # dependency layer of `frontend`.
 log_info "Building the STG and DEV app images, their databases, and tls-edge..."
 compose build frontend-stg frontend-dev wallet-db-stg wallet-db-dev tls-edge
+
+# The app as Cloudflare Pages serves it, with the builds of a deploy (compose.yml, frontend-pages; the update cases of
+# specs/pwa-update.spec.ts). Always from this checkout, like the STG and DEV builds: there is no prebuilt image.
+log_info "Building the frontend-pages image (four app builds served by wrangler's Pages runtime)..."
+compose build frontend-pages
 
 # The regtest chain first: electrs leaves its start-up wait only once bitcoind is past the initial block
 # download, which on a fresh regtest chain means once a block exists.
@@ -255,6 +272,14 @@ for service in wallet-api-stg wallet-api-dev; do
     exit 1
   fi
 done
+# The second wallet-api process in DEV, without the DFX link key (compose.yml, wallet-api-dev-unlinked), on the schema
+# wallet-api-dev has just migrated.
+compose up -d --no-deps wallet-api-dev-unlinked
+if ! wait_for_healthy wallet-api-dev-unlinked 340; then
+  log_error "wallet-api-dev-unlinked failed to become healthy. Recent logs:"
+  service_logs --tail=200 wallet-api-dev-unlinked || true
+  exit 1
+fi
 
 log_info "Starting stack (db, api, frontend, wallet-api's sync services, wallet-link, wallet-link-dev)..."
 if ! compose up -d db api frontend wallet-sync wallet-sync-stg wallet-sync-dev wallet-link wallet-link-dev; then
@@ -398,6 +423,20 @@ for service in frontend-stg frontend-dev tls-edge; do
     exit 1
   fi
 done
+
+# frontend-pages: start_period 10s + retries 30 * (interval 5s + timeout 5s) = 310s, rounded up; healthy once each of
+# its four builds answers its start page.
+log_info "Starting frontend-pages..."
+if ! compose up -d --no-deps frontend-pages; then
+  log_error "frontend-pages did not start. Recent logs:"
+  service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
+if ! wait_for_healthy frontend-pages 330; then
+  log_error "frontend-pages failed to become healthy. Recent logs:"
+  service_logs --tail=200 frontend-pages || true
+  exit 1
+fi
 
 # frontend healthcheck budget (compose.yml): start_period 5s + retries 10 * (interval 5s +
 # timeout 3s) = 85s, rounded up.

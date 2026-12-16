@@ -129,7 +129,7 @@ jest.mock('../components/url-login-gate', () => ({
 import { Blockchain } from '@dfx.swiss/react';
 import { createMemoryRouter } from 'react-router-dom';
 import type { DataRouter as Router } from 'react-router-dom';
-import { FeatureFlags } from '../config/feature-flags';
+import { setInviteSwitches } from '../util/invite-switches';
 import { supportsBlockchain, useWalletContext, WalletContextProvider, WalletType } from '../contexts/wallet.context';
 import { prepareUrlLogin, takeReplacedSession } from '../util/url-login';
 
@@ -153,11 +153,6 @@ async function ready() {
   return rendered;
 }
 
-const invitationSwitches = {
-  walletInvitation: FeatureFlags.walletInvitation,
-  walletPendingInvite: FeatureFlags.walletPendingInvite,
-};
-
 function reset(): void {
   jest.clearAllMocks();
   // router.navigate() returns a promise in React Router 7.
@@ -169,9 +164,8 @@ function reset(): void {
   mockIsWidget = false;
   mockInviteKey = undefined;
   mockInviteKeyForSignIn.mockImplementation(() => Promise.resolve(mockInviteKey));
-  // the device keeps the invite itself unless a test switches walletPendingInvite on
-  FeatureFlags.walletInvitation = true;
-  FeatureFlags.walletPendingInvite = false;
+  // the device keeps the invite itself unless a test switches the DFX API's pendingInvite on
+  setInviteSwitches({ invitation: true, pendingInvite: false });
   sessionStorage.clear();
   localStorage.removeItem('dfx.srv.deliveredInvite');
   mockStoredWalletGet.mockReturnValue(undefined);
@@ -186,7 +180,7 @@ function reset(): void {
 beforeEach(reset);
 
 afterAll(() => {
-  Object.assign(FeatureFlags, invitationSwitches);
+  setInviteSwitches(undefined);
 });
 
 describe('supportsBlockchain', () => {
@@ -734,11 +728,11 @@ describe('WalletContextProvider public API', () => {
     expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
   });
 
-  describe('while the DFX API keeps the invite (walletPendingInvite)', () => {
+  describe('while the DFX API keeps the invite (pendingInvite)', () => {
     const KEY = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJ0123_-Q';
 
     beforeEach(() => {
-      FeatureFlags.walletPendingInvite = true;
+      setInviteSwitches({ invitation: true, pendingInvite: true });
       mockInviteKey = KEY;
     });
 
@@ -865,8 +859,11 @@ describe('WalletContextProvider public API', () => {
       expect(localStorage.getItem('dfx.srv.deliveredInvite')).toBeNull();
     });
 
-    it('sends no key while walletInvitation is off', async () => {
-      FeatureFlags.walletInvitation = false;
+    it.each([
+      ['while invitation is off', { invitation: false, pendingInvite: true }],
+      ['while the switches of the DFX API are unknown', undefined],
+    ])('sends no key %s', async (_, switches) => {
+      setInviteSwitches(switches);
       const { result } = await ready();
 
       await act(async () => {

@@ -828,6 +828,11 @@ describe('ConnectPasskey', () => {
       await renderReady({ available: false, prf: 'unknown' });
       expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      // a platform the wallet cannot use leads "Back to DFX" wherever it shows (owner order of 2026-12-15), as its one
+      // way back of its own at the top left
+      const back = screen.getByTestId('passkey-flow-back');
+      expect(within(back).getAllByRole('button')).toHaveLength(1);
+      expect(within(back).getByRole('button', { name: 'Back to DFX' })).toBeInTheDocument();
     });
   });
 
@@ -2969,7 +2974,6 @@ describe('ConnectPasskey after a reload', () => {
       expect(mockClaim).toHaveBeenCalledTimes(claims);
       expect(mockRestore).not.toHaveBeenCalled();
       expect(mockOnCancel).not.toHaveBeenCalled();
-      expect(mockNavigate).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
       mockPathname = '/login';

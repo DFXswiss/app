@@ -760,7 +760,8 @@ export function installReloadPersistence(): () => void {
   const end = readMarker();
   if (end !== undefined) {
     if (!(end > Date.now())) void dropEntry();
-    // An entry that is idle already (SEC-260) has its idle end now: the timer fires at once and ends its session.
+    // An entry that is idle already (SEC-260) has its idle end now: the timer fires at once and, its marker still
+    // valid, removes the entry without ending its session (see removeAt).
     else removeAt(Math.min(end, idleEnd(Date.now())));
     void sweepDisplay();
   }

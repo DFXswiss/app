@@ -181,16 +181,8 @@ function linkLabels(): string[] {
 
 describe('Navigation', () => {
   let rectSpy: jest.SpyInstance;
-  // The menu cases run with the switch staffHardwareKey on, whatever src/config/features/ holds; the cases of the
-  // switch below turn it off themselves.
-  const configuredStaffHardwareKey = FeatureFlags.staffHardwareKey;
-
-  afterAll(() => {
-    FeatureFlags.staffHardwareKey = configuredStaffHardwareKey;
-  });
 
   beforeEach(() => {
-    FeatureFlags.staffHardwareKey = true;
     mockWebComponent = false;
     mockParams.headless = undefined;
     mockIsEmbedded = true;
@@ -649,19 +641,17 @@ describe('Navigation', () => {
       });
     });
 
-    // Switch staffHardwareKey: without it there are neither routes nor entries for the hardware keys.
-    describe('switch staffHardwareKey', () => {
-      const original = FeatureFlags.staffHardwareKey;
+    // The hardware-key entries have no switch of this app: the API serves their routes whatever its switch
+    // hardwareKeyLogin says, and mints the pending session the staff sign-in entry follows only while it is on.
+    describe('hardware-key entries', () => {
       const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
       const jwt = (claims: Record<string, unknown>) => `${encode({ alg: 'HS256' })}.${encode(claims)}.sig`;
 
       afterEach(() => {
-        FeatureFlags.staffHardwareKey = original;
         mockToken = undefined;
       });
 
-      it('shows the hardware-key administration to an Admin while the switch is on', () => {
-        FeatureFlags.staffHardwareKey = true;
+      it('shows the hardware-key administration to an Admin', () => {
         mockSession = { role: 'Admin' };
         renderNavigation({ title: 'Login' });
         openMenu();
@@ -669,18 +659,7 @@ describe('Navigation', () => {
         expect(linkLabels()).toContain('Hardware keys');
       });
 
-      it('hides the hardware-key administration from an Admin while the switch is off', () => {
-        FeatureFlags.staffHardwareKey = false;
-        mockSession = { role: 'Admin' };
-        renderNavigation({ title: 'Login' });
-        openMenu();
-
-        expect(linkLabels()).not.toContain('Hardware keys');
-        expect(linkLabels()).toContain('Sitemap');
-      });
-
-      it('shows the staff sign-in to a staff account without its proof while the switch is on', () => {
-        FeatureFlags.staffHardwareKey = true;
+      it('shows the staff sign-in to a staff account without its proof (a pending session)', () => {
         mockSession = { role: 'Account' };
         mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
         renderNavigation({ title: 'Login' });
@@ -689,29 +668,38 @@ describe('Navigation', () => {
         expect(linkLabels()).toContain('Staff sign-in');
       });
 
-      it('hides the staff sign-in from a staff account without its proof while the switch is off', () => {
-        FeatureFlags.staffHardwareKey = false;
-        mockSession = { role: 'Account' };
-        mockToken = jwt({ role: 'Account', hardwareKeyUser: 4 });
+      it('shows no staff sign-in to a staff role token the API minted without a pending step (its switch off)', () => {
+        mockSession = { role: 'Support' };
+        mockToken = jwt({ role: 'Support' });
         renderNavigation({ title: 'Login' });
         openMenu();
 
         expect(linkLabels()).not.toContain('Staff sign-in');
+        expect(linkLabels()).toContain('Add a further YubiKey');
       });
 
       it.each([
         [true, { role: 'Account', hardwareKeyUser: 4 }],
         [true, { role: 'Admin', hardwareKey: 1 }],
-        [false, { role: 'Account', hardwareKeyUser: 4 }],
-        [false, { role: 'Admin', hardwareKey: 1 }],
-      ])('shows the page for a further YubiKey only while the switch is on (%s, %o)', (on, claims) => {
-        FeatureFlags.staffHardwareKey = on;
+        [false, { role: 'User' }],
+      ])('shows the page for a further YubiKey only to a staff session (%s, %o)', (shown, claims) => {
         mockSession = { role: claims.role };
         mockToken = jwt(claims);
         renderNavigation({ title: 'Login' });
         openMenu();
 
-        expect(linkLabels().includes('Add a further YubiKey')).toBe(on);
+        expect(linkLabels().includes('Add a further YubiKey')).toBe(shown);
+      });
+
+      it('shows none of the hardware-key entries to a customer', () => {
+        mockSession = { role: 'User' };
+        mockToken = jwt({ role: 'User' });
+        renderNavigation({ title: 'Login' });
+        openMenu();
+
+        expect(linkLabels()).not.toEqual(
+          expect.arrayContaining([expect.stringMatching(/^(Hardware keys|Staff sign-in|Add a further YubiKey)$/)]),
+        );
       });
     });
 
