@@ -8,6 +8,7 @@ import type {
   WalletHistoryState,
 } from '@dfx.swiss/core';
 import { bitcoinExplorerTxUrl, type PasskeyBitcoinNetwork } from './passkey-bitcoin';
+import { SALE_STATES } from './passkey-sale';
 import type { PasskeyTx } from './passkey-wallet-history';
 
 // The merged business history of wallet-api (DFXswiss/wallet-api#96: GET wallet/history and
@@ -38,6 +39,8 @@ export interface BusinessFiatLeg {
   currency: string;
   amount: string;
   direction: BusinessDirection;
+  // The proceeds DFX quoted for a sale the wallet paid that DFX has not processed yet (wallet-api README "Sales").
+  estimated?: true;
 }
 
 export interface BusinessChainRef {
@@ -106,6 +109,8 @@ export interface BusinessDetail extends BusinessEntry {
   // The state the DFX API reports for its business transaction (TransactionState, for example `KycRequired`) and its
   // reason (TransactionFailureReason); null for a chain transaction of the wallet.
   dfx?: { uid?: string; state: string; reason?: string | null } | null;
+  // A sale the wallet paid: the payout account, masked (`CH…2957`), or null; absent on every other entry.
+  payoutAccount?: string | null;
 }
 
 // The app reads the answers more loosely than the client types them (a list may be left out); this fails the type check
@@ -486,8 +491,11 @@ export function legsText(legs: BusinessLeg[] | undefined): string {
   return (legs ?? []).map((leg) => signedAmount(leg.amount, leg.direction, assetSymbol(leg.assetId))).join(' / ');
 }
 
+// A quoted amount (the proceeds of a sale DFX has not processed yet) is marked «≈».
 export function fiatLegsText(legs: BusinessFiatLeg[] | undefined): string {
-  return (legs ?? []).map((leg) => signedAmount(leg.amount, leg.direction, leg.currency)).join(' / ');
+  return (legs ?? [])
+    .map((leg) => `${leg.estimated ? '≈ ' : ''}${signedAmount(leg.amount, leg.direction, leg.currency)}`)
+    .join(' / ');
 }
 
 export function formatTime(iso: string | null | undefined, locale: string): string | undefined {
@@ -522,10 +530,19 @@ export function businessRow(entry: BusinessEntry, t: Translate, locale: string):
     direction: incoming ? 'in' : 'out',
     fiatValue: crypto ? fiat : '',
     pending: businessPending(entry.state),
-    pendingLabel: BUSINESS_STATES[entry.state],
+    pendingLabel: businessStateText(entry),
     statusLabel: businessFailed(entry.state) ? BUSINESS_STATES[entry.state] : undefined,
     ...(ONCHAIN_KINDS.has(entry.kind) && { onchain: true }),
   };
+}
+
+// The state of an entry in words; a sale that waits for its confirmation or for DFX names the state of a sale
+// (passkey-sale.ts).
+export function businessStateText(entry: Pick<BusinessEntry, 'kind' | 'state'>): string {
+  if (entry.kind === 'sell' && (entry.state === 'pending' || entry.state === 'processing')) {
+    return SALE_STATES[entry.state];
+  }
+  return BUSINESS_STATES[entry.state];
 }
 
 // An entry that can still change (yellow, with its state); a completed, failed or returned one has ended.

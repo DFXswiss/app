@@ -64,8 +64,11 @@ jest.mock('../contexts/settings.context', () => ({
 }));
 jest.mock('../hooks/navigation.hook', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../components/home/wallet/passkey-dfx-account', () => ({
+  DfxReplaceNotConfirmed: class DfxReplaceNotConfirmed extends Error {},
   usePasskeyDfxAccount: () => ({
     connect: mockConnect,
+    // no DFX session of another account is live, so no sign-in asks first
+    replacesSession: () => false,
     disconnect: mockDisconnect,
     isOwnSession: () => mockOwnSession,
     invitationPending: false,
@@ -83,6 +86,13 @@ jest.mock('../components/home/wallet/passkey-transfer', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-transfer'),
   PasskeySendPanel: () => <div data-testid="send-panel" />,
   PasskeyReceivePanel: () => <div data-testid="receive-panel" />,
+}));
+// The switch walletPasskeyOnOpen stays off here, whatever src/config/features/ holds: these cases are about the offline
+// desk, and most of them give passkey-reload.ts no device (mockReloadDevice above), which the held sign-outs and the
+// retried removal of that switch would use. passkey-reload.test.ts and connect-passkey.test.tsx cover the switch.
+jest.mock('../components/home/wallet/passkey-opening', () => ({
+  ...jest.requireActual('../components/home/wallet/passkey-opening'),
+  passkeyOnOpen: () => false,
 }));
 jest.mock('../components/home/wallet/passkey-reload', () => ({
   ...jest.requireActual('../components/home/wallet/passkey-reload'),
