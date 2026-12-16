@@ -44,9 +44,9 @@ jest.mock('../hooks/iframe.hook', () => ({
 import { act, render } from '@testing-library/react';
 import type { JSX } from 'react';
 import type { DataRouter as Router } from 'react-router-dom';
-import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider, AppParams, useAppHandlingContext } from '../contexts/app-handling.context';
 import { walletParam } from '../util/app-param-names';
+import { setInviteSwitches } from '../util/invite-switches';
 
 type Context = ReturnType<typeof useAppHandlingContext>;
 
@@ -104,10 +104,9 @@ function storedQueryParams(): AppParams | undefined {
   return value ? JSON.parse(value) : undefined;
 }
 
+// The switches of the invitation flow, as the DFX API reports them (GET auth/invite/config); preset, so the provider
+// sends no request for them (invite-switches.ts).
 describe('AppHandlingContextProvider: the invitation ends at a change of the DFX session (SEC-275)', () => {
-  const invitationSwitch = FeatureFlags.walletInvitation;
-  const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
-
   beforeEach(() => {
     jest.clearAllMocks();
     mockCall.mockReset();
@@ -117,17 +116,15 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
     mockSession = { isInitialized: true, isLoggedIn: false, availableBlockchains: [] };
     mockAuth = { isInitialized: true, session: undefined };
     mockHeldToken = undefined;
-    FeatureFlags.walletInvitation = true;
   });
 
   afterEach(() => {
-    FeatureFlags.walletInvitation = invitationSwitch;
-    FeatureFlags.walletPendingInvite = pendingInviteSwitch;
+    setInviteSwitches(undefined);
   });
 
-  describe('invite kept on the device (walletInvitation)', () => {
+  describe('invite kept on the device (invitation)', () => {
     beforeEach(() => {
-      FeatureFlags.walletPendingInvite = false;
+      setInviteSwitches({ invitation: true, pendingInvite: false });
     });
 
     it('signs up with the invite of the link, then ends it once that sign-in opened a session', async () => {
@@ -604,9 +601,9 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
     });
   });
 
-  describe('pending invite on the DFX API (walletPendingInvite)', () => {
+  describe('pending invite on the DFX API (pendingInvite)', () => {
     beforeEach(() => {
-      FeatureFlags.walletPendingInvite = true;
+      setInviteSwitches({ invitation: true, pendingInvite: true });
       mockCall.mockImplementation(({ method }: { method: string }) =>
         Promise.resolve(method === 'POST' ? { key: KEY, expires: EXPIRES } : { status: 'Pending' }),
       );
@@ -812,6 +809,45 @@ describe('AppHandlingContextProvider: the invitation ends at a change of the DFX
         expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
         await expect(ctx.inviteKeyForSignIn()).resolves.toBeUndefined();
       });
+    });
+  });
+
+  // An unknown answer of the DFX API deletes nothing (invite-switches.ts), but a change of the session is no unknown
+  // answer: what the earlier identity left ends all the same.
+  describe('switches of the DFX API unknown (its request fails)', () => {
+    beforeEach(() => {
+      setInviteSwitches(undefined);
+      mockCall.mockRejectedValue({ statusCode: 503 });
+    });
+
+    it('ends the stored invite and the key when the SDK drops the session', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      await settle();
+      // unknown: nothing is read, nothing is deleted
+      expect(ctx.params.invite).toBeUndefined();
+      expect(storedQueryParams()).toEqual({ invite: 'Partner' });
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBe(EARLIER_KEY);
+
+      await setAuth(result, { isInitialized: true, session: undefined });
+
+      expect(storedQueryParams()).toBeUndefined();
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
+    });
+
+    it('ends the stored invite and the key when another account takes over the session', async () => {
+      localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Partner' }));
+      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+      mockAuth = { isInitialized: true, session: { account: 1, address: '0xa' } };
+      const result = await renderProvider();
+      await settle();
+
+      await setAuth(result, { isInitialized: true, session: { account: 2, address: '0xb' } });
+
+      expect(storedQueryParams()?.invite).toBeUndefined();
+      expect(localStorage.getItem(INVITE_KEY_KEY)).toBeNull();
     });
   });
 });

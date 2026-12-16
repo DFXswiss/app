@@ -313,6 +313,34 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 Because the widget uses a closed shadow root (`shadow: 'closed'`), inspection from tests is limited to the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. Shadow DOM internals are not reachable from outside the component by design.
 
+## frontend-pages: the app as production serves it, with a deploy
+
+The `frontend` service is nginx: it serves the files of the build and answers every other path with `index.html`. It
+does not apply `public/_headers`, `public/_routes.json` or `functions/[[path]].js`, so a missing script is answered
+with the app shell and status 200 there, where production answers 404, and no response carries the cache rules of
+production. The installable app (`pwaAppShell`, CONTRIBUTING.md "Installable app") depends on exactly these rules, so
+its update cases run on `frontend-pages` instead (`images/frontend-pages`):
+
+- It serves the app with `wrangler pages dev`, the local Cloudflare Pages runtime of the wrangler the deploy workflows
+  use, with this repository's `functions/` next to each build, so `_headers`, `_redirects`, `_routes.json` and the
+  function answer as in production.
+- It holds four builds of this checkout, made one after the other by `images/frontend-pages/build-all.sh` with the
+  settings and the test switch set of the `frontend` image: `a`, the commit under test; `b`, the next deploy (one change
+  in the buy chunk, `next-deploy.mjs`, and its own build ID, which the menu shows); `b-broken`, `b` without
+  `/icons/icon-512.png`, a file of the shell; and `off`, `a` with the switch `pwaAppShell` off (`switch-off.mjs`).
+  `check-builds.mjs` fails the image build when `a` and `b` do not differ in the main script, the worker and the buy
+  chunk as a deploy of that change does. The four builds always take the test switch set: the update cases need the
+  switch on in `a` and `b`, and `off` switches it off itself, whatever an environment's file says.
+- Port 80 serves the live build; the control port 8099 switches it (`PUT /build/<name>`), which is a deploy for every
+  browser of the stack, and lists the files of a build (`GET /files/<name>`). `specs/fixtures/pages-host.ts` wraps
+  both and opens the service at `http://localhost:3004` (a socat forwarder in the tests container), a secure context
+  where browsers allow a service worker.
+
+`specs/pwa-update.spec.ts` (the update path) and `specs/pwa-main-app.spec.ts` (the main app under the worker) run
+there. Each case deploys the build it starts from itself and uses a browser profile of its own. `scripts/up.sh` builds
+the image on every run from the checkout, like the STG and DEV builds; its four app builds add their build time to
+the start of the stack.
+
 ## Writing tests
 
 Specs live under `e2e-stack/specs/`.
@@ -380,8 +408,9 @@ screens `/invoice` and `/stickers` find a route, and `/pl` with invoice paramete
   gates answer 503 `TRANSACTIONS_PAUSED` (#1686), so check the route's guard in the backend.
 - `DISABLED_PROCESSES` is set for the api service in `compose.yml`; that value overrides the one in
   `env/api.env` as a whole, so it carries the full list, with `PaymentLinkPayment`, `Lightning` and
-  `PaymentAddressPool` for the payment links and `RealUnitCustomerExport` for the RealUnit customer export (the comment
-  there names each with its reason). When you change it,
+  `PaymentAddressPool` for the payment links, `RealUnitCustomerExport` for the RealUnit customer export and
+  `FiatBalance` for the fiat balance routes under `/v1/fiatBalance` (`fiat-balance.spec.ts`; the comment there names
+  each with its reason). When you change it,
   update in the same pull request every place that names the enabled processes: its comment there, the same list in
   `env/api.env`, this README,
   `e2e-stack/docs/test-data.md`, and the root `docs/test-architecture.md` (search for
