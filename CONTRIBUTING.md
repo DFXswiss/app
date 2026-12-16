@@ -637,7 +637,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   and loads on every event (`ready`, `changed`), with a load every 60 seconds only while the stream is down
   (`passkey-live.ts`, `src/util/wallet-event-stream.ts`, the third named exception of the
   [Wallet client rule](#wallet-client-rule)). A background load keeps what the screens show until its answer is in and
-  shows no failure. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
+  shows no failure. While the browser is offline none of this runs, so the offline view sends nothing: the stream
+  closes, no retry, poll or load starts, and back online the stream opens again and the screens load once. It has no route and no menu entry; `src/__tests__/passkey-live.test.tsx` tests both positions, and
   `src/__tests__/passkey-desk.test.tsx`, `src/__tests__/passkey-tx-detail.test.tsx`,
   `src/__tests__/passkey-business-detail.test.tsx` and `src/__tests__/passkey-business-history.test.tsx` the background
   loads. `e2e-stack/specs/passkey-wallet.spec.ts` shows a payment unconfirmed and then confirmed without a page reload.
@@ -2838,7 +2839,8 @@ that holds the open wallet of the entry writes the time of that activity to the 
 `dfx.wallet.reload.active.v1` (at most every 30 seconds, `RELOAD_ACTIVE_STEP_MS`; only a time, no secret, shared by
 every tab); a sign-in writes it too, a restore does not. Every page with an open wallet session, with or without a
 kept entry and with `walletReload` on or off, sends wallet-api the activity signal (`POST wallet/session/activity`) once
-when a sign-in opens the wallet and then on activity, at most every 30 seconds; a restore sends none. It is the only
+when a sign-in opens the wallet and then on activity while the browser is online, at most every 30 seconds (the
+offline view sends nothing); a restore sends none. It is the only
 request besides the sign-in that wallet-api counts as use of the session. A
 hidden, closed, discarded, frozen or crashed tab writes and sends nothing, so an entry whose user was last active at T is
 idle at T + 15 minutes, whatever pages stayed open. A restore, the start of the app and the offline view treat an entry
