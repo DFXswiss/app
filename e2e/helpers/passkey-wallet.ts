@@ -48,7 +48,12 @@ export async function installLoginRoutes(page: Page): Promise<void> {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
-    // walletPendingInvite: only a page that keeps the key of a pending invite asks for its status
+    // the switches of the invitation flow, which the app takes from the DFX API: both on, as the API of the full-stack
+    // harness has them (its loc environment)
+    if (request.method() === 'GET' && path === '/v1/auth/invite/config') {
+      return fulfillJson(route, { invitation: true, pendingInvite: true });
+    }
+    // pending invites: only a page that keeps the key of a pending invite asks for its status
     if (request.method() === 'GET' && path === '/v1/auth/invite') return fulfillJson(route, { status: 'Pending' });
     if (request.method() === 'GET' && ['/v1/country', '/v1/asset', '/v1/bankAccount'].includes(path)) {
       return fulfillJson(route, []);
