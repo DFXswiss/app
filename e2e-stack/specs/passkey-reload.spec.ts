@@ -17,12 +17,6 @@
  * `POST /v1/wallet/session/reload-secret` (DFXswiss/wallet-api#130; until it is merged, the `wallet_api` input of the
  * Full-stack E2E workflow names it). The first case checks that before any screen.
  *
- * The switch `walletPasskeyOnOpen` (on in test.json, off in stg and prd) makes every load that is not the reload of the
- * tab that held the wallet an opening that asks for the passkey (CONTRIBUTING.md, "Passkey on every opening"), and
- * Playwright's clock hides a reload from the app. The rule these cases test is the one of a build with the switch off,
- * so every case runs with its runtime switch-off (switchPasskeyOnOpenOff, fixtures/feature-switches.ts); the switch on,
- * with the reload of the open tab, runs in passkey-open.spec.ts and passkey-open-bfcache.spec.ts.
- *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The idle limit of a reload (SEC-260, 15 minutes without activity of the user): the app alone removes a kept entry
@@ -33,9 +27,11 @@
  * (the app's `walletReload` and `passwordWallet` from test.json, wallet-api's `sessionReloadSecret` and
  * `passwordWallet` from its `GET /v1/wallet/config`) and is skipped, with the switch named, while one is off.
  *
- * The cases run with the switch `walletPasskeyOnOpen` as the test switch set has it (on in test.json): a reload of the
- * tab that holds the wallet is no opening (CONTRIBUTING.md, "Passkey on every opening"), and the second tab while the
- * first holds the wallet shows the other-tab view. Playwright's clock alone empties the navigation timing, which makes
+ * The cases run with the switch `walletPasskeyOnOpen` as the test switch set has it (on in test.json), with no
+ * switch-off of their own: each of them reloads the tab that holds the wallet, which is no opening (CONTRIBUTING.md,
+ * "Passkey on every opening"), so it keeps the wallet in both positions, and the second tab while the first holds the
+ * wallet shows the other-tab view in both positions; the steps that are an opening with the switch on run in both
+ * positions in passkey-reload-pages.spec.ts and passkey-load-reload-pages.spec.ts. Playwright's clock alone empties the navigation timing, which makes
  * every load an opening (DFXswiss/app#2148), so the cases that need the clock install it with installClock of
  * fixtures/passkey-open.ts, which keeps the real navigation timing and performance timeline.
  *
@@ -63,7 +59,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { switchPasskeyOnOpenOff, testSwitch } from './fixtures/feature-switches';
+import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/passkey-open';
 import {
@@ -288,10 +284,8 @@ async function expectReloadAsksForPasskey(page: Page): Promise<void> {
 }
 
 test.describe('Passkey wallet reload with wallet-api', () => {
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The rule these cases test holds while walletPasskeyOnOpen is off (see the header).
-    await switchPasskeyOnOpenOff(context);
   });
 
   test('wallet-api in DEV has the reload secret on', async () => {

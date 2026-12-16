@@ -16,7 +16,7 @@
  * The switch `walletPasskeyOnOpen` (on in test.json; CONTRIBUTING.md, "Passkey on every opening"): a reload of the tab
  * that holds the wallet is no opening, so every reload runs as the test switch set has the switch. Steps that are an
  * opening with the switch on run in both positions, the position off as a build with the switch off has it
- * (switchPasskeyOnOpenOff of fixtures/passkey-open.ts, through setOnOpen of fixtures/reload-pages.ts):
+ * (switchPasskeyOnOpenOff of fixtures/feature-switches.ts, through setOnOpen of fixtures/reload-pages.ts):
  * - a load of a wallet page: the cases of a load and a reload of each page are in passkey-load-reload-pages.spec.ts, a
  *   file of their own so that the two files can fall into different shards of the full-stack run (Playwright's --shard
  *   deals whole files); the helpers both files use are in fixtures/reload-pages.ts;
@@ -54,12 +54,6 @@
  * Known defects these cases show until they are fixed: DFXswiss/app#2085 (a reload while the browser is offline shows the login instead of the kept copy,
  * for PRF and password alike; the case "password kept: a reload while the browser is offline" stays red until then).
  *
- * The switch `walletPasskeyOnOpen` (on in test.json, off in stg and prd) makes every load that is not the reload of the
- * tab that held the wallet an opening that asks for the passkey (CONTRIBUTING.md, "Passkey on every opening"). The rule
- * these cases test (a load, a reload and a new tab keep the kept wallet) is the one of a build with the switch off, so
- * every case runs with its runtime switch-off (switchPasskeyOnOpenOff, fixtures/feature-switches.ts); the switch on runs
- * in passkey-open.spec.ts and passkey-open-bfcache.spec.ts.
- *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * What the tests plant: in wallet-api the end of one wallet session (`wallet_session.expires_at`, as after its 12
@@ -87,7 +81,6 @@
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { authToken } from './fixtures/auth';
-import { switchPasskeyOnOpenOff } from './fixtures/feature-switches';
 import { allowHostedNames, controlledByWorker, HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/passkey-open';
 import {
@@ -141,10 +134,8 @@ const OFFLINE_NOT_KEPT_ON =
   'the login and no copy, the entry goes, and back online the passkey and the password open the wallet';
 
 test.describe('Passkey wallet reload on every page, PRF and password', () => {
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The rule these cases test holds while walletPasskeyOnOpen is off (see the header).
-    await switchPasskeyOnOpenOff(context);
   });
 
   test.afterEach(async ({ context }, testInfo) => {
