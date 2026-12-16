@@ -77,18 +77,40 @@ async function walletWithSlowIncoming(
 }
 
 /**
- * The sentence the page shows instead of Speed up, or the refusal on the click: a refusal that depends on the rate stays
- * in the review above its rate field (at `rate` when the fast rate prepared), every other one ends the review and the
- * page shows it in its place (`passkey-speed-up-end`).
+ * The page offers no speed-up: the sentence `text` stands instead of Speed up (wallet-api's `speedUp.reason` on the
+ * row), and no Speed up button is shown. The page is opened again until wallet-api's answer names the reason (its sync
+ * may still answer the state before), but a button that stays is a failure.
  */
-async function expectNotPossible(page: Page, text: string | RegExp, rate?: number): Promise<void> {
+async function expectNoOffer(page: Page, text: string | RegExp): Promise<void> {
+  const reason = page.getByTestId('passkey-speed-up-reason');
+  await expect(async () => {
+    try {
+      await expect(reason).toHaveText(text, { timeout: 10_000 });
+    } catch (error) {
+      await reopenIncoming(page);
+      throw error;
+    }
+  }).toPass({ timeout: 120_000 });
+  await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+}
+
+/**
+ * The page offers Speed up (no reason line) and wallet-api refuses it on the click: a refusal that depends on the rate
+ * stays in the review above its rate field (at `rate` when the fast rate prepared), every other one ends the review and
+ * the page shows it in its place (`passkey-speed-up-end`).
+ */
+async function expectRefused(page: Page, text: string | RegExp, rate?: number): Promise<void> {
   const reason = page.getByTestId('passkey-speed-up-reason');
   const button = page.getByRole('button', { name: TEXT.speedUp, exact: true });
-  await expect(reason.or(button)).toBeVisible({ timeout: 60_000 });
-  if (await reason.isVisible()) {
-    await expect(reason).toHaveText(text);
-    return;
-  }
+  await expect(async () => {
+    try {
+      await expect(button).toBeVisible({ timeout: 10_000 });
+    } catch (error) {
+      await reopenIncoming(page);
+      throw error;
+    }
+  }).toPass({ timeout: 120_000 });
+  await expect(reason).toHaveCount(0);
   const review = page.getByTestId('passkey-speed-up');
   const end = page.getByTestId('passkey-speed-up-end');
   const refusal = review.getByText(text);
@@ -196,7 +218,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       // rest goes to a change output of the new payment, which is no output of the parent.
       await sendAtRate(page, accountId, await receiverAddress(), { btc: '0.001', rate: 3 });
       await openIncoming(page);
-      await expectNotPossible(page, TEXT.alreadySpent, 6);
+      await expectNoOffer(page, TEXT.alreadySpent);
       expect((await outbox(accountId)).filter((row) => row.parent_txid === parent)).toHaveLength(0);
     });
 
@@ -206,7 +228,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
         sats: 1_000,
       });
       await openIncoming(page);
-      await expectNotPossible(page, TEXT.tooSmallAt, 20);
+      await expectRefused(page, TEXT.tooSmallAt, 20);
       expect(await livePrepares(accountId, parent)).toBe(0);
     });
 
@@ -266,7 +288,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncomingOf(page, '0.002');
-      await expectNotPossible(page, TEXT.chain, 6);
+      await expectRefused(page, TEXT.chain, 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 
@@ -284,7 +306,7 @@ test.describe('Passkey wallet: speed up an incoming payment by a child', () => {
       await buildUnconfirmedChain({ length: 2, feeRate: 1, to: { address, sats: INCOMING } });
       await waitForAccountSynced(accountId, 90_000, ENV);
       await openIncoming(page);
-      await expectNotPossible(page, TEXT.ancestry, 6);
+      await expectRefused(page, TEXT.ancestry, 6);
       expect(await outbox(accountId)).toEqual([]);
     });
 

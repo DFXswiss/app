@@ -10,12 +10,17 @@
  *
  * The receipt and both CoinTracking exports, from the harness's wallet-api in DEV (`wallet-api-dev`, ENVIRONMENT dev,
  * where `dfxHistory`, `businessReceipts` and `chainReceipts` are on; DFXswiss/wallet-api src/config/environments/dev.ts):
- * its merged history holds the wallet's own chain transactions without any DFX transaction. A sped-up payment is one
- * entry with one receipt and one `Withdrawal` row in each export under the txid of the version in the block: wallet-api
+ * its merged history holds the wallet's own chain transactions without any DFX transaction. Each receipt is read
+ * (fixtures/pdf-text.ts, as passkey-business-history.spec.ts reads one): its kind, its txid, the amount, the network fee
+ * the wallet paid and the net change of the wallet. A sped-up payment is one entry with one receipt, which names the
+ * txid of the version in the block, the amount sent and the fee really paid and none of the replaced txids, and one
+ * `Withdrawal` row in each export under that txid: wallet-api
  * books a `send` as the change of the balance, so its `sellAmount` is the amount plus the fee really paid and its `fee`
  * that fee (DFXswiss/wallet-api src/business-receipts/cointracking-export.ts, `outflow()`). A child is one `Other Fee`
  * row whose `sellAmount` is its fee, without a fee column (a transfer to the wallet itself that costs its fee), next to
- * the `Deposit` of the incoming amount, also without a fee (the sender paid it). Amounts are compared in satoshis. The
+ * the `Deposit` of the incoming amount, also without a fee (the sender paid it); its receipt is a transfer between own
+ * addresses of the incoming amount less its fee, with that fee as network fee and net change, and the incoming
+ * payment's receipt names the amount received and no fee. Amounts are compared in satoshis. The
  * receipt values an entry at a price wallet-api stored (`price-quotes`). The same holds for a payment sped up twice in
  * a row (only the second version) and for a speed-up that added a further input (its fee includes that input's part).
  */
@@ -25,6 +30,7 @@ import type { Download, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { ensureConfirmedCoins, keepOutOfBlocks, payAtRate, spentOutpoints } from './fixtures/mempool';
+import { pdfText, pdfTexts } from './fixtures/pdf-text';
 import { expectDesk, openSettingsGroup, reloadUntilShown } from './fixtures/passkey-wallet';
 import { mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
@@ -89,17 +95,77 @@ async function exportRows(page: Page): Promise<string[][][]> {
   return files;
 }
 
-/** Opens the entry page of `row`, checks its chain transactions and downloads its PDF receipt. */
-async function receiptOf(page: Page, row: Locator, shown: string, hidden: string | string[] = []): Promise<void> {
+/**
+ * What the chain receipt of one transaction must say (wallet-api src/bitcoin/receipt/chain-receipt.ts, its English
+ * texts in src/receipts/receipt-texts.ts): the kind of transaction, its txid and none of the `hidden` ones, the amount
+ * that left or reached the wallet (`Sent to` a recipient, `Received`, or `Transferred between own addresses`), the
+ * network fee the wallet paid (none for an incoming payment, whose sender paid it), and the net change of the wallet.
+ */
+type ReceiptExpectation = {
+  txid: string;
+  hidden?: string[];
+  kind: 'outgoing' | 'incoming' | 'self';
+  amount: number;
+  fee?: number;
+};
+
+const RECEIPT_TYPES = {
+  outgoing: 'Outgoing payment',
+  incoming: 'Incoming payment',
+  self: 'Transfer between own addresses',
+} as const;
+const RECEIPT_AMOUNT_LINES = { outgoing: 'Sent to', incoming: 'Received', self: 'Transferred between own addresses' };
+
+/** An amount as the receipt prints it: all eight decimals and the symbol (wallet-api's `formatAmount`, English). */
+function receiptBtc(sats: number): string {
+  return `${Math.floor(sats / 100_000_000)}.${String(sats % 100_000_000).padStart(8, '0')} BTC`;
+}
+
+/** The receipt draws `amount` as a text of its own, with or without a sign. */
+function drawsAmount(texts: string[], sats: number): boolean {
+  return texts.some((text) => text.replace(/^[-+−]\s*/, '') === receiptBtc(sats));
+}
+
+/**
+ * Opens the entry page of `row`, checks its chain transactions, downloads its PDF receipt and reads it
+ * (fixtures/pdf-text.ts, as passkey-business-history.spec.ts reads a receipt).
+ */
+async function receiptOf(page: Page, row: Locator, expected: ReceiptExpectation): Promise<void> {
+  const hidden = expected.hidden ?? [];
   await row.click();
   const chain = page.getByRole('region', { name: 'Chain transactions' });
-  await expect(chain.getByText(shown, { exact: true })).toBeVisible({ timeout: 30_000 });
-  for (const txid of typeof hidden === 'string' ? [hidden] : hidden) {
+  await expect(chain.getByText(expected.txid, { exact: true })).toBeVisible({ timeout: 30_000 });
+  for (const txid of hidden) {
     await expect(chain.getByText(txid, { exact: true })).toHaveCount(0);
   }
   const receipt = await download(page, 'Download receipt (PDF)');
   expect(receipt.file.suggestedFilename()).toMatch(/\.pdf$/);
   expect(receipt.content.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  const texts = pdfTexts(receipt.content);
+  const text = pdfText(receipt.content);
+  expect(text).toContain('Transaction receipt');
+  expect(text).toContain(RECEIPT_TYPES[expected.kind]);
+  // The txid may be drawn in pieces when it is wrapped; joined, the receipt names it, and none of the hidden ones.
+  const joined = texts.join('');
+  expect(joined).toContain(expected.txid);
+  for (const txid of hidden) expect(joined).not.toContain(txid);
+  expect(text).toContain(RECEIPT_AMOUNT_LINES[expected.kind]);
+  expect(drawsAmount(texts, expected.amount)).toBe(true);
+  if (expected.fee === undefined) {
+    expect(text).not.toContain('Network fee');
+  } else {
+    expect(text).toContain('Network fee');
+    expect(drawsAmount(texts, expected.fee)).toBe(true);
+  }
+  // The net change of the wallet: what left it (amount and fee), only the fee of a transfer to itself, or what it got.
+  const net =
+    expected.kind === 'outgoing'
+      ? expected.amount + (expected.fee ?? 0)
+      : expected.kind === 'self'
+        ? (expected.fee ?? 0)
+        : expected.amount;
+  expect(text).toContain('Net change of the wallet');
+  expect(drawsAmount(texts, net)).toBe(true);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expectDesk(page);
@@ -127,8 +193,9 @@ const RECEIVED = /Received/;
 
 /**
  * After the faster version `paid` of a payment of `amount` sats is in a block: the desk shows one sent payment (no
- * transfer to the wallet itself, no outbox row) and the balance `balance`; its entry names only `paid` among the
- * versions `versions`, its receipt downloads, and each export holds one Withdrawal under `paid` whose `sellAmount` is
+ * transfer to the wallet itself, no outbox row) and the balance `balance`; its entry and its receipt name only `paid`
+ * among the versions `versions`, the receipt with the amount and the fee really paid, and each export holds one
+ * Withdrawal under `paid` whose `sellAmount` is
  * the amount plus the fee really paid and whose `fee` is that fee, and no row of another version.
  */
 async function expectOneSentPayment(
@@ -148,7 +215,13 @@ async function expectOneSentPayment(
   await expect(settledRows(page, SELF)).toHaveCount(0);
   await expect(paymentRow(page)).toHaveCount(0);
   const others = versions.filter((txid) => txid !== paid.txid);
-  await receiptOf(page, settledRows(page, SENT).first(), paid.txid, others);
+  await receiptOf(page, settledRows(page, SENT).first(), {
+    txid: paid.txid,
+    hidden: others,
+    kind: 'outgoing',
+    amount,
+    fee: Number(paid.fee),
+  });
   for (const rows of await exportRows(page)) {
     for (const txid of others) expect(rows.filter((columns) => columns.includes(txid))).toHaveLength(0);
     const payment = rows.filter((columns) => columns[11] === paid.txid);
@@ -304,6 +377,11 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await expectDesk(page);
       await waitForAccountSynced(accountId, 90_000, ENV);
       await reloadUntilShown(page, totalBalance(page, 200_000 - Number(cancellation.fee)), 180_000);
+      // The history: the funding payment and the cancellation, a transfer to the wallet itself, each exactly once; no
+      // payment to the recipient, neither the payment nor its faster version.
+      await reloadUntilShown(page, settledRows(page, SELF).first(), 120_000);
+      await expect(settledRows(page, SELF)).toHaveCount(1);
+      await expect(settledRows(page, RECEIVED)).toHaveCount(1);
       await expect(settledRows(page, SENT)).toHaveCount(0);
       // No payment row of wallet-api's outbox is left in the history (there is no list of its own).
       await expect(paymentRow(page)).toHaveCount(0);
@@ -338,9 +416,18 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await waitForAccountSynced(accountId, 90_000, ENV);
       await reloadUntilShown(page, settledRows(page, SENT).first(), 180_000);
       await expect(settledRows(page, SENT)).toHaveCount(1);
+      await expect(settledRows(page, SELF)).toHaveCount(0);
+      await expect(settledRows(page, RECEIVED)).toHaveCount(1);
 
-      // One entry with one receipt: the version in the block, never the replaced one.
-      await receiptOf(page, settledRows(page, SENT).first(), replacement.txid, txid);
+      // One entry with one receipt: the version in the block, never the replaced one, with the amount sent and the fee
+      // really paid.
+      await receiptOf(page, settledRows(page, SENT).first(), {
+        txid: replacement.txid,
+        hidden: [txid],
+        kind: 'outgoing',
+        amount: 50_000,
+        fee: Number(replacement.fee),
+      });
 
       // Each export: one Withdrawal under the txid of the faster transaction. It sold what left the balance, the amount
       // plus the fee really paid (wallet-api's `outflow()`); the fee column names that fee.
@@ -384,10 +471,24 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       await expectDesk(page);
       await waitForAccountSynced(accountId, 90_000, ENV);
       await reloadUntilShown(page, settledRows(page, SELF).first(), 180_000);
+      await expect(settledRows(page, SELF)).toHaveCount(1);
+      await expect(settledRows(page, RECEIVED)).toHaveCount(1);
+      await expect(settledRows(page, SENT)).toHaveCount(0);
 
-      // The child's own entry and receipt, and the incoming payment's.
-      await receiptOf(page, settledRows(page, SELF).first(), child.txid);
-      await receiptOf(page, settledRows(page, RECEIVED).first(), parent);
+      // The child's own entry and receipt: a transfer to the wallet itself of the incoming amount less its fee, whose
+      // fee the wallet paid (the net change); and the incoming payment's, the amount received without a fee.
+      await receiptOf(page, settledRows(page, SELF).first(), {
+        txid: child.txid,
+        kind: 'self',
+        amount: Number(child.amount),
+        fee: Number(child.fee),
+      });
+      expect(Number(child.amount) + Number(child.fee)).toBe(200_000);
+      await receiptOf(page, settledRows(page, RECEIVED).first(), {
+        txid: parent,
+        kind: 'incoming',
+        amount: 200_000,
+      });
 
       // Each export: the Deposit of the incoming amount (the sender paid its fee, so none is named), and the child as
       // one Other Fee that sold its fee and names no fee column of its own.

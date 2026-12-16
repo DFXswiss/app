@@ -1507,7 +1507,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` under the txid of the version in the block whose
   `sellAmount` is the amount plus the fee really paid, as wallet-api's `outflow()` books a `send`, and whose `fee` is that
   fee) and of a child (one `Other Fee` whose `sellAmount` is its fee, without a fee column, next to the `Deposit` of the
-  incoming amount without a fee), compared in satoshis, run in
+  incoming amount without a fee), compared in satoshis, with each receipt read (`fixtures/pdf-text.ts`: the txid of the
+  version in the block and none of the replaced ones, the amount, the fee really paid and the net change; for a child a
+  transfer between own addresses that costs its fee), run in
   `passkey-speed-up-history.spec.ts` against wallet-api in DEV, whose `dfxHistory`, `businessReceipts` and
   `chainReceipts` are on; its merged history holds the wallet's own chain transactions without any DFX transaction. A
   run needs wallet-api at DFXswiss/wallet-api#172 and an app build with the released packages of DFXswiss/packages#350
