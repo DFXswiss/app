@@ -8,8 +8,9 @@
  * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
  * passkey-imports-password.spec.ts does, because they need wallet-api's features `passwordWallet` and
  * `emailPasswordLogin`, which its environment files set (src/config/environments/ of wallet-api). The first case checks
- * that they are on there. A run needs a wallet-api with the e-mail routes (DFXswiss/wallet-api#183; until it is merged,
- * the `wallet_api` input of the Full-stack E2E workflow names it).
+ * that they are on there. wallet-api reports `emailPasswordLogin` as its effective state: on only while the two secrets
+ * of the e-mail login are set as well (`WALLET_EMAIL_LOOKUP_SECRET` and `WALLET_EMAIL_VERIFIER_SECRET`, wallet-api
+ * README "Configuration"), which compose.yml gives `wallet-api-dev` as throwaway values of the harness.
  *
  * Owns no route: the e-mail steps live on /wallet, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *
