@@ -39,9 +39,11 @@
  * the sign-in again. Three cases end a sign-in and reload without waiting for the kept entry, and stay unchanged so that
  * they do not hide it: "a session wallet-api ended ..." and "a PRF wallet whose session wallet-api found idle ..." end
  * with loginWallet and a reload at once, so their outcome depends on timing (the first passed in the full-stack run
- * 49751656980, the second failed there). "a reload keeps the open wallet ..." reloads only after newWallet's way through
- * the receive page and after wallet-api answered the reload secret, so #2154 does not fit it by its steps; it failed in
- * that run too, and its cause is not established, because the error text of that run was never read.
+ * 49751656980, the second failed there). "a reload keeps the open wallet ..." waits only for wallet-api's answer to the
+ * reload secret before it reloads, and the app stores the kept entry after that answer (recordOf, then store.set in
+ * keepTask of passkey-reload.ts), so its steps do not rule out the window of #2154; newWallet's way through the receive
+ * page before it only makes that window unlikely. It failed in that run too, and its cause is not established, because
+ * the error text of that run was never read.
  *
  * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
