@@ -208,13 +208,15 @@ describe('the wallet entry points with the switch walletEntryPoints on', () => {
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
 
-  it('shows the passkey login tile on /login on PRD without the flag, and it opens the passkey sign-in', () => {
-    renderAt(PRD_HOST, '/login');
+  it('shows the passkey login tile on /login on PRD without the flag, and it opens /wallet', () => {
+    renderAt(PRD_HOST, '/login', '?lang=en');
     const tile = document.querySelector('img[src="/images/login-passkey.jpg"]');
     expect(tile).not.toBeNull();
 
     fireEvent.click(tile as Element);
 
+    // A link like the other entries: the wallet opens on its own page, not as a sign-in in place on /login.
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/wallet\?lang=en$/);
     expect(screen.getByTestId('connect')).toHaveTextContent('Passkey');
   });
 

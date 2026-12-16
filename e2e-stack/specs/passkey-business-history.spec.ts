@@ -29,7 +29,8 @@
  *
  * What the tests plant: nothing in wallet-api or the DFX API. The starting state is a payment from the funding wallet
  * of the regtest chain to the address the wallet shows, and the block the test mines. Without a linked DFX account
- * wallet-api answers the wallet's own chain transactions only; the screen shows no hint about the link in any state.
+ * wallet-api answers the wallet's own chain transactions only; the history shows no hint about the link in any state
+ * (the Cash balances section beside it says that no DFX account is linked yet, which is true before the link).
  *
  * Not covered here, and no case is written for it yet: the entries of the fiat balance of the linked DFX account
  * (DFXswiss/wallet-api#120: a bank payout, ids f-<hash>, the balance movements of an entry, what came back of a failed
@@ -78,9 +79,9 @@ test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 async function walletWithPayment(page: Page, name: string) {
   const wallet = await newDevWallet(page, name);
   const payment = await receivePayment(page, 100_000);
-  // Without a linked DFX account: no link at wallet-api, and no hint about the link on the screen.
+  // Without a linked DFX account: no link at wallet-api, and no hint about the link in the history.
   expect(await dfxLinkRow(wallet.walletAccountId)).toBeUndefined();
-  await expect(page.getByText(LINK_HINT)).toHaveCount(0);
+  await expect(historyRegion(page).getByText(LINK_HINT)).toHaveCount(0);
   return { ...wallet, ...payment };
 }
 
@@ -132,9 +133,10 @@ test.describe('Passkey wallet: merged history with wallet-api', () => {
     expectLinkRequests(requests, { grantPost: 1, linkPut: 1, grantDelete: 0 });
     // wallet-sync-dev opened the sealed credential and read the DFX account through front-api-dev.
     await waitForLinkSynced(walletAccountId);
-    // The wallet's own payment stays in the merged history, and no hint about the link shows in the linked state either.
+    // The wallet's own payment stays in the merged history, and the history shows no hint about the link in the linked
+    // state either.
     await reloadUntilShown(page, row, 60_000);
-    await expect(page.getByText(LINK_HINT)).toHaveCount(0);
+    await expect(historyRegion(page).getByText(LINK_HINT)).toHaveCount(0);
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 

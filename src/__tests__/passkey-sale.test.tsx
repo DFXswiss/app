@@ -3,16 +3,19 @@ const mockReceiveAccount = jest.fn();
 const mockPrepare = jest.fn();
 const mockSend = jest.fn();
 const mockRelease = jest.fn();
+const mockFees = jest.fn();
 
 jest.mock('@dfx.swiss/react', () => ({
   useWalletApi: () => ({ getConfig: mockGetConfig }),
 }));
 // The wallet client of the transaction page, as in passkey-cancel-payment.test.tsx: cancelPayment prepares, asks the
-// review, then signs and submits (mockSend) or releases (mockRelease).
+// review, then signs and submits (mockSend) or releases (mockRelease). The review first bounds the replacement's fee
+// with the fee rates (mockFees, SEC-276), as for a payment.
 jest.mock('../components/home/wallet/wallet-client', () => ({
   createWalletClient: () => ({
     bitcoinSend: () => ({
       receiveAccount: mockReceiveAccount,
+      fees: mockFees,
       cancelPayment: async (txid: string, confirm: (prepared: unknown) => Promise<boolean>) => {
         const prepared = (await mockPrepare(txid)) as { prepare: { prepareId: string } };
         const confirmed = await confirm(prepared);
@@ -163,7 +166,16 @@ beforeEach(() => {
   open();
   mockGetConfig.mockResolvedValue({ families: { bitcoin: true } });
   mockReceiveAccount.mockResolvedValue({ history: [chainRow()], historyComplete: true, outgoing: [payment()] });
+  mockFees.mockResolvedValue({ rates: { fast: 3, normal: 2, slow: 1 } });
 });
+
+// The cancellation of the sale as the device decodes it from the PSBT: it spends the sale's one input (26,000 sats to
+// DFX plus its fee of 43) and pays it back to the wallet, less its new fee of 294 sats.
+const CANCEL_SUMMARY = {
+  inputs: [{ amount: BigInt(26_043) }],
+  outputs: [{ address: 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq' }],
+  fee: BigInt(294),
+};
 
 afterAll(() => {
   flags.walletBitcoinCancel = initial;
@@ -272,7 +284,7 @@ describe('the transaction page of a sale', () => {
     const prepared = {
       blockchain: 'Bitcoin',
       prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
-      summary: {},
+      summary: CANCEL_SUMMARY,
     };
     mockPrepare.mockResolvedValue(prepared);
     mockSend.mockRejectedValue(
@@ -329,7 +341,7 @@ describe('the transaction page of a sale', () => {
     mockPrepare.mockResolvedValue({
       blockchain: 'Bitcoin',
       prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
-      summary: {},
+      summary: CANCEL_SUMMARY,
     });
     await renderPage();
     fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));

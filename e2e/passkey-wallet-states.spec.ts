@@ -18,6 +18,7 @@ import {
   type DeskHistoryRow,
   type DeskRouteOptions,
 } from './helpers/passkey-wallet';
+import { BTC, CHF, EUR } from './helpers/handbook-api-fixtures';
 import { installPortfolioRoutes } from './helpers/passkey-portfolio';
 import { installDeskAuthenticator } from './passkey-desk-authenticator';
 
@@ -152,6 +153,8 @@ test.describe('Passkey entry states', () => {
     // 127.0.0.1 is not the passkey host of the local wallet (localhost).
     await page.goto('http://127.0.0.1:3001/wallet?lang=en');
     await expect(page.getByText('The wallet is not available on this host.', { exact: true })).toBeVisible();
+    // Nothing of the wallet follows here: its way back at the top left leads to the start of DFX.
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await shot(page, 'passkey-entry-wrong-host.png');
   });
 
@@ -1112,7 +1115,138 @@ test.describe('Passkey fiat balances', () => {
     await expect(page).toHaveURL(deskUrl);
     await shot(page, 'passkey-fiat-dfx-error.png');
   });
+
+  // #2149: the wallet's buy page signs in to DFX and links the DFX account to the wallet (POST /v1/historyGrant, PUT
+  // wallet/dfx-link); back on the home, without a reload, the section reads the balances once more. The fixture answers
+  // that read as an account wallet-api already reports as synced (`ok`). In production the read right after a new link
+  // usually answers `notSynced` (wallet-api's sync service has not run yet), so the section shows "Your balances are being
+  // loaded." until a reload, as the shot of `fiat-not-synced` shows. The DFX sign-in, the grant, the link and the balances
+  // are fixtures; the shot proves no answer of the DFX API or wallet-api.
+  test('shows the balances of an already synced account after the DFX link without a reload', async ({ page }) => {
+    await openLoadedWallet(page, { fiatBalances: fiatBalances('notLinked') });
+    const section = region(page, 'Cash balances');
+    await expect(section.getByTestId('passkey-fiat-state')).toHaveText(FIAT_NOTES[1].text);
+    const unexpected = await installDfxLink(page);
+    await navigateInApp(page, '/wallet/buy');
+    await expect(
+      region(page, 'Buy').getByTestId('wallet-trade-unavailable'),
+      `DFX API calls without a fixture: ${unexpected.join(', ')}`,
+    ).toBeVisible({ timeout: 30_000 });
+    await navigateInApp(page, '/wallet');
+    await expect(section.getByTestId('passkey-fiat-available-CHF')).toHaveText('CHF 80.50');
+    await expect(section.getByTestId('passkey-fiat-state')).toHaveCount(0);
+    const payOut = section.getByRole('button', { name: 'Pay out CHF' });
+    await payOut.scrollIntoViewIfNeeded();
+    await shot(page, 'passkey-fiat-after-link.png');
+    expect(unexpected).toEqual([]);
+  });
 });
+
+// The DFX login text of the local API (prefix `[loc]_` of @dfx.swiss/wallet's SIGN_MESSAGE_PREFIX, its `general`
+// template), as wallet-trade-unavailable.spec.ts answers it.
+const DFX_LOGIN_TEXT =
+  '[loc]_By_signing_this_message,_you_confirm_that_you_are_the_sole_owner_of_the_provided_Blockchain_address._Your_ID:_';
+
+function unsignedDfxToken(address: string): string {
+  const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'none', typ: 'JWT' })}.${encode({
+    account: 7,
+    user: 17,
+    address,
+    role: 'User',
+    blockchains: ['BitcoinRegtest'],
+    exp: 4102444800,
+  })}.visual`;
+}
+
+// The DFX user of that sign-in, a synthetic fixture as in wallet-trade-unavailable.spec.ts.
+function dfxUser(address: string): Record<string, unknown> {
+  const active = { address, wallet: 'DFX', blockchains: ['BitcoinRegtest'], isCustody: false };
+  return {
+    id: 17,
+    accountId: 7,
+    activeAddress: active,
+    addresses: [active],
+    mail: 'passkey-fiat-after-link@example.com',
+    currency: CHF,
+    language: { id: 2, name: 'English', symbol: 'EN', foreignName: 'English', enable: true },
+    kyc: { level: 30, status: 'Completed', hash: '' },
+    tradingLimit: { limit: 50000, period: 'Month' },
+    disabledAddresses: [],
+  };
+}
+
+// The DFX sign-in of the wallet's trade page and the link of the DFX account it makes: the DFX API answers the login,
+// the user and the history grant (every other DFX API call 404, the buy form is not the subject); wallet-api answers
+// the link as none until the credential is stored, its merged history empty, and the balances as not linked until the
+// link, then as synced. Registered after the wallet's own routes, so these answer first.
+// The DFX sign-in itself starts a load of the desk that reads the balances once more, before the link is stored, as
+// wallet-api then answers not linked. The link is stored only after that read was answered (or after 10 s without it),
+// so that read never sees the link by the timing of the run, and only a read after the link shows the balances.
+async function installDfxLink(page: Page): Promise<string[]> {
+  const unexpected: string[] = [];
+  let address = '';
+  let signedIn = false;
+  let readAfterSignIn = false;
+  let linked = false;
+  await page.route(/\/v[12]\//, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    const method = request.method();
+    if (path.startsWith('/v1/wallet/')) {
+      if (path.endsWith('/wallet/dfx-link')) {
+        if (method === 'PUT') {
+          await expect
+            .poll(() => readAfterSignIn, { timeout: 10_000 })
+            .toBe(true)
+            .catch(() => undefined);
+          linked = true;
+        }
+        return fulfillJson(route, {
+          state: linked ? 'active' : 'none',
+          linkedAt: null,
+          lastSyncAt: null,
+          lastError: null,
+        });
+      }
+      if (method === 'GET' && path.endsWith('/wallet/history'))
+        return fulfillJson(route, { entries: [], nextCursor: null });
+      if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+        await fulfillJson(route, fiatBalances(linked ? 'ok' : 'notLinked'));
+        if (signedIn) readAfterSignIn = true;
+        return;
+      }
+      return route.fallback();
+    }
+    if (method === 'GET' && path === '/v1/auth/signMessage') {
+      address = url.searchParams.get('address') ?? '';
+      return fulfillJson(route, { message: `${DFX_LOGIN_TEXT}${address}`, blockchains: ['BitcoinRegtest'] });
+    }
+    if (method === 'POST' && path === '/v1/auth') {
+      const body = (request.postDataJSON() ?? {}) as { address?: string };
+      signedIn = true;
+      return fulfillJson(route, { accessToken: unsignedDfxToken(body.address ?? address) }, 201);
+    }
+    if (method === 'GET' && path === '/v2/user') return fulfillJson(route, dfxUser(address));
+    // The buy page is not the subject: the wallet chain's asset is not buyable, so the page asks for nothing more.
+    if (method === 'GET' && path === '/v1/asset') {
+      return fulfillJson(route, [
+        { ...BTC, id: 334, uniqueName: 'BitcoinRegtest/BTC', blockchain: 'BitcoinRegtest', buyable: false },
+      ]);
+    }
+    if (method === 'GET' && path === '/v1/fiat') return fulfillJson(route, [CHF, EUR]);
+    if (method === 'GET' && path === '/v1/bankAccount') return fulfillJson(route, []);
+    if (method === 'GET' && path === '/v1/buy/personalIban') return fulfillJson(route, []);
+    if (method === 'POST' && path === '/v1/historyGrant') {
+      return fulfillJson(route, { id: 1, token: `dfxh_${'C'.repeat(43)}`, created: '2026-12-08T08:00:00.000Z' }, 201);
+    }
+    if (method === 'POST' && path === '/v1/log/clientError') return route.fulfill({ status: 204, body: '' });
+    unexpected.push(`${method} ${path}`);
+    return fulfillJson(route, { statusCode: 404, message: 'No fixture' }, 404);
+  });
+  return unexpected;
+}
 
 // The merged business history (switch walletBusinessHistory, on in test.json) through useWalletApi of @dfx.swiss/react:
 // page.route answers wallet-api's routes (GET wallet/dfx-link, wallet/history, history/:id, its receipt and the
@@ -1764,6 +1898,66 @@ test.describe('Passkey cancel payment', () => {
     await expect(page.getByTestId('passkey-cancellation')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
     await shot(page, 'passkey-tx-cancel-sent.png');
+  });
+
+  // SEC-276: wallet-api sends the signed payment it replaces; the device proves its fee from it and shows that fee.
+  test('shows the review of the cancellation with the fee the device proved for the payment', async ({ page }) => {
+    const pending: typeof DESK_RECEIVED = {
+      txid: TXID,
+      confirmed: false,
+      netAmount: -50282,
+      fee: 282,
+      direction: 'outgoing',
+    };
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'proven',
+    });
+    // The payment and its history row carry the txid of the signed payment (installDeskRoutes): the row opens its
+    // transaction page.
+    await page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button', { name: /Sent, waiting for confirmation/ })
+      .click();
+    await expect(page).toHaveURL(/\/wallet\/tx\/[0-9a-f]{64}/);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByText('Network fee paid so far', { exact: true })).toBeVisible();
+    await expect(review.getByText('Refund to your wallet', { exact: true })).toBeVisible();
+    await expect(review.getByText('New network fee', { exact: true })).toBeVisible();
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-review-proven.png');
+  });
+
+  test('refuses a cancellation whose signed payment the device cannot prove, before anything is signed', async ({
+    page,
+  }) => {
+    const pending: typeof DESK_RECEIVED = {
+      txid: TXID,
+      confirmed: false,
+      netAmount: -50282,
+      fee: 282,
+      direction: 'outgoing',
+    };
+    // The payment carries the txid of the signed payment wallet-api sends, but its signature is not valid: the wallet
+    // package refuses it (`cancel-mismatch`), as it would a payment this wallet did not sign.
+    await openLoadedWallet(page, {
+      account: { outgoing: [sent()], history: [pending, DESK_RECEIVED] },
+      cancel: 'unproven',
+    });
+    await page
+      .getByRole('region', { name: 'History' })
+      .getByRole('button', { name: /Sent, waiting for confirmation/ })
+      .click();
+    await expect(page).toHaveURL(/\/wallet\/tx\/[0-9a-f]{64}/);
+    await page.getByRole('button', { name: 'Cancel payment' }).click();
+    const review = page.getByTestId('passkey-cancel-payment');
+    await expect(review.getByRole('alert')).toHaveText(
+      'The cancellation could not be verified on this device. Nothing was signed.',
+    );
+    await expect(review.getByRole('button', { name: 'Cancel payment' })).toHaveCount(0);
+    await showCancelCard(page);
+    await shot(page, 'passkey-tx-cancel-unproven.png');
   });
 
   test('shows the review while wallet-api prepares the cancellation', async ({ page }) => {

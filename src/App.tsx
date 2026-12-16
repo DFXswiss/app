@@ -4,6 +4,7 @@ import type { DataRouter as Router } from 'react-router-dom';
 import { ComponentType, Suspense, lazy, useRef, type JSX } from 'react';
 import { LoaderFunctionArgs, Outlet, RouteObject, RouterProvider, redirect } from 'react-router-dom';
 import { DeletedAddressGate } from './components/deleted-address-notice';
+import PasskeyConfirmHost from './components/home/wallet/passkey-confirm-host';
 import { Feature, FeatureFlags } from './config/feature-flags';
 import { HardwareKeyGate } from './components/hardware-key/hardware-key-gate';
 import { LayoutWrapper } from './components/layout-wrapper';
@@ -844,6 +845,9 @@ function App({ routerFactory, params }: AppProps) {
                         false keeps the behaviour of version 6. */}
                       <RouterProvider router={router} useTransitions={false} />
                     </DeletedAddressGate>
+                    {/* The password prompt of an e-mail wallet's payment confirmation, once for every screen that pays
+                      with the open wallet (the wallet and /sell); it shows only while the gate asks. */}
+                    <PasskeyConfirmHost />
                   </WalletContextProvider>
                 </SettingsContextProvider>
               </AppHandlingContextProvider>
