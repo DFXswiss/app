@@ -196,11 +196,12 @@ async function sendToPrompt(page: Page): Promise<void> {
   await expect(page.getByRole('dialog', { name: 'Confirm the payment' })).toBeVisible();
 }
 
-// A reload of an e-mail account without the device unlock, opened again with the password: the tab knows no address.
-// The address keeps `feature=Passkey`, which the wallet's own links carry on (openSend expects
-// `/wallet/send?feature=Passkey`).
+// A reload of the open tab of an e-mail account without the device unlock, opened again with the password: the tab knows
+// no address. Only a reload of the same tab keeps the wallet (walletPasskeyOnOpen): a navigation to /wallet is a new
+// opening, which drops the kept entry. The reload keeps the page's address with `feature=Passkey`, which the wallet's own
+// links carry on (openSend expects `/wallet/send?feature=Passkey`).
 async function reloadAndUnlock(page: Page): Promise<void> {
-  await page.goto('/wallet?feature=Passkey&lang=en');
+  await page.reload();
   await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByRole('button', { name: 'Unlock' }).click();
@@ -354,18 +355,39 @@ test.describe('Wallet with e-mail and password', () => {
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60000 });
   });
 
-  // A reload keeps the e-mail account as it keeps a password wallet (walletReload, on in test.json): without "Keep the
-  // wallet unlocked on this device" it asks for the password, in sentences that name no passkey.
+  // A reload of the open tab keeps the e-mail account as it keeps a password wallet (walletReload, on in test.json):
+  // without "Keep the wallet unlocked on this device" it asks for the password, in sentences that name no passkey.
   test('asks for the password of a reopened e-mail account after a reload', async ({ page }) => {
     await openEmail(page);
     await createAccount(page, false);
-    await page.goto('/wallet?lang=en');
+    await page.reload();
     await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toBeVisible({ timeout: 30000 });
     await expect(page.getByText('Enter the password of your e-mail wallet.')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-email-reload-unlock.png', { fullPage: true });
     await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
     await page.getByRole('button', { name: 'Unlock' }).click();
     await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60000 });
+  });
+
+  // A new opening of the app (walletPasskeyOnOpen, on in test.json) drops the kept entry, also of an account kept
+  // unlocked on this device: nothing opens by itself, the start screen offers the e-mail account, and its login with the
+  // address and the password opens the wallet again, without any passkey ceremony.
+  test('opens an e-mail account again through its e-mail login after a new opening', async ({ page }) => {
+    const passkeyRequests: string[] = [];
+    page.on('request', (request) => {
+      if (request.url().includes('/authenticate/begin')) passkeyRequests.push(request.url());
+    });
+    await openEmail(page);
+    await createAccount(page);
+    await page.goto('/wallet?feature=Passkey&lang=en');
+    await expect(page.getByRole('button', { name: 'Use e-mail and password' })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'Unlock your wallet' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Settings' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Use e-mail and password' }).click();
+    await expect(page.getByRole('heading', { name: 'Log in with e-mail and password' })).toBeVisible();
+    await logIn(page);
+    await expect(page.getByRole('button', { name: 'Settings' })).toBeVisible({ timeout: 60000 });
+    expect(passkeyRequests).toEqual([]);
   });
 
   test('changes the password of an e-mail account with the current password', async ({ page }) => {
