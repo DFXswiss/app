@@ -162,6 +162,7 @@ import PasskeySpeedUp, {
   SPEED_UP_RATE_FUNDS_AT_MIN,
   SPEED_UP_RATE_MIN,
   SPEED_UP_RATE_PAID,
+  SPEED_UP_RATE_PAID_AT_MAX,
   SPEED_UP_RATE_RAISED,
   SPEED_UP_RATE_TOO_LARGE,
   SPEED_UP_RATE_TOO_LARGE_AT_MIN,
@@ -2916,6 +2917,47 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
   });
 
+  // The newest prepare's limits win over GET fees read when the review opened (the maximum is a multiple of the live fast
+  // estimate and moves): the hint, the range refusal of the field, the rate-only step after a refusal and the decision
+  // that the highest rate was refused all read them.
+  it('bounds the field by the newest prepare’s limits, not those of GET fees, also after a refusal and at the highest rate', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    mockFees.mockResolvedValue({ rates: { fast: 10, normal: 5, slow: 1 }, custom: { min: 3, max: 50 } });
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({ feeRateLimits: { min: 2, max: 80 } }));
+    await renderPage(PARENT);
+    await openReview();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText('2 to 80 sat/vB')).toBeInTheDocument();
+    // Outside the prepare's limits: refused at the field with them, nothing prepared.
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '90' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    expect(within(review).getByRole('alert')).toHaveTextContent('Enter a fee rate from 2 to 80 sat/vB.');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+    // Above the maximum of GET fees, within the prepare's: sent; its refusal keeps the rate field with the same limits.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '60' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ feeRateSatPerVb: 60 }),
+    );
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(within(review).getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '60'))).toBeInTheDocument();
+    expect(within(review).getByText('2 to 80 sat/vB')).toBeInTheDocument();
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '81' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    expect(within(review).getByRole('alert')).toHaveTextContent('Enter a fee rate from 2 to 80 sat/vB.');
+    expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+    // Refused at the prepare's maximum: no rate the field accepts helps, the review ends.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'ParentFeeSufficient'));
+    fireEvent.change(within(review).getByLabelText('Fee rate (sat/vB)'), { target: { value: '80' } });
+    fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+    expect(screen.getByTestId('passkey-speed-up-end')).toHaveTextContent(SPEED_UP_RATE_PAID_AT_MAX);
+  });
+
   it('keeps the rate field for another rate refusal at the highest rate the field accepts', async () => {
     await renderPage();
     await openReview();
@@ -3605,6 +3647,11 @@ describe('the helpers of the review', () => {
   it('bounds the rate by wallet-api’s limits, the fees, or the package limits, with no floor of its own', () => {
     // A replacement's floor (current rate + 0.1) is wallet-api's word (FeeRateTooLow), not the app's arithmetic.
     expect(speedUpRateBounds(prepared({ currentFeeRate: 50 }) as never, undefined)).toEqual({ min: 1, max: 100 });
+    // Both present and different: the prepare's limits win over those of GET fees, read when the review opened.
+    expect(
+      speedUpRateBounds(prepared({ feeRateLimits: { min: 2, max: 80 } }) as never, { custom: { min: 3, max: 50 } }),
+    ).toEqual({ min: 2, max: 80 });
+    expect(speedUpRateBounds(undefined, { custom: { min: 3, max: 50 } })).toEqual({ min: 3, max: 50 });
     expect(speedUpRateBounds(prepared({ feeRateLimits: undefined }) as never, { custom: { min: 3, max: 50 } })).toEqual(
       {
         min: 3,

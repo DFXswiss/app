@@ -426,10 +426,20 @@ export default function PasskeySpeedUp({
   // rate says no lower rate helps (rateRefusal `atMin`).
   const namedMin = useRef<number>();
 
-  // The highest rate the field accepts (`custom.max` of GET fees, speedUpRateBounds). Asked only about a prepare's
-  // refusal, so the review's context is read.
+  // The newest prepare wallet-api answered, kept after its preview is released: its limits (`feeRateLimits`) are the
+  // field's bounds ahead of those of GET fees read when the review opened (the maximum is a multiple of the live fast
+  // estimate and moves), also in the rate-only step after a refusal.
+  const newest = useRef<PreparedBitcoinSpeedUp>();
+
+  // The rates the field accepts now (speedUpRateBounds of the newest prepare, else of GET fees). Asked only once the
+  // review's context is read.
+  function fieldBounds(): { min: number; max: number } {
+    return speedUpRateBounds(newest.current, (context.current as Context).fees);
+  }
+
+  // The highest rate the field accepts. Asked only about a prepare's refusal, so the review's context is read.
   function maxRate(): number {
-    return speedUpRateBounds(undefined, (context.current as Context).fees).max;
+    return fieldBounds().max;
   }
 
   function release(prepareId: string): Promise<void> {
@@ -521,6 +531,7 @@ export default function PasskeySpeedUp({
         return;
       }
       preview.current = prepared;
+      newest.current = prepared;
       setEntry(feeRateText(rate, separator));
       setHighFeeChecked(false);
       setNote(shownNote);
@@ -588,12 +599,8 @@ export default function PasskeySpeedUp({
     onClose();
   }
 
-  function apply(prepared: PreparedBitcoinSpeedUp | undefined): void {
-    const rate = applicableCustomFeeRate(
-      entry,
-      speedUpRateBounds(prepared, (context.current as Context).fees),
-      separator,
-    );
+  function apply(): void {
+    const rate = applicableCustomFeeRate(entry, fieldBounds(), separator);
     if (rate === undefined) {
       setEntryError(true);
       return;
@@ -728,7 +735,7 @@ export default function PasskeySpeedUp({
             entryError={entryError}
             applied={false}
             sending={false}
-            bounds={speedUpRateBounds(undefined, (context.current as Context).fees)}
+            bounds={fieldBounds()}
             separator={separator}
             button={button}
             t={t}
@@ -736,7 +743,7 @@ export default function PasskeySpeedUp({
               setEntry(customFeeEntry(value));
               setEntryError(false);
             }}
-            onApply={() => apply(undefined)}
+            onApply={apply}
           />
           <div className="mt-4 grid gap-2">
             <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
@@ -765,7 +772,7 @@ export default function PasskeySpeedUp({
             setEntry(customFeeEntry(value));
             setEntryError(false);
           }}
-          onApply={() => apply(shown.prepared)}
+          onApply={apply}
           onHighFee={setHighFeeChecked}
           onConfirm={() => void confirm(shown.prepared, shown.rate)}
           onKeep={keep}

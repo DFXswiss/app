@@ -1629,6 +1629,65 @@ describe('PasskeyDesk', () => {
     }
   });
 
+  // Only a pending entry (or a row without one) is handed to a payment: an entry DFX already ended opens its own page,
+  // also when its chain transaction is a payment wallet-api still sends.
+  it.each(['completed', 'failed', 'returned'] as const)(
+    'opens a %s entry on its own page although it names a payment wallet-api still sends',
+    async (state) => {
+      const original = FeatureFlags.walletBitcoinCancel;
+      (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = true;
+      try {
+        const sent = {
+          txid: 'c1',
+          prepareId: 'prep-c1',
+          status: 'broadcast',
+          amount: 5000,
+          fee: 141,
+          destination: PAY,
+          createdAt: '2026-12-08T00:00:00.000Z',
+          broadcastAt: '2026-12-08T00:00:01.000Z',
+          confirmedAt: null,
+          blockHeight: null,
+          attempts: 1,
+          reason: null,
+          replacesTxid: null,
+          cancellable: true,
+          cancellation: null,
+        };
+        mockGetAccount.mockImplementation(async (_blockchain: string, body: { receiveAddresses?: string[] }) => ({
+          ...(await account(2)(body)),
+          outgoing: [sent],
+        }));
+        withBusinessHistory(
+          jest.fn().mockResolvedValue({
+            entries: [
+              {
+                id: 'c-bitcoin-c1',
+                kind: 'send',
+                state,
+                time: '2026-12-08T00:00:01.000Z',
+                legs: [{ assetId: 'bitcoin:BTC', amount: '0.00005', direction: 'out' }],
+                chainTxIds: [{ networkId: 'bitcoin', txId: 'c1' }],
+              },
+            ],
+            nextCursor: null,
+          }),
+        );
+        open();
+        await renderDesk();
+        const rows = await screen.findAllByRole('button', { name: /^Sent/ });
+        const ended = rows.find((row) => !/waiting for confirmation/.test(row.textContent ?? ''));
+        expect(ended).toBeDefined();
+        mockNavigate.mockClear();
+        fireEvent.click(ended as HTMLElement);
+        expect(mockNavigate).toHaveBeenCalledWith('/wallet/tx/c-bitcoin-c1');
+        expect(mockNavigate).not.toHaveBeenCalledWith('/wallet/tx/c1', expect.anything());
+      } finally {
+        (FeatureFlags as { walletBitcoinCancel: boolean }).walletBitcoinCancel = original;
+      }
+    },
+  );
+
   it.each([
     ['on', { bitcoinSpeedUp: true }, true],
     ['off', { bitcoinSpeedUp: false }, false],

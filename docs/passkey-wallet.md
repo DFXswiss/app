@@ -409,7 +409,8 @@ aufgerundet, die Zahlung kann also etwas weniger zahlen), bleibt die Prüfung mi
 sat/vB this transaction cannot be sped up. Only a higher fee rate can speed it up.**, und erst eine höhere Rate bereitet
 etwas vor; gilt das sogar für die höchste Rate des Felds, endet die Prüfung mit **No fee rate this wallet accepts can
 speed up this transaction.** Die Grenzen des Felds sind auch für ein Kind die von wallet-api; eine untere Grenze aus
-seiner aktuellen Rate leitet die App nicht ab, wallet-api entscheidet), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
+seiner aktuellen Rate leitet die App nicht ab, wallet-api entscheidet. Es gelten die Grenzen der neuesten Vorbereitung
+(`feeRateLimits`), vor denen von `GET fees` beim Öffnen, auch im Feld nach einer Ablehnung und für die höchste Rate), **Additional network fee**, **New total network fee**, bei einer ausgehenden Zahlung **Recipient** und
 **Amount**, wie das Gerät sie aus der geprüften Transaktion liest, und **Stays in your wallet**. Mit dem Schalter
 `walletFiatValues` stehen die neue Gesamtgebühr und der Betrag auch in der Anzeigewährung, aber nur, wenn die Werte von
 wallet-api genau zu den geprüften Sats passen; sonst steht keiner der beiden Werte. Bereitet wallet-api beim Bestätigen
