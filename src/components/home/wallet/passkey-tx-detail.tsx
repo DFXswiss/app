@@ -81,6 +81,9 @@ import {
 } from './passkey-tx-breakdown';
 import { createWalletClient } from './wallet-client';
 
+// The outbox states of a version that is still on its way.
+const OPEN_STATUSES: WalletBitcoinOutgoing['status'][] = ['queued', 'broadcast'];
+
 export const TX_NOT_FOUND = 'Transaction not found';
 export const TX_NOT_FOUND_BODY = 'This transaction is not in the history of this wallet.';
 // wallet-api capped the history (historyComplete: false): an older transaction may exist but not be loaded.
@@ -469,11 +472,26 @@ export default function PasskeyTxDetail({
   // Nothing is offered once a version is in a block, whatever the outbox still says (while a cancellation waits or is
   // done, wallet-api offers neither: CancelPending, PaymentCancelled).
   const settled = versionInBlock !== undefined;
+  // While a cancellation of a sped-up payment waits, it competes with the payment's live version: wallet-api's
+  // `currentTxid`, a faster version of this payment that is still on its way (queued or broadcast). A refused or unsent
+  // faster version is no live version; without `currentTxid` (wallet-api's switch off) there is none.
+  const cancelledLive =
+    shownCancel === 'pending' && hasFaster && payment?.currentTxid && payment.currentTxid !== payment.txid
+      ? payments.find(
+          (candidate) =>
+            candidate.txid === payment.currentTxid &&
+            isSpeedUpRow(candidate) &&
+            candidate.replacesTxid === payment.txid &&
+            OPEN_STATUSES.includes(candidate.status),
+        )
+      : undefined;
   // With a faster version on its way or in a block, every figure and date of the page is that version's (the version
   // that counts): its chain row when the history holds it, else its outbox row. Headline, network fee, total, date,
-  // block height and transaction ID then belong to one transaction; the cards below show both.
+  // block height and transaction ID then belong to one transaction; the cards below show both. While a cancellation
+  // waits, that is the live version the cancellation competes with (`cancelledLive`): its fee is paid if the
+  // cancellation loses, the replaced payment's in no outcome.
   const liveVersion =
-    speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : undefined;
+    speedUp && (speedUp.state === 'pending' || speedUp.state === 'spedUp') ? speedUp.replacement : cancelledLive;
   // A faster version of a child pays the wallet itself, as the child does. A page opened by the id of a version that is
   // neither the live nor the winning one (a faster version typed into the address bar) shows the payment itself, so
   // every figure comes from one version.

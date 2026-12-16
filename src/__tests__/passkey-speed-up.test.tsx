@@ -1535,11 +1535,12 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(value('Network fee')).toBe('0.00000282 BTC');
   });
 
-  // A page opened by the id of a faster version that is neither the live nor the winning one (only by a typed address)
-  // shows the payment itself: every figure from one version.
-  it('shows one version on the page of a faster version that neither waits as the live one nor won', async () => {
+  // A cancellation of a sped-up payment competes with its live version (`currentTxid` S, still on its way): the fee of S
+  // is paid if the cancellation loses, the replaced payment's in no outcome. So both pages show S's transaction ID, fee
+  // and total, and S stands first next to the cancellation. (This case once expected the payment P's figures: that fee is
+  // paid in no outcome, so that expectation was wrong.)
+  it('shows the live faster version while a cancellation of the sped-up payment waits, on both pages', async () => {
     const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
-    // (a) A cancellation waits: the payment is shown, with its own fee, total and transaction ID.
     mockReceiveAccount.mockResolvedValue(
       account(
         [outRow(S, false, 1_410)],
@@ -1561,11 +1562,79 @@ describe('the states of a speed-up on the transaction page', () => {
         ],
       ),
     );
+    for (const id of [P, S]) {
+      const view = await renderPage(id);
+      expect(value('Network fee')).toBe('0.0000141 BTC');
+      expect(value('Total')).toBe('0.0004141 BTC');
+      expect(value('Transaction ID')).toContain(S);
+      expect(screen.getAllByText('-0.0004141 BTC').length).toBeGreaterThan(0);
+      expect(screen.queryByText('-0.00040282 BTC')).not.toBeInTheDocument();
+      const first = within(screen.getByTestId('passkey-cancel-txs')).getByTestId('passkey-tx-original');
+      expect(first).toHaveTextContent(S);
+      expect(first).toHaveTextContent(SPED_UP_TX);
+      expect(first).toHaveTextContent('0.0000141 BTC');
+      view.unmount();
+    }
+  });
+
+  // A page opened by the id of a faster version that is neither the live nor the winning one (only by a typed address)
+  // shows the payment itself: every figure from one version.
+  it('shows one version on the page of a faster version that neither waits as the live one nor won', async () => {
+    const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
+    // (a) A faster version the network refused while a cancellation waits: the payment is the live version again, with
+    // its own fee, total and transaction ID.
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [outRow(S, false, 1_410)],
+        [
+          payment({
+            currentTxid: P,
+            cancellable: false,
+            cancellation: { txid: 'c'.repeat(64), state: 'pending', fee: 2_000, refund: 56_000, reason: null },
+            speedUp: { possible: false, reason: 'CancelPending' },
+          }),
+          faster({ status: 'rejected' }),
+          payment({
+            txid: 'c'.repeat(64),
+            replacesTxid: P,
+            replacementKind: 'cancel',
+            fee: 2_000,
+            currentTxid: 'c'.repeat(64),
+          }),
+        ],
+      ),
+    );
     let view = await renderPage(S);
     expect(value('Network fee')).toBe('0.00000282 BTC');
     expect(value('Total')).toBe('0.00040282 BTC');
     expect(value('Transaction ID')).toContain(P);
     expect(screen.queryByText('-0.0004141 BTC')).not.toBeInTheDocument();
+    view.unmount();
+    // (a2) The same while `currentTxid` still names the refused faster version: a refused version is no live version.
+    mockReceiveAccount.mockResolvedValue(
+      account(
+        [outRow(S, false, 1_410)],
+        [
+          payment({
+            currentTxid: S,
+            cancellable: false,
+            cancellation: { txid: 'c'.repeat(64), state: 'pending', fee: 2_000, refund: 56_000, reason: null },
+            speedUp: { possible: false, reason: 'CancelPending' },
+          }),
+          faster({ status: 'rejected' }),
+          payment({
+            txid: 'c'.repeat(64),
+            replacesTxid: P,
+            replacementKind: 'cancel',
+            fee: 2_000,
+            currentTxid: 'c'.repeat(64),
+          }),
+        ],
+      ),
+    );
+    view = await renderPage(P);
+    expect(value('Network fee')).toBe('0.00000282 BTC');
+    expect(value('Transaction ID')).toContain(P);
     view.unmount();
     // (b) The payment itself is in a block while the outbox still sends its faster version: the payment's chain row.
     mockReceiveAccount.mockResolvedValue(
@@ -3637,6 +3706,7 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
       ],
       [
+        // The cancellation competes with the live faster version S (`currentTxid`): the first card is S, with its fee.
         'broadcast, one faster version waits, cancellation waits',
         [
           pay({ currentTxid: S, cancellation: cancellationOf('pending'), ...CANCEL_WAITS }),
@@ -3647,7 +3717,7 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         null,
         null,
         'pending',
-        [P, CANCELLING_TITLE],
+        [S, CANCELLING_TITLE],
         [0, 0],
         null,
         null,
@@ -3978,6 +4048,23 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
     ];
   }
 
+  // While a cancellation waits, the page's transaction ID, network fee and total are the version the cancellation
+  // competes with: the live faster version (`currentTxid`) where one is on its way, else the payment. [txid, fee, total
+  // of a payment to the recipient]
+  const SHOWN_WHILE_CANCELLING: Record<string, (kind: string) => [string, string, string]> = {
+    'broadcast, cancellation waits': (kind) => [
+      P,
+      kind === 'child' ? '0.00001664 BTC' : '0.00000282 BTC',
+      '0.00040282 BTC',
+    ],
+    'broadcast, one faster version waits, cancellation waits': () => [S, S_FEE, '0.0004141 BTC'],
+    'broadcast, the faster version refused, cancellation waits': (kind) => [
+      P,
+      kind === 'child' ? '0.00001664 BTC' : '0.00000282 BTC',
+      '0.00040282 BTC',
+    ],
+  };
+
   it.each([
     ...rowsOf('payment').map((row) => ['payment', ...row] as const),
     ...rowsOf('child').map((row) => ['child', ...row] as const),
@@ -4018,6 +4105,13 @@ describe('the outgoing side: a payment or a child, its faster versions and its c
         expect(first).toHaveTextContent(cancelFirst[0] === S ? SPED_UP_TX : 'Original transaction');
         // With the faster version's own fee: the fee really paid by the transaction that stands there.
         if (cancelFirst[0] === S) expect(first).toHaveTextContent(S_FEE);
+      }
+      const shown = SHOWN_WHILE_CANCELLING[_row]?.(kind);
+      if (shown) {
+        const value = (label: string) => screen.getAllByText(label)[0].nextSibling?.textContent;
+        expect(value('Transaction ID')).toContain(shown[0]);
+        expect(value('Network fee')).toBe(shown[1]);
+        if (kind === 'payment') expect(value('Total')).toBe(shown[2]);
       }
       // The same txid never shows two different states on one page.
       const states = new Map<string, string>();
