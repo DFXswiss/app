@@ -112,6 +112,26 @@ export const SPEED_UP_STALE_CODES = [
   'OutputAlreadySpent',
 ];
 
+// wallet-api's refusals of a prepare that only ask to wait (its RETRY_LATER_CODES with `retryable: true`): the sync
+// service has not read the named addresses yet (AccountSyncPending: wallet-api starts watching them on the request, and
+// one sync pass later they are read), the chain view or the fee estimates are a moment old, or another prepare of the
+// wallet holds the spend lock. The review prepares again by itself after a short pause, a bounded number of times,
+// before it shows the sentence. wallet-api's `Retry-After` (5 s) does not reach this page (the SDK's refusal carries no
+// headers), so the pause is fixed; with the first prepare the review asks at most 1 + SPEED_UP_WAIT_RETRIES times,
+// well within wallet-api's 10 prepares per account and minute.
+export const SPEED_UP_WAIT_CODES = ['AccountSyncPending', 'ChainSyncStale', 'FeeEstimatesStale', 'SpendLockBusy'];
+export const SPEED_UP_WAIT_RETRIES = 3;
+export const SPEED_UP_WAIT_MS = 2_000;
+
+export function isWaitRefusal(error: unknown): boolean {
+  const code = passkeyErrorCode(error);
+  return (
+    code !== undefined &&
+    SPEED_UP_WAIT_CODES.includes(code) &&
+    (error as { retryable?: unknown } | null)?.retryable === true
+  );
+}
+
 function submitFailure(error: unknown): SubmitFailure | undefined {
   const candidate = error as Partial<SubmitFailure> | null;
   return candidate &&
@@ -237,7 +257,8 @@ export function speedUpFiat(
 type Note = { text: string; values?: Record<string, string | number> };
 
 type Step =
-  | { status: 'preparing' }
+  // `waiting`: wallet-api asked to wait (isWaitRefusal); the review prepares again by itself and offers Keep meanwhile.
+  | { status: 'preparing'; waiting?: boolean }
   | { status: 'review'; prepared: PreparedBitcoinSpeedUp; rate: number }
   // wallet-api refused the rate asked for (rateRefusal): only the rate field and the refusal, nothing prepared.
   | { status: 'rate'; rate: number }
@@ -358,6 +379,14 @@ export default function PasskeySpeedUp({
       }
       return;
     }
+    if (rate !== undefined && isWaitRefusal(error)) {
+      // Still asked to wait after the bounded tries of prepare (or at the confirmation's own prepare): the sentence above
+      // the rate field, which stays, so Apply asks again without reopening the review (as Try again of the send review).
+      setEntry(feeRateText(rate, separator));
+      setNote({ text: speedUpErrorMessage(error) });
+      setStep({ status: 'rate', rate });
+      return;
+    }
     const shownRate = rate === undefined ? undefined : feeRateText(rate, separator);
     const refusal = shownRate === undefined ? undefined : rateRefusal(error, target.direction, shownRate);
     if (refusal && rate !== undefined) {
@@ -373,10 +402,12 @@ export default function PasskeySpeedUp({
 
   // Prepares the speed-up at `rate` and shows it, with `shownNote` once it is shown. A FeeRateTooLow of wallet-api
   // prepares once more at the lowest rate it names: silently for the app's suggestion (`suggested`), with a note that
-  // names it for a rate the customer applied. Only once: a second FeeRateTooLow is shown as the refusal it is.
-  async function prepare(rate: number, suggested: boolean, shownNote?: Note, raise = true): Promise<void> {
+  // names it for a rate the customer applied. Only once: a second FeeRateTooLow is shown as the refusal it is. A refusal
+  // that only asks to wait (isWaitRefusal) prepares again after SPEED_UP_WAIT_MS, at most SPEED_UP_WAIT_RETRIES times
+  // (`attempt` counts them); nothing after Keep or after the page was left.
+  async function prepare(rate: number, suggested: boolean, shownNote?: Note, raise = true, attempt = 0): Promise<void> {
     const ctx = context.current as Context;
-    setStep({ status: 'preparing' });
+    setStep({ status: 'preparing', waiting: attempt > 0 });
     setEntryError(false);
     setNote(undefined);
     await releasePreview();
@@ -397,6 +428,14 @@ export default function PasskeySpeedUp({
       setStep({ status: 'review', prepared, rate });
     } catch (error) {
       if (!alive.current) return;
+      if (attempt < SPEED_UP_WAIT_RETRIES && isWaitRefusal(error)) {
+        setStep({ status: 'preparing', waiting: true });
+        await new Promise((resolve) => setTimeout(resolve, SPEED_UP_WAIT_MS));
+        // Keep closes the review and leaving the page unmounts it: either way nothing is asked after the pause.
+        if (!alive.current) return;
+        await prepare(rate, suggested, shownNote, raise, attempt + 1);
+        return;
+      }
       const min = lowestReplacementRate(error);
       if (raise && min !== undefined && min > rate) {
         const lowest = sendableFeeRate(min);
@@ -532,10 +571,20 @@ export default function PasskeySpeedUp({
           {t(note.text, note.values)}
         </p>
       )}
+      {/* The owner's hint stands in every step of the incoming review; with the figures it stands below their text. */}
+      {!outgoing && !shown && <IncomingHint t={t} spaced />}
       {step.status === 'preparing' && (
         <p role="status" className="py-3 text-dfxGray-700">
           {t(SPEED_UP_PREPARING)}
         </p>
+      )}
+      {step.status === 'preparing' && step.waiting && (
+        // While it waits to ask wallet-api again, the customer may stop: nothing is asked after Keep.
+        <div className="grid gap-2">
+          <button type="button" className={`${button} border border-dfxGray-500`} onClick={keep}>
+            {t(SPEED_UP_KEEP)}
+          </button>
+        </div>
       )}
       {step.status === 'submit-failed' && (
         <>
@@ -678,11 +727,7 @@ function SpeedUpFigures({
   return (
     <>
       <p className="py-3 text-dfxGray-800">{t(outgoing ? SPEED_UP_BODY_OUTGOING : SPEED_UP_BODY_INCOMING)}</p>
-      {!outgoing && (
-        <p className="mb-3 rounded-[12px] bg-dfxGray-300 px-3 py-2" data-testid="passkey-speed-up-hint">
-          {t(SPEED_UP_INCOMING_HINT)}
-        </p>
-      )}
+      {!outgoing && <IncomingHint t={t} />}
       <dl className="overflow-hidden rounded-[16px] bg-dfxGray-300">
         {rows.map((row) => (
           <div
@@ -752,6 +797,19 @@ function SpeedUpFigures({
         </div>
       )}
     </>
+  );
+}
+
+// The owner's hint on the incoming review: an unconfirmed incoming amount can already be sent on.
+// `spaced`: away from the heading in the steps without figures; below the figures' text as it always stood.
+function IncomingHint({ t, spaced = false }: { t: Translate; spaced?: boolean }): JSX.Element {
+  return (
+    <p
+      className={`${spaced ? 'my-3' : 'mb-3'} rounded-[12px] bg-dfxGray-300 px-3 py-2`}
+      data-testid="passkey-speed-up-hint"
+    >
+      {t(SPEED_UP_INCOMING_HINT)}
+    </p>
   );
 }
 

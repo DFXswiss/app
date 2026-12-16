@@ -2074,6 +2074,12 @@
       "description": "The review of a child that speeds up an incoming payment, with the hint that the amount need not wait"
     },
     {
+      "id": "tx-speed-up-incoming-rate",
+      "source": "src/components/home/wallet/passkey-speed-up.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate",
+      "description": "The review of an incoming payment that already pays the suggested rate: the rate field without figures, with the hint that the amount need not wait"
+    },
+    {
       "id": "tx-speed-up-sent",
       "source": "src/components/home/wallet/passkey-tx-detail.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-tx-speed-up-sent",

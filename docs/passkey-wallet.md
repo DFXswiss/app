@@ -276,11 +276,21 @@ coins of this wallet. A lower fee rate, still above the current one, may be paya
 Prüfung, und die Seite zeigt den Satz an ihrer Stelle; einen Button «Close» unten gibt es nicht, der Weg zurück ist oben
 links.
 
+Bittet wallet-api nur zu warten (die Adressen der Wallet sind noch nicht gelesen, `AccountSyncPending`, oder die Kette,
+die Gebühren oder eine andere Vorbereitung der Wallet brauchen einen Moment), bleibt die Prüfung bei **Preparing the
+speed-up…** und fragt nach 2 Sekunden von selbst noch einmal, höchstens dreimal; währenddessen beendet **Keep as it is**
+die Prüfung. Wartet wallet-api danach noch immer, steht **The data is being updated. Please try again in a minute.** über
+dem Feld der Rate, und **Apply** fragt erneut, ohne die Prüfung neu zu öffnen. Bei einer eingehenden Zahlung steht der
+Hinweis, dass der Betrag nicht warten muss, in jedem Schritt der Prüfung, auch wenn die Zahlung die vorgeschlagene Rate
+schon zahlt und nur das Feld der Rate erscheint.
+
 ![Transaktionsseite mit Speed up neben Cancel payment](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-offer-chromium-linux.png)
 
 ![Prüfung der Beschleunigung einer ausgehenden Zahlung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-review-chromium-linux.png)
 
 ![Prüfung der Beschleunigung einer eingehenden Zahlung mit dem Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-review-chromium-linux.png)
+
+![Eingehende Zahlung, die die vorgeschlagene Rate schon zahlt: nur das Feld der Rate, mit dem Hinweis](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-incoming-rate-chromium-linux.png)
 
 ![Hohe Gebühr: Speed up erst nach der Bestätigung](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-tx-speed-up-high-fee-chromium-linux.png)
 

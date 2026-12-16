@@ -87,6 +87,7 @@ import {
   PASSKEY_ERROR_SPEED_UP_SPENT_ONWARD,
   PASSKEY_ERROR_SPEED_UP_TOO_LARGE,
   PASSKEY_ERROR_FALLBACK,
+  PASSKEY_ERROR_SYNCING,
   speedUpErrorMessage,
 } from '../components/home/wallet/passkey-error-text';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
@@ -100,6 +101,7 @@ import {
 } from '../components/home/wallet/passkey-outgoing';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
 import PasskeySpeedUp, {
+  isWaitRefusal,
   lowestReplacementRate,
   rateRefusal,
   sameSpeedUp,
@@ -131,6 +133,9 @@ import PasskeySpeedUp, {
   SPEED_UP_TITLE_INCOMING,
   SPEED_UP_TITLE_OUTGOING,
   SPEED_UP_TOTAL_FEE,
+  SPEED_UP_WAIT_CODES,
+  SPEED_UP_WAIT_MS,
+  SPEED_UP_WAIT_RETRIES,
   speedUpCurrency,
   speedUpFiat,
   speedUpRateBounds,
@@ -1788,6 +1793,194 @@ describe('the states of a speed-up on the transaction page', () => {
     expect(value(SPEED_UP_RECIPIENT)).toBe(DEST);
     expect(value(SPEED_UP_AMOUNT)).toBe('0.0004 BTC');
     expect(within(review).queryByText('bcrt1qsomeoneelse')).not.toBeInTheDocument();
+  });
+});
+
+describe('the incoming review shows the hint in every step, and a refusal that asks to wait is asked again', () => {
+  const incomingRow = {
+    txid: PARENT,
+    confirmed: false,
+    height: null,
+    time: null,
+    netAmount: 60_000,
+    fee: null,
+    direction: 'incoming',
+    speedUp: { possible: true },
+  };
+  // wallet-api's answer while the sync service has not read the named addresses yet (retryable, with Retry-After).
+  const waitRefusal = (code = 'AccountSyncPending', status = 409) =>
+    new ApiException(status, code, code, undefined, true, undefined, 'Your wallet is still being synchronised.');
+  const hint = () => screen.getByTestId('passkey-speed-up-hint');
+
+  async function pause(): Promise<void> {
+    await act(async () => {
+      jest.advanceTimersByTime(SPEED_UP_WAIT_MS);
+    });
+    await settle();
+  }
+
+  it('shows the hint while preparing, in the rate-only step, with the figures, while sending and at a rate refusal', async () => {
+    mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+    let answer: (value: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await renderPage(PARENT);
+    await openReview();
+    // Preparing.
+    expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    // The rate-only step: the incoming payment already pays the suggested rate (ParentFeeSufficient).
+    await act(async () => answer(Promise.reject(refusal(422, 'ParentFeeSufficient'))));
+    await settle();
+    expect(screen.getByText(SPEED_UP_RATE_PAID.replace('{{rate}}', '10'))).toBeInTheDocument();
+    expect(screen.queryByText(SPEED_UP_NEW_RATE)).not.toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    // A refusal at an applied rate: the rate step with that refusal.
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'OutputBelowCost'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_RATE_TOO_SMALL.replace('{{rate}}', '50'))).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+    // The figures.
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({}, 'cp-2'));
+    fireEvent.change(screen.getByLabelText('Fee rate (sat/vB)'), { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+    expect(screen.getAllByTestId('passkey-speed-up-hint')).toHaveLength(1);
+    // Sending: the confirmation prepares the same child again, and its signing does not answer yet.
+    mockPrepareSpeedUp.mockResolvedValueOnce(preparedChild({}, 'cp-3'));
+    mockSign.mockReturnValueOnce(new Promise(() => undefined));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    expect(screen.getByText(SPEED_UP_SENDING)).toBeInTheDocument();
+    expect(hint()).toHaveTextContent(SPEED_UP_INCOMING_HINT);
+  });
+
+  it('shows no hint in any step of the review of an outgoing payment', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(422, 'InsufficientFunds'));
+    await renderPage();
+    await openReview();
+    expect(screen.getByLabelText('Fee rate (sat/vB)')).toBeInTheDocument();
+    expect(screen.queryByTestId('passkey-speed-up-hint')).not.toBeInTheDocument();
+  });
+
+  it('names the refusals that only ask to wait, by wallet-api code and its retryable flag', () => {
+    for (const code of SPEED_UP_WAIT_CODES) {
+      expect(isWaitRefusal(waitRefusal(code))).toBe(true);
+      expect(isWaitRefusal(refusal(409, code))).toBe(false);
+    }
+    expect(isWaitRefusal(waitRefusal('InsufficientFunds'))).toBe(false);
+    expect(isWaitRefusal(null)).toBe(false);
+    expect(SPEED_UP_WAIT_RETRIES).toBe(3);
+  });
+
+  it('prepares again by itself after a pause, and shows the figures once wallet-api has read the addresses', async () => {
+    jest.useFakeTimers();
+    try {
+      mockReceiveAccount.mockResolvedValue(account([incomingRow], []));
+      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal()).mockResolvedValueOnce(preparedChild());
+      await renderPage(PARENT);
+      await openReview();
+      // Still the preparing step, with Keep and the hint; no sentence, nothing ended.
+      expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: SPEED_UP_KEEP })).toBeInTheDocument();
+      expect(hint()).toBeInTheDocument();
+      expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      await pause();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(2);
+      expect(mockPrepareSpeedUp).toHaveBeenLastCalledWith(
+        { direction: 'incoming', txid: PARENT },
+        expect.objectContaining({ feeRateSatPerVb: 10 }),
+      );
+      expect(screen.getByText(SPEED_UP_NEW_RATE)).toBeInTheDocument();
+      expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shows the sentence above the kept rate field once the bound is reached, and Apply asks again', async () => {
+    jest.useFakeTimers();
+    try {
+      mockPrepareSpeedUp.mockRejectedValue(waitRefusal());
+      await renderPage();
+      await openReview();
+      for (let attempt = 1; attempt <= SPEED_UP_WAIT_RETRIES; attempt += 1) {
+        expect(screen.getByText(SPEED_UP_PREPARING)).toBeInTheDocument();
+        await pause();
+        expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(attempt + 1);
+      }
+      // No further request after the bound, however long the page stays open.
+      await pause();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1 + SPEED_UP_WAIT_RETRIES);
+      const review = screen.getByTestId('passkey-speed-up');
+      expect(within(review).getByText(PASSKEY_ERROR_SYNCING)).toBeInTheDocument();
+      expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+      // Apply asks again, without reopening the review.
+      mockPrepareSpeedUp.mockReset();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({ feeRate: 10 }, 'su-9'));
+      fireEvent.click(within(review).getByRole('button', { name: 'Apply' }));
+      await settle();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: SPEED_UP_CONFIRM })).toBeInTheDocument();
+      expect(screen.queryByText(PASSKEY_ERROR_SYNCING)).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks nothing more after Keep during the pause', async () => {
+    jest.useFakeTimers();
+    try {
+      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal());
+      await renderPage();
+      await openReview();
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_KEEP }));
+      await settle();
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      await pause();
+      await pause();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('asks nothing more once the page is left during the pause', async () => {
+    jest.useFakeTimers();
+    try {
+      mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal());
+      const view = await renderPage();
+      await openReview();
+      view.unmount();
+      await pause();
+      await pause();
+      expect(mockPrepareSpeedUp).toHaveBeenCalledTimes(1);
+      expect(mockSpeedUp).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps the rate field with the sentence when the confirmation’s own prepare is asked to wait', async () => {
+    await renderPage();
+    await openReview();
+    mockPrepareSpeedUp.mockRejectedValueOnce(waitRefusal('SpendLockBusy', 503));
+    fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+    await settle();
+    const review = screen.getByTestId('passkey-speed-up');
+    expect(within(review).getByText(speedUpErrorMessage(waitRefusal('SpendLockBusy', 503)))).toBeInTheDocument();
+    expect(within(review).getByLabelText('Fee rate (sat/vB)')).toHaveValue('10');
+    expect(screen.queryByTestId('passkey-speed-up-end')).not.toBeInTheDocument();
+    expect(mockSign).not.toHaveBeenCalled();
   });
 });
 
