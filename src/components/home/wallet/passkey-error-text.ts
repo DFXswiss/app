@@ -511,6 +511,8 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   'invalid-addresses': null,
   'invalid-email': null,
   'speed-up-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
+  // rename() of a wallet whose kind keeps no name (wallet-api 409 WalletNameNotSupported); the app offers no rename yet.
+  'wallet-name-not-supported': null,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,
