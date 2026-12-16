@@ -156,10 +156,11 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   in that file, holds against those services; a switch that is off is proven unreachable through the screen, the
   page's requests and wallet-api's 403 `WalletFeatureDisabled`. It does not prove wallet-api's `prd` environment
   itself (its relying party `app.dfx.swiss`, mainnet and its CORS origin), the DFX API's own switches of Production
-  (the API runs its `loc` file; `api-switch-off` gives the position of `hardwareKeyLogin` there), the DEV pair (the
-  hosted DEV relying party keeps running wallet-api's `dev` environment), or a position of two switches together that
-  the file does not hold (for example `walletInvitation` on with `walletPendingInvite` off is proven only by the cases'
-  own branch of it, run when a set holds it). The step that turns the customer entry points on is a switch of its own;
+  (the API runs its `loc` file; `api-switch-off` gives the position of `hardwareKeyLogin` there, and the invitation
+  cases follow the API's `invitation` and `pendingInvite` as its `GET /v1/auth/invite/config` answers them, recorded as
+  `api:<switch>`), the DEV pair (the hosted DEV relying party keeps running wallet-api's `dev` environment), or a
+  position of two switches together that the run does not hold (for example `invitation` on with `pendingInvite` off is
+  proven only by the cases' own branch of it, run when the API holds it). The step that turns the customer entry points on is a switch of its own;
   until it is in the files, the harness follows it like any other once it is.
 
 - **The debug-query visuals answer the debug endpoint themselves.** `e2e/support-debug.spec.ts` fulfils
@@ -1412,8 +1413,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
 - **`e2e/passkey-login.spec.ts` and `src/__tests__/passkey-welcome.test.tsx`: the welcome help link is not followed.**
   Both check only the `href` of «How to open your wallet with your 12 words, without DFX» (`https://docs.dfx.swiss/<language>/wallet-exit.html`) and its new-tab attributes, and so does the full-stack case of `e2e-stack/specs/passkey-wallet.spec.ts`; a green run does not prove that docs.dfx.swiss serves that page.
 - **`e2e-stack/specs/passkey-transaction-confirmation.spec.ts`: the passkey confirmation against the harness's
-  wallet-api.** The cases run against the harness's wallet-api of the DEV and the STG build and skip, with the reason,
-  unless they find `transactionPasskeyConfirmation` in the position they need. What they replace or plant: the
+  wallet-api.** The cases run on the build and wallet-api pair of the switch set of the run (`featurePair()`) and
+  follow `transactionPasskeyConfirmation` as that wallet-api's `GET /v1/wallet/config` answers it, with the password
+  wallet, `walletBitcoinCancel` with `bitcoinCancel`, and `walletTradePages` where a case needs them
+  (`confirmationOn`); they never skip: while one is off a case proves that position (with the confirmation off, a
+  payment goes out with no begin, no ceremony and no confirmation) and ends, so a run proves only the position the pair
+  holds. What they replace or plant: the
   authenticator's answers (`setUserVerified(false)`, `WebAuthn.setUserVerified`: the browser refuses the ceremony, as
   when a person closes the prompt; `setBadUserVerification(true)`, `WebAuthn.setResponseOverrideBits` with `isBadUV`:
   the assertion comes without the user-verified flag, which wallet-api refuses); the page's own signed submit,
@@ -2988,11 +2993,14 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   pages report a fixed PRF result (as a synced passkey answers the same on every device), as
   `passkey-wallet-lock.spec.ts` does. The signatures stay the authenticator's own. A green run does not prove a synced
   passkey of a real provider.
-- **`e2e-stack/specs/passkey-open.spec.ts` switches `walletPasskeyOnOpen` off at runtime, not by a build.** Its case
-  with the switch off sets `window.__dfxWalletPasskeyOnOpenOff` for every page of the browser before the app starts
-  (`passkey-opening.ts` reads it only in a development build and a build of the test switch set). A green run does not
-  prove a build whose file holds the switch off; the unit tests of `passkey-opening.ts` and `passkey-reload.ts` cover
-  that position.
+- **`e2e-stack/specs/passkey-open.spec.ts` follows `walletPasskeyOnOpen` in the switch set of the run, and switches it
+  off at runtime only in the test switch set.** Every case follows the switch (`openingOn`); while the set holds it off,
+  each proves that a reopened tab opens the kept wallet without the passkey and ends. The case of the position off runs
+  where a run can reach it: in a set that holds the switch off, and in the test switch set with it on, where it sets
+  `window.__dfxWalletPasskeyOnOpenOff` for every page of the browser before the app starts (`passkey-opening.ts` reads
+  it only in a development build and a build of the test switch set); a run of `prd.json` with the switch on defines no
+  such case. A green run proves the position off of a built file only in a run whose set holds the switch off; the unit
+  tests of `passkey-opening.ts` and `passkey-reload.ts` cover that position.
 - **`e2e-stack/specs/passkey-open.spec.ts` uses the full Chromium build with the back/forward cache allowed for its
   cache case.** Playwright starts Chromium with `--disable-back-forward-cache`; that case runs `channel: 'chromium'`
   without it and fails unless the page really came back from the cache. The other Back case loads the page again.

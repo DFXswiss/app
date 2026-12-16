@@ -457,9 +457,10 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `POST /v1/wallet/logout`, as every lock does; a sign-out wallet-api did not take is held in the page's memory and
   sent again once the browser is online or a session opens on the page). `src/__tests__/passkey-opening.test.ts`,
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
-  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
-  way of opening with it on, also while wallet-api cannot be reached, and a reopened tab with it off
-  (`window.__dfxWalletPasskeyOnOpenOff`).
+  `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` follows it
+  in the switch set of the run: every way of opening while it is on, also while wallet-api cannot be reached, and a
+  reopened tab with it off, in a set that holds it off or, in the test switch set, through
+  `window.__dfxWalletPasskeyOnOpenOff`.
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -783,8 +784,9 @@ full-stack specs read the switch from the harness's wallet-api, as `e2e-stack/sp
   - `src/__tests__/wallet-client.test.ts` and `src/__tests__/passkey-transaction-gate.test.ts` test both positions, the
     absent switch and the config that is not loaded or cannot be loaded; `src/__tests__/passkey-payment.test.ts` and
     `src/__tests__/passkey-cancel-payment.test.tsx` the payment flows, and
-    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it against wallet-api in the harness in the position
-    the harness's wallet-api has.
+    `e2e-stack/specs/passkey-transaction-confirmation.spec.ts` runs it on the build and wallet-api pair of the switch set
+    of the run (`featurePair()`) in the position that wallet-api reports, and proves the other switches it passes
+    through in their positions, without a skip.
 
 ### Branches and environments
 
@@ -3543,15 +3545,16 @@ the fixtures in `e2e-stack/specs/fixtures/passkey-wallet.ts`,
 `wallet-api.ts` and `regtest.ts`). The hosted relying parties are in the harness too: wallet-api in STG and DEV,
 the app built with the API and public URL of STG and DEV and the switch set of the run on
 `stg-app.dfx.swiss` and `dev-app.dfx.swiss` over HTTPS inside the sandbox
-network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the DEV build
-also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-wallets.spec.ts`,
+network, and the same builds on `http://localhost` (`e2e-stack/specs/passkey-wallet-hosted.spec.ts`; the build of the
+pair of the switch set of the run, `featurePair()`, DEV with the set `test` and STG with `prd`, also for
+`passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.spec.ts`, `passkey-wallets.spec.ts`,
 `passkey-wallets-scan.spec.ts`, `passkey-wallets-recognition.spec.ts`, `passkey-password-once.spec.ts`,
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, `offline-start.spec.ts` and `passkey-transaction-confirmation.spec.ts`,
-which also runs the STG build;
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `offline-start.spec.ts` and
+`passkey-transaction-confirmation.spec.ts`; the DEV build in both sets for `passkey-business-history.spec.ts` and
+`passkey-business-history-cases.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,

@@ -90,3 +90,26 @@ export function followWalletApiFeature(features: Readonly<Record<string, boolean
   test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `wallet-api:${name}=${value ? 'on' : 'off'}` });
   return value;
 }
+
+/**
+ * The switches of the invitation flow, which live in the DFX API (its service switches for invitation links and pending
+ * invites) and which the app follows from GET /v1/auth/invite/config (src/util/invite-switches.ts); the app has no
+ * switch of its own for them. Read from the API the harness runs (E2E_API_URL), never from a copy, and both recorded
+ * on the running case in every position (`api:invitation=on|off`, `api:pendingInvite=on|off`), so the switch report
+ * lists the cases of each. `pending` is true only together with `invitation`, as the app reads it.
+ */
+export async function followInviteSwitches(): Promise<{ invitation: boolean; pending: boolean }> {
+  const base = (process.env.E2E_API_URL ?? 'http://api:3000').replace(/\/$/, '');
+  const response = await fetch(`${base}/v1/auth/invite/config`);
+  if (!response.ok) throw new Error(`GET /v1/auth/invite/config of the DFX API: HTTP ${response.status}`);
+  const body = (await response.json()) as Record<string, unknown>;
+  const read = (name: 'invitation' | 'pendingInvite'): boolean => {
+    const value = body[name];
+    if (typeof value !== 'boolean') throw new Error(`GET /v1/auth/invite/config names no switch ${name}`);
+    test.info().annotations.push({ type: SWITCH_ANNOTATION, description: `api:${name}=${value ? 'on' : 'off'}` });
+    return value;
+  };
+  const invitation = read('invitation');
+  const pendingInvite = read('pendingInvite');
+  return { invitation, pending: invitation && pendingInvite };
+}

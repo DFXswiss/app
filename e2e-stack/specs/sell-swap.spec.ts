@@ -88,7 +88,7 @@ import {
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
-import { followSwitch } from './fixtures/feature-switches';
+import { followInviteSwitches, followSwitch } from './fixtures/feature-switches';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
 // Wallet-index isolation: factories.ts's createUser() derives its wallet index from an
@@ -1949,12 +1949,11 @@ test.describe('Sell + Swap e2e', () => {
   }) => {
     test.setTimeout(180000);
     const { referrer, walletName } = await createInvitationWallet('invite-merge-referrer');
-    // A case of the pending invite (walletInvitation with walletPendingInvite). In another position of the two switches
-    // the link proves what the app does with it there: walletInvitation off, nothing of the invite reaches the DFX API
-    // or the device; walletPendingInvite off, the device keeps the invite as before and asks the invite routes nothing.
-    // Both are recorded in every position (no short circuit).
-    const invitation = followSwitch('walletInvitation');
-    const pending = followSwitch('walletPendingInvite');
+    // A case of the pending invite (the DFX API's invitation with pendingInvite, GET /v1/auth/invite/config). In another
+    // position of the two switches the link proves what the app does with it there: invitation off, nothing of the
+    // invite reaches the DFX API or the device; pendingInvite off, the device keeps the invite as before and asks the
+    // invite routes nothing. Both are recorded in every position (no short circuit).
+    const { invitation, pending } = await followInviteSwitches();
     if (!invitation || !pending) {
       const traffic = recordInvitationTraffic(page);
       await page.goto(`/?invite=${encodeURIComponent(walletName)}&lang=en`);

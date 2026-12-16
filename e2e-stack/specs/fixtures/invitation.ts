@@ -56,7 +56,7 @@ export async function expectInviteKey(page: Page): Promise<string> {
 
 /**
  * Records every request of the page to the DFX API's invite routes (`POST /v1/auth/invite`, `GET /v1/auth/invite`) and
- * every sign-in body (`POST /v1/auth`, `POST /v1/auth/mail`), for the proof of the switch walletInvitation off.
+ * every sign-in body (`POST /v1/auth`, `POST /v1/auth/mail`), for the proof of the DFX API's switch invitation off.
  */
 export function recordInvitationTraffic(page: Page): { invite: string[]; signIns: Record<string, unknown>[] } {
   const recorded = { invite: [] as string[], signIns: [] as Record<string, unknown>[] };
@@ -71,7 +71,8 @@ export function recordInvitationTraffic(page: Page): { invite: string[]; signIns
 }
 
 /**
- * The switch walletInvitation off (fixtures/feature-switches.ts): the app reads no `invite` from the link, so it hands
+ * The DFX API's switch invitation off (fixtures/feature-switches.ts, followInviteSwitches): the app reads no `invite`
+ * from the link, so it hands
  * nothing to the DFX API's invite routes, keeps neither the invite nor a key on the device, and no sign-in names the
  * invitation wallet or carries an invite key.
  */

@@ -3,9 +3,11 @@
 //
 // 1. Per switch, which cases ran in which position: every case that depends on a switch records its position on itself
 //    (annotation `switch`, `<name>=on|off`, specs/fixtures/feature-switches.ts followSwitch; `wallet-api:<feature>=...`
-//    for the wallet-api side). The table goes to stdout and, in GitHub Actions, to the job summary.
-// 2. Fails when a switch of the run's set (src/config/features/<set>.json) was followed by no case: a switch no case
-//    follows is a switch whose positions nothing proves.
+//    for the wallet-api side; `api:<switch>=...` for a switch of the DFX API the app follows, followInviteSwitches).
+//    The table goes to stdout and, in GitHub Actions, to the job summary.
+// 2. Fails when a switch of either switch set (src/config/features/test.json and prd.json) was followed by no case: a
+//    switch no case follows is a switch whose positions nothing proves, and a switch only one set names would escape
+//    the run of the other set.
 // 3. Fails on a skipped case. A skipped case is no evidence, whatever its reason: a case that depends on a switch runs
 //    its function while the switch is on and proves the feature unreachable while it is off, and a case whose backend
 //    offers no feature proves that and ends. Only one kind of skip stays, and it is listed: a pending case
@@ -28,7 +30,10 @@ if (!['test', 'prd'].includes(set)) {
   process.exit(2);
 }
 const featuresDir = featuresDirArg ?? path.join(here, '../../src/config/features');
-const switches = JSON.parse(fs.readFileSync(path.join(featuresDir, `${set}.json`), 'utf8'));
+const readSet = (name) => JSON.parse(fs.readFileSync(path.join(featuresDir, `${name}.json`), 'utf8'));
+const switches = readSet(set);
+// Every switch of both sets: the run of either set must see each one followed.
+const allSwitches = new Set(['test', 'prd'].flatMap((name) => Object.keys(readSet(name))));
 const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
 
 /** Every test of the report with its file, its title path and its outcome. */
@@ -80,17 +85,19 @@ for (const t of tests.filter((entry) => entry.status === 'skipped')) {
 const positions = new Map();
 for (const t of tests.filter((entry) => entry.status !== 'skipped')) {
   for (const a of t.annotations.filter((entry) => entry.type === 'switch')) {
-    const match = /^((?:wallet-api:)?\w+)=(on|off)$/.exec(a.description ?? '');
+    const match = /^((?:wallet-api:|api:)?\w+)=(on|off)$/.exec(a.description ?? '');
     if (!match) {
       errors.push(`malformed switch annotation '${a.description}' on ${t.file} › ${t.title}`);
       continue;
     }
     const [, name, position] = match;
-    if (!name.startsWith('wallet-api:') && !(name in switches)) {
+    // A switch of a backend (wallet-api, the DFX API) is read from that backend at runtime, not from the app's set.
+    const appSide = !name.includes(':');
+    if (appSide && !(name in switches)) {
       errors.push(`${t.file} › ${t.title} follows ${name}, which the set ${set} does not hold`);
       continue;
     }
-    if (!name.startsWith('wallet-api:') && (switches[name] ? 'on' : 'off') !== position) {
+    if (appSide && (switches[name] ? 'on' : 'off') !== position) {
       errors.push(
         `${t.file} › ${t.title} ran ${name} ${position}, the set ${set} has it ${switches[name] ? 'on' : 'off'}`,
       );
@@ -100,7 +107,11 @@ for (const t of tests.filter((entry) => entry.status !== 'skipped')) {
     positions.set(name, byPosition);
   }
 }
-for (const name of Object.keys(switches)) {
+for (const name of [...allSwitches].sort()) {
+  if (!(name in switches)) {
+    errors.push(`the switch ${name} is in another switch set but not in ${set}`);
+    continue;
+  }
   if (!positions.has(name))
     errors.push(`no case followed the switch ${name} (${switches[name] ? 'on' : 'off'} in ${set})`);
 }

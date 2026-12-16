@@ -52,7 +52,7 @@ import {
   storedInvite,
   storedInviteKey,
 } from './fixtures/invitation';
-import { appSwitch, followSwitch, switchSet } from './fixtures/feature-switches';
+import { appSwitch, followInviteSwitches, followSwitch, switchSet } from './fixtures/feature-switches';
 import { expectUnknownPage, expectWalletApiSideOff, recordRequests } from './fixtures/switch-off';
 import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -384,21 +384,20 @@ async function signInByMailThroughInvitation(
 }
 
 /**
- * The switches of the invitation link in the set of the run (fixtures/feature-switches.ts): walletInvitation, and
- * walletPendingInvite, which acts only together with it. The invitation cases below are cases of the pending invite
- * (the DFX API keeps the invite, the device only its key) and run while both are on. Otherwise this proves the position
- * the set has and returns false:
- * - walletInvitation off: the app reads no invite from the link; nothing reaches the invite routes or the device, and
+ * The switches of the invitation link, which the DFX API reports at GET /v1/auth/invite/config and the app follows
+ * (fixtures/feature-switches.ts, followInviteSwitches): invitation, and pendingInvite, which acts only together with
+ * it. The invitation cases below are cases of the pending invite (the DFX API keeps the invite, the device only its
+ * key) and run while both are on. Otherwise this proves the position the API has and returns false:
+ * - invitation off: the app reads no invite from the link; nothing reaches the invite routes or the device, and
  *   the sign-up of a visitor who came through the link names no invitation wallet and becomes no invitation;
- * - walletInvitation on, walletPendingInvite off: the app keeps the invite of the link on the device as before, asks
+ * - invitation on, pendingInvite off: the app keeps the invite of the link on the device as before, asks
  *   the invite routes nothing, and the sign-up names the invitation wallet without a key; the account becomes the
  *   referrer's invitation.
  */
 async function pendingInviteOn(page: Page, walletName: string, referrer: { userDataId: number }): Promise<boolean> {
-  // Both are recorded in every position (no short circuit), so the switch report sees walletPendingInvite also while
-  // walletInvitation is off.
-  const invitation = followSwitch('walletInvitation');
-  const pending = followSwitch('walletPendingInvite');
+  // Both are recorded in every position (no short circuit), so the switch report sees pendingInvite also while
+  // invitation is off.
+  const { invitation, pending } = await followInviteSwitches();
   if (invitation && pending) return true;
   const traffic = recordInvitationTraffic(page);
   await page.goto(`/?invite=${encodeURIComponent(walletName)}`);
@@ -2004,8 +2003,8 @@ test.describe('Auth area e2e', () => {
   });
 
   // SEC-275: a logout ends the invitation. The key of a link opened while another account was signed in does not
-  // reach the next account that signs up on the same device. The pending invite follows the switch
-  // walletPendingInvite in the set of the run (pendingInviteOn proves its off position).
+  // reach the next account that signs up on the same device. The pending invite follows the DFX API's switch
+  // pendingInvite (GET /v1/auth/invite/config; pendingInviteOn proves its off position).
   test('a logout ends a pending invite, so the next sign-up on the device carries none', async ({ page }) => {
     test.setTimeout(120000);
 
