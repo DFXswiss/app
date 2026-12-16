@@ -11,6 +11,9 @@ import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invit
  * request is answered by the test. No backend is needed. Unexpected requests are collected and asserted
  * empty. The dates shown are dates of the fixtures, not of today, so the clock is not fixed.
  *
+ * Case 5 answers with the optional fields of the API's account-wide overview (refs, account count, commission per
+ * ref, history totals, fee capability per customer).
+ *
  * This spec only brings the screen into the state it photographs (handbook baseline). The real test of the
  * overview runs against the real API and database in e2e-stack/specs/partner.spec.ts.
  */
@@ -142,10 +145,61 @@ interface Answer {
 
 const ok = (body: unknown): Answer => ({ status: 200, body });
 
+// The account-wide overview of the API (backend switch partnerAccountOverview): two refs of the partner account, the
+// customer accounts next to the wallets, the commission per ref, more commissions and buys than one page holds, and a
+// customer of the other ref whose fee the caller does not manage.
+const ACCOUNT_CUSTOMERS = {
+  total: 3,
+  accountTotal: 2,
+  customers: [
+    { ...CUSTOMERS.customers[0], ref: '123-456', canManageOnboardingFee: true },
+    { ...CUSTOMERS.customers[3], ref: '000-044', canManageOnboardingFee: false },
+    { ...CUSTOMERS.customers[2], ref: '123-456', canManageOnboardingFee: true },
+  ],
+};
+
+const ACCOUNT_COMMISSION = {
+  ...COMMISSION,
+  commissions: [
+    { ...COMMISSION.commissions[0], ref: '000-044' },
+    { ...COMMISSION.commissions[1], ref: '123-456' },
+  ],
+  commissionTotal: 140,
+  refs: [
+    {
+      ref: '123-456',
+      address: '0x0000000000000000000000000000000000000001',
+      totalChf: 103.12,
+      completeChf: 103.12,
+      openChf: 0,
+      failedChf: 0,
+      openCreditEur: 15,
+    },
+    {
+      ref: '000-044',
+      address: '0x0000000000000000000000000000000000000044',
+      totalChf: 20,
+      completeChf: 0,
+      openChf: 20,
+      failedChf: 0,
+      openCreditEur: 6,
+    },
+  ],
+};
+
+const ACCOUNT_DETAIL = {
+  ...DETAIL,
+  ref: '123-456',
+  transactionTotal: 120,
+  commissions: [{ ...COMMISSION.commissions[1], ref: '123-456' }],
+  commissionTotal: 1,
+};
+
 async function installSyntheticApi(
   page: Page,
   customers: Answer,
   commission: Answer,
+  detail: unknown = DETAIL,
 ): Promise<{ unexpectedRequests: string[]; seenGets: string[] }> {
   const unexpectedRequests: string[] = [];
   const seenGets: string[] = [];
@@ -167,7 +221,7 @@ async function installSyntheticApi(
     }
 
     if (request.method() === 'GET' && path === '/v1/partner/customer') {
-      await fulfillJson(route, DETAIL);
+      await fulfillJson(route, detail);
       return;
     }
 
@@ -362,6 +416,35 @@ test.describe('Partner customer overview - Visual Regression Tests', () => {
     await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-06-errors.png');
 
     // A failed request is reported to the API; that report is the only other request.
+    expect(unexpectedRequests).toEqual([]);
+  });
+
+  test('5. the account-wide overview of a partner account with two refs', async ({ page }) => {
+    const { unexpectedRequests } = await installSyntheticApi(
+      page,
+      ok(ACCOUNT_CUSTOMERS),
+      ok(ACCOUNT_COMMISSION),
+      ACCOUNT_DETAIL,
+    );
+
+    await gotoScreen(page);
+
+    await expect(page.getByText('Wallets: 3, customer accounts: 2', { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByText('Commission per ref', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Show more commissions', exact: true })).toBeVisible();
+    const otherRef = customerItem(page, ACCOUNT_CUSTOMERS.customers[1].address);
+    await expect(
+      otherRef.getByText('The onboarding fee of this customer is managed through its ref.', { exact: true }),
+    ).toBeVisible();
+
+    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-07-account-wide.png');
+
+    const own = customerItem(page, ACCOUNT_CUSTOMERS.customers[0].address);
+    await own.getByRole('button', { name: 'Show details', exact: true }).click();
+    await expect(own.getByRole('button', { name: 'Show more history', exact: true })).toBeVisible({ timeout: 10000 });
+
+    await expectRegionScreenshot(page, overview(page), 'partner-customer-overview-08-account-wide-details.png');
+
     expect(unexpectedRequests).toEqual([]);
   });
 });

@@ -2317,7 +2317,7 @@
     "Failed to load your commission": "Deine Provision konnte nicht geladen werden.",
     "Failed to load the customer details": "Die Kundendetails konnten nicht geladen werden.",
     "Ref: {{ref}}": "Empfehlungscode: {{ref}}",
-    "{{wallets}} wallets of {{accounts}} customer accounts": "{{wallets}} Wallets von {{accounts}} Kundenkonten",
+    "Wallets: {{wallets}}, customer accounts: {{accounts}}": "Wallets: {{wallets}}, Kundenkonten: {{accounts}}",
     "The onboarding fee of this customer is managed through its ref.": "Die Onboarding-Gebühr dieses Kunden wird über seinen Empfehlungscode verwaltet.",
     "Commission per ref": "Provision pro Empfehlungscode",
     "{{ref}}: total {{total}}, credit not yet paid out {{credit}}": "{{ref}}: gesamt {{total}}, noch nicht ausbezahltes Guthaben {{credit}}",

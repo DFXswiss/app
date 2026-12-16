@@ -2317,7 +2317,7 @@
     "Failed to load your commission": "Votre commission n'a pas pu être chargée.",
     "Failed to load the customer details": "Les détails du client n'ont pas pu être chargés.",
     "Ref: {{ref}}": "Code de parrainage : {{ref}}",
-    "{{wallets}} wallets of {{accounts}} customer accounts": "{{wallets}} wallets de {{accounts}} comptes clients",
+    "Wallets: {{wallets}}, customer accounts: {{accounts}}": "Wallets : {{wallets}}, comptes clients : {{accounts}}",
     "The onboarding fee of this customer is managed through its ref.": "Les frais d'onboarding de ce client sont gérés via son code de parrainage.",
     "Commission per ref": "Commission par code de parrainage",
     "{{ref}}: total {{total}}, credit not yet paid out {{credit}}": "{{ref}} : total {{total}}, crédit pas encore versé {{credit}}",

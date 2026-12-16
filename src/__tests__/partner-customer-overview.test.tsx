@@ -751,7 +751,7 @@ describe('PartnerCustomerOverview', () => {
 
       renderOverview();
 
-      expect(await screen.findByText('2 wallets of 1 customer accounts')).toBeInTheDocument();
+      expect(await screen.findByText('Wallets: 2, customer accounts: 1')).toBeInTheDocument();
       expect(within(customerItem('0xcharged')).getByText('Ref: OWN-REF')).toBeInTheDocument();
       expect(within(customerItem('0xcharged')).getByRole('button', { name: 'Set fee' })).toBeEnabled();
       expect(within(customerItem('0xcharged')).getByRole('button', { name: 'Remove fee' })).toBeEnabled();
@@ -783,7 +783,7 @@ describe('PartnerCustomerOverview', () => {
       renderOverview();
 
       expect(await screen.findByText('You have no customers yet.')).toBeInTheDocument();
-      expect(screen.queryByText(/customer accounts/)).toBeNull();
+      expect(screen.queryByText(/customer accounts:/)).toBeNull();
     });
 
     it('takes the account count of the next page', async () => {
@@ -794,7 +794,7 @@ describe('PartnerCustomerOverview', () => {
       renderOverview();
       fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
 
-      expect(await screen.findByText('2 wallets of 1 customer accounts')).toBeInTheDocument();
+      expect(await screen.findByText('Wallets: 2, customer accounts: 1')).toBeInTheDocument();
     });
 
     it('pages through the commissions with the sums of the newest page', async () => {
@@ -871,6 +871,73 @@ describe('PartnerCustomerOverview', () => {
       expect(await screen.findByText('History failed')).toBeInTheDocument();
       expect(screen.getByText('Pending', { selector: 'span' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Show more history' })).toBeEnabled();
+    });
+
+    it('shows an entry the next page repeats only once, also for commissions, buys and customers', async () => {
+      // A commission, a buy and a customer booked meanwhile push the last loaded entry into the next page again.
+      mockGetCustomers
+        .mockResolvedValueOnce({ total: 3, customers: [own] })
+        .mockResolvedValueOnce({ total: 3, customers: [own, legacy] });
+      mockGetCommission
+        .mockResolvedValueOnce(accountSummary)
+        .mockResolvedValueOnce({ ...accountSummary, commissions: [accountSummary.commissions[1], olderCommission] });
+      mockGetCustomer.mockResolvedValueOnce(accountDetail).mockResolvedValueOnce({
+        ...accountDetail,
+        transactions: [detail.transactions[0], detail.transactions[1]],
+        commissions: [accountDetail.commissions[0]],
+      });
+      const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+      renderOverview();
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+      expect(await screen.findByText('0xassigned', { selector: 'p' })).toBeInTheDocument();
+      expect(screen.getAllByTestId('partner-customer')).toHaveLength(2);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Show more commissions' }));
+      expect(await screen.findByText('CHF 5.00')).toBeInTheDocument();
+      expect(screen.getAllByText('0.00118 BTC')).toHaveLength(1);
+
+      fireEvent.click(within(customerItem('0xcharged')).getByRole('button', { name: 'Show details' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more history' }));
+      expect(await within(customerItem('0xcharged')).findByText('Paid out', { selector: 'span' })).toBeInTheDocument();
+      expect(within(customerItem('0xcharged')).getAllByText('Pending', { selector: 'span' })).toHaveLength(1);
+      expect(within(customerItem('0xcharged')).getAllByText('Complete')).toHaveLength(1);
+
+      expect(consoleError).not.toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it('keeps the history page of each customer apart while both load', async () => {
+      const firstPage = deferred<PartnerCustomerDetail>();
+      const secondPage = deferred<PartnerCustomerDetail>();
+      const other: PartnerCustomer = { ...own, address: '0xother' };
+      mockGetCustomers.mockResolvedValue({ total: 2, customers: [own, other] });
+      mockGetCustomer
+        .mockResolvedValueOnce(accountDetail)
+        .mockReturnValueOnce(firstPage.promise)
+        .mockResolvedValueOnce({ ...accountDetail, address: '0xother' })
+        .mockReturnValueOnce(secondPage.promise);
+
+      renderOverview();
+      fireEvent.click(
+        within(await waitFor(() => customerItem('0xcharged'))).getByRole('button', { name: 'Show details' }),
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Show more history' }));
+      fireEvent.click(within(customerItem('0xother')).getByRole('button', { name: 'Show details' }));
+      const otherMore = await within(customerItem('0xother')).findByRole('button', { name: 'Show more history' });
+      fireEvent.click(otherMore);
+      await waitFor(() => expect(otherMore).toBeDisabled());
+
+      await act(async () => {
+        firstPage.resolve({ ...accountDetail, transactions: [detail.transactions[1]], commissions: [] });
+      });
+      // The first customer's page arrived; the second customer's button stays disabled until its own page arrives.
+      expect(otherMore).toBeDisabled();
+
+      await act(async () => {
+        secondPage.resolve({ ...accountDetail, address: '0xother', transactions: [], commissions: [] });
+      });
+      await waitFor(() => expect(otherMore).toBeEnabled());
     });
 
     it('drops next pages of the commissions and the history that arrive after a reload', async () => {

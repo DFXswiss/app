@@ -19,6 +19,15 @@ import { formatCurrency, formatSwissDate } from 'src/util/utils';
 // Customers one page loads; "Show more" loads the next page.
 export const PARTNER_CUSTOMER_PAGE_SIZE = 20;
 
+// The loaded entries followed by those of the next page that are not loaded yet. The lists are newest first and
+// paged by offset, so an entry booked between two pages pushes the last loaded entry into the next page again.
+function appendNew<T>(loaded: T[], page: T[], keyOf: (entry: T) => string | number): T[] {
+  const keys = new Set(loaded.map(keyOf));
+  return [...loaded, ...page.filter((entry) => !keys.has(keyOf(entry)))];
+}
+
+const byId = (entry: { id: number }): number => entry.id;
+
 // Commissions and buys one page of a history loads, the largest page the API answers. The API pages through the whole
 // history only in its account-wide overview; it then sends the totals that offer the next page.
 export const PARTNER_HISTORY_PAGE_SIZE = 100;
@@ -72,7 +81,8 @@ export function PartnerCustomerOverview({
   const [accountTotal, setAccountTotal] = useState<number>();
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isLoadingMoreCommissions, setIsLoadingMoreCommissions] = useState(false);
-  const [loadingHistoryOf, setLoadingHistoryOf] = useState<string>();
+  // Per address: the customers whose next history page is loading.
+  const [loadingHistoryOf, setLoadingHistoryOf] = useState<Record<string, boolean>>({});
   const [listError, setListError] = useState<string>();
   const [commission, setCommission] = useState<PartnerCommissionSummary>();
   const [commissionError, setCommissionError] = useState<string>();
@@ -105,7 +115,7 @@ export function PartnerCustomerOverview({
     setOpenAddress(undefined);
     setIsLoadingMore(false);
     setIsLoadingMoreCommissions(false);
-    setLoadingHistoryOf(undefined);
+    setLoadingHistoryOf({});
 
     getCustomers(0, PARTNER_CUSTOMER_PAGE_SIZE)
       .then((list) => {
@@ -141,7 +151,7 @@ export function PartnerCustomerOverview({
     try {
       const list = await getCustomers(loaded.length, PARTNER_CUSTOMER_PAGE_SIZE);
       if (attempt !== attemptRef.current) return;
-      setCustomers([...loaded, ...list.customers]);
+      setCustomers(appendNew(loaded, list.customers, (c) => c.address));
       setTotal(list.total);
       setAccountTotal(list.accountTotal);
     } catch (e: unknown) {
@@ -161,7 +171,7 @@ export function PartnerCustomerOverview({
     try {
       const page = await getCommission({ skip: loaded.commissions.length, take: PARTNER_HISTORY_PAGE_SIZE });
       if (attempt !== attemptRef.current) return;
-      setCommission({ ...page, commissions: [...loaded.commissions, ...page.commissions] });
+      setCommission({ ...page, commissions: appendNew(loaded.commissions, page.commissions, byId) });
     } catch (e: unknown) {
       if (attempt === attemptRef.current)
         setCommissionError(failureMessage(e, translate('screens/partner', 'Failed to load your commission')));
@@ -175,7 +185,7 @@ export function PartnerCustomerOverview({
   async function loadMoreHistory(address: string, loaded: PartnerCustomerDetail): Promise<void> {
     const attempt = attemptRef.current;
     setDetailErrors(({ [address]: _previous, ...others }) => others);
-    setLoadingHistoryOf(address);
+    setLoadingHistoryOf((current) => ({ ...current, [address]: true }));
     try {
       const page = await getCustomer(address, {
         transactionSkip: loaded.transactions.length,
@@ -187,8 +197,8 @@ export function PartnerCustomerOverview({
         ...current,
         [address]: {
           ...page,
-          transactions: [...loaded.transactions, ...page.transactions],
-          commissions: [...loaded.commissions, ...page.commissions],
+          transactions: appendNew(loaded.transactions, page.transactions, byId),
+          commissions: appendNew(loaded.commissions, page.commissions, byId),
         },
       }));
     } catch (e: unknown) {
@@ -197,7 +207,7 @@ export function PartnerCustomerOverview({
         setDetailErrors((current) => ({ ...current, [address]: message }));
       }
     } finally {
-      if (attempt === attemptRef.current) setLoadingHistoryOf(undefined);
+      if (attempt === attemptRef.current) setLoadingHistoryOf(({ [address]: _done, ...others }) => others);
     }
   }
 
@@ -376,7 +386,7 @@ export function PartnerCustomerOverview({
             type="button"
             className="px-3 py-1 text-sm text-dfxBlue-800 border border-dfxGray-400 rounded-md bg-white hover:bg-dfxGray-300 disabled:opacity-50"
             onClick={() => loadMoreHistory(address, detail)}
-            disabled={loadingHistoryOf === address}
+            disabled={!!loadingHistoryOf[address]}
           >
             {translate('screens/partner', 'Show more history')}
           </button>
@@ -450,7 +460,7 @@ export function PartnerCustomerOverview({
         )}
         {!!customers?.length && accountTotal != null && (
           <p className="text-sm text-dfxGray-700">
-            {translate('screens/partner', '{{wallets}} wallets of {{accounts}} customer accounts', {
+            {translate('screens/partner', 'Wallets: {{wallets}}, customer accounts: {{accounts}}', {
               wallets: String(total),
               accounts: String(accountTotal),
             })}
