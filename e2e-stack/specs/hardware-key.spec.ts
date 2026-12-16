@@ -88,6 +88,7 @@ import {
   webAuthnApiUrl,
 } from './fixtures/hardware-key-webauthn';
 import { loginStaffSwitchOff, switchOffStatus, useSwitchOffApi } from './fixtures/hardware-key-switch-off';
+import { testSwitch } from './fixtures/feature-switches';
 import type { HardwareKeyStaffWallet } from './fixtures/test-data';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
@@ -306,9 +307,12 @@ test.describe('Staff hardware-key login', () => {
     await expect(page.getByRole('button', { name: 'Confirm with YubiKey' })).toHaveCount(0);
   });
 
-  test('/hardware-key sends the RealUnit role to the home page after the proof, not to the dashboard', async ({
+  // The staff sign-in opens the RealUnit dashboard for the RealUnit role only while the app switch
+  // realUnitStaffRoleAccess of the set the harness built with is on; while it is off, the role goes to the home page.
+  test('/hardware-key sends the RealUnit role to the dashboard or the home page as realUnitStaffRoleAccess says', async ({
     page,
   }) => {
+    const admitted = testSwitch('realUnitStaffRoleAccess');
     const staff = await staffWithKey(page, 78);
     const visited: string[] = [];
     page.on('framenavigated', (frame) => {
@@ -316,6 +320,12 @@ test.describe('Staff hardware-key login', () => {
     });
 
     await gotoWithSession(page, '/hardware-key', staff.jwt);
+
+    if (admitted) {
+      await waitForPath(page, '/realunit', 'the staff sign-in opens the RealUnit dashboard after the proof');
+      expect(staff.signed).toEqual(['login@api.dfx.swiss']);
+      return;
+    }
 
     await waitForPath(page, '/', 'the RealUnit role has no staff area while the dashboard leaves it out');
     expect(staff.signed).toEqual(['login@api.dfx.swiss']);
@@ -1619,13 +1629,14 @@ test.describe('Staff hardware-key login', () => {
   // of its role, also after a reload. A customer on the same stack is never sent there.
   test.describe('first YubiKey of every staff role', () => {
     // the first page of each role after the proof from the home page (STAFF_HOME in src/screens/hardware-key.screen.tsx;
-    // SuperAdmin has none, and the RealUnit dashboard leaves the RealUnit role out, so both stay on the home page)
+    // SuperAdmin has none and stays on the home page; the RealUnit role gets the RealUnit dashboard while the app switch
+    // realUnitStaffRoleAccess of the set the harness built with is on, and the home page while it is off)
     const ROLES: { role: string; helper: HardwareKeyStaffWallet; webAuthn: HardwareKeyStaffWallet; home: string }[] = [
       { role: 'Admin', helper: 20, webAuthn: 26, home: '/sitemap' },
       { role: 'SuperAdmin', helper: 21, webAuthn: 27, home: '/' },
       { role: 'Compliance', helper: 22, webAuthn: 28, home: '/compliance' },
       { role: 'Support', helper: 23, webAuthn: 29, home: '/support/dashboard' },
-      { role: 'RealUnit', helper: 24, webAuthn: 30, home: '/' },
+      { role: 'RealUnit', helper: 24, webAuthn: 30, home: testSwitch('realUnitStaffRoleAccess') ? '/realunit' : '/' },
       { role: 'Marketing', helper: 25, webAuthn: 31, home: '/support/dashboard' },
     ];
 

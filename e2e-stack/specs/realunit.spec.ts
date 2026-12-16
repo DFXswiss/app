@@ -64,7 +64,8 @@ const REALUNIT_ROUTES = [
   '/realunit/referral/:id',
 ] as const;
 
-// Staff reads the dashboard screens call; each answers only DFX internal staff while realUnit is off.
+// Staff reads the dashboard screens call; while realUnit is off, each answers DFX internal staff and, while the API's
+// service switch realUnitStaffRoleAccess is on, the RealUnit role; a plain User is refused.
 const STAFF_READS = [
   'realunit/admin/quotes',
   'realunit/admin/transactions',
