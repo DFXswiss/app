@@ -414,7 +414,11 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
       await expect(page.getByText('The cancellation was sent. Its status is shown on this page.')).toBeVisible({
         timeout: 60_000,
       });
-      await outboxRow(accountId, 'the cancellation to be broadcast', (row) => row.replaces_txid === txid);
+      await outboxRow(
+        accountId,
+        'the cancellation to be broadcast',
+        (row) => row.replaces_txid === txid && row.replacement_kind !== 'speedUp' && row.status === 'broadcast',
+      );
       await expect(async () => {
         await reopenOutgoing(page);
         await expect(page.getByTestId('passkey-cancellation')).toBeVisible({ timeout: 10_000 });

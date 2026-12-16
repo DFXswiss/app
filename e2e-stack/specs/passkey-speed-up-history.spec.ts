@@ -317,7 +317,11 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       const review = await openSpeedUpReview(page, reopenIncoming);
       await applyReviewRate(review, 6);
       await confirmSpeedUp(page, review);
-      const child = await outboxRow(accountId, 'the child to be broadcast', (row) => row.parent_txid === parent);
+      const child = await outboxRow(
+        accountId,
+        'the child to be broadcast',
+        (row) => row.parent_txid === parent && row.status === 'broadcast',
+      );
 
       await mineBlocks(1);
       await outboxRow(
@@ -349,7 +353,11 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       const review = await openSpeedUpReview(page, reopenOutgoing);
       await applyReviewRate(review, 5);
       await confirmSpeedUp(page, review);
-      await outboxRow(accountId, 'the speed-up to be broadcast', (row) => row.replaces_txid === txid);
+      await outboxRow(
+        accountId,
+        'the speed-up to be broadcast',
+        (row) => row.replaces_txid === txid && row.replacement_kind === 'speedUp' && row.status === 'broadcast',
+      );
       const cancel = page.getByRole('button', { name: 'Cancel payment' });
       await expect(async () => {
         try {
@@ -462,7 +470,11 @@ test.describe('Passkey wallet: the history after a speed-up', () => {
       const review = await openSpeedUpReview(page, reopenIncoming);
       await applyReviewRate(review, 6);
       await confirmSpeedUp(page, review);
-      const child = await outboxRow(accountId, 'the child to be broadcast', (row) => row.parent_txid === parent);
+      const child = await outboxRow(
+        accountId,
+        'the child to be broadcast',
+        (row) => row.parent_txid === parent && row.status === 'broadcast',
+      );
       await mineBlocks(1);
       await outboxRow(
         accountId,
