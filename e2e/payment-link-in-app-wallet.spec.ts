@@ -5,7 +5,8 @@ import { expect, test, type Page, type Route } from './visual/fixtures';
  * of the in-app payment: payable with Pay, sent, unsupported blockchain, insufficient balance, a wallet error of a
  * payment attempt with Pay, a refused report's message with Pay, a lost report with "Report the payment again"
  * instead of Pay, and the hint to confirm or close the pending request in the wallet when the wallet rejects the
- * account request with "Already processing … Please wait.". Each picture is the whole page.
+ * account request with "Already processing … Please wait." (without Pay) or the transfer of a tap on Pay (above Pay,
+ * which stays). Each picture is the whole page.
  * The page opens an invoice (/pl?routeId=…), whose payment request, the API's answer for the wallet
  * (GET /v1/lnurlp/wallet/…) and the report (GET /v1/lnurlp/tx/…) these specs answer themselves; the wallet is an
  * in-page EIP-1193 object installed with addInitScript, and the user agent is the one of MetaMask mobile.
@@ -215,6 +216,25 @@ test.describe('Payment link in the in-app wallet browser', () => {
     await expect(page.getByText('Already processing unlock. Please wait.')).toHaveCount(0);
     await expect(pay(page)).toHaveCount(0);
     await expect(page).toHaveScreenshot('payment-link-in-app-wallet-pending-request.png', { fullPage: true });
+  });
+
+  test('visual regression - pending wallet request of a payment attempt with Pay', async ({ page }) => {
+    // the wallet rejects the transfer of a tap on Pay while an earlier request is still open in it
+    await openPayPage(
+      page,
+      { check: PAYABLE },
+      { error: { code: -32603, message: 'Already processing eth_sendTransaction. Please wait.' } },
+    );
+    await expect(payableText(page)).toBeVisible({ timeout: 15_000 });
+
+    await pay(page).click();
+
+    await expect(
+      page.getByText('Please confirm or close the pending request in your wallet.', { exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Already processing eth_sendTransaction. Please wait.')).toHaveCount(0);
+    await expect(pay(page)).toBeEnabled();
+    await expect(page).toHaveScreenshot('payment-link-in-app-wallet-pending-request-with-pay.png', { fullPage: true });
   });
 
   test("visual regression - refused report's message with Pay", async ({ page }) => {
