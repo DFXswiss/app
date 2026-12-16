@@ -20,6 +20,11 @@ import {
   withDeskRevocation,
   type OpenPasskey,
 } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  rememberWalletConfig,
+  transactionConfirmationOn,
+} from '../components/home/wallet/passkey-transaction-gate';
 
 function settlePendingPayment(): void {
   const pending = getDeskSend();
@@ -29,6 +34,49 @@ function settlePendingPayment(): void {
 }
 
 const session: OpenPasskey = { token: 'token', credentialId: 'credential', bitcoinNetwork: 'regtest' };
+
+// The state of wallet-api's transactionPasskeyConfirmation the tab keeps per session token
+// (passkey-transaction-gate.ts) ends with the session.
+describe('the kept state of the passkey confirmation', () => {
+  const config = {
+    families: { bitcoin: true, evm: false, spark: false },
+    features: { transactionPasskeyConfirmation: true },
+  };
+  // Whether the state of `token` is still kept: a kept state answers without loading the config.
+  async function kept(token: string): Promise<boolean> {
+    const load = jest.fn(async () => config as never);
+    await transactionConfirmationOn(token, load);
+    const wasKept = load.mock.calls.length === 0;
+    forgetTransactionConfirmationState(token);
+    return wasKept;
+  }
+
+  afterEach(() => setOpenPasskey(undefined));
+
+  it('is forgotten when the session ends, and when another session opens', async () => {
+    setOpenPasskey(session);
+    rememberWalletConfig('token', config as never);
+    setOpenPasskey(undefined);
+    expect(await kept('token')).toBe(false);
+
+    setOpenPasskey(session);
+    rememberWalletConfig('token', config as never);
+    setOpenPasskey({ ...session, token: 'next-token' });
+    expect(await kept('token')).toBe(false);
+  });
+
+  it('stays while the same session changes, and for the session that opens', async () => {
+    setOpenPasskey(session);
+    rememberWalletConfig('token', config as never);
+    updateOpenPasskey(session, { receiveIndex: 3 });
+    setOpenPasskey({ ...session, receiveIndex: 4 });
+    expect(await kept('token')).toBe(true);
+
+    rememberWalletConfig('next-token', config as never);
+    setOpenPasskey({ ...session, token: 'next-token' });
+    expect(await kept('next-token')).toBe(true);
+  });
+});
 
 it('compares sessions by wallet token and credential', () => {
   expect(sameSession({ ...session }, session)).toBe(true);
