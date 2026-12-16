@@ -194,9 +194,10 @@ DFX services supports the following parameters. Note that for the React componen
   - Invitation (`invite`): wallet name of an invitation link; it takes the place of `wallet` at the next DFX sign-in,
     also of a `wallet` that a later link brings, is kept for later visits and launches until another invitation
     replaces it (an empty `invite` changes nothing), and makes the passkey wallet sign in to DFX as soon as it is open,
-    also over an open DFX session of another account (feature `walletInvitation`). It belongs to the browser, never to
-    an account: every change of the DFX session ends it - the sign-in that carried it (it is used once), a switch to
-    another account or address, and a logout (SEC-275). With the feature `walletPendingInvite` as well, the DFX API keeps the invitation instead
+    also over an open DFX session of another account (DFX API switch for invitation links, reported as `invitation` by
+    `GET /v1/auth/invite/config`). It belongs to the browser, never to an account: every change of the DFX session ends
+    it - the sign-in that carried it (it is used once), a switch to another account or address, and a logout (SEC-275).
+    With the DFX API's switch `pendingInvite` as well, the DFX API keeps the invitation instead
     (`POST /v1/auth/invite`): the app sends it there at once and keeps only the returned key (`localStorage`
     `dfx.srv.inviteKey`) and the invite of the current visit in memory; the first sign-in, also a mail sign-in, sends
     the key as `inviteKey`, the API redeems the invitation and the app deletes the key. The passkey wallet signs in for the invitation while the
