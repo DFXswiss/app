@@ -524,6 +524,39 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
   });
 
+  // Speed up and Cancel payment show only from an answer read after the review closed (Keep), sent or ended. A live
+  // event while that reload is still on its way starts a read of its own; when it fails, the page keeps the answer of
+  // before the review, and no button comes from it until a read succeeds.
+  it.each([
+    ['Keep as it is', SPEED_UP_KEEP, false],
+    ['a sent speed-up', SPEED_UP_CONFIRM, false],
+    ['an ended review', SPEED_UP_CONFIRM, true],
+  ] as const)(
+    'offers nothing from the answer of before the review after %s, while a live read failed',
+    async (_case, button, ends) => {
+      await renderPage();
+      await openReview();
+      if (ends) mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'TooManyAddresses'));
+      // The reload after the review stays on its way.
+      mockReceiveAccount.mockReturnValueOnce(new Promise(() => undefined));
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      await settle();
+      expect(screen.queryByTestId('passkey-speed-up')).not.toBeInTheDocument();
+      if (ends) expect(screen.getByTestId('passkey-speed-up-end')).toBeInTheDocument();
+      mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      await settle();
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+      // A read that succeeds shows what wallet-api offers now.
+      await act(async () => publishLiveVersion());
+      await settle();
+      expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+    },
+  );
+
   it('never stores anything of the speed-up and opens no review without the click', async () => {
     const local = jest.spyOn(Storage.prototype, 'setItem');
     window.history.replaceState({ speedUp: true, review: P }, '', `/wallet/tx/${P}?speedUp=1&feeRate=99`);

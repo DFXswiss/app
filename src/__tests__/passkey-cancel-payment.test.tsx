@@ -75,6 +75,7 @@ import {
   WALLET_API_ERROR_TEXTS,
   WALLET_PACKAGE_ERROR_TEXTS,
 } from '../components/home/wallet/passkey-error-text';
+import { publishLiveVersion } from '../components/home/wallet/passkey-live';
 import { CANCEL_PAYMENT } from '../components/home/wallet/passkey-outgoing';
 import { FEE_RATE_TOO_HIGH } from '../components/home/wallet/passkey-send-review';
 import { setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
@@ -206,6 +207,36 @@ afterAll(() => {
 });
 
 describe('Cancel payment on the transaction page', () => {
+  // The button shows only from an answer read after the review closed. A live event while that reload is still on its
+  // way starts a read of its own; when that read fails, the page keeps the answer of before the review, and its button
+  // stays hidden until a read succeeds.
+  it.each([
+    ['Keep payment', CANCEL_KEEP],
+    ['a sent cancellation', CANCEL_CONFIRM],
+  ])(
+    'offers no Cancel payment from the answer of before the review after %s, while a live read failed',
+    async (_case, button) => {
+      await renderPage();
+      await openReview();
+      // The reload after the close stays on its way.
+      mockReceiveAccount.mockReturnValueOnce(new Promise(() => undefined));
+      fireEvent.click(screen.getByRole('button', { name: button }));
+      await settle();
+      await settle();
+      mockReceiveAccount.mockRejectedValueOnce(new Error('offline'));
+      await act(async () => publishLiveVersion());
+      await settle();
+      await settle();
+      expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: CANCEL_PAYMENT })).not.toBeInTheDocument();
+      // A read that succeeds shows what wallet-api offers now.
+      await act(async () => publishLiveVersion());
+      await settle();
+      await settle();
+      expect(screen.getByRole('button', { name: CANCEL_PAYMENT })).toBeInTheDocument();
+    },
+  );
+
   it('shows the refund and the fees wallet-api prepared, then lets the device sign and submit', async () => {
     let prepare: (value: unknown) => void = () => undefined;
     mockPrepare.mockReturnValueOnce(new Promise((done) => (prepare = done)));

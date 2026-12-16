@@ -481,6 +481,11 @@ export default function PasskeyTxDetail({
       // A capped history cannot say an entry is not this wallet's, only that it is not among the loaded rows.
       setView({ status: 'missing', capped: answer.historyComplete === false });
     })()
+      // Only an answer this run read counts as read after the last close or send: a failed read keeps an older page
+      // (below), whose buttons stay hidden until a read succeeds.
+      .then(() => {
+        if (!cancelled) setLoaded(attempt);
+      })
       .catch(() => {
         // A failed read in the background keeps a shown page; the next one tries again. A page without a shown
         // transaction reports the failure.
@@ -489,9 +494,6 @@ export default function PasskeyTxDetail({
             quiet && (current.status === 'found' || current.status === 'missing') ? current : { status: 'error' },
           );
         }
-      })
-      .finally(() => {
-        if (!cancelled) setLoaded(attempt);
       });
     return () => {
       cancelled = true;
