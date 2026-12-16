@@ -71,6 +71,7 @@ export function useKycHelper(): KycHelperInterface {
     [KycStepName.AUTHORITY]: 'Power of Attorney',
     [KycStepName.BENEFICIAL_OWNER]: 'Beneficial owners',
     [KycStepName.OPERATIONAL_ACTIVITY]: 'Operational activity',
+    [KycStepName.TAX_RESIDENCE]: 'Tax residence',
     [KycStepName.IDENT]: 'Identification',
     [KycStepName.FINANCIAL_DATA]: 'Additional data',
     [KycStepName.ADDITIONAL_DOCUMENTS]: 'Additional documents',
@@ -82,7 +83,6 @@ export function useKycHelper(): KycHelperInterface {
     [KycStepName.PHONE_CHANGE]: 'Phone number change',
     [KycStepName.ADDRESS_CHANGE]: 'Address change',
     [KycStepName.NAME_CHANGE]: 'Name change',
-    [KycStepName.TAX_RESIDENCE]: 'Tax residence',
   };
 
   const typeMap: Record<KycStepType, string> = {

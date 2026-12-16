@@ -34,6 +34,23 @@ export type VirtualPasskeyDevice = {
   addPasskey(passkey: Omit<StoredPasskey, 'signCount'> & { signCount?: number }): Promise<void>;
   /** Removes every passkey of the device. */
   clear(): Promise<void>;
+  /**
+   * Whether the device confirms the user from now on (default true). Off, every ceremony fails as when the visitor
+   * cancels the browser's passkey dialog (NotAllowedError), and no passkey is created; a ceremony that requires user
+   * verification fails the same way, as a cancelled passkey prompt does.
+   */
+  setUserVerified(verified: boolean): Promise<void>;
+  /**
+   * With `true` the device answers the next ceremonies with the user-verified flag cleared although it ran them: an
+   * assertion a relying party that requires user verification refuses (a failed ceremony on the server's side).
+   */
+  setBadUserVerification(bad: boolean): Promise<void>;
+  /**
+   * The base64url credential ids of every passkey a ceremony created on this device since it was installed, in order
+   * (Chromium's `WebAuthn.credentialAdded`), also of a passkey removed afterwards (the wallet package drops a passkey
+   * that holds no wallet).
+   */
+  createdCredentialIds(): string[];
 };
 
 function base64UrlOfBase64(value: string): string {
@@ -69,9 +86,22 @@ export async function installPrfAuthenticator(
       ...stored,
       credentialId: base64UrlOfBase64(stored.credentialId),
     }));
+  // Every passkey a ceremony creates, recorded as the authenticator adds it (the event carries the new credential).
+  const created: string[] = [];
+  (
+    cdp as unknown as {
+      on(
+        event: 'WebAuthn.credentialAdded',
+        listener: (params: { authenticatorId: string; credential: { credentialId: string } }) => void,
+      ): void;
+    }
+  ).on('WebAuthn.credentialAdded', (params) => {
+    if (params.authenticatorId === authenticatorId) created.push(base64UrlOfBase64(params.credential.credentialId));
+  });
   return {
     authenticatorId,
     passkeys,
+    createdCredentialIds: () => [...created],
     async onlyCredentialId() {
       const stored = await passkeys();
       expect(stored, 'the virtual authenticator holds exactly one passkey').toHaveLength(1);
@@ -85,6 +115,17 @@ export async function installPrfAuthenticator(
     },
     async clear() {
       await cdp.send('WebAuthn.clearCredentials', { authenticatorId });
+    },
+    async setUserVerified(verified) {
+      await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: verified });
+    },
+    async setBadUserVerification(bad) {
+      await cdp.send('WebAuthn.setResponseOverrideBits', {
+        authenticatorId,
+        isBogusSignature: false,
+        isBadUV: bad,
+        isBadUP: false,
+      });
     },
   };
 }
@@ -226,7 +267,7 @@ export function walletPage(page: Page, title: string): Locator {
  */
 export async function recoveryWords(page: Page): Promise<string> {
   await page.getByRole('button', { name: 'Settings' }).click();
-  await openSettingsGroup(page, 'Security');
+  await openSettingsGroup(page, 'Export');
   await page.getByRole('button', { name: 'Export recovery phrase' }).click();
   const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
   await expect(warnings).toHaveCount(6);

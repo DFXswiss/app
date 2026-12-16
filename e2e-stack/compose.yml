@@ -61,9 +61,11 @@ services:
       # switch of the Lightning method every payment-link quote needs, and PaymentAddressPool the minute job that fills
       # the pool of per-quote EVM payment addresses (the API's loc stand-in watches them in place of Alchemy).
       # RealUnitCustomerExport is no payment-link process: it is the request gate of the RealUnit customer export
-      # (GET /v1/realunit/compliance/customers/export).
+      # (GET /v1/realunit/compliance/customers/export). FiatBalance is the request gate of the fiat balance routes
+      # under /v1/fiatBalance (fiat-balance.spec.ts; it needs the DFX API's feature fiatBalance)
+      # and of their minute jobs, which find no funded balance here because no spec credits one.
       # env/api.env carries the same list; change both together.
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
     # No NODE_OPTIONS here on purpose. An earlier revision downgraded unhandled rejections to
     # warnings so an API image without guarded error handling could boot; that silences every
     # unhandled rejection for the whole run, including ones introduced later, which is exactly the
@@ -107,7 +109,7 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
     networks:
       - sandbox
     depends_on:
@@ -121,9 +123,9 @@ services:
       start_period: 60s
     restart: "no"
 
-  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off: the position
-  # DEV, STG and PRD run (backend src/config/environments/dev.ts), while the api service runs the loc file, where it is
-  # on. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
+  # A third process of the same API image on the same database, with the API switch hardwareKeyLogin off (the position
+  # an environment file of the API may set), while the api service runs the loc file with the switch as that file sets
+  # it. LOC_HARDWARE_KEY_LOGIN=off turns the switch off for this process only; the API honours it in loc only, never
   # turns the switch on with it, and refuses any other value at its start (backend src/config/service-switches.ts).
   # specs/hardware-key.spec.ts sends the page's API requests of its switch-off cases here (fixtures/hardware-key-switch-off.ts):
   # a staff screen without the gate, and the proof the staff sign-in and the admin page ask for with a role token.
@@ -142,7 +144,49 @@ services:
       PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
       # as for the api service
       UV_THREADPOOL_SIZE: "64"
-      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+    networks:
+      - sandbox
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/version', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: "no"
+
+  # A fourth process of the same API image on the same database, the DFX API of the DEV pair: front-api-dev forwards
+  # to it, so the DEV build (frontend-dev on https://dev-app.dfx.swiss and http://localhost:3003) and wallet-sync-dev
+  # reach this process. It runs the loc environment with every hook of the api service and hands out and verifies the
+  # `dev` login text (`[dev]_...`) instead of the `loc` one: LOC_LOGIN_MESSAGE_ENVIRONMENT=dev, which the API honours in
+  # loc only and ignores in dev, stg and prd (backend src/config/service-switches.ts, LocLoginMessageEnvironment;
+  # DFXswiss/backend#6964). The DEV build's passkey wallet signs its DFX login with LoginAutoSigner of
+  # @dfx.swiss/wallet, which signs only the login text of the build's environment (`dev`) and refused the loc text
+  # before POST /v1/auth (DFXswiss/app#2091); with this process its DFX sign-in, the history grant and the link of the
+  # merged business history work (specs/passkey-business-history*.spec.ts). An API image without that setting runs as
+  # loc and hands out the loc text, as before. CRON_ROLE=api and SQL_SYNCHRONIZE=false as for api-webauthn: it serves
+  # HTTP, runs only the jobs of an HTTP process through the cron lease, and keeps the schema of the api service.
+  # Started by up.sh after the api service is healthy and seeded.
+  api-dev-login:
+    image: ${E2E_API_IMAGE:-dfx-api:e2e}
+    env_file:
+      - env/api.env
+    environment:
+      CRON_ROLE: api
+      SQL_SYNCHRONIZE: "false"
+      LOC_LOGIN_MESSAGE_ENVIRONMENT: dev
+      LOC_TEST_PIV_ROOT_PEM: ${E2E_PIV_TEST_ROOT_PEM:-}
+      PAYMENT_WEBHOOK_PRIVATE_KEY: ${E2E_PAYMENT_WEBHOOK_PRIVATE_KEY:-}
+      # as for the api service
+      UV_THREADPOOL_SIZE: "64"
+      DISABLED_PROCESSES: "*,!Scorechain,!UserDataRiskStatus,!Buy,!Sell,!SupportDebug,!PaymentLinkPayment,!Lightning,!PaymentAddressPool,!RealUnitCustomerExport,!FiatBalance"
+    # This process of the private API image keeps no container log until the list of published services (pull request
+    # #2138) is on this branch, so the shard artifact cannot carry its log; that pull request removes these two lines.
+    logging:
+      driver: none
     networks:
       - sandbox
     depends_on:
@@ -189,6 +233,26 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+
+  # The app as Cloudflare Pages serves it in production (images/frontend-pages): wrangler's local Pages runtime with
+  # public/_headers, public/_redirects, public/_routes.json and functions/, and four builds of this checkout (a, the
+  # next deploy b, b without one file of its shell, and a with the switch pwaAppShell off). Port 80 serves the live
+  # build, port 8099 switches it: a deploy that the update cases of the installable app (specs/pwa-update.spec.ts)
+  # trigger. The tests open it at http://localhost:3004, a secure context where browsers allow a service worker.
+  # Built by scripts/up.sh from this checkout on every run, like frontend-stg and frontend-dev.
+  frontend-pages:
+    image: dfx-services-frontend-pages:e2e
+    build:
+      context: ..
+      dockerfile: e2e-stack/images/frontend-pages/Dockerfile
+    networks:
+      - sandbox
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8099/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
 
   proxy:
     build:
@@ -435,9 +499,11 @@ services:
   # specs/passkey-wallets-recognition.spec.ts, specs/passkey-password-once.spec.ts,
   # specs/passkey-password-manager.spec.ts, specs/passkey-imports-password.spec.ts,
   # specs/passkey-custom-fee.spec.ts, specs/passkey-custom-fee-entry.spec.ts,
-  # specs/passkey-fiat-values.spec.ts, specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts and
-  # specs/passkey-tx-links.spec.ts). Per
-  # environment: wallet-api in that environment with its own
+  # specs/passkey-fiat-values.spec.ts, specs/passkey-fiat-values-bound.spec.ts, specs/passkey-cancel.spec.ts,
+  # specs/passkey-tx-links.spec.ts, specs/passkey-password-wallet.spec.ts, specs/passkey-password-functions.spec.ts,
+  # specs/passkey-reload-pages.spec.ts, specs/passkey-business-history.spec.ts,
+  # specs/passkey-business-history-cases.spec.ts, specs/offline-start.spec.ts and
+  # specs/passkey-transaction-confirmation.spec.ts). Per environment: wallet-api in that environment with its own
   # database, its own front-api, and the app built for that environment. tls-edge answers the
   # hosted names over HTTPS with a certificate of a certificate authority made for this run; the tests trust
   # that authority and map the four names onto tls-edge (images/playwright/entrypoint.sh). Nothing leaves the
@@ -541,8 +607,41 @@ services:
       PASSKEY_RP_ID: dev-app.dfx.swiss
       PASSKEY_ORIGIN: https://dev-app.dfx.swiss
       PASSKEY_LOCAL_ORIGIN: http://localhost:3003
+      # The DFX link of the merged business history (specs/passkey-business-history*.spec.ts): the public X25519 key the
+      # DFX history credentials are sealed to. Its private key is SYNC_DFX_CREDENTIAL_KEY of wallet-sync-dev. A test key
+      # pair that scripts/up.sh makes per run and never commits (.env.generated).
+      WALLET_DFX_CREDENTIAL_PUBLIC_KEY: ${E2E_WALLET_DFX_CREDENTIAL_PUBLIC_KEY:-}
     depends_on:
       wallet-db-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    restart: "no"
+
+  # A second process of wallet-api in DEV on the same database and session secret, without
+  # WALLET_DFX_CREDENTIAL_PUBLIC_KEY: a wallet-api whose DFX link is not configured, which answers the link with 503
+  # DfxLinkNotConfigured. Only the case of that refusal in specs/passkey-business-history-cases.spec.ts points wallet-link-dev
+  # here (images/wallet-link, control `upstream`), and back in a `finally`. It starts after wallet-api-dev, so its
+  # entrypoint finds every migration applied.
+  wallet-api-dev-unlinked:
+    image: ${E2E_WALLET_API_IMAGE:-dfx-wallet-api:e2e}
+    networks:
+      - sandbox
+    environment:
+      ENVIRONMENT: dev
+      PORT: "3000"
+      DATABASE_URL: postgres://wallet_api_e2e:wallet_api_e2e@wallet-db-dev:5432/wallet
+      MIGRATION_DATABASE_URL: postgres://wallet:wallet@wallet-db-dev:5432/wallet
+      WALLET_SESSION_SECRET: e2e-wallet-dev-session-secret-not-for-production-use
+      PASSKEY_RP_ID: dev-app.dfx.swiss
+      PASSKEY_ORIGIN: https://dev-app.dfx.swiss
+      PASSKEY_LOCAL_ORIGIN: http://localhost:3003
+    depends_on:
+      wallet-api-dev:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/v1/wallet/config', (r) => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
@@ -562,6 +661,9 @@ services:
       - sandbox
     environment:
       WALLET_LINK_UPSTREAM: http://wallet-api-dev:3000
+      # The second wallet-api process in DEV without the link key (wallet-api-dev-unlinked); the control port points the
+      # link there for one case (images/wallet-link).
+      WALLET_LINK_ALTERNATE: http://wallet-api-dev-unlinked:3000
     depends_on:
       wallet-api-dev:
         condition: service_healthy
@@ -591,6 +693,11 @@ services:
       WALLET_PRICE_PROXY_ORIGIN: http://price-mock:8080
       WALLET_PRICE_URL: http://price-mock:8080/coingecko/api/v3/simple/price?ids=bitcoin&vs_currencies=chf,eur,usd&include_last_updated_at=true
       WALLET_PRICE_HISTORY_URL: http://price-mock:8080/coingecko/api/v3/coins/bitcoin/market_chart?vs_currency={currency}&days={days}
+      # The DFX link of the merged business history: the sync service reads the business transactions of a linked DFX
+      # account from the harness's DFX API through front-api, as the deployed sync service reads api.dfx.swiss, and
+      # opens the sealed credentials with the private key of the test key pair of this run (scripts/up.sh).
+      SYNC_DFX_API_URL: http://front-api-dev:3000
+      SYNC_DFX_CREDENTIAL_KEY: ${E2E_SYNC_DFX_CREDENTIAL_KEY:-}
     depends_on:
       wallet-api-dev:
         condition: service_healthy
@@ -655,15 +762,18 @@ services:
       start_period: 5s
     restart: "no"
 
+  # front-api of the DEV pair: the API is api-dev-login (the dev login text, see there), wallet-api is wallet-api-dev
+  # through wallet-link-dev.
   front-api-dev:
     image: ${E2E_FRONT_API_IMAGE:-dfx-front-api:e2e}
     networks:
       - sandbox
     environment:
       <<: *front-api-hosted-env
+      BACKEND_URL: http://api-dev-login:3000
       WALLET_API_URL: http://wallet-link-dev:3000
     depends_on:
-      api:
+      api-dev-login:
         condition: service_healthy
       wallet-link-dev:
         condition: service_healthy

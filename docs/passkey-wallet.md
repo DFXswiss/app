@@ -4,15 +4,28 @@
 
 Wähle beim DFX-Login **DFX Wallet** und entsperre die Wallet über die Passkey-Anmeldung.
 
-Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Browsers, bleibt sie offen, ohne erneute
-Passkey-Anmeldung, solange die Sitzung gültig ist (höchstens 12 Stunden nach der Anmeldung; wo eingeschaltet). Der
-Browser behält dafür die Wiederherstellungswörter nur verschlüsselt: mit einem Schlüssel, den kein Skript exportieren
-kann, und mit einem Geheimnis der Sitzung, das der Wallet-Server nur herausgibt, solange die Sitzung gültig ist. Eine
-Kopie des Browserprofils öffnet die Wörter nach dem Ende der Sitzung deshalb nicht. Solange die Sitzung gültig ist,
+Mit dem Schalter `walletPasskeyOnOpen` (sein Wert je Umgebung steht in `src/config/features/`) fragt die Wallet bei
+jedem Öffnen der App oder der Website nach dem Passkey, auch wenn du sie erst vor einer Minute geschlossen hast: in
+einem neuen Tab, in einem geschlossenen und wieder geöffneten Tab oder Browser (auch mit wiederhergestellten Tabs), beim
+erneuten Start der installierten App, über einen Link in die Wallet und mit **Zurück** von einer anderen Seite. Offen
+bleibt sie nur, wenn du denselben, noch offenen Tab neu lädst. Das gilt für eine Wallet mit Passwort genauso: Zuerst
+kommt die Passkey-Anmeldung, danach öffnet der auf dem Gerät gemerkte Schlüssel („Keep the wallet unlocked on this
+device“) die Wallet, sonst fragt sie nach dem Passwort. Ohne Verbindung zum Wallet-Server erscheint beim Öffnen nur die
+Passkey-Anmeldung, keine gespeicherte Ansicht.
+
+Ohne diesen Schalter gilt: Lädst du die Seite neu oder öffnest die Wallet in einem neuen Tab desselben Browsers, bleibt sie offen, ohne erneute
+Passkey-Anmeldung, solange die Sitzung gültig ist und du die Wallet in den letzten 15 Minuten benutzt hast (Tippen,
+Klicken, Tastatur oder Scrollen auf der sichtbaren Seite; höchstens 12 Stunden nach der Anmeldung; wo eingeschaltet).
+Mit dem Schalter gilt das nur für das Neuladen desselben, noch offenen Tabs. Eine nur offene oder im Hintergrund liegende Seite zählt nicht: Lädst du mehr als 15 Minuten nach deiner letzten
+Aktivität neu, fragt die Wallet wieder nach dem Passkey. Der Browser behält dafür die Wiederherstellungswörter nur
+verschlüsselt: mit einem Schlüssel, den kein Skript exportieren kann, und mit einem Geheimnis der Sitzung, das der
+Wallet-Server nur herausgibt, solange die Sitzung gültig ist und benutzt wurde. Eine Kopie des Browserprofils öffnet die
+Wörter nach dem Ende der Sitzung oder nach 15 Minuten ohne Aktivität deshalb nicht. Solange die Sitzung gültig ist,
 kann aber Schadcode auf der Seite (etwa eine bösartige Browser-Erweiterung) die Wallet öffnen; melde dich mit **Use
 another passkey** ab, wenn du ein fremdes oder geteiltes Gerät verlässt. **Use another
 passkey** in den Einstellungen, das Sperren des Passkeys und eine DFX-Abmeldung beenden das: Danach fragt die Wallet
-wieder nach dem Passkey. Ist die Sitzung abgelaufen, erscheint die Passkey-Anmeldung. Weitere Wallets
+wieder nach dem Passkey. Ist die Sitzung abgelaufen oder warst du 15 Minuten nicht aktiv, erscheint die
+Passkey-Anmeldung. Weitere Wallets
 (**Manage wallets** in den Einstellungen, wo eingeschaltet) zeigt die Wallet nach dem Neuladen nicht: Ihr Schlüssel
 kommt aus der Passkey-Anmeldung und bleibt nur im Speicher des Tabs. Wähle **Use another passkey** und melde dich mit
 dem Passkey an, dann sind sie wieder da.
@@ -70,8 +83,11 @@ Ein Hinweis mit **Close** zeigt dir, wenn dein Browser oder dein Betriebssystem 
 ![Hinweis auf eine nicht unterstützte Betriebssystemversion](../screenshots/baseline/passkey-login.spec.ts-passkey-login-os-chromium-darwin.png)
 
 Öffnet sich die Wallet innerhalb von Telegram oder einer anderen App, wähle **Open in browser**. Bei Bedarf kannst
-du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Auf dem iPhone zeigt der Hinweis, wo du
-das Browsersymbol findest.
+du die Adresse mit **Copy link** kopieren und in Safari oder Chrome öffnen. Danach steht auf der Schaltfläche und in
+einer Zeile über den Schaltflächen **Copied**, auch für Screenreader; lehnt der Browser das Kopieren ab, steht dort **Clipboard is not
+available.** Auf dem iPhone zeigt der Hinweis, wo du das Browsersymbol findest.
+
+![In-App-Browser: der Link konnte nicht kopiert werden](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard-chromium-linux.png)
 
 ![Passkey-Hinweis für den Browser innerhalb einer App auf dem iPhone](../screenshots/baseline/passkey-login.spec.ts-passkey-login-inapp-ios-chromium-darwin.png)
 
@@ -290,8 +306,15 @@ den Betrag, der an den Absender zurückging, mit dem DFX-Status und seinem Grund
 ## Bitcoin empfangen oder per Banküberweisung kaufen
 
 Wähle in der Wallet **Receive**, um deine Bitcoin-Adresse mit QR-Code zu öffnen. Mit **Copy** kopierst du die
-vollständige Adresse. **Share** erscheint, wenn dein Browser das Teilen unterstützt. Einen eigenen Hinweistext
-neben dem QR-Code gibt es im Erfolgsfall nicht.
+vollständige Adresse. Die Kachel sagt danach vier Sekunden lang **Copied**; lehnt der Browser das Kopieren ab, sagt sie
+**Not copied**. Screenreader hören den ganzen Satz, **Address copied** oder **Clipboard is not available.** Eine
+Zeile unter den Kacheln gibt es nicht, weil die Seite genau in den Bildschirm passt. Zeigt die Seite eine andere
+Adresse (eine andere Familie oder ein neuer Empfangsindex), beginnt sie ohne diese Rückmeldung, denn diese Adresse
+ist nicht kopiert. **Share** erscheint, wenn dein Browser das Teilen unterstützt.
+
+![Empfangen: die Adresse ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-copied-chromium-linux.png)
+
+![Empfangen: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-receive-no-clipboard-chromium-linux.png)
 
 Welche Adresse gezeigt wird, wählt wallet-api: Das Gerät schickt seine ersten 50 Empfangsadressen
 (`BitcoinSend.receiveAccount()`), wallet-api sucht die erste unbenutzte und nennt ihren Index. Das Gerät leitet die
@@ -501,16 +524,35 @@ Testwert ist, entscheidet wallet-api, nicht die App nach dem Namen der Blockchai
 
 Lehnt wallet-api den Betrag ab (zum Beispiel `InsufficientFunds` oder `AmountInvalid`), zeigt **Check the
 payment** den Hinweis **The payment could not be prepared** mit dem Satz von wallet-api (`userMessage`), etwa
-**Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text. Nennt
-wallet-api die Ablehnung endgültig (`retryable: false`, wie bei `InsufficientFunds` und `AmountInvalid`), stehen dort
-weder **Nothing was sent. Try again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz
-von wallet-api sagt, was zu tun ist. **Back** führt zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in
-der Einheit, in der du ihn eingegeben hast. Eine
-Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
+**Your balance is not enough for this amount and the network fee.** Einen Code zeigt die App nie; eine Antwort ohne Satz zeigt den allgemeinen Text.
 
-![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-darwin.png)
+Kann eine andere Gebühr oder ein anderer Betrag die Ablehnung lösen (`InsufficientFunds`, `FeeExceedsAmount`), ist
+**Check the payment** keine Sackgasse (DFXswiss/app#2110): dort stehen **Nothing was sent. Choose another network fee
+below or change the amount.**, die Gebührenwahl mit den Sätzen von wallet-api (eine andere Gebühr bereitet die
+Zahlung sofort neu vor, auch **Custom**) und **Change amount**, das mit dem eingegebenen Betrag zum Betrag
+zurückführt. Bezahlt die Wallet mit einer unbestätigten eingehenden Zahlung auch deren Gebühr mit (child pays for
+parent), sagt der Satz von wallet-api das und nennt eine tiefere Gebühr, das Warten auf die Bestätigung oder einen
+grösseren Betrag. Bei einem abgelehnten Gebührensatz (`FeeRateOutOfRange`) bleibt nur die Gebührenwahl mit **Nothing
+was sent. Choose another network fee below.**; bei einer Ablehnung, die nur ein anderer Betrag lösen kann (zu viele
+Münzen, Staubgrenze), nur **Change amount** ohne Gebührenwahl.
 
-![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-darwin.png)
+Lehnt wallet-api die vorgewählte Gebühr für den Betrag ab (`FeeExceedsAmount` oder `InsufficientFunds`) und hast du
+keine Gebühr gewählt, bereitet die App die Zahlung mit der nächst tieferen Option vor, deren Satz tiefer ist, und sagt
+es auf der Prüfung, etwa **Fast is not possible for this amount, so Normal is selected.** Die gewählte Option ist
+markiert; der nächste Betrag beginnt wieder mit der vorgewählten Gebühr.
+
+Nennt wallet-api eine andere Ablehnung endgültig (`retryable: false`), stehen dort weder **Nothing was sent. Try
+again.** noch **Try again**, nur **Back**: dieselbe Anfrage kann nicht gelingen, der Satz von wallet-api sagt, was zu
+tun ist. **Back** und **Change amount** führen zum Betrag zurück, der eingegebene Betrag bleibt im Feld, in der
+Einheit, in der du ihn eingegeben hast. Eine Prüfung gegen das Guthaben im Client und eine Höchstzahl gibt es nicht.
+
+![Desktop: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-error-chromium-linux.png)
+
+![Telefon: wallet-api lehnt den Betrag ab](../screenshots/baseline/passkey-wallet.spec.ts-passkey-phone-insufficient-funds-chromium-linux.png)
+
+![Desktop: die vorgewählte Gebühr kann den Betrag nicht bezahlen, Normal ist gewählt](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-fee-fallback-chromium-linux.png)
+
+![Desktop: nur ein anderer Betrag löst die Ablehnung](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-change-amount-chromium-linux.png)
 
 ### Zahlung prüfen
 
@@ -660,8 +702,15 @@ payments**. Nach einer fehlgeschlagenen Zahlung lädt die Startseite die Kontoan
 **Payment sent**, der Betrag in Sats (mit dem Schalter `walletBtcAmount` in der Einheit, die du beim Betrag gewählt
 hast, wie auf der Prüfung), **To** mit der kurzen Adresse, **Status** **Waiting for confirmation**,
 **Transaction** mit der kurzen Kennung und dem Kopier-Symbol, in derselben grauen Gruppe wie die Fakten der
-Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**, nach dem Kopieren **Copied**. **Done** führt zur
-Wallet-Startseite zurück. Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
+Zahlungsprüfung. Das Symbol heisst für Screenreader **Copy transaction ID**. Nach dem Kopieren wird es vier Sekunden
+lang zum Haken, und eine Zeile unter der Gruppe sagt **Transaction ID copied**, sichtbar und für Screenreader; lehnt
+der Browser das Kopieren ab, sagt sie **Clipboard is not available.** **Done** führt zur Wallet-Startseite zurück.
+
+![Zahlung gesendet: die Transaktions-ID ist kopiert](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-copied-chromium-linux.png)
+
+![Zahlung gesendet: der Browser lehnt das Kopieren ab](../screenshots/baseline/passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard-chromium-linux.png)
+
+Die Kopfzeile mit **Back** ist auf diesem Schritt nicht da. War die Zahlung schon
 abgeschickt, bleibt der Satz **This payment was already submitted.**
 
 ![Desktop mit Payment sent, kurzer Kennung und Done](../screenshots/baseline/passkey-wallet.spec.ts-passkey-desk-send-done-chromium-darwin.png)
@@ -739,15 +788,23 @@ angezeigte Guthaben und die Sprache der App. Die dunkel hinterlegte Schaltfläch
 
 ![Einstellungen mit Anzeige in CHF und ausgewählter Sprache Englisch](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-settings-display-chromium-darwin.png)
 
-Bei Fragen öffnet **Support for your questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf
-docs.dfx.swiss in deiner Sprache, in einem neuen Tab. Die Gruppen **Security**, **Export** und **Help** sind beim Öffnen der Einstellungen geschlossen, wie
-**Advanced** und **Danger zone**: Tippe auf ihre Überschrift, um sie zu öffnen, und noch einmal, um sie zu schließen.
+**Export** und **Danger zone** sind bei jedem Öffnen der Einstellungen geschlossen: Tippe auf ihre Überschrift, um sie
+zu öffnen, und noch einmal, um sie zu schließen. Mit dem Schalter `walletSettingsGroups` (Werte je Umgebung in
+`src/config/features/`) sind auch **Security** und **Help** so geschlossen, und bei Fragen öffnet **Support for your
+questions** direkt unter **Display** und **Wallets** die FAQ von DFX auf docs.dfx.swiss in deiner Sprache, in einem
+neuen Tab; ohne den Schalter sind **Security** und **Help** offen und es gibt keine Support-Zeile. **Security** zeigt
+sich nur, wenn sie einen Eintrag hat, etwa **Change password** einer Passwort-Wallet, **Imported wallets**, **DFX
+Ultra** oder **Hardware wallets**.
 
 Unter **Help** lädt **Reload data** Guthaben und Verlauf neu. Mit **Check passkey status** siehst du, wie viele
-Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung, und **Sign out**
-sperrt die Wallet.
+Passkeys zum Konto gehören. Über **Use another passkey** kommst du zurück zur Passkey-Anmeldung.
 
-Öffne **Security** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
+**Sign out** ist eine eigene Kachel ganz unten in den Einstellungen, außerhalb jeder Gruppe, und sperrt die Wallet.
+
+Unter **Export** liegt alles, was die Daten deiner Wallet nach außen bringt: **Export recovery phrase**, **Open your
+wallet outside DFX** und, wenn die Wallet den Geschäftsverlauf zeigt, die beiden CSV-Exporte für CoinTracking.
+
+Öffne **Export** und wähle **Export recovery phrase**. Lies alle sechs Hinweise und bestätige jeden einzeln.
 Über **Show recovery phrase** bestätigst du anschließend mit deinem Passkey. Die App zeigt dir die zwölf Wörter
 in ihrer Reihenfolge. Schreibe sie auf Papier, bewahre sie sicher auf und schließe die Ansicht mit **Done**.
 Wer die Wörter kennt, kann über das Guthaben verfügen.
@@ -756,9 +813,9 @@ Wer die Wörter kennt, kann über das Guthaben verfügen.
 
 ![Sicherheitshinweise und Bestätigungsfelder auf dem Telefon](../screenshots/baseline/passkey-wallet.spec.ts-passkey-wallet-words-warnings-chromium-darwin.png)
 
-Unter **Advanced**, nach **Help**, liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet
-in einer Standard-Wallet oder nur zum Ansehen öffnest. **Advanced** ist beim Öffnen der Einstellungen geschlossen;
-tippe darauf, um den Eintrag zu zeigen. Ohne diesen Eintrag (Schalter `walletExit` aus) fehlt **Advanced** ganz.
+Ebenfalls unter **Export** liegt **Open your wallet outside DFX**: die Angaben, mit denen du dieselbe Wallet in einer
+Standard-Wallet oder nur zum Ansehen öffnest. Ohne diesen Eintrag (Schalter `walletExit` aus) enthält **Export** nur
+die Wiederherstellungsphrase und gegebenenfalls die CSV-Exporte.
 
 Die **Danger zone** ist die letzte Gruppe und bei jedem Öffnen der Einstellungen geschlossen: zu sehen ist nur ihre
 Überschrift. Tippe darauf, um sie zu öffnen. Dort kannst du den Passkey mit **Block passkey** dauerhaft sperren. Lies den Hinweis, bestätige

@@ -66,7 +66,9 @@ export default function InvoiceScreen(): JSX.Element {
   useEffect(() => {
     const recipient = urlParams.get('recipient');
     if (recipient) setValue('recipient', recipient);
-    setUrlParams(new URLSearchParams());
+    // replaces the entry: a pushed second entry of /invoice made the way back of the page lead to the page itself
+    // (CONTRIBUTING.md, "Navigation: the way back")
+    setUrlParams(new URLSearchParams(), { replace: true });
     setTimeout(() => recipientFieldRef.current?.focus(), 200);
   }, []);
 

@@ -3,7 +3,7 @@ import { HDKey } from '@scure/bip32';
 import { entropyToMnemonic, mnemonicToSeedSync } from '@scure/bip39';
 import { wordlist } from '@scure/bip39/wordlists/english.js';
 import * as bitcoin from 'bitcoinjs-lib';
-import { hkdfSync } from 'crypto';
+import { createHash, hkdfSync } from 'node:crypto';
 import {
   DESK_CREDENTIAL_BYTES,
   DESK_PRF_BYTES,
@@ -51,7 +51,12 @@ export async function installLoginRoutes(page: Page): Promise<void> {
       return fulfillJson(route, [{ id: 1, name: 'CHF', buyable: true, sellable: true }]);
     }
     if (request.method() === 'GET' && path === '/v1/setting/infoBanner') return fulfillJson(route, null);
-    // walletPendingInvite: only a page that keeps the key of a pending invite asks for its status
+    // the switches of the invitation flow, which the app takes from the DFX API: both on, as the API of the full-stack
+    // harness has them (its loc environment)
+    if (request.method() === 'GET' && path === '/v1/auth/invite/config') {
+      return fulfillJson(route, { invitation: true, pendingInvite: true });
+    }
+    // pending invites: only a page that keeps the key of a pending invite asks for its status
     if (request.method() === 'GET' && path === '/v1/auth/invite') return fulfillJson(route, { status: 'Pending' });
     if (request.method() === 'GET' && ['/v1/country', '/v1/asset', '/v1/bankAccount'].includes(path)) {
       return fulfillJson(route, []);
@@ -82,12 +87,51 @@ export const DESK_CHALLENGE = {
   timeout: 600000,
 };
 
-export interface WalletConfigFixture {
-  families: { bitcoin: boolean; evm: boolean; spark: boolean };
+// The answer of `POST prepare/:prepareId/confirm/begin` (wallet-api feature transactionPasskeyConfirmation): request
+// options for the session's passkey with a challenge of 64 bytes, 32 fixed bytes and the digest wallet-api binds to the
+// payment (SHA-256 of `dfx-wallet-transaction-confirmation:v1`, blockchain, lower-case prepareId and txid, one per
+// line), which the device checks before the ceremony; the prepared payment it is bound to.
+export function deskConfirmationChallenge(prepareId: string, txid: string, session: { credentialId: string }) {
+  const digest = createHash('sha256')
+    .update(
+      ['dfx-wallet-transaction-confirmation:v1', 'BitcoinRegtest', prepareId.toLowerCase(), txid.toLowerCase()].join(
+        '\n',
+      ),
+    )
+    .digest();
+  return {
+    challengeId: '22222222-2222-4222-8222-222222222222',
+    challenge: deskBase64Url([...Array.from({ length: 32 }, (_, index) => 64 - index), ...digest]),
+    rpId: 'localhost',
+    timeout: 600000,
+    userVerification: 'required',
+    allowCredentials: [{ id: session.credentialId, type: 'public-key' }],
+    prepareId,
+    txid,
+  };
 }
 
-// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-export const BITCOIN_ONLY: WalletConfigFixture = { families: { bitcoin: true, evm: false, spark: false } };
+export interface WalletConfigFixture {
+  families: { bitcoin: boolean; evm: boolean; spark: boolean };
+  // wallet-api's switches; a switch it does not report counts as off.
+  features?: Record<string, boolean>;
+}
+
+// The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables. wallet-api's
+// transactionPasskeyConfirmation is on, so every payment state passes the passkey gate (its only switch is wallet-api's).
+export const BITCOIN_ONLY: WalletConfigFixture = {
+  families: { bitcoin: true, evm: false, spark: false },
+  features: { transactionPasskeyConfirmation: true },
+};
+
+// The features every config of the mocked wallet-api answers unless the fixture names its own: portfolioHistory on,
+// as its portfolio routes answer (portfolioRoute). A case that needs the balance chart switches the portfolio off with
+// the handbook override.
+export const DESK_FEATURES: Record<string, boolean> = { portfolioHistory: true };
+
+export function deskConfig(config: WalletConfigFixture = BITCOIN_ONLY): WalletConfigFixture {
+  return { ...config, features: { ...DESK_FEATURES, ...config.features } };
+}
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 export const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -449,8 +493,22 @@ export interface DeskRouteOptions {
   prepare?: boolean;
   // How submit answers: the txid of the signed payment, the same marked as already submitted, a refusal,
   // or no answer at all (the payment stays at "Sending…"); for a cancellation also another txid (the outcome stays
-  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation.
-  submit?: 'ok' | 'already' | 'refused' | 'hold' | 'other-txid' | 'retryable' | 'expired';
+  // unknown), a refusal wallet-api calls retryable, and the refusal of an expired prepared cancellation; and wallet-api's
+  // refusals of the passkey confirmation: a confirmation it refused, and a submit without one while its feature is on.
+  submit?:
+    | 'ok'
+    | 'already'
+    | 'refused'
+    | 'hold'
+    | 'other-txid'
+    | 'retryable'
+    | 'expired'
+    | 'confirmation-invalid'
+    | 'confirmation-required';
+  // How `POST prepare/:prepareId/confirm/begin` answers (the passkey confirmation of every transaction, wallet-api's
+  // transactionPasskeyConfirmation, on in BITCOIN_ONLY): by default the challenge of the prepared payment, which the desk
+  // authenticator confirms; otherwise this refusal of wallet-api (status in `statusCode`).
+  confirmBegin?: Record<string, unknown>;
   config?: WalletConfigFixture;
   account?: DeskAccountOptions;
   // Fee estimates fail.
@@ -462,6 +520,10 @@ export interface DeskRouteOptions {
   // The passkey answers its second PRF output and the session names its account, so the device holds the slot key
   // that encrypts private keys of the wallet list (see openDesk).
   slotKey?: boolean;
+  // The answer of GET /v1/wallet/fiat: balances, a failure, or no answer at all; GET /v1/wallet/config then reports
+  // wallet-api's switch fiatBalances on (the app has no switch of its own for the balances). Without it the config
+  // does not report the switch, GET /v1/wallet/fiat answers that it is off, and the desk shows no balance section.
+  fiatBalances?: Record<string, unknown> | 'fail' | 'hold';
   // wallet-api's feature fiatValues is on: GET prices/btc/value answers SEND_FIAT_VALUE and prepare carries
   // SEND_PREPARE_FIAT. Without it the value route answers 403 WalletFeatureDisabled and prepare carries no `fiat`, as
   // wallet-api does while the feature is off.
@@ -486,6 +548,21 @@ export const SEND_PREPARE_FIAT = {
 // The wallet account of a session with a slot key (DeskRouteOptions.slotKey).
 export const DESK_ACCOUNT_ID = '0b5c6f3e-2b1d-4c58-9d4c-0f4f8f5f7a11';
 
+// wallet-api's answer while its fiatBalances switch is off.
+export const FIAT_BALANCES_OFF = {
+  statusCode: 403,
+  code: 'WalletFeatureDisabled',
+  message: 'WalletFeatureDisabled',
+};
+
+// The answer of GET /v1/wallet/config: the case's config with the desk's features (deskConfig), with wallet-api's
+// switch fiatBalances on where the case answers the fiat balances.
+function walletConfig(options: DeskRouteOptions): WalletConfigFixture {
+  const config = deskConfig(options.config);
+  if (!options.fiatBalances) return config;
+  return { ...config, features: { ...config.features, fiatBalances: true } };
+}
+
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
 export async function installDeskRoutes(page: Page, options: DeskRouteOptions = {}): Promise<void> {
@@ -501,7 +578,7 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, options.config ?? BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, walletConfig(options));
     const portfolio = portfolioRoute(url, method, options.portfolio ?? (options.account?.empty ? 'empty' : 'synced'));
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
@@ -592,6 +669,15 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
     ) {
       cancelled = cancelPrepared;
     }
+    // The passkey confirmation of a prepared payment or cancellation (wallet-api feature transactionPasskeyConfirmation):
+    // the challenge wallet-api binds to it, for the session's passkey, which the desk authenticator answers.
+    const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
+    if (method === 'POST' && confirmBegin) {
+      if (options.confirmBegin) {
+        return fulfillJson(route, options.confirmBegin, Number(options.confirmBegin.statusCode));
+      }
+      return fulfillJson(route, deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, session));
+    }
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) {
       if (options.feesFail) {
         return fulfillJson(route, { statusCode: 502, code: 'OutboundRequestFailed', message: 'No fee estimate' }, 502);
@@ -623,6 +709,25 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
           409,
         );
       }
+      if (options.submit === 'confirmation-invalid') {
+        const body = {
+          statusCode: 400,
+          code: 'TransactionConfirmationInvalid',
+          message: 'TransactionConfirmationInvalid',
+        };
+        const userMessage = 'The confirmation of this payment is not valid. Nothing was sent.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 400);
+      }
+      // A signed submit without a confirmation while wallet-api has the feature on (the tab read it as off).
+      if (options.submit === 'confirmation-required') {
+        const body = {
+          statusCode: 403,
+          code: 'TransactionConfirmationRequired',
+          message: 'TransactionConfirmationRequired',
+        };
+        const userMessage = 'Please confirm this payment. Nothing was sent.';
+        return fulfillJson(route, { ...body, userMessage, retryable: false }, 403);
+      }
       if (options.submit === 'expired') {
         const body = { statusCode: 410, code: 'PrepareExpired', message: 'PrepareExpired' };
         return fulfillJson(route, { ...body, userMessage: 'This payment has expired.', retryable: false }, 410);
@@ -631,6 +736,15 @@ export async function installDeskRoutes(page: Page, options: DeskRouteOptions = 
         txid: preparedTxid,
         ...(options.submit === 'already' ? { alreadySubmitted: true } : {}),
       });
+    }
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      if (options.fiatBalances === 'hold') return;
+      if (options.fiatBalances === 'fail') {
+        return fulfillJson(route, { statusCode: 500, code: 'InternalError', message: 'Internal error' }, 500);
+      }
+      return options.fiatBalances
+        ? fulfillJson(route, options.fiatBalances)
+        : fulfillJson(route, FIAT_BALANCES_OFF, 403);
     }
     if (method === 'GET' && path.endsWith('/prices/btc/value')) {
       if (!options.fiat) {

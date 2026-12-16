@@ -729,12 +729,59 @@ test.describe('Passkey wallet', () => {
       const review = page.getByTestId('passkey-send-review');
       const notice = review.getByTestId('passkey-send-review-error');
       await expect(notice).toContainText('The payment could not be prepared');
-      expect(await sendCount()).toBe(1);
+      // The preselected Fast falls back to Normal once when wallet-api refuses it for the amount (DFXswiss/app#2110);
+      // the mock refuses both, so the screen keeps the fee choice and Change amount.
+      await expect.poll(sendCount).toBe(2);
       await expect(notice).toContainText('Your balance is not enough for this amount and the network fee.');
+      await expect(notice).toContainText('Nothing was sent. Choose another network fee below or change the amount.');
       await expect(notice).not.toContainText('InsufficientFunds');
+      await expect(review.getByRole('group', { name: 'Network fee' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Change amount' })).toBeVisible();
       const name =
         viewport.tag === 'phone' ? 'passkey-phone-insufficient-funds.png' : sendShot(viewport.tag, 'send-error');
       await shootFitted(page, name, review);
+    });
+
+    // DFXswiss/app#2110: the preselected Fast cannot pay the amount; Normal is prepared and the review says so.
+    test(`shows the visible fallback of the preselected fee at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'fee-fallback');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '0.00001');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await expect(review.getByTestId('passkey-send-fee-fallback')).toHaveText(
+        'Fast is not possible for this amount, so Normal is selected.',
+      );
+      await expect(review.getByRole('button', { name: /^Normal/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(review.getByRole('button', { name: 'Confirm and send' })).toBeEnabled();
+      await shootFitted(page, sendShot(viewport.tag, 'send-fee-fallback'), review);
+    });
+
+    // DFXswiss/app#2110: a refusal only the amount resolves keeps Change amount, without the fee choice.
+    test(`shows Change amount after a refusal of the amount at ${viewport.width}×${viewport.height}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: viewport.width, height: viewport.height });
+      await openCameraFixture(page);
+      await installHandbookSend(page, 'too-many-coins');
+      await registerUnlockedDesk(page);
+      await openSend(page);
+      const amount = await openSendAmount(page);
+      await fillAmount(amount, '0.001');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      const review = page.getByTestId('passkey-send-review');
+      await expect(review.getByTestId('passkey-send-review-error')).toContainText(
+        'This amount needs too many coins for one payment. Please send a smaller amount.',
+      );
+      await expect(review.getByRole('group', { name: 'Network fee' })).toHaveCount(0);
+      await expect(review.getByRole('button', { name: 'Change amount' })).toBeVisible();
+      await shootFitted(page, sendShot(viewport.tag, 'send-change-amount'), review);
     });
   }
 
@@ -1112,7 +1159,7 @@ test.describe('Passkey wallet', () => {
   test('shows and hides recovery words from the fixed authenticator output', async ({ page }) => {
     await registerUnlockedDesk(page);
     await openSettings(page);
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     // Six warnings, each confirmed on its own; the passkey is asked for the words only after that.
     const dialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
@@ -1181,7 +1228,7 @@ test.describe('Passkey wallet design', () => {
     await openWallet(page);
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByTestId('passkey-test-value')).toBeVisible();
-    // The portfolio chart (switch walletPortfolio, on in test.json) shows on the collapsed card.
+    // The portfolio chart (wallet-api feature portfolioHistory, on in the mocked config) shows on the collapsed card.
     await expect(page.getByTestId('passkey-portfolio-chart')).toBeVisible();
     await expect(page.getByRole('group', { name: 'Period' })).toBeVisible();
     // The card header sits inside main, so it has no banner role.
@@ -1302,22 +1349,25 @@ test.describe('Passkey wallet design', () => {
     await expect(page).toHaveScreenshot('passkey-wallet-settings-danger.png');
   });
 
-  test('shows the advanced group of the settings with the way out of DFX', async ({ page }) => {
+  test('shows the Export group of the settings with the recovery phrase and the way out of DFX', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Settings' });
-    // The way out of DFX is not on the first level; Advanced opens it in place, above the closed danger zone.
+    // Owner order of 2026-12-15: the recovery phrase and the way out of DFX sit under Export, which starts closed and
+    // opens in place above Help and the closed danger zone; there is no group Advanced any more.
+    await expect(dialog.getByRole('button', { name: 'Advanced' })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /Open your wallet outside DFX/ })).toBeHidden();
-    const advanced = dialog.getByRole('button', { name: 'Advanced' });
-    await expect(advanced).toHaveAttribute('aria-expanded', 'false');
-    await advanced.click();
-    await expect(advanced).toHaveAttribute('aria-expanded', 'true');
+    const exportGroup = dialog.getByRole('button', { name: 'Export', exact: true });
+    await expect(exportGroup).toHaveAttribute('aria-expanded', 'false');
+    await exportGroup.click();
+    await expect(exportGroup).toHaveAttribute('aria-expanded', 'true');
+    await expect(dialog.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
     const exit = dialog.getByRole('button', { name: /Open your wallet outside DFX/ });
     await exit.scrollIntoViewIfNeeded();
     await expect(exit).toBeInViewport();
     await expect(dialog.getByRole('button', { name: 'Danger zone' })).toHaveAttribute('aria-expanded', 'false');
-    await expect(page).toHaveScreenshot('passkey-wallet-settings-advanced.png');
+    await expect(page).toHaveScreenshot('passkey-wallet-settings-export.png');
   });
 
   // M-05: the block sheet warns only when wallet-api marks the last active passkey (`lastActive`) and asks again when
@@ -1599,7 +1649,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await openSettingsGroup(page, 'Security');
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Export recovery phrase/ }).click();
     const wordsDialog = page.getByRole('dialog', { name: 'Export recovery phrase' });
     await expect(page).toHaveScreenshot('passkey-wallet-words-warnings.png');
@@ -1625,7 +1675,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
@@ -1659,7 +1709,7 @@ test.describe('Passkey wallet design', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await expect(dialog.getByRole('link', { name: 'Read the step-by-step guide' })).toBeVisible();
@@ -1672,7 +1722,7 @@ test.describe('Passkey wallet design', () => {
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await openWallet(page);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     await dialog.getByRole('button', { name: 'Copy: First receive address' }).click();
@@ -1685,11 +1735,14 @@ test.describe('Passkey wallet design', () => {
     await openDesk(page, 'unlocked', true);
     // Registered after the desk routes, so it answers GET /v1/wallet/config first.
     await page.route('**/v1/wallet/config', (route) =>
-      fulfillJson(route, { families: { bitcoin: true, evm: true, spark: false } }),
+      fulfillJson(route, {
+        families: { bitcoin: true, evm: true, spark: false },
+        features: { portfolioHistory: true },
+      }),
     );
     await registerThroughGuidance(page);
     await page.getByRole('button', { name: 'Settings' }).click();
-    await page.getByRole('button', { name: 'Advanced' }).click();
+    await openSettingsGroup(page, 'Export');
     await page.getByRole('button', { name: /Open your wallet outside DFX/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
     const evm = dialog.getByText('Ethereum & EVM (MetaMask)');

@@ -87,16 +87,16 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
 ## Dependencies
 
 - DFXswiss/packages#312 (merged): `@dfx.swiss/wallet/hardware`, released in `1.0.0-beta.9`; the app pins
-  `1.0.0-beta.34`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
+  `1.1.0-beta.2`, which also has the device unlock of the password wallet (DFXswiss/packages#315). Its
   signers (`LedgerSigner`, `LedgerBleSigner`, `TrezorSigner`, `BitBox02Signer`) open the device themselves (`connect`,
   `showAddress`, `signPsbt(psbt, context)`, `disconnect`).
 - DFXswiss/packages#310 (merged): `getWallets` and `createXpubWallet` of `useWalletApi`, released in `@dfx.swiss/react`
   `1.12.0-beta.5`. DFXswiss/packages#322 (merged): `getWallets` sends the filter by `kind` and `blockchain`, released in
   `@dfx.swiss/react` `1.12.0-beta.10` with `@dfx.swiss/core` `1.0.0-beta.8`; the app pins later versions that keep
-  them (`@dfx.swiss/react` `1.12.0-beta.15`, `@dfx.swiss/core` `1.0.0-beta.28`); the page asks for the
-  `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them where its switch
-  `walletManagement` is on (its `dev` environment); where it is off (`loc`, `stg`, `prd`) it refuses them with 403
-  `WalletFeatureDisabled` and the page says that the accounts could not be loaded.
+  them (`@dfx.swiss/react` `1.13.0-beta.2`, `@dfx.swiss/core` `1.1.0-beta.2`); the page asks for the
+  `xpub` wallets of the open network and shows them as wallet-api answers. wallet-api answers them while its switch
+  `walletManagement` is on; while it is off it refuses them with 403 `WalletFeatureDisabled` and the page says that the
+  accounts could not be loaded.
 - wallet-api#93 (merged): xpub wallets. It stores them watch-only (`readOnlyReason: WatchOnly`); spending needs
   wallet-api#95.
 - wallet-api#117 (merged): `POST wallet/wallets/xpub` answers the existing `xpub` wallet (200, with its `id`) for an
@@ -106,8 +106,7 @@ instead of the steps and the button (`UNSUPPORTED_TEXT`).
   wallet." and closes the device. The app looks nothing up itself.
 - wallet-api#95 (merged): prepared payments with BIP-32 derivations for an xpub wallet, which a device can sign.
 - The full-stack harness runs wallet-api (app#1788). `e2e-stack/specs/hardware-wallet.spec.ts` runs the page of an
-  open wallet there today and, since the harness runs wallet-api in its `loc` environment with `walletManagement` off,
-  sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
+  open wallet there and, while the harness's wallet-api has `walletManagement` off, sees the load error. Its Trezor cases connect through a stand-in of Trezor Suite
   (`e2e-stack/specs/fixtures/trezor-suite.ts`): the page sends wallet-api the account key of the Trezor
   (`POST wallet/wallets/xpub`) and shows its refusal, and without Suite desktop it shows the refused Suite Web
   handshake. Its cases for a registered device account and paying from it are pending (`test.fixme`) until
