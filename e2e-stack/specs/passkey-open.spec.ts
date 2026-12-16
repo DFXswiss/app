@@ -52,9 +52,10 @@
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
- * What the tests plant: the sessionStorage mark of a tab (`dfx.wallet.reload.tab.v1`, the time of its pagehide and the
- * end of the kept entry) in a reopened tab and in the restored tab of a reopened browser, fresh and naming the kept
- * entry, as a browser that restores the tab may restore its sessionStorage (not measured for any browser; the rule that
+ * What the tests plant: the sessionStorage mark of a tab (`dfx.wallet.reload.tab.v1`, a time on the performance
+ * timeline and the end of the kept entry) in a reopened tab and in the restored tab of a reopened browser, naming the
+ * kept entry and timed at the very start of that document's navigation (inside the tolerance of the proof, so only the
+ * navigation itself makes the load an opening), as a browser that restores the tab may restore its sessionStorage (not measured for any browser; the rule that
  * the stricter behaviour wins makes such a load an opening unless all three conditions of a reload hold). Outcomes are checked on the screen first, then in the
  * browser's IndexedDB and in wallet-api's `wallet_session` rows.
  */
@@ -320,7 +321,8 @@ async function restoreTabMark(page: Page, end: string): Promise<void> {
     ([key, kept]) => {
       if (window.sessionStorage.getItem('e2e.restored') !== null) return;
       window.sessionStorage.setItem('e2e.restored', '1');
-      window.sessionStorage.setItem(key, `${Date.now()}:${kept}`);
+      // The real time origin: where installClock ran, its context scripts run before this script of the page.
+      window.sessionStorage.setItem(key, `${performance.timeOrigin.toFixed(3)}:${kept}`);
     },
     [RELOAD_TAB_MARK, end],
   );

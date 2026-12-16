@@ -1949,6 +1949,45 @@ describe('passkey-reload', () => {
           expect(mockLogout).toHaveBeenCalledWith(second.token);
         });
 
+        // Uninstalling the persistence ends the state of a page that locked its own session: after a new install the
+        // page counts as one that never held a session, and its lock without a token removes the entry whose marker it
+        // saw, as such a page does (a DFX logout). Once for each branch of installReloadPersistence.
+        it('after the persistence was uninstalled, a lock without a token is the lock of a page that never held a session', async () => {
+          start();
+          const session = prfSession();
+          setOpenPasskey(session);
+          await settle(() => stored()?.token === session.token);
+          // The subscription locks the session by its token: the page holds none since.
+          setOpenPasskey(undefined);
+          await forgetOpenPasskey();
+          await settle(() => stored() === undefined);
+          start();
+          plant('other-tab');
+          await forgetOpenPasskey();
+          await settle(() => stored() === undefined);
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+        });
+
+        it('after the persistence with walletReload off was uninstalled, the same holds', async () => {
+          installReloadPersistence()();
+          FeatureFlags.walletReload = false;
+          installReloadPersistence();
+          const session = prfSession();
+          await keepOpenPasskey(session);
+          await forgetOpenPasskey(session.token);
+          await settle(() => stored() === undefined);
+          // The uninstall of the branch with walletReload off, then an install with it on.
+          installReloadPersistence()();
+          FeatureFlags.walletReload = true;
+          installReloadPersistence();
+          plant('other-tab');
+          await forgetOpenPasskey();
+          await settle(() => stored() === undefined);
+          expect(stored()).toBeUndefined();
+          expect(marker()).toBeNull();
+        });
+
         it('the lock of the page with its own entry leaves nothing', async () => {
           start();
           const session = prfSession();

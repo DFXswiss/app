@@ -2984,8 +2984,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
 
   What stays after a removal path, by design: the entry and its display copy of a removal whose device part failed, held
   in memory for `removeAgain` (the next load removes them), and another tab's entry, marker and time while that tab keeps
-  them (Invariant A). A reopened tab whose browser restores its sessionStorage finds a mark older than the reload
-  window, which `takeTabMark` removes and which opens nothing.
+  them (Invariant A). A reopened tab whose browser restores its sessionStorage finds a mark that opens nothing:
+  its load is no reload with a replaced document (`unloadEventEnd` 0), and the restored mark lies outside its navigation;
+  `takeTabMark` removes it.
 
 - **`e2e-stack/specs/wallet-entry-points.spec.ts` checks the DFX Wallet tile's position of the switch on
   `frontend.e2e.test`, and creates its wallets on `localhost`.** Only `localhost` is a relying party of the harness,
