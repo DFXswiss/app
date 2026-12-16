@@ -16,19 +16,23 @@
  * Covered: PW-PW-008 and PW-PF-003 (receive: unconfirmed, then confirmed, the transaction page, the total, the asset
  * list and the chart from the portfolio, another currency), PW-PW-009 with BTC and sats, the values in CHF and a custom
  * fee rate (prepared by wallet-api, signed on the device, broadcast by the sync service, confirmed), PW-CA-009 (Cancel
- * payment on the payment's page, opened from its history row: replaced in the mempool, then cancelled for good),
- * PW-EX-004 (the data of "Open your wallet outside DFX", under Settings › Export, open the same wallet watch-only in
- * Bitcoin Core), PW-LP-006 (the last-passkey warning under Settings › Danger zone, its way to the recovery words with the
- * password, and the confirmed block), PW-OF-007 (the offline view of a password wallet, with
- * and without "Keep the wallet unlocked": a copy on the device only while it is kept).
+ * payment on the payment's page, opened from its history row: replaced in the mempool, then cancelled for good).
  *
- * Not covered here, and why: PW-TR-006 (the wallet's own buy and sell pages) and PW-IN-007 / PW-XI-006 (a new wallet
- * through an invitation link) need the DFX sign-in of the wallet. Their signer (LoginAutoSigner of @dfx.swiss/wallet)
- * signs only the login text of the build's environment and refuses any other before `POST /v1/auth`. Front-api-dev
- * reaches the API process `api-dev-login` (compose.yml), which hands out the `dev` login text once the harness's API
- * image has the loc-only setting LOC_LOGIN_MESSAGE_ENVIRONMENT (DFXswiss/backend#6964), so the DFX sign-in of this
- * build can succeed; these password twins are not written yet. The PRF cases of both run on the loc app
- * (passkey-wallet.spec.ts). Tracked in DFXswiss/app#2091 (PW-IN-007) and DFXswiss/app#2108 (PW-TR-006, PW-XI-006).
+ * Run in their own files on the same password pair, one case per scenario ID: PW-EX-004 (the data of "Open your wallet
+ * outside DFX" open the same wallet watch-only in Bitcoin Core) in passkey-exit.spec.ts, PW-LP-006 (the last-passkey
+ * warning, its way to the recovery words with the password, and the block) in passkey-last-passkey.spec.ts, and
+ * PW-OF-007 (the offline view of a password wallet, with and without "Keep the wallet unlocked") in
+ * passkey-offline-password.spec.ts.
+ *
+ * Run elsewhere, on the loc app's pair: the password twins that need the DFX sign-in of the wallet run on the loc build
+ * against the wallet-api of the loc build, following the password wallet on both sides of that build (passwordWalletOn
+ * with target `loc`): PW-XI-006 and PW-IN-007 (a new password wallet through an invitation link, the same scenario) in
+ * passkey-invitation.spec.ts, and PW-TR-006 (the wallet's own buy and sell pages) in passkey-wallet.spec.ts, next to
+ * their PRF cases. The signer of a build (LoginAutoSigner of @dfx.swiss/wallet) signs only the login text of the build's
+ * environment and refuses any other before `POST /v1/auth`; the loc build signs the `loc` text of the harness's `api`.
+ * On the build of the password pair, front-api-dev reaches the API process `api-dev-login` (compose.yml), which hands
+ * out the `dev` login text once the harness's API image has the loc-only setting LOC_LOGIN_MESSAGE_ENVIRONMENT
+ * (DFXswiss/backend#6964); these twins are not written for that build.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -38,24 +42,18 @@
 
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { extendedKeyBody } from './fixtures/bip84';
 import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
 import { backToDesk, expectDesk, openReceiveAddress, reloadUntilShown, walletPage } from './fixtures/passkey-wallet';
 import {
   expectNoRequestOfExcludedFeatures,
   expectPasswordSettings,
   expectWalletApiRefuses,
-  openBlockPasskey,
-  openSettingsEntry,
-  openSettingsSection,
-  PASSWORD,
   PASSWORD_ENV,
   passwordWalletOn,
   recordWalletRequests,
   registerPasswordWallet,
   switchOn,
   walletApiFeatureOn,
-  WRONG_PASSWORD,
 } from './fixtures/password-wallet';
 import {
   bitcoinRpc,
@@ -544,193 +542,4 @@ test.describe('Every wallet function with a password account', () => {
     await expectDesk(page);
     await expect(paymentRow(page)).toHaveCount(0, { timeout: 30_000 });
   });
-
-  test('the data of "Open your wallet outside DFX" open the same wallet watch-only in Bitcoin Core', async ({
-    page,
-  }) => {
-    test.setTimeout(300_000);
-    if (!(await passwordWalletOn(page))) return;
-    const exitOn = switchOn('walletExit');
-    const { accountId } = await registerPasswordWallet(page, 'E2E password exit');
-    if (!exitOn) {
-      // walletExit off: the Export group of Settings holds the recovery phrase and no way out of DFX; nothing opens the
-      // sheet.
-      await page.getByRole('button', { name: 'Settings' }).click();
-      const settings = page.getByRole('dialog', { name: 'Settings' });
-      await openSettingsSection(page, 'Export');
-      await expect(settings.getByRole('button', { name: 'Export recovery phrase' })).toBeVisible();
-      await expect(settings.getByRole('button', { name: /Open your wallet outside DFX/ })).toHaveCount(0);
-      await page.keyboard.press('Escape');
-      await expect(page.getByRole('dialog', { name: 'Open your wallet outside DFX' })).toHaveCount(0);
-      return;
-    }
-    const receiveAddress = await openReceiveAddress(page);
-    await backToDesk(page, 'Receive');
-
-    await openSettingsEntry(page, 'Export', /Open your wallet outside DFX/);
-    const sheet = page.getByRole('dialog', { name: 'Open your wallet outside DFX' });
-    const shown = async (testId: string) => ((await sheet.getByTestId(testId).innerText()) ?? '').replace(/\s+/g, '');
-    const firstAddress = await shown('passkey-exit-address');
-    const multipath = await shown('passkey-exit-multipath');
-    const accountKey = await shown('passkey-exit-xpub');
-    const segwitKey = await shown('passkey-exit-zpub');
-    expect(firstAddress).toBe(receiveAddress);
-    expect((await registeredAddresses(accountId, ENV)).bitcoin).toBe(firstAddress);
-    expect(extendedKeyBody(segwitKey)).toBe(extendedKeyBody(accountKey));
-    expect(multipath).toMatch(new RegExp(`^wpkh\\(\\[[0-9a-f]{8}/84h/1h/0h\\]${accountKey}/<0;1>/\\*\\)#[a-z0-9]{8}$`));
-
-    const [receiveChain] = await bitcoinRpc<string[][]>('deriveaddresses', [multipath, [0, 0]]);
-    expect(receiveChain[0]).toBe(firstAddress);
-    const watchName = `e2e-watch-password-${Date.now()}`;
-    await bitcoinRpc('createwallet', [watchName, true, true, '', false, true]);
-    try {
-      const imported = await bitcoinRpc<{ success: boolean }[]>(
-        'importdescriptors',
-        [[{ desc: multipath, timestamp: 'now', active: false, range: [0, 20] }]],
-        watchName,
-      );
-      expect(imported.every((result) => result.success)).toBe(true);
-      await payTo(firstAddress, 25_000);
-      await mineBlocks(1);
-      await expect
-        .poll(
-          async () => (await bitcoinRpc<{ mine: { trusted: number } }>('getbalances', [], watchName)).mine.trusted,
-          { timeout: 60_000 },
-        )
-        .toBe(0.00025);
-    } finally {
-      await bitcoinRpc('unloadwallet', [watchName]);
-    }
-  });
-
-  test('the last-passkey warning names no PRF, its way to the recovery words asks for the password, and the confirmed block revokes the passkey', async ({
-    page,
-  }) => {
-    test.setTimeout(300_000);
-    if (!(await passwordWalletOn(page))) return;
-    const warningOn = switchOn('lastPasskeyWarning');
-    const { device, accountId } = await registerPasswordWallet(page, 'E2E password last passkey');
-    const credentialId = await device.onlyCredentialId();
-
-    await openBlockPasskey(page);
-    const warning = page.getByTestId('passkey-revoke-last');
-    if (!warningOn) {
-      // lastPasskeyWarning off: the block sheet opens as the one without the warning, with no way to the recovery words
-      // from it and no word of PRF.
-      await expect(page.getByText('This passkey will no longer open the wallet. This cannot be undone.')).toBeVisible({
-        timeout: 30_000,
-      });
-      await expect(warning).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'Show recovery words now' })).toHaveCount(0);
-      await expect(page.getByRole('dialog', { name: 'Block passkey' })).not.toContainText(/PRF/);
-      return;
-    }
-    await expect(warning).toContainText('This is your only passkey.', { timeout: 30_000 });
-    const dialog = page.getByRole('dialog', { name: 'Block passkey' });
-    await expect(dialog).not.toContainText(/PRF/);
-
-    // The words open with the password of this account.
-    await warning.getByRole('button', { name: 'Show recovery words now' }).click();
-    const warnings = page.getByTestId('passkey-recovery-warnings').getByRole('checkbox');
-    await expect(warnings).toHaveCount(6, { timeout: 30_000 });
-    for (const box of await warnings.all()) await box.check();
-    await page.locator('#passkey-words-password').fill('not the password 0');
-    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(page.getByText(WRONG_PASSWORD)).toBeVisible({ timeout: 60_000 });
-    await page.locator('#passkey-words-password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Show recovery phrase' }).click();
-    await expect(page.getByTestId('passkey-recovery-words').getByRole('listitem')).toHaveCount(12, { timeout: 60_000 });
-    await page.keyboard.press('Escape');
-    await expect(page.getByTestId('passkey-recovery-words')).toHaveCount(0);
-
-    // The confirmed block revokes the last passkey.
-    const finish = page.waitForRequest('**/v1/wallet/revoke/finish');
-    await openBlockPasskey(page);
-    await expect(warning).toContainText('This is your only passkey.', { timeout: 30_000 });
-    await page.getByLabel('I understand that this cannot be undone.').check();
-    await page.getByRole('button', { name: 'Block', exact: true }).click();
-    expect(((await finish).postDataJSON() as { confirmLast?: unknown }).confirmLast).toBe(true);
-    await expect(page.getByText('The passkey wallet was revoked.', { exact: true })).toBeVisible({ timeout: 30_000 });
-    const [row] = await walletDb<{ revoked_at: Date | null }>(
-      `SELECT revoked_at FROM passkey_credential WHERE credential_id = $1`,
-      [credentialId],
-      ENV,
-    );
-    expect(row.revoked_at).not.toBeNull();
-    expect(accountId).toBeTruthy();
-  });
-
-  for (const keepUnlocked of [true, false]) {
-    test(`offline the last state shows read-only and back online the desk loads again; a copy on the device only ${
-      keepUnlocked ? 'while the wallet is kept unlocked' : 'never without Keep the wallet unlocked'
-    }`, async ({ page, context }) => {
-      test.setTimeout(240_000);
-      if (!(await passwordWalletOn(page))) return;
-      // walletOfflineView shows the offline view; its copy on the device lies beside the reload entry (walletReload).
-      const offlineView = switchOn('walletOfflineView');
-      const reload = switchOn('walletReload');
-      await registerPasswordWallet(page, `E2E password offline ${keepUnlocked ? 'kept' : 'not kept'}`, {
-        keepUnlocked,
-      });
-      await expect(page.getByRole('button', { name: /^Total balance/ })).toBeVisible();
-      const copies = () =>
-        page.evaluate(
-          () =>
-            new Promise<number>((resolve, reject) => {
-              const open = indexedDB.open('dfx-wallet');
-              open.onerror = () => reject(open.error);
-              open.onsuccess = () => {
-                const db = open.result;
-                const names = Array.from(db.objectStoreNames);
-                if (names.length === 0) return resolve(0);
-                let count = 0;
-                let pending = names.length;
-                for (const name of names) {
-                  const all = db.transaction(name, 'readonly').objectStore(name).getAll();
-                  all.onerror = () => reject(all.error);
-                  all.onsuccess = () => {
-                    for (const item of all.result as unknown[]) {
-                      const value = ((item as { value?: unknown })?.value ?? item) as
-                        Record<string, unknown> | undefined;
-                      if (typeof value?.syncedAt === 'number' && typeof value?.accountId === 'string') count += 1;
-                    }
-                    pending -= 1;
-                    if (pending === 0) resolve(count);
-                  };
-                }
-              };
-            }),
-        );
-      if (!offlineView) {
-        // walletOfflineView off: no copy on the device, and when the connection drops no offline view shows.
-        expect(await copies()).toBe(0);
-        await context.setOffline(true);
-        await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
-        await page.waitForTimeout(2_000);
-        await expect(page.getByTestId('passkey-offline')).toHaveCount(0);
-        await expect(page.getByText(/^Last synchronized on/)).toHaveCount(0);
-        expect(await copies()).toBe(0);
-        return;
-      }
-      if (keepUnlocked && reload) await expect.poll(copies, { timeout: 30_000 }).toBe(1);
-      else expect(await copies()).toBe(0);
-
-      let sent = 0;
-      page.on('request', (request) => {
-        if (new URL(request.url()).pathname.includes('/v1/wallet/')) sent += 1;
-      });
-      await context.setOffline(true);
-      const notice = page.getByTestId('passkey-offline');
-      await expect(notice).toBeVisible({ timeout: 30_000 });
-      await expect(notice.getByText(/^Last synchronized on .+/)).toBeVisible();
-      await page.getByRole('button', { name: 'Send', exact: true }).click();
-      expect(new URL(page.url()).pathname).toBe('/wallet');
-      expect(sent).toBe(0);
-
-      await context.setOffline(false);
-      await expect(notice).toHaveCount(0, { timeout: 30_000 });
-      await expectDesk(page);
-      if (!keepUnlocked || !reload) expect(await copies()).toBe(0);
-    });
-  }
 });

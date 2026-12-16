@@ -318,7 +318,9 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   a failed download. `src/__tests__/passkey-business-history.test.tsx` and
   `src/__tests__/passkey-business-detail.test.tsx` test both positions.
 - `walletExit`: when it is off, the passkey wallet settings have no row "Open your wallet outside DFX" (its place is
-  the group Export, which keeps the recovery phrase) and the sheet cannot open; it has no route and no backend request of its own (the data are derived on the device), and
+  the group "Export", which still shows its other entries, "Export recovery phrase" and, with the merged history, the
+  CoinTracking exports) and the sheet cannot open; it has no route and no backend request of its own (the data are
+  derived on the device), and
   `src/__tests__/passkey-desk.test.tsx` and `src/__tests__/passkey-wallet-dialogs.test.tsx` test both positions.
 - `walletCreateOnError`: when it is off, the error card of a failed passkey login shows only "Try again", without
   "Create a new wallet" under it; the button opens the existing welcome step and has no route and no backend request
@@ -449,7 +451,11 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-guard.test.ts` and
   `src/__tests__/connect-passkey.test.tsx` test both positions, and `e2e-stack/specs/passkey-open.spec.ts` runs every
   way of opening with it on (the back/forward cache cases in `e2e-stack/specs/passkey-open-bfcache.spec.ts`), also while wallet-api cannot be reached, and a reopened tab with it off
-  (`window.__dfxWalletPasskeyOnOpenOff`).
+  (`window.__dfxWalletPasskeyOnOpenOff`). `e2e-stack/specs/passkey-reload.spec.ts`,
+  `e2e-stack/specs/passkey-reload-pages.spec.ts` and `e2e-stack/specs/passkey-load-reload-pages.spec.ts` test
+  `walletReload` with the switch on, as the test switch set has it; a step that is an opening with the switch on (a
+  load of a wallet page, a new tab, a reload whose restore got no answer) runs in both positions, the position off with
+  the same switch-off (`switchPasskeyOnOpenOff` in `e2e-stack/specs/fixtures/passkey-open.ts`).
 - `walletCustomFee` (a custom fee rate on "Check the payment"): when it is off, the fee choice is Fast, Normal and Slow
   as before, with no Custom option and no field, and every send prepares with one of wallet-api's rates; when it is
   on, Custom opens a field for a whole number of sat/vB, its hint shows wallet-api's bounds (`custom` of `GET fees`,
@@ -536,15 +542,20 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   page keeps showing the result
   of a payment its form ran until it is left; when the hold of a trade page's form ends while wallet-api counted as
   unreachable and the browser is online, the desk loads the wallet again, as after its own send, so the offline view
-  ends once wallet-api answers); the offline view of a kept wallet locks after the idle time like an open wallet, clears that entry's
-  reload marker at once and removes only that entry, and ends when another tab signs out; a password wallet keeps
+  ends once wallet-api answers); the offline view of a kept wallet ends when its entry becomes idle, 15 minutes after
+  the user's last activity with the open wallet before the reload (SEC-260, "Reload of the passkey wallet"; the view
+  holds no open wallet, so nothing done in it counts as activity), then
+  clears that entry's reload marker at once and removes only that entry, and it ends when another tab signs out; a
+  password wallet keeps
   and shows its copy like a PRF wallet while "Keep the wallet unlocked on this device" is kept; without it a reload
   needs the password step, nothing is written to the device, a copy written before goes at the next sync or sweep, and
   no copy shows after a reload. It has no route and no backend request of its own.
   `src/__tests__/passkey-offline.test.tsx` (the desk and the copy in memory) and `src/__tests__/passkey-reload.test.ts`
   (the copy on the device) test both positions, `src/__tests__/connect-passkey.test.tsx` the offline view after a
   restore, `src/__tests__/passkey-guard.test.ts` and `src/__tests__/passkey-lock.test.ts` its lock, and
-  `e2e-stack/specs/passkey-offline.spec.ts` and `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
+  `e2e-stack/specs/passkey-offline.spec.ts`, `e2e-stack/specs/passkey-offline-read-only.spec.ts`,
+  `e2e-stack/specs/passkey-offline-kept.spec.ts`, `e2e-stack/specs/passkey-offline-password.spec.ts` and
+  `e2e-stack/specs/passkey-reload.spec.ts` test it switched on.
 - `walletOpaqueTxIds` (opaque transaction links): only while it is on and wallet-api's `GET /v1/wallet/config` answers
   `features.opaqueHistoryIds: true` does a transaction open as `/wallet/tx/<historyId>`, wallet-api's opaque id of its
   history entry (`h-` and 22 base64url characters), from the history (also the rows of payments wallet-api still sends
@@ -2105,7 +2116,7 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   feature through the config answer), `src/__tests__/passkey-reload.test.ts`, `src/__tests__/passkey-email-screens.test.tsx`
   and `src/__tests__/passkey-desk.test.tsx` (the screens of such an account), `e2e/passkey-email.spec.ts` (the steps
   with answers of its own, the config included) and `e2e-stack/specs/passkey-email.spec.ts` (the account against
-  wallet-api in DEV, where the feature is on).
+  wallet-api in DEV; the spec needs the feature on in that wallet-api and fails while it is off).
 
 ## Installable app
 
@@ -3618,9 +3629,11 @@ also for `passkey-portfolio.spec.ts`, `passkey-reload.spec.ts`, `passkey-open.sp
 `passkey-password-manager.spec.ts`, `passkey-imports-password.spec.ts`, `passkey-custom-fee.spec.ts`,
 `passkey-custom-fee-entry.spec.ts`, `passkey-fiat-values.spec.ts`, `passkey-fiat-values-bound.spec.ts`,
 `passkey-cancel.spec.ts`, `passkey-tx-links.spec.ts`, `passkey-password-wallet.spec.ts`,
-`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-business-history.spec.ts`,
-`passkey-business-history-cases.spec.ts`, `offline-start.spec.ts`, `passkey-email.spec.ts` and
-`passkey-transaction-confirmation.spec.ts`, which also runs the STG build;
+`passkey-password-functions.spec.ts`, `passkey-reload-pages.spec.ts`, `passkey-load-reload-pages.spec.ts`,
+`passkey-business-history.spec.ts`, `passkey-business-history-cases.spec.ts`, `passkey-offline-kept.spec.ts`,
+`passkey-offline-password.spec.ts`, the link case of `passkey-fiat-balances.spec.ts`, `offline-start.spec.ts`,
+`passkey-email.spec.ts` and `passkey-transaction-confirmation.spec.ts`, which also runs the STG build, and the
+password wallet cases of `passkey-last-passkey.spec.ts` and `passkey-exit.spec.ts`;
 `e2e-stack/specs/fixtures/hosted-wallet.ts`; e2e-stack/README.md, "The hosted relying parties").
 
 wallet-api, front-api and the API run at the current head of the chosen branch, or at the pull request,
