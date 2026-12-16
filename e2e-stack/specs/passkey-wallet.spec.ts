@@ -11,7 +11,7 @@
  * Covered: registration and login with the passkey, no way into the main app before and after the unlock, a payment
  * shown live through wallet-api's event stream without a page reload (switch walletLiveUpdates), Receive
  * (unconfirmed and confirmed in the history and on the transaction page; the total, the chart and the asset row of
- * wallet-api's portfolio, which its `loc` environment switches on with `assetList` and `portfolioHistory`, valued at
+ * wallet-api's portfolio, which its features `assetList` and `portfolioHistory` turn on, valued at
  * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
  * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast, the copies of the receive
@@ -24,9 +24,10 @@
  * diagnostic from Settings, the recovery phrase checked against the shown address, the self-custody text of the
  * welcome step and the voluntary self-check of the recovery words (M-22), the public data of "Open your wallet
  * outside DFX" opened as a watch-only wallet in Bitcoin Core (M-04), the DFX Ultra explanation and setup choice
- * opened from Settings (the stack builds with test.json, where the switches `ultra` and `walletReload` are on), a
- * reload asking for the passkey again while wallet-api hands out no reload secret (its `loc` environment keeps
- * `sessionReloadSecret` off; a reload that keeps the wallet is passkey-reload.spec.ts on the DEV build), blocking the
+ * opened from Settings (switches `ultra` and `walletReload`, their values in `src/config/features/`), a
+ * reload asking for the passkey again while wallet-api hands out no reload secret (wallet-api's feature
+ * `sessionReloadSecret`, its value in wallet-api's configuration; a reload that keeps the wallet is
+ * passkey-reload.spec.ts on the DEV build), blocking the
  * passkey, wallet-api unreachable at login, a
  * passkey wallet-api never registered, a new wallet opened through an invitation link signing in to DFX at once, and
  * an invitation the server already has signing in no more on its own while a new invitation link does again, also
