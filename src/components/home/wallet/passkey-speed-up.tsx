@@ -88,7 +88,9 @@ export const SPEED_UP_RATE_TOO_LARGE =
 export const SPEED_UP_RATE_TOO_LARGE_AT_MIN =
   'This speed-up needs at least {{rate}} sat/vB, and at that rate it would need more coins than fit into one transaction of this wallet.';
 // FeeRateTooLow whose `min` is above the highest custom fee rate (`custom.max` of GET fees): no rate the field accepts
-// can be enough, so the review ends with this sentence instead of offering a rate it would refuse.
+// can be enough, so the review ends with this sentence instead of offering a rate it would refuse. DFXswiss/wallet-api#204
+// names `min` only up to that maximum and answers 409 SpeedUpNotPossible beyond it, so only a wallet-api without it
+// reaches this sentence.
 export const SPEED_UP_RATE_ABOVE_MAX =
   'This speed-up needs a higher fee rate than the highest one this wallet accepts. It cannot be sped up now.';
 // OutputBelowCost of a child: the fee at this rate would leave less than the smallest output; a lower rate costs less.
@@ -138,8 +140,8 @@ export const SPEED_UP_STALE_CODES = [
   'OutputAlreadySpent',
 ];
 
-// wallet-api's refusals of a prepare that only ask to wait (its RETRY_LATER_CODES with `retryable: true`): the sync
-// service has not read the named addresses yet (AccountSyncPending: wallet-api starts watching them on the request, and
+// wallet-api's refusals of a prepare that only ask to wait (its RETRY_LATER_CODES but PaymentUnresolved, which names
+// another payment still being sent; each `retryable: true`): the sync service has not read the named addresses yet (AccountSyncPending: wallet-api starts watching them on the request, and
 // one sync pass later they are read), the chain view or the fee estimates are a moment old, or another prepare of the
 // wallet holds the spend lock. The review prepares again by itself after a short pause, a bounded number of times,
 // before it shows the sentence. wallet-api's `Retry-After` (5 s) does not reach this page (the SDK's refusal carries no
@@ -238,11 +240,12 @@ export function shownFigures(
 
 // The rate «New fee rate» shows next to «Current fee rate». For a payment that pays for unconfirmed ancestors
 // (DFXswiss/wallet-api#204) `currentFeeRate` is the live version's package rate and `feeRate` the replacement's own rate
-// (which the device checks against the PSBT, BitcoinSend), so the rate of the same kind is `packageFeeRate`, the
-// replacement's package rate (equal to `feeRate` without such ancestors). An incoming speed-up reads the same field
-// where wallet-api sends it (the child with its parent and their ancestors, beside the parent's package rate in
-// `currentFeeRate`), its `feeRate` staying what the device checks. A wallet-api without the field and a value that is no
-// positive finite number show `feeRate`, as before. Every comparison of the shown rate goes through shownFigures.
+// (rounded up; the device checks it against the PSBT, BitcoinSend), so the rate of the same kind is `packageFeeRate`,
+// the replacement's package rate, rounded down to a rate the transaction reaches. DFXswiss/wallet-api#204 sends
+// `packageFeeRate` only on the outgoing answer; an incoming answer's `feeRate` is already the child's package rate
+// (rounded down). The app reads the field in both directions all the same, a fallback rule should a later wallet-api
+// send it on the incoming answer too. A wallet-api without the field and a value that is no positive finite number
+// show `feeRate`, as before. Every comparison of the shown rate goes through shownFigures.
 export function newFeeRate(prepared: PreparedBitcoinSpeedUp): number {
   const value = (prepared.prepare as { packageFeeRate?: unknown }).packageFeeRate;
   // Number.isFinite is false for anything but a finite number (it converts nothing).
@@ -281,7 +284,7 @@ export function sameSpeedUp(
 // the review then prepares at that rate (no arithmetic of the app). A child's lowest rate is documented as
 // `currentFeeRate` plus 0.1 (DFXswiss/wallet-api#204; every rate up to `currentFeeRate` answers ParentFeeSufficient), so
 // once a prepared child shows `currentFeeRate` the field starts there and invites no rate certain to be refused: never
-// above the rate the child was prepared at (a wallet-api before #204 prices a child by another rule), which lies within
+// above the rate the child was prepared at (a wallet-api before DFXswiss/wallet-api#204 prices a child by another rule), which lies within
 // the bounds.
 export function speedUpRateBounds(
   prepared: PreparedBitcoinSpeedUp | undefined,

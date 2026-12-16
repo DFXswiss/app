@@ -216,9 +216,13 @@ const S = 'b'.repeat(64);
 const PARENT = 'c'.repeat(64);
 const CHILD = 'd'.repeat(64);
 const DEST = 'bcrt1qdestination';
-// The refusals wallet-api marks `retryable: true` in its error catalog (DFXswiss/wallet-api develop,
-// src/common/wallet-error-catalog.ts); the codes it does not list there carry no `retryable`.
+// Every refusal wallet-api marks `retryable: true` in its error catalog, all 13 (src/common/wallet-error-catalog.ts of
+// DFXswiss/wallet-api develop and of DFXswiss/wallet-api#204 at 7b10d4c, the same list); the codes it does not list
+// there carry no `retryable`.
 const WALLET_API_RETRYABLE = new Set([
+  'AccountRateLimited',
+  'EmailLoginRateLimited',
+  'SubmitRateLimited',
   'PaymentNotBroadcast',
   'TooManyUnconfirmedAncestors',
   'AncestryUnknown',
@@ -1207,7 +1211,8 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null, undefined, {}]) {
       expect(newFeeRate(prepared({ feeRate: 69.4, packageFeeRate }) as never)).toBe(69.4);
     }
-    // The incoming answer reads it the same way (DFXswiss/wallet-api#204 may send it there too), else its `feeRate`.
+    // The incoming answer is read the same way (a fallback rule: DFXswiss/wallet-api#204 sends the field only on the
+    // outgoing answer), else its `feeRate`.
     expect(newFeeRate(preparedChild({ feeRate: 6.1, packageFeeRate: 2 }) as never)).toBe(2);
     expect(newFeeRate(preparedChild({ feeRate: 6.1 }) as never)).toBe(6.1);
     for (const packageFeeRate of [0, -2, NaN, Infinity, '2', null]) {
@@ -2930,7 +2935,7 @@ describe('the states of a speed-up on the transaction page', () => {
     });
     // Below the bounds' own minimum the bounds' minimum stays.
     expect(speedUpRateBounds(preparedChild({ currentFeeRate: 0.5 }) as never, fees)).toEqual({ min: 1, max: 100 });
-    // A child prepared at a rate up to its current rate (a wallet-api before #204): the field still accepts that rate.
+    // A child prepared at a rate up to its current rate (a wallet-api before DFXswiss/wallet-api#204): the field still accepts that rate.
     expect(speedUpRateBounds({ ...preparedChild({ currentFeeRate: 9.9 }), feeRate: 9.9 } as never, fees)).toEqual({
       min: 9.9,
       max: 100,
@@ -3315,8 +3320,9 @@ describe('the incoming review shows the hint in every step, and a refusal that a
   });
 
   it('names the refusals that only ask to wait, by wallet-api code and its retryable flag', () => {
-    // wallet-api's RETRY_LATER_CODES with `retryable: true` (the sync of the addresses, the chain view, the fee
-    // estimates, the spend lock), written out: a code dropped from the list fails here.
+    // wallet-api's RETRY_LATER_CODES (src/bitcoin/bitcoin-send.service.ts) but PaymentUnresolved, which names another
+    // payment still being sent and ends the review: the sync of the addresses, the chain view, the fee estimates, the
+    // spend lock, each `retryable: true` in its catalog. Written out: a code dropped from the list fails here.
     const waits = [
       ['AccountSyncPending', 409],
       ['ChainSyncStale', 503],
