@@ -1737,7 +1737,8 @@ test.describe('Passkey sale', () => {
 
   test('shows a sale in a block that DFX has not processed yet', async ({ page }) => {
     const confirmed = paid({ status: 'confirmed', cancellable: false, blockHeight: 412 });
-    await openLoadedWallet(page, { account: { outgoing: [confirmed], history: [row(true)] } });
+    // The wallet received the coins it sold: openLoadedWallet waits for that row.
+    await openLoadedWallet(page, { account: { outgoing: [confirmed], history: [row(true), DESK_RECEIVED] } });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await expect(page.getByRole('heading', { level: 1, name: 'Sale of Bitcoin' })).toBeVisible();
     await expect(page.getByText('Sale confirmed, DFX is processing it', { exact: true })).toBeVisible();
@@ -1747,7 +1748,7 @@ test.describe('Passkey sale', () => {
 
   test('shows a sale whose cancellation waits for a block', async ({ page }) => {
     const cancelling = paid({ cancellable: false, cancellation: cancellation('pending') });
-    await openLoadedWallet(page, { account: { outgoing: [cancelling], history: [row(false)] } });
+    await openLoadedWallet(page, { account: { outgoing: [cancelling], history: [row(false), DESK_RECEIVED] } });
     await navigateInApp(page, `/wallet/tx/${TXID}?feature=Passkey`);
     await expect(page.getByTestId('passkey-cancellation')).toHaveText(
       'A cancellation of this sale is being sent. It waits for confirmation.',
