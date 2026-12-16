@@ -242,9 +242,10 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 **The e-mail login** (`specs/passkey-email.spec.ts` and the e-mail cases of `specs/passkey-open.spec.ts`) runs on the
 pair of the switch set of the run (the DEV pair with `test`, the STG pair with `prd`) and follows what its wallet-api
 reports (`emailLoginOn` of `specs/fixtures/email-login.ts`). wallet-api reports its feature `emailPasswordLogin` as its
-effective state and serves the e-mail routes only while its two keys are set as well; without them it answers them
-with 503 `EmailLoginNotConfigured`, while a switch of it is off with 403 `WalletFeatureDisabled`
-(`expectEmailRoutesRefused` accepts either and records which). `compose.yml` gives `wallet-api-dev` and
+effective state and serves the e-mail routes only while its two keys are set as well. While a switch of it is off it
+answers them with 403 `WalletFeatureDisabled`, the only off answer `expectEmailRoutesRefused` accepts; a 503
+`EmailLoginNotConfigured` (switched on, but without the keys) fails the case as a misconfiguration of the harness.
+`compose.yml` gives `wallet-api-dev` and
 `wallet-api-dev-unlinked`, which share its database, the same two throwaway values (`WALLET_EMAIL_LOOKUP_SECRET`,
 `WALLET_EMAIL_VERIFIER_SECRET`, at least 32 characters each and different from each other and from
 `WALLET_SESSION_SECRET`, as wallet-api requires); `wallet-api-stg` has none, and its environment has the feature off,

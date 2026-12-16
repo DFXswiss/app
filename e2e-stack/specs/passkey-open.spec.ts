@@ -56,11 +56,12 @@
  * it, as in passkey-email.spec.ts, so nothing could answer a passkey ceremony. Its case follows the switches of the
  * e-mail account (the app's `passwordWallet` and the pair's wallet-api feature `emailPasswordLogin`, emailLoginOn of
  * fixtures/email-login.ts), `walletReload` and `walletPasskeyOnOpen` (emailOpeningOn): while the e-mail account is off
- * it proves that the login form offers none and that wallet-api refuses its e-mail routes; while `walletReload` is off,
- * that a reload of the open tab keeps nothing; while `walletPasskeyOnOpen` is off, that the reopened tab opens the kept
- * wallet without the e-mail login. wallet-api reports `emailPasswordLogin` as its effective state, on only while the two
- * secrets of the e-mail login are set as well (compose.yml gives them to `wallet-api-dev`), and emailLoginOn records the
- * position it reports.
+ * it proves that the login form offers none and, where wallet-api reports the feature off, that wallet-api refuses its
+ * e-mail routes with 403 WalletFeatureDisabled; while `walletReload` is off, that a reload of the open tab keeps
+ * nothing; while `walletPasskeyOnOpen` is off, that the reopened tab opens the kept wallet without the e-mail login.
+ * wallet-api reports `emailPasswordLogin` as its effective state, on only while the two secrets of the e-mail login are
+ * set as well (compose.yml gives them to `wallet-api-dev`); a wallet-api switched on without them answers 503
+ * EmailLoginNotConfigured, which fails the case as a misconfiguration of the harness, never counts as off.
  *
  * The cases run on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
  * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app; the positions of that wallet-api's features

@@ -15,11 +15,10 @@
  * wallet-api reports `emailPasswordLogin` as its effective state: on only while its switches `emailPasswordLogin` and
  * `passwordWallet` are on and the two secrets of the e-mail login are set as well (`WALLET_EMAIL_LOOKUP_SECRET` and
  * `WALLET_EMAIL_VERIFIER_SECRET`, wallet-api README "Configuration"), which compose.yml gives `wallet-api-dev` as
- * throwaway values of the harness. Off, its routes answer 403 WalletFeatureDisabled (a switch off) or 503
- * EmailLoginNotConfigured (the secrets missing); the case records which. The payment follows wallet-api's
- * `transactionPasskeyConfirmation` of the pair the same way. A run proves only the positions its pair runs with. A run
- * of the function needs a wallet-api with the e-mail routes (DFXswiss/wallet-api#183; until it is merged, the
- * `wallet_api` input of the Full-stack E2E workflow names it).
+ * throwaway values of the harness. Off, its routes answer 403 WalletFeatureDisabled, the only off answer; a 503
+ * EmailLoginNotConfigured (switched on, but no secrets) fails the case as a misconfiguration of the harness. The payment
+ * follows wallet-api's `transactionPasskeyConfirmation` of the pair the same way. A run proves only the positions its
+ * pair runs with.
  *
  * Owns no route: the e-mail steps live on /wallet, whose routes auth.spec.ts claims (registry/auth-account.ts).
  *
@@ -158,9 +157,9 @@ test.describe('Wallet with e-mail and password', () => {
   });
 
   test('wallet-api of the pair answers the e-mail routes in the position it runs', async () => {
-    // The routes check their switches first (403 WalletFeatureDisabled while one is off), then the two secrets (503
-    // EmailLoginNotConfigured without them). The app offers the e-mail account only from GET /v1/wallet/config, which
-    // reports the effective state (the app has no switch of its own for it).
+    // Off, the routes answer 403 WalletFeatureDisabled (their switch guard runs first); a 503 EmailLoginNotConfigured
+    // fails the case, since then the harness gave the switched-on wallet-api no secrets. The app offers the e-mail
+    // account only from GET /v1/wallet/config, which reports the effective state (the app has no switch of its own).
     const on = followWalletApiFeature(await walletApiFeatures(ENV), 'emailPasswordLogin');
     if (!on) {
       await expectEmailRoutesRefused(ENV);

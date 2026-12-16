@@ -40,19 +40,22 @@ export async function emailLoginOn(page: Page, env: HostedEnv): Promise<boolean>
 }
 
 /**
- * wallet-api of the pair `env` refuses its e-mail routes while GET /v1/wallet/config reports `emailPasswordLogin` off,
- * which is its effective state: 403 WalletFeatureDisabled while its switch `emailPasswordLogin` or `passwordWallet` is
- * off (its guard runs before the session and the validation), 503 EmailLoginNotConfigured while both are on but the two
- * secrets of the e-mail login are not set (`WALLET_EMAIL_LOOKUP_SECRET`, `WALLET_EMAIL_VERIFIER_SECRET`). The answer is
- * recorded on the running case.
+ * wallet-api of the pair `env` refuses its e-mail routes while GET /v1/wallet/config reports `emailPasswordLogin` off:
+ * its WalletFeatureGuard answers 403 WalletFeatureDisabled before anything else while its switch `emailPasswordLogin`
+ * or `passwordWallet` is off. That is the only off answer. A 503 EmailLoginNotConfigured means both switches are on but
+ * the harness gave that wallet-api no secrets of the e-mail login, so its config reports the feature off although it is
+ * switched on: a misconfiguration of the harness, which fails the case with that message. The answer is recorded on the
+ * running case.
  */
 export async function expectEmailRoutesRefused(env: HostedEnv): Promise<void> {
-  // A valid address, so the validation lets the request reach the check of the secrets.
+  // The guard answers first; with both switches on, prelogin checks the secrets before it reads the body.
   const reply = await walletApiPost('/v1/wallet/email/prelogin', { email: 'e2e-off@example.com' }, env);
   const answer = { status: reply.status, code: (reply.body as { code?: string } | undefined)?.code };
   test.info().annotations.push({ type: 'wallet-api e-mail routes', description: `${answer.status} ${answer.code}` });
-  expect([
-    { status: 403, code: 'WalletFeatureDisabled' },
-    { status: 503, code: 'EmailLoginNotConfigured' },
-  ]).toContainEqual(answer);
+  expect(
+    answer,
+    answer.code === 'EmailLoginNotConfigured'
+      ? `wallet-api of the ${env} pair has the e-mail login switched on but no secrets of it: set WALLET_EMAIL_LOOKUP_SECRET and WALLET_EMAIL_VERIFIER_SECRET for it in compose.yml`
+      : 'the off answer of the e-mail routes',
+  ).toEqual({ status: 403, code: 'WalletFeatureDisabled' });
 }
