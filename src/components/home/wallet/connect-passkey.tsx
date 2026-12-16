@@ -43,6 +43,7 @@ import {
   passkeySeedMismatch,
   passkeyShowIosHint,
   passkeyUnknownCredential,
+  PASSKEY_BACK_TO_DFX,
   PASSKEY_CHOICE_HEADING,
   PASSKEY_COPY_LINK,
   PASSKEY_CREATE,
@@ -63,8 +64,11 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { COPY_FAILED, writeClipboard } from './passkey-copy';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
+import { passkeyOnOpen } from './passkey-opening';
 import {
+  endReloadOfDocument,
   RESTORE_CHECK_MS,
   forgetOpenPasskey,
   reloadRemovals,
@@ -91,7 +95,7 @@ import {
   subscribeWalletLockReason,
   type WalletLockReason,
 } from './passkey-lock';
-import { WALLET_ROOT } from './passkey-wallet-routes';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
 type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
@@ -166,9 +170,12 @@ function endUnlessKept(session: OpenPasskey): void {
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
+// Switch walletPasskeyOnOpen: the password step of a session a reload reopened ends the reload of this document, so a
+// later restore in it is an opening (passkey-reload.ts, endReloadOfDocument); the entry stays for a reload of this tab.
 function leavePasswordStep(step: PasswordStep): void {
   const locked = step.locked.current;
   step.locked.current = undefined;
+  if (locked && keptSessions.has(locked.token) && passkeyOnOpen()) void endReloadOfDocument(false);
   if (locked && !step.pending.current) endUnlessKept(locked);
   if (step.claim.current) {
     step.claim.current = false;
@@ -201,30 +208,9 @@ function pageUrl(invite?: string): string {
   return url.toString();
 }
 
-async function copyPageUrl(invite?: string): Promise<boolean> {
-  const url = pageUrl(invite);
-  const clipboard = navigator.clipboard;
-  if (clipboard && typeof clipboard.writeText === 'function') {
-    try {
-      await clipboard.writeText(url);
-      return true;
-    } catch {
-      void 0;
-    }
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = url;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.top = '0';
-  textarea.style.left = '-9999px';
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    return document.execCommand('copy');
-  } finally {
-    textarea.remove();
-  }
+// The copy of the wallet's copy controls (passkey-copy.ts): the clipboard, else the copy by selection.
+function copyPageUrl(invite?: string): Promise<boolean> {
+  return writeClipboard(pageUrl(invite));
 }
 
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
@@ -244,6 +230,7 @@ export default function ConnectPasskey(
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
+  const onWalletPage = isWalletArea(location.pathname);
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -280,6 +267,8 @@ export default function ConnectPasskey(
   const [entry, setEntry] = useState<CeremonyEntry>('login');
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  // Copy link was refused by the browser: said in the line above the buttons until the next copy.
+  const [copyFailed, setCopyFailed] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -312,6 +301,12 @@ export default function ConnectPasskey(
   const passwordClaimRef = useRef(false);
   // A password answer is still out: the session it runs on ends when the answer is in, not before.
   const passwordPendingRef = useRef(false);
+  // The tab claim of the restore that runs (startRestore), until it ends (switch walletPasskeyOnOpen: see the pagehide
+  // effect below).
+  const restoreClaimRef = useRef<{ held: boolean } | undefined>(undefined);
+  // The running restore was given up because the page went into the back/forward cache (set only by that pagehide
+  // handler, which exists only while the switch walletPasskeyOnOpen is on): it shows no offline view.
+  const leftForCacheRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -677,6 +672,7 @@ export default function ConnectPasskey(
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
     abandonedRef.current = false;
+    leftForCacheRef.current = false;
     const initialSession = getOpenPasskey();
     const step = passwordStepRef.current;
     busyRef.current = true;
@@ -685,19 +681,21 @@ export default function ConnectPasskey(
     setNotice(undefined);
     setSheetError(undefined);
     tabLostRef.current = false;
-    let claimedHere = false;
+    // The claim of this ceremony; a restore's claim goes back at once when the page goes into the back/forward cache.
+    const claim = { held: false };
+    if (restore) restoreClaimRef.current = claim;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
       if ((await claimTab(restore)) === 'busy') {
         if (!abandonedRef.current) setView('elsewhere');
         return;
       }
-      claimedHere = true;
+      claim.held = true;
       const next = await action(initialSession, step);
       // The password step of a password account keeps the claim until its session opens the wallet or ends.
       if (lockedSessionRef.current) {
         passwordClaimRef.current = true;
-        claimedHere = false;
+        claim.held = false;
       }
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
       // on to the password step of a password account.
@@ -717,23 +715,28 @@ export default function ConnectPasskey(
       applyCeremonyError(nextEntry, caught);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
-      if (claimedHere) releaseWalletTab();
+      if (claim.held) releaseWalletTab();
+      if (restoreClaimRef.current === claim) restoreClaimRef.current = undefined;
       busyRef.current = false;
       if (!unmountedRef.current) setBusy(false);
     }
   }
 
-  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
-  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // A reload, or a new tab of this browser (only while the switch walletPasskeyOnOpen is off; with it on only the reload
+  // of the tab that held the wallet, passkey-opening.ts), opens the wallet the last load kept (passkey-reload.ts) without
+  // a passkey prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
   // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
   // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
   // wins as during the restore itself: nothing opens, no password step and no error shows. On a wallet page the
   // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
   function startRestore(): void {
     setRestoring(true);
+    // Whether the restore asked for the entry: not when another tab held the wallet or the screen closed before.
+    let ran = false;
     void run(
       'login',
       async (initialSession, step) => {
+        ran = true;
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
         // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
@@ -741,7 +744,7 @@ export default function ConnectPasskey(
         // meanwhile, nor once a wallet opened.
         const showKept = async (): Promise<boolean> => {
           const found = await restoreWalletDisplay();
-          if (!found || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          if (!found || leftForCacheRef.current || reloadRemovals() !== removals || getOpenPasskey()) return false;
           showWalletDisplay(found);
           return true;
         };
@@ -802,6 +805,10 @@ export default function ConnectPasskey(
       true,
     ).finally(() => {
       if (!unmountedRef.current) setRestoring(false);
+      // Switch walletPasskeyOnOpen: a restore that leaves the page holding nothing of the entry (no open wallet, no
+      // password step, no offline view) ends the reload of this document; a later restore in it is an opening.
+      const held = getOpenPasskey() || lockedSessionRef.current || getWalletDisplay()?.entry !== undefined;
+      if (!held && passkeyOnOpen()) void endReloadOfDocument(ran);
     });
   }
 
@@ -809,6 +816,30 @@ export default function ConnectPasskey(
   // screen shows Log in at once and loads nothing of the wallet for a restore.
   useEffect(() => {
     if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
+  }, []);
+
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
+  // cache leaves its password step (as Cancel does): back, the passkey is asked first, never the password alone. The
+  // open wallet and the offline view are locked by passkey-guard.ts. A restore that still runs (it waits for wallet-api)
+  // is given up: whatever it gets after the return opens neither the wallet nor the offline view (passkey-reload.ts
+  // counts a removal and removes the entry of this document's reload), and its tab claim goes back now, so the page in
+  // the cache holds no claim of the wallet.
+  useEffect(() => {
+    if (!passkeyOnOpen()) return;
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (lockedSessionRef.current) cancelPassword();
+      const claim = restoreClaimRef.current;
+      if (!claim) return;
+      abandonedRef.current = true;
+      leftForCacheRef.current = true;
+      if (claim.held) {
+        claim.held = false;
+        releaseWalletTab();
+      }
+    };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
   }, []);
 
   // The offline view of a kept wallet (no session open): back online, the restore runs again.
@@ -877,11 +908,16 @@ export default function ConnectPasskey(
   }
 
   async function onCopyLink(): Promise<void> {
-    try {
-      if (await copyPageUrl(invite)) markCopied();
-    } catch {
+    const ok = await copyPageUrl(invite);
+    setCopyFailed(!ok);
+    if (ok) {
+      markCopied();
       return;
     }
+    // A refused copy right after a successful one must not keep saying Copied.
+    if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    copiedTimer.current = undefined;
+    setCopied(false);
   }
 
   // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
@@ -892,17 +928,52 @@ export default function ConnectPasskey(
   }
 
   // A running ceremony is given up with Cancel, an action of its own: on a wallet page it starts the wallet over (it
-  // never leaves the wallet). A screen without one has no button for leaving it (CONTRIBUTING.md, "Navigation: the
-  // way back"): on /login the way back of the header leaves the form, and on a wallet page the sign-in is the start of
-  // the wallet, so the platform check or a browser or host the wallet cannot use would only show itself again.
+  // never leaves the wallet). A screen without one has no button for leaving it at the bottom (CONTRIBUTING.md,
+  // "Navigation: the way back"): the sign-in is the start of the wallet, so a Cancel there would only show it again.
   function closeButton(ceremony: boolean): JSX.Element | null {
     if (!ceremony) return null;
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
+  // The sign-in of the wallet shows no header of the main app (no page the customer cannot get out of: a decision of
+  // 2026-12-15 under the owner's mandate, reversible by the owner). The views that would otherwise have no way out of
+  // /wallet at all have "Back to DFX" at the top left, to the start of the main app: the platform check, a browser,
+  // in-app browser, operating system or host the wallet cannot use, and the login card with its notices (signed out,
+  // revoked, locked). It is the one declared exit of this file (wallet-no-main-app-links.test.ts); the open wallet
+  // itself has none. Only on a wallet page, as signInBack(): elsewhere (/login) the arrow of the app header is the way
+  // back, and one view shows one control at the top left.
+  function backToDfx(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
+  }
+
+  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back"):
+  // a dismissed, failed or refused step returns to the wallet's login card, in place. It does not start the wallet over:
+  // a new start runs the restore of a kept session again, which would show the same card again (another tab still
+  // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
+  // elsewhere (/login) the arrow of the header is the way back. Decision of 2026-12-15 under the owner's mandate,
+  // reversible by the owner: this rule of the sign-in wins on the choice, the unknown passkey, the error card and
+  // another tab that holds the wallet; the login card's "Back to DFX" then leads out, so every view has a way out in at
+  // most two steps.
+  function backToLoginCard(): void {
+    // as a fresh screen: a dismissed prompt after the next Log in shows the choice, not the unknown-passkey card again
+    unknownOfferedRef.current = false;
+    dropLockedSession();
+    setPasswordError(undefined);
+    setPasswordNotice(undefined);
+    setSheetError(undefined);
+    setEntry('login');
+    setView('idle');
+  }
+
+  function signInBack(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
+  }
+
   function preparing(ceremony = true): JSX.Element {
     return (
-      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)}>
+      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)} back={ceremony ? undefined : backToDfx()}>
         <div className="grid w-full justify-items-center gap-4 text-center">
           <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
             <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
@@ -1019,6 +1090,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1039,6 +1111,14 @@ export default function ConnectPasskey(
         {passkeyShowIosHint(navigator.userAgent) ? (
           <p className={FLOW_COPY}>{translate('screens/home', PASSKEY_IN_APP_IOS)}</p>
         ) : null}
+        {/* Copy link said for screen readers too, and a refused copy said at all (DFXswiss/app#2111). */}
+        <p aria-live="polite" data-testid="passkey-copy-link-status" className={FLOW_COPY}>
+          {copied
+            ? translate('screens/home', PASSKEY_LINK_COPIED)
+            : copyFailed
+              ? translate('screens/home', COPY_FAILED)
+              : ''}
+        </p>
       </PasskeyFlowFrame>
     );
   }
@@ -1046,7 +1126,7 @@ export default function ConnectPasskey(
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -1060,7 +1140,7 @@ export default function ConnectPasskey(
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
@@ -1069,12 +1149,14 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; the way back of the header (outside the wallet pages) leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
-  // view as well: Use here then signs in with the passkey, so each tab holds a session of its own.
+  // ceremony that was asked for; the way back (of the header, or on a wallet page at the top left of the screen) leaves
+  // it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this view as
+  // well: Use here then signs in with the passkey, so each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1098,6 +1180,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1143,6 +1226,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1173,6 +1257,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1202,6 +1287,7 @@ export default function ConnectPasskey(
   return (
     <PasskeyFlowFrame
       variant="start"
+      back={backToDfx()}
       actions={
         <PasskeyFlowButton
           tone="primary"

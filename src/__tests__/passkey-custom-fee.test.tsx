@@ -716,13 +716,16 @@ describe('the custom fee rate on "Check the payment"', () => {
     expect(confirmButton()).toBeDisabled();
   });
 
-  it('hides the fee choice after a refused choice, as before the switch', async () => {
+  // A refused rate of the first prepare keeps the fee choice, so another rate can be chosen on the same screen; Change
+  // amount does not show, as the amount does not decide a rate (DFXswiss/app#2110). Before, the screen was a dead end.
+  it('keeps the fee choice after a refused choice, without Change amount', async () => {
     FeatureFlags.walletCustomFee = true;
     const { send } = reviewingSend([outOfRange()]);
     await renderSend(send);
     await toReview().catch(() => undefined);
     expect(screen.getByTestId('passkey-send-review-error')).toHaveTextContent(SENTENCE);
-    expect(screen.queryByRole('group', { name: 'Network fee' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Network fee' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Change amount' })).not.toBeInTheDocument();
   });
 
   it('restores a payment sent with a custom rate', async () => {

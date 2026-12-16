@@ -1,6 +1,7 @@
 import { IdleLock, TabLock } from '@dfx.swiss/wallet';
 import { lockOfflineView, lockOpenPasskey, setWalletLockReason, type WalletLockReason } from './passkey-lock';
 import { dropWalletDisplay, getWalletDisplay, subscribeWalletDisplay } from './passkey-offline';
+import { passkeyOnOpen } from './passkey-opening';
 import { getOpenPasskey, sameSession, subscribeOpenPasskey, type OpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -145,8 +146,21 @@ function releaseUnusedWalletTab(): void {
 // do not stay visible.
 let installed: (() => void) | undefined;
 
+// Switch walletPasskeyOnOpen (owner order of 2026-12-15): a return through the back/forward cache is an opening and asks
+// for the passkey. A page that goes into that cache therefore locks the open wallet (without a sentence, and without
+// waiting for a payment: the page is frozen) and the offline view of a kept wallet before the browser keeps it;
+// passkey-reload.ts removes the entry and ends its session, and connect-passkey.tsx leaves its password step. Listened
+// to only while the switch is on when the guards are installed, as passkey-reload.ts does: with it off nothing of this
+// runs.
+function lockForBackForwardCache(event: PageTransitionEvent): void {
+  if (!event.persisted) return;
+  if (getOpenPasskey()) lockOpenPasskey();
+  else if (restoredView()) lockOfflineView();
+}
+
 export function installWalletGuards(): () => void {
   if (installed) return installed;
+  if (passkeyOnOpen()) window.addEventListener('pagehide', lockForBackForwardCache);
   let open: OpenPasskey | undefined;
   let idle: IdleLock | undefined;
   let offlineIdle: IdleLock | undefined;
@@ -179,6 +193,7 @@ export function installWalletGuards(): () => void {
   const unsubscribe = subscribeOpenPasskey(sync);
   const unsubscribeDisplay = subscribeWalletDisplay(syncOffline);
   installed = () => {
+    window.removeEventListener('pagehide', lockForBackForwardCache);
     unsubscribe();
     unsubscribeDisplay();
     idle?.stop();

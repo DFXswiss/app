@@ -1,10 +1,15 @@
+import { PASSKEY_ERROR_CANCEL_MISMATCH, passkeyErrorMessage } from '../components/home/wallet/passkey-error-text';
 import {
   FEE_RATE_TOO_HIGH,
   FEE_TOO_HIGH,
+  HIGHEST_FEE_RATE,
+  LARGEST_OUTPUT_BYTES,
   MAX_FEE_SHARE,
   MAX_SIGNATURE_LENGTH,
+  MIN_SIGNATURE_LENGTH,
   OUTPUT_TYPE_UNKNOWN,
   PAYMENT_MISMATCH,
+  checkCancelFee,
   checkPaymentFee,
   compactSizeLength,
   outputScriptLength,
@@ -356,5 +361,229 @@ describe('checkPaymentFee', () => {
       { address: CHANGE, amount: 9859 },
     ]);
     expect(() => checkPaymentFee(foreign, input, fees)).toThrow(PAYMENT_MISMATCH);
+  });
+});
+
+// SEC-276: the device's own limit of the fee of a cancellation's replacement.
+describe('checkCancelFee', () => {
+  // A replacement as BitcoinSend decodes it: `inputs` own P2WPKH inputs, one output back to the wallet. wallet-api
+  // reports a fee of 0 for the payment it replaces and sends no signed payment, so only the fast limit counts here.
+  const cancel = (inputs: number, fee: number | bigint, refund: string | undefined = P2WPKH) => ({
+    prepare: { replacesTxid: 'f'.repeat(64), originalFee: 0 },
+    summary: {
+      inputs: Array.from({ length: inputs }, (_, vout) => ({ txid: 'e'.repeat(64), vout, amount: BigInt(100_000) })),
+      outputs: [{ address: refund }],
+      fee,
+    },
+  });
+  const rates = (fast: number) => ({ rates: { fast } });
+
+  it('allows a replacement of a payment sent at the fast rate, and refuses one sat more', () => {
+    // 1 input, 1 P2WPKH output: 110 vB. The payment it replaces had at most 43 bytes more: 153 vB at 3 sat/vB is
+    // 459 sats, and the replacement pays 1 sat/vB of its 110 vB more: 569 sats.
+    expect(transactionVsize(1, [22])).toBe(110);
+    expect(LARGEST_OUTPUT_BYTES).toBe(43);
+    expect(() => checkCancelFee(cancel(1, 392), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, 569), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, BigInt(570)), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('counts every input of the replacement and rounds a fractional rate up', () => {
+    // 3 inputs: 246 vB. 0.5 × (246 + 43) = 144.5, paid as 145, + 246 = 391.
+    expect(transactionVsize(3, [22])).toBe(246);
+    expect(() => checkCancelFee(cancel(3, 391), rates(0.5))).not.toThrow();
+    expect(() => checkCancelFee(cancel(3, 392), rates(0.5))).toThrow(FEE_RATE_TOO_HIGH);
+    // 0.3 × 153 = 45.9, paid as 46, + 110 = 156.
+    expect(() => checkCancelFee(cancel(1, 156), rates(0.3))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, 157), rates(0.3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('counts the fast rate at most at the highest rate the wallet signs', () => {
+    expect(HIGHEST_FEE_RATE).toBe(1000);
+    // 1000 × 153 + 110 = 153110, whatever higher rate wallet-api reports.
+    expect(() => checkCancelFee(cancel(1, 153_110), rates(5000))).not.toThrow();
+    expect(() => checkCancelFee(cancel(1, 153_111), rates(5000))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it.each([Number.NaN, 0, -1, undefined as unknown as number])('refuses without a usable fast rate (%p)', (fast) => {
+    expect(() => checkCancelFee(cancel(1, 1), rates(fast))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('refuses a refund to an address it cannot size', () => {
+    expect(() => checkCancelFee(cancel(1, 392, 'not-an-address'), rates(3))).toThrow(OUTPUT_TYPE_UNKNOWN);
+  });
+});
+
+// SEC-276: the replacement limit starts from the payment it replaces, as @dfx.swiss/wallet proved it (`replaced`).
+describe('checkCancelFee from the payment it replaces', () => {
+  const rates = (fast: number) => ({ rates: { fast } });
+  const INPUT_AMOUNT = 10_000_000;
+  const outpoint = (i: number) => ({ txid: `${i.toString(16).padStart(4, '0')}${'a'.repeat(60)}`, vout: i % 3 });
+  // The error a check throws, to read its code.
+  const thrown = (check: () => void): unknown => {
+    try {
+      check();
+    } catch (error) {
+      return error;
+    }
+    return undefined;
+  };
+
+  // wallet-api's price of a cancelling replacement (src/bitcoin/bitcoin-cancel.ts, replacementFee, with feeForVsize of
+  // fee-estimates.ts): the highest of the market rate for its size, the payment's fee plus 0.1 sat/vB of its size, and
+  // one sat above the payment's own fee rate. Its vsize is estimateVsize of one P2WPKH output, transactionVsize here.
+  const feeForVsize = (vsize: number, rate: number) => Math.ceil((vsize * Math.ceil(rate * 10 - 1e-6)) / 10);
+  function walletApiFee(inputs: number, originalFee: number, originalVsize: number, marketRate: number): number {
+    const vsize = transactionVsize(inputs, [22]);
+    return Math.max(
+      feeForVsize(vsize, marketRate),
+      originalFee + feeForVsize(vsize, 0.1),
+      Math.floor((originalFee * vsize) / originalVsize) + 1,
+    );
+  }
+
+  // A payment of this wallet as wallet-api stores it after the device signed it: `inputs` own P2WPKH inputs of
+  // INPUT_AMOUNT each, a destination output and the change (or one output for a send of everything), at `rate` sat/vB
+  // over the 72-byte vsize, with signatures of `signatureLength` bytes. Returns the prepared cancellation BitcoinSend
+  // verified of it: with the payment @dfx.swiss/wallet proved from the signed payment wallet-api sent (`replaced`: its
+  // fee and the vsize of its witness-free serialization with one P2WPKH witness of a 68-byte signature per input, as
+  // proveReplacedBitcoinPayment counts it), or (`proven` false) without it, as before DFXswiss/wallet-api#173.
+  // `packageFee` adds what a payment pays for unconfirmed parents (CPFP, sent with includeUnconfirmed) to its own fee.
+  function payment(
+    inputs: number,
+    rate: number,
+    options: { outputs?: 1 | 2; signatureLength?: number; packageFee?: number } = {},
+  ) {
+    const scripts = (options.outputs ?? 2) === 2 ? [22, 22] : [22];
+    const fee = feeForVsize(transactionVsize(inputs, scripts), rate) + (options.packageFee ?? 0);
+    // wallet-api's vsizeOf of the signed payment, with the signatures it really carries.
+    const signedVsize = transactionVsize(inputs, scripts, options.signatureLength);
+    const replaced = { fee: BigInt(fee), vsize: transactionVsize(inputs, scripts, MIN_SIGNATURE_LENGTH) };
+    const prepared = (replacementFee: number | bigint, proven = true, prepare: Record<string, unknown> = {}) => ({
+      prepare: { originalFee: fee, ...prepare } as { originalFee: number },
+      summary: {
+        inputs: Array.from({ length: inputs }, (_, i) => ({ ...outpoint(i), amount: BigInt(INPUT_AMOUNT) })),
+        outputs: [{ address: P2WPKH }],
+        fee: replacementFee,
+      },
+      ...(proven ? { replaced } : {}),
+    });
+    return {
+      fee,
+      replaced,
+      prepared,
+      walletApiFee: (marketRate: number) => walletApiFee(inputs, fee, signedVsize, marketRate),
+    };
+  }
+
+  it('cancels a payment sent at a custom rate far above Fast from the fee it proved', () => {
+    // 1 input, destination and change: 141 vB at 50 sat/vB is 7050 sats, while Fast is 3 sat/vB.
+    const sent = payment(1, 50);
+    expect(sent.fee).toBe(7050);
+    // The payment's vsize counted with 68-byte signatures: 113 bytes without witness, ⌈(4 × 113 + 2 + 104) ÷ 4⌉ = 140.
+    expect(sent.replaced).toEqual({ fee: BigInt(7050), vsize: 140 });
+    // wallet-api asks 7050 + ⌈0.1 × 110⌉ = 7061 sats for the replacement of 110 vB.
+    expect(sent.walletApiFee(3)).toBe(7061);
+    expect(() => checkCancelFee(sent.prepared(7061), rates(3))).not.toThrow();
+    // The limit: max(7050 + 11, ⌊7050 × 110 ÷ 140⌋ + 1 = 5540) + 110 = 7171; the fast limit is 569.
+    expect(() => checkCancelFee(sent.prepared(7171), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(sent.prepared(7172), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('bounds a payment that paid less than Fast by the fast limit, and the replacement limit by its own rate', () => {
+    // One output (a send of everything) at 1 sat/vB: 110 vB, as large as its replacement.
+    const sent = payment(1, 1, { outputs: 1 });
+    expect(sent.fee).toBe(110);
+    // Fast of 3: the fast limit 569 is the higher one.
+    expect(() => checkCancelFee(sent.prepared(569), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(sent.prepared(570), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+    // At the highest rate, the payment's own rate counts: 110 000 sats over 109 vB (68-byte signatures) is above the
+    // incremental relay fee: max(110 011, ⌊110 000 × 110 ÷ 109⌋ + 1 = 111 010) + 110 = 111 120.
+    const highest = payment(1, 1000, { outputs: 1 });
+    expect(highest.fee).toBe(110_000);
+    expect(highest.replaced.vsize).toBe(109);
+    expect(() => checkCancelFee(highest.prepared(111_120), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(highest.prepared(111_121), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('rounds the incremental relay fee for the replacement’s size up to a whole sat', () => {
+    // 2 inputs, destination and change at 50 sat/vB: 209 vB, 10 450 sats; 207 vB with 68-byte signatures. The
+    // replacement of 2 inputs is 178 vB: 0.1 × 178 = 17.8, paid as 18, above the payment's own rate
+    // (⌊10 450 × 178 ÷ 207⌋ + 1 = 8987). The limit: 10 450 + 18 + 178 = 10 646.
+    const sent = payment(2, 50);
+    expect([sent.fee, sent.replaced.vsize, transactionVsize(2, [22])]).toEqual([10_450, 207, 178]);
+    expect(() => checkCancelFee(sent.prepared(10_646), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(sent.prepared(10_647), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+  });
+
+  it('lets every replacement wallet-api prices pass, with many inputs, rising fees and a payment above Fast', () => {
+    let cases = 0;
+    for (const inputs of [1, 2, 5, 30, 300]) {
+      for (const outputs of [1, 2] as const) {
+        for (const signatureLength of [71, 72]) {
+          // The rates of the payment: the lowest relay rate, Normal and Fast of a quiet network, a custom rate far
+          // above Fast (as when the mempool minimum is above the Fast estimate), and the highest rate.
+          for (const rate of [0.1, 1, 3, 15, 50, 1000]) {
+            const sent = payment(inputs, rate, { outputs, signatureLength });
+            for (const fast of [0.1, 1, 3, 20]) {
+              const fee = sent.walletApiFee(fast);
+              // The device reads Fast after wallet-api priced the replacement: the same or, as fees rose, higher.
+              for (const deviceFast of [fast, fast * 2]) {
+                expect(() => checkCancelFee(sent.prepared(fee), rates(deviceFast))).not.toThrow();
+                // Before wallet-api sends the signed payment, its reported fee gives the same room.
+                expect(() => checkCancelFee(sent.prepared(fee, false), rates(deviceFast))).not.toThrow();
+                cases += 2;
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(cases).toBe(5 * 2 * 2 * 6 * 4 * 2 * 2);
+  });
+
+  it('starts from the proven payment, not from the fee wallet-api reports for it', () => {
+    const sent = payment(3, 50);
+    const fee = sent.walletApiFee(3);
+    // A far higher reported fee (BitcoinSend refuses it as `cancel-mismatch` already) raises nothing once it is proven:
+    // a replacement fee 10 000 sats above what the rules ask of the proven payment is refused.
+    const inflated = { originalFee: 1_000_000_000 };
+    expect(() => checkCancelFee(sent.prepared(fee, true, inflated), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(sent.prepared(fee + 10_000, true, inflated), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+    // Without the proof the same reported fee allows it: the cap of the interim mode is far higher.
+    expect(() => checkCancelFee(sent.prepared(fee + 10_000, false, inflated), rates(3))).not.toThrow();
+  });
+
+  it('until wallet-api sends the signed payment, trusts its reported fee up to the highest rate', () => {
+    const sent = payment(1, 50);
+    expect(() => checkCancelFee(sent.prepared(7061, false), rates(3))).not.toThrow();
+    // A reported fee is counted at most at 1000 sat/vB over 153 vB: 153 000; its own size at least 109 vB.
+    // max(153 000 + 11, ⌊153 000 × 110 ÷ 109⌋ + 1 = 154 404) + 110 = 154 514.
+    const inflated = { originalFee: 1_000_000_000 };
+    expect(() => checkCancelFee(sent.prepared(154_514, false, inflated), rates(3))).not.toThrow();
+    expect(() => checkCancelFee(sent.prepared(154_515, false, inflated), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
+    // A reported fee that is no whole, non-negative number of sats: refused as a cancellation the device cannot verify,
+    // with the text of @dfx.swiss/wallet's `cancel-mismatch`.
+    for (const originalFee of [-1, 1.5, Number.NaN, '7050']) {
+      const error = thrown(() => checkCancelFee(sent.prepared(7061, false, { originalFee }), rates(3)));
+      expect(error).toMatchObject({ code: 'cancel-mismatch' });
+      expect(passkeyErrorMessage(error)).toBe(PASSKEY_ERROR_CANCEL_MISMATCH);
+    }
+    // A proven payment does not read it.
+    expect(() => checkCancelFee(sent.prepared(7061, true, { originalFee: -1 }), rates(3))).not.toThrow();
+  });
+
+  // A deviation until DFXswiss/wallet-api#173: a payment whose own fee includes a CPFP package fee can be above the cap
+  // of the reported fee; without the signed payment its honest cancellation is refused, with it the proof allows it.
+  it('refuses an honest cancellation above the cap of the reported fee until the signed payment proves it', () => {
+    // 1 input at 60 sat/vB over 141 vB (8460 sats) plus 165 000 sats for unconfirmed parents.
+    const sent = payment(1, 60, { packageFee: 165_000 });
+    expect(sent.fee).toBe(173_460);
+    // wallet-api asks 173 460 + ⌈0.1 × 110⌉ = 173 471 sats.
+    const fee = sent.walletApiFee(3);
+    expect(fee).toBe(173_471);
+    expect(() => checkCancelFee(sent.prepared(fee), rates(3))).not.toThrow();
+    // Without it the reported fee counts at most 153 000 sats: the limit is 154 514 (see above).
+    expect(() => checkCancelFee(sent.prepared(fee, false), rates(3))).toThrow(FEE_RATE_TOO_HIGH);
   });
 });

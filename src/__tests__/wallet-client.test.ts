@@ -6,6 +6,7 @@ const mockAuth = {
   credentials: jest.fn(),
   exportMnemonic: jest.fn(),
   seedPasswordAssertion: jest.fn(),
+  transactionConfirmation: jest.fn(),
 };
 const mockPasswordWallet = {
   state: jest.fn(),
@@ -28,6 +29,7 @@ const mockDiagnostics = jest.fn();
 const mockApiLogout = jest.fn();
 const mockReloadSecret = jest.fn();
 const mockBitcoinAccount = jest.fn();
+const mockWalletSeed = jest.fn();
 const mockManagementCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 // Set by the cases that follow what happens to further wallets the client builds and then drops (`wipe`).
 let mockManagementWipe: jest.Mock | undefined;
@@ -38,6 +40,9 @@ const mockCacheCreated = jest.fn((_storage: unknown, _key: unknown, _rpId: unkno
 const mockAuthCreated = jest.fn((_deps: unknown) => undefined);
 const mockCeremoniesCreated = jest.fn((_env: unknown) => undefined);
 const mockSendCreated = jest.fn((_deps: unknown) => undefined);
+// BitcoinSend.submit of the sends the client builds, and wallet-api's GET /v1/wallet/config.
+const mockSendSubmit = jest.fn();
+const mockConfig = jest.fn();
 const mockImportsCreated = jest.fn((_deps: unknown, _session: unknown) => undefined);
 const mockNetwork = jest.fn((_env: unknown) => 'regtest');
 const mockWalletEnvForHost = jest.fn((_hostname: unknown) => 'stg');
@@ -63,7 +68,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
   BitcoinSend: function BitcoinSend(deps: unknown) {
     mockSendCreated(deps);
-    return { deps };
+    return { deps, submit: (...args: unknown[]) => mockSendSubmit(...args) };
   },
   PasswordWallet: function PasswordWallet(deps: unknown, session: unknown) {
     mockPasswordWalletCreated(deps, session);
@@ -97,6 +102,8 @@ jest.mock('@dfx.swiss/core', () => ({
       logout: mockApiLogout,
       sessionReloadSecret: mockReloadSecret,
       bitcoinAccount: mockBitcoinAccount,
+      walletSeed: mockWalletSeed,
+      config: mockConfig,
     };
     mockWalletApiCreated(http, api);
     return api;
@@ -110,6 +117,12 @@ jest.mock('../components/home/wallet/passkey-host', () => ({
 
 import { credentialBytes } from '../components/home/wallet/passkey-bytes';
 import { getOpenPasskey, setOpenPasskey, type OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  PASSKEY_CONFIRMATION_FAILED,
+  PASSKEY_CONFIRMATION_NO_PASSKEY,
+  rememberWalletConfig,
+} from '../components/home/wallet/passkey-transaction-gate';
 import { createWalletApi, createWalletClient, reloadDevice } from '../components/home/wallet/wallet-client';
 import { Api } from '../config/api';
 import { FeatureFlags } from '../config/feature-flags';
@@ -144,6 +157,8 @@ describe('createWalletClient', () => {
     // They open the imported wallets (switch walletSeedImport on, whatever src/config/features/ holds); the case of the
     // switch off sets it itself.
     FeatureFlags.walletSeedImport = true;
+    // No state of wallet-api's transactionPasskeyConfirmation is known before a case sets one.
+    forgetTransactionConfirmationState('wallet-token');
   });
 
   afterAll(() => {
@@ -720,6 +735,69 @@ describe('createWalletClient', () => {
       expect(mockPasswordWallet.rememberOnDevice).not.toHaveBeenCalled();
     });
 
+    // DFXswiss/app#2088: the sign-in of a kept password wallet reads the seed state and then opens the wallet from the
+    // device; the device unlock gets the state already read, so a load spends one of wallet-api's seed reads, not two.
+    describe('one seed read per sign-in of a kept password wallet', () => {
+      const stored = { seedProtection: 'password', walletSeed: { id: 'seed-1' } };
+      const apiOfLastWallet = () => {
+        const calls = mockPasswordWalletCreated.mock.calls;
+        return (calls[calls.length - 1][0] as { api: { walletSeed: (token: string) => Promise<unknown> } }).api;
+      };
+
+      it('hands the state the sign-in read to the device unlock once, and asks wallet-api for every later read', async () => {
+        const fresh = { seedProtection: 'password', walletSeed: { id: 'seed-2' } };
+        mockPasswordWallet.state.mockResolvedValueOnce(stored);
+        mockWalletSeed.mockResolvedValueOnce(fresh);
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        const client = createWalletClient();
+        const realApi = mockWalletApiCreated.mock.calls[0][1] as { walletSeed: jest.Mock };
+
+        await expect(client.seedState(locked)).resolves.toBe(stored);
+        await expect(client.unlockFromDevice(locked)).resolves.toBeUndefined();
+        const deviceApi = apiOfLastWallet();
+        expect(deviceApi).not.toBe(realApi);
+        // The device unlock's first read answers the state already read, without a request.
+        await expect(deviceApi.walletSeed('wallet-token')).resolves.toBe(stored);
+        expect(mockWalletSeed).not.toHaveBeenCalled();
+        // Every later read of that wallet goes to wallet-api with its token.
+        await expect(deviceApi.walletSeed('wallet-token')).resolves.toBe(fresh);
+        expect(mockWalletSeed).toHaveBeenCalledTimes(1);
+        expect(mockWalletSeed).toHaveBeenCalledWith('wallet-token');
+
+        // The state is used up: the next device unlock of the session reads from wallet-api.
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        await client.unlockFromDevice(locked);
+        expect(apiOfLastWallet()).toBe(realApi);
+      });
+
+      it('reads from wallet-api in a device unlock without a state read before it, or of another session', async () => {
+        mockPasswordWallet.state.mockResolvedValueOnce(stored);
+        for (let call = 0; call < 3; call += 1) mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        const client = createWalletClient();
+        const realApi = mockWalletApiCreated.mock.calls[0][1];
+
+        await client.unlockFromDevice(locked);
+        expect(apiOfLastWallet()).toBe(realApi);
+        await client.seedState(locked);
+        await client.unlockFromDevice({ ...locked });
+        expect(apiOfLastWallet()).toBe(realApi);
+        // Another client of the page keeps no state of this one: its wallet gets a plain wallet api.
+        await createWalletClient().unlockFromDevice(locked);
+        expect(Object.getPrototypeOf(apiOfLastWallet())).toBe(Object.prototype);
+      });
+
+      it('keeps no state when wallet-api refuses the read, and passes the refusal on', async () => {
+        const limited = Object.assign(new Error('rate limited'), { statusCode: 429 });
+        mockPasswordWallet.state.mockRejectedValueOnce(limited);
+        mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
+        const client = createWalletClient();
+
+        await expect(client.seedState(locked)).rejects.toBe(limited);
+        await client.unlockFromDevice(locked);
+        expect(apiOfLastWallet()).toBe(mockWalletApiCreated.mock.calls[0][1]);
+      });
+    });
+
     it('answers undefined when this device keeps no usable data key', async () => {
       mockPasswordWallet.unlockOnDevice.mockResolvedValueOnce(undefined);
       const client = createWalletClient();
@@ -874,6 +952,211 @@ describe('createWalletClient', () => {
       api: mockWalletApiCreated.mock.calls[0][1],
       keys,
       token: 'wallet-token',
+      confirmTransaction: expect.any(Function),
+    });
+  });
+
+  // The only switch is wallet-api's feature transactionPasskeyConfirmation (features of GET /v1/wallet/config); the
+  // app has none of its own. Every case sets the config answer itself.
+  describe('the passkey gate of every transaction (wallet-api transactionPasskeyConfirmation)', () => {
+    // What BitcoinSend hands its gate: the prepared payment and the txid computed from the checked PSBT.
+    const payment = { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) };
+    const confirmation = { challengeId: 'c', response: { id: 'AQID' } };
+    const families = { bitcoin: true, spark: false, evm: false };
+    const configOf = (on?: boolean) =>
+      on === undefined ? { families } : { families, features: { transactionPasskeyConfirmation: on } };
+    const gateOf = (call: number) =>
+      (mockSendCreated.mock.calls[call][0] as { confirmTransaction: (payment: unknown) => Promise<unknown> })
+        .confirmTransaction;
+
+    it.each([
+      ['off', false],
+      ['absent (an older wallet-api)', undefined],
+    ])('changes nothing while the feature is %s: no ceremony, no confirmation', async (_name, on) => {
+      mockConfig.mockResolvedValue(configOf(on));
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      client.importSend(session, { keys: { opened: true } } as never);
+      for (const call of [0, 1]) await expect(gateOf(call)(payment)).resolves.toBeUndefined();
+      expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      // The state is kept for the session: the second payment asked no config again.
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+      // A session without its passkey pays as before while the feature is off.
+      client.bitcoinSend({ ...session, credentialId: undefined }, keys);
+      await expect(gateOf(2)(payment)).resolves.toBeUndefined();
+    });
+
+    it('adds no request while the desk has loaded the config already', async () => {
+      rememberWalletConfig('wallet-token', configOf(false) as never);
+      createWalletClient().bitcoinSend(session, keys);
+      await expect(gateOf(0)(payment)).resolves.toBeUndefined();
+      expect(mockConfig).not.toHaveBeenCalled();
+    });
+
+    it('gates every BitcoinSend with the session passkey bound to the prepared payment while the feature is on', async () => {
+      mockConfig.mockResolvedValue(configOf(true));
+      mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      client.importSend(session, { keys: { opened: true } } as never);
+      for (const call of [0, 1]) {
+        await expect(gateOf(call)(payment)).resolves.toBe(confirmation);
+      }
+      expect(mockAuth.transactionConfirmation).toHaveBeenCalledWith(
+        'wallet-token',
+        { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) },
+        credentialBytes('AQID'),
+      );
+      expect(mockPasswordWallet.unlock).not.toHaveBeenCalled();
+    });
+
+    // CONTRIBUTING.md, "Password wallets are equal to PRF wallets", items 5 and 6: a password session (a passkey without
+    // PRF) confirms with the same passkey ceremony as a PRF session; no password is asked for it while the wallet is open.
+    describe('with a password session', () => {
+      const locked: OpenPasskey = {
+        token: 'wallet-token',
+        accountId: 'account-1',
+        credentialId: 'AQID',
+        bitcoinNetwork: 'regtest',
+      };
+      const ring = () => ({ wipe: jest.fn() }) as unknown as NonNullable<OpenPasskey['keys']>;
+      const opened: [string, (client: ReturnType<typeof createWalletClient>) => Promise<OpenPasskey | undefined>][] = [
+        ['opened with its password', (client) => client.unlockWithPassword(locked, 'correct horse battery', false)],
+        ['created with its password', (client) => client.createPasswordWallet(locked, 'correct horse battery', false)],
+        ['opened with the key this device kept', (client) => client.unlockFromDevice(locked)],
+        [
+          'restored with its password wallet',
+          async () => ({ ...locked, keys: ring(), password: mockPasswordWallet as never }),
+        ],
+      ];
+
+      beforeEach(() => {
+        mockPasswordWallet.unlock.mockResolvedValue(ring());
+        mockPasswordWallet.create.mockResolvedValue(ring());
+        mockPasswordWallet.unlockOnDevice.mockResolvedValue(ring());
+        mockPasswordWallet.forgetOnDevice.mockResolvedValue(undefined);
+        mockAuth.syncAddresses.mockResolvedValue([]);
+      });
+
+      it.each(opened)(
+        'confirms every payment of a session %s with the session passkey, without its password',
+        async (_name, openSession) => {
+          mockConfig.mockResolvedValue(configOf(true));
+          mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+          const client = createWalletClient();
+          const passwordSession = (await openSession(client)) as OpenPasskey;
+          expect(passwordSession.password).toBe(mockPasswordWallet);
+          const passwordCalls = [
+            mockPasswordWallet.unlock.mock.calls.length,
+            mockPasswordWallet.create.mock.calls.length,
+            mockPasswordWallet.unlockOnDevice.mock.calls.length,
+          ];
+          const created = mockSendCreated.mock.calls.length;
+          client.bitcoinSend(passwordSession, passwordSession.keys as NonNullable<OpenPasskey['keys']>);
+          client.importSend(passwordSession, { keys: { opened: true } } as never);
+          for (const call of [created, created + 1]) {
+            await expect(gateOf(call)(payment)).resolves.toBe(confirmation);
+          }
+          expect(mockAuth.transactionConfirmation).toHaveBeenCalledTimes(2);
+          expect(mockAuth.transactionConfirmation).toHaveBeenCalledWith(
+            'wallet-token',
+            { blockchain: 'BitcoinRegtest', prepareId: 'p-1', txid: 'ab'.repeat(32) },
+            credentialBytes('AQID'),
+          );
+          expect([
+            mockPasswordWallet.unlock.mock.calls.length,
+            mockPasswordWallet.create.mock.calls.length,
+            mockPasswordWallet.unlockOnDevice.mock.calls.length,
+          ]).toEqual(passwordCalls);
+        },
+      );
+
+      it.each(opened)('changes nothing for a session %s while the feature is off', async (_name, openSession) => {
+        mockConfig.mockResolvedValue(configOf(false));
+        const client = createWalletClient();
+        const passwordSession = (await openSession(client)) as OpenPasskey;
+        const created = mockSendCreated.mock.calls.length;
+        client.bitcoinSend(passwordSession, passwordSession.keys as NonNullable<OpenPasskey['keys']>);
+        await expect(gateOf(created)(payment)).resolves.toBeUndefined();
+        expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      });
+
+      it('refuses a password session without its passkey like a PRF session, while the feature is on', async () => {
+        mockConfig.mockResolvedValue(configOf(true));
+        const client = createWalletClient();
+        client.bitcoinSend(
+          { ...locked, credentialId: undefined, keys: ring(), password: mockPasswordWallet as never },
+          keys,
+        );
+        await expect(gateOf(0)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+        expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      });
+    });
+
+    it('signs nothing while the config cannot be loaded, and loads it again for the next payment', async () => {
+      mockConfig.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(configOf(true));
+      mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      await expect(gateOf(0)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_FAILED);
+      expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+      await expect(gateOf(0)(payment)).resolves.toBe(confirmation);
+      expect(mockConfig).toHaveBeenCalledTimes(2);
+    });
+
+    it('fails closed when wallet-api refuses the begin because the feature went off, and reads it again next time', async () => {
+      rememberWalletConfig('wallet-token', configOf(true) as never);
+      mockAuth.transactionConfirmation.mockRejectedValueOnce({ code: 'confirmation-unavailable' });
+      mockConfig.mockResolvedValue(configOf(false));
+      const client = createWalletClient();
+      client.bitcoinSend(session, keys);
+      await expect(gateOf(0)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_FAILED);
+      // The next payment reads the config again and, with the feature off now, goes as before.
+      await expect(gateOf(0)(payment)).resolves.toBeUndefined();
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads the config again after wallet-api refused a submit without a confirmation', async () => {
+      rememberWalletConfig('wallet-token', configOf(false) as never);
+      const refused = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationRequired' } };
+      mockSendSubmit.mockRejectedValueOnce(refused).mockRejectedValueOnce({ code: 'submit-refused' });
+      mockSendSubmit.mockResolvedValueOnce({ txid: 't' });
+      mockConfig.mockResolvedValue(configOf(true));
+      mockAuth.transactionConfirmation.mockResolvedValue(confirmation);
+      const client = createWalletClient();
+      const send = client.bitcoinSend(session, keys);
+      await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(refused);
+      expect(mockSendSubmit).toHaveBeenCalledWith('prepared', 'signed');
+      await expect(gateOf(0)(payment)).resolves.toBe(confirmation);
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+      // Any other failure keeps the state; a success passes through.
+      await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toEqual({ code: 'submit-refused' });
+      await expect(send.submit('prepared' as never, 'signed' as never)).resolves.toEqual({ txid: 't' });
+      await gateOf(0)(payment);
+      expect(mockConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses every payment of a session that does not know its passkey while the feature is on', async () => {
+      mockConfig.mockResolvedValue(configOf(true));
+      const client = createWalletClient();
+      client.bitcoinSend({ ...session, credentialId: undefined }, keys);
+      client.importSend({ ...session, credentialId: undefined }, { keys: { opened: true } } as never);
+      for (const call of [0, 1]) {
+        await expect(gateOf(call)(payment)).rejects.toThrow(PASSKEY_CONFIRMATION_NO_PASSKEY);
+      }
+      expect(mockAuth.transactionConfirmation).not.toHaveBeenCalled();
+    });
+
+    it('keeps the passkey the package names in its result for the session', async () => {
+      mockAuth.login.mockResolvedValue({
+        token: 'wallet-token',
+        accountId: 'account-1',
+        credentialId: 'AQID',
+        families: { bitcoin: true, evm: false, spark: false },
+        state: 'locked',
+        addresses: [],
+      });
+      expect((await createWalletClient().login()).credentialId).toBe('AQID');
     });
   });
 

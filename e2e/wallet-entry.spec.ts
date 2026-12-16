@@ -235,8 +235,11 @@ test.describe('/wallet passkey entry', () => {
 
     const notice = page.getByText('This browser has no passkey support');
     await expect(notice).toBeVisible();
-    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered.
+    // On a wallet page Close would only start the wallet over on this same notice, so it is not offered; the way back
+    // at the top left leads to the start of DFX (no page the customer cannot get out of: a decision of 2026-12-15 under
+    // the owner's mandate, reversible by the owner).
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    await expect(page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
     await expect(page.getByText('Passkey login arrives with the wallet beta')).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
@@ -291,6 +294,36 @@ test.describe('/wallet passkey entry', () => {
     await expect(page.getByText('Log in with your passkey')).toHaveCount(0);
     await expectWalletAddress(page);
     await shoot(page, 'wallet-entry-signed-in-passkey.png', [settings]);
+  });
+
+  // The wallet page shows no app header: a sign-in card after the login card has its way back at the top left and
+  // returns to the login card in place (CONTRIBUTING.md, "Navigation: the way back"). Here the sign-in fails (the
+  // mocked wallet-api answers no login options), which shows the error card.
+  test('shows the way back at the top left of a sign-in card on /wallet and returns to the login card', async ({
+    page,
+  }) => {
+    await stubPasskeyPlatform(page);
+    await installRoutes(page);
+    await page.goto('/wallet?lang=en');
+
+    await page.getByRole('button', { name: 'Log in' }).click();
+    const card = page.getByRole('alert');
+    const back = page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back' });
+    await expect(card).toHaveText('Something went wrong. Your bitcoin is safe. Please try again.');
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+    await expect(back).toBeVisible();
+    await expectWalletAddress(page);
+    await shoot(page, 'wallet-entry-sign-in-card-back.png', [back, card]);
+
+    await back.click();
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    // The login card's one control at the top left is "Back to DFX" (no page the customer cannot get out of: a decision
+    // of 2026-12-15 under the owner's mandate, reversible by the owner), the second step out of the wallet.
+    const loginBack = page.getByTestId('passkey-flow-back');
+    await expect(loginBack.getByRole('button')).toHaveCount(1);
+    await expect(loginBack.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    await expectWalletAddress(page);
   });
 
   test('opens the passkey form on /wallet also when a DFX session is already signed in', async ({ page }) => {

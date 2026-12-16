@@ -1,5 +1,5 @@
-import { FeatureFlags } from '../config/feature-flags';
 import { reportClientError } from './client-error';
+import { deviceKeepsInvite } from './invite-switches';
 import { setStorageBlockedFlag } from './storage-block-flag';
 
 type StorageName = 'localStorage' | 'sessionStorage';
@@ -172,16 +172,17 @@ export function isStorageHardBlocked(): boolean {
 /**
  * Remove login keys; never throw. An invitation belongs to the browser before the sign-in that carries it, never to an
  * account (SEC-275). While no session token is stored at all, it outlives a launch, so that the launch's sign-in
- * carries it: the stored `invite` while `walletInvitation` is on, or the key of the pending invite
- * (`dfx.srv.inviteKey`) while `walletPendingInvite` is on as well, when the device keeps no `invite`. A stored token,
- * also an expired one, belonged to an earlier identity: the invitation ends with it. An invitation in the launch's own
- * URL is not stored here and stays either way.
+ * carries it: the stored `invite` while the device keeps it (deviceKeepsInvite of invite-switches.ts: the DFX API
+ * reports invitation links on and keeps no pending invites, or has not answered yet, as at a launch before React
+ * starts, so that an unknown answer deletes nothing), or the key of the pending invite (`dfx.srv.inviteKey`). A stored
+ * token, also an expired one, belonged to an earlier identity: the invitation ends with it, whatever the switches say.
+ * An invitation in the launch's own URL is not stored here and stays either way.
  */
 export function clearLoginSessionStorage(): void {
   const endsInvitation = storageGet('localStorage', 'dfx.authenticationToken') !== undefined;
   // read only while the device keeps the invite: otherwise a launch does not parse the stored parameters
   const invite =
-    !endsInvitation && FeatureFlags.walletInvitation && !FeatureFlags.walletPendingInvite
+    !endsInvitation && deviceKeepsInvite()
       ? storageGetJson<{ invite?: unknown }>('localStorage', 'dfx.srv.queryParams')?.invite
       : undefined;
   storageRemove('localStorage', 'dfx.authenticationToken');
