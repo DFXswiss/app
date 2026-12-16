@@ -1127,7 +1127,7 @@ test.describe('Passkey wallet with wallet-api', () => {
       page.getByText('You alone hold your bitcoin. DFX can neither access it nor restore it.'),
     ).toBeVisible();
     await expect(
-      page.getByText('You can find your 12 recovery words at any time under Settings → Security.'),
+      page.getByText('You can find your 12 recovery words at any time under Settings → Export.'),
     ).toBeVisible();
     const guide = page.getByRole('link', { name: 'How to open your wallet with your 12 words, without DFX' });
     await expect(guide).toHaveAttribute('href', 'https://docs.dfx.swiss/en/wallet-exit.html');
