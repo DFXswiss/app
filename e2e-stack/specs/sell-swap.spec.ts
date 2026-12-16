@@ -1879,9 +1879,15 @@ test.describe('Sell + Swap e2e', () => {
       await expect(next.getByRole('heading', { name: 'You spend', exact: true })).toBeVisible({ timeout: 15000 });
       expect(normPath(new URL(next.url()).pathname)).toBe('/buy');
 
+      // A bare `/` follows rootLoginRedirect: signed in it goes to /account, with the switch off it is the home screen.
+      // Either way the redirect URI of the first page is not offered here.
       await next.goto('/');
-      await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
-      await expect(headerBackButton(next)).toHaveCount(0);
+      if (testSwitch('rootLoginRedirect')) {
+        await expect.poll(() => normPath(new URL(next.url()).pathname), { timeout: 20000 }).toBe('/account');
+      } else {
+        await expect(next.getByRole('img', { name: 'DFX' })).toBeVisible({ timeout: 15000 });
+        await expect(headerBackButton(next)).toHaveCount(0);
+      }
 
       expect(await next.evaluate((key) => window.sessionStorage.getItem(key), REDIRECT_URI_KEY)).toBeNull();
       expect(await redirectUriInLocalStorage(next)).toEqual({ key: null, queryParams: undefined });

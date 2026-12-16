@@ -11,8 +11,9 @@
  *
  * Covered:
  * - the loc app (http://localhost:3001, the loc relying party, as pwa-shell.spec.ts): an offline start of `/wallet`
- *   shows the wallet's login form and an offline start of `/` the start page with its tiles; back online without a
- *   reload, the page asks the DFX API for the languages and the countries again and gets them, and the screen stays;
+ *   shows the wallet's login form and an offline start of `/` (no DFX session) what rootLoginRedirect selects: the
+ *   login card at /login, or the start page with its tiles when it is off; back online without a reload, the page
+ *   asks the DFX API for the languages and the countries again and gets them, and the screen stays;
  * - a PRF wallet on the DEV build (http://localhost:3003, as passkey-reload.spec.ts: only wallet-api's `dev`
  *   environment has `sessionReloadSecret` on, so only there a PRF wallet keeps its reload entry and display copy): a
  *   reload while the browser is offline shows the offline view ("Last synchronized on") from the kept state, and back
@@ -33,6 +34,7 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { expectDesk, installPrfAuthenticator, registerWallet } from './fixtures/passkey-wallet';
 import { setPriceMockMode, setWalletApiReachable } from './fixtures/wallet-api';
@@ -41,6 +43,7 @@ import { ensurePasskeyPage, installVirtualPasskey, PASSKEY_PAGE_ORIGIN } from '.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
 const LOGIN_FORM = 'Log in with your passkey';
+const ROOT_LOGIN_REDIRECT = testSwitch('rootLoginRedirect');
 
 /** Waits until the app-shell worker of `origin` is active and controls the page (after a reload under it). */
 async function controlledByWorker(page: Page, origin: string): Promise<void> {
@@ -63,6 +66,19 @@ function recordStartLoads(page: Page): { path: string; status: number }[] {
     if (/\/v1\/(language|country)$/.test(path)) answers.push({ path, status: response.status() });
   });
   return answers;
+}
+
+/**
+ * The start of `/` without a DFX session: with rootLoginRedirect the login card of the main app at /login, otherwise
+ * the start page with its tiles (their images cannot load offline, the elements are there).
+ */
+async function expectRootStart(page: Page): Promise<void> {
+  if (ROOT_LOGIN_REDIRECT) {
+    await expect.poll(() => new URL(page.url()).pathname, { timeout: 30_000 }).toBe('/login');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible({ timeout: 30_000 });
+  } else {
+    await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+  }
 }
 
 /** The loading circle of the start (StyledLoadingSpinner) is gone and the given text shows. */
@@ -88,7 +104,7 @@ test.describe('Offline start of the app', () => {
     await controlledByWorker(page, PASSKEY_PAGE_ORIGIN);
     // `/` once under the worker, so its document and the files of the start page are kept.
     await page.goto(`${PASSKEY_PAGE_ORIGIN}/`);
-    await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+    await expectRootStart(page);
 
     // Offline start of /wallet: the login form of the wallet, not a loading circle.
     await context.setOffline(true);
@@ -113,11 +129,12 @@ test.describe('Offline start of the app', () => {
       .toEqual(['/v1/country', '/v1/language']);
     await expect(page.getByText(LOGIN_FORM)).toBeVisible();
 
-    // Offline start of /: the start page with its tiles (their images cannot load offline), not a loading circle.
+    // Offline start of /: what rootLoginRedirect selects (the login card at /login, or the start page with its tiles,
+    // whose images cannot load offline), not a loading circle.
     await context.setOffline(true);
     const offlineHome = await page.goto(`${PASSKEY_PAGE_ORIGIN}/`);
     expect(offlineHome?.fromServiceWorker()).toBe(true);
-    await expect(page.locator('img[src*="/images/app/kaufen_"]')).toHaveCount(1, { timeout: 30_000 });
+    await expectRootStart(page);
     await expect(page.getByText('Loading ...')).toHaveCount(0);
 
     answers = recordStartLoads(page);
@@ -134,8 +151,13 @@ test.describe('Offline start of the app', () => {
         },
       )
       .toEqual(['/v1/country', '/v1/language']);
-    // With the languages back, the tiles take the app language: the image of English.
-    await expect(page.locator('img[src*="/images/app/kaufen_en.jpg"]')).toHaveCount(1, { timeout: 30_000 });
+    if (ROOT_LOGIN_REDIRECT) {
+      // The login card stays (its texts are English offline and online).
+      await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
+    } else {
+      // With the languages back, the tiles take the app language: the image of English.
+      await expect(page.locator('img[src*="/images/app/kaufen_en.jpg"]')).toHaveCount(1, { timeout: 30_000 });
+    }
   });
 
   test.describe('PRF wallet on the DEV build', () => {

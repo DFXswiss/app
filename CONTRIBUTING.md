@@ -303,8 +303,8 @@ gate, the handbook and the full-stack harness show the entry points as a build w
 - `rootLoginRedirect`: when it is off, the root shows the home screen for every visitor; it has no route, menu entry or
   request of its own. For a visitor who is not signed in, Back on the first page of `/login`, `/login/wallet` or
   `/connect` opens the home screen at `/`; a signed-in visitor on `/connect` goes back to the redirect target or
-  `/account`. `src/__tests__/root-route.test.tsx` and `src/__tests__/home-screen.test.tsx` test both positions and
-  Back.
+  `/account`. `src/__tests__/root-route.test.tsx` tests both positions, and `src/__tests__/home-screen.test.tsx` tests
+  Back with the home-screen state.
 - `passwordWallet`: when it is off, a passkey wallet session without keys gets the old answer "This passkey did not
   unlock the wallet" without the app asking `GET /v1/wallet/seed`, a registration does not ask wallet-api for a
   password account, and no password step shows; `src/__tests__/connect-passkey.test.tsx` tests both positions. When
