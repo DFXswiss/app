@@ -153,8 +153,10 @@ run does not prove for each one; the taxonomy and cross-repository entries live 
   own tests keep equal to `prd`; `localhost:3001` is its second relying party (`PASSKEY_LOCAL_ORIGIN`), since only
   `stg` and `dev` accept one. The cases that need wallet-api features the loc app's wallet-api lacks run on the STG
   build against wallet-api in STG (`featurePair`). A green run proves that every case, in the position its switch has
-  in that file, holds against those services; a switch that is off is proven unreachable through the screen, the
-  page's requests and wallet-api's 403 `WalletFeatureDisabled`. It does not prove wallet-api's `prd` environment
+  in that file, holds against those services; for a switch that is off, each case proves the off position its switch
+  defines and nothing more (for one switch the screen and the page's requests, for another only wallet-api's 403
+  `WalletFeatureDisabled`, for a switch without a route the absence of its option, for a switch whose off position is
+  the earlier behaviour that behaviour). It does not prove wallet-api's `prd` environment
   itself (its relying party `app.dfx.swiss`, mainnet and its CORS origin), the DFX API's own switches of Production
   (the API runs its `loc` file; `api-switch-off` gives the position of `hardwareKeyLogin` there, and the invitation
   cases follow the API's `invitation` and `pendingInvite` as its `GET /v1/auth/invite/config` answers them, recorded as
@@ -1506,7 +1508,9 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   that position instead (no reload entry, the login form after a reload, wallet-api's refusal): the app alone
   jumps the page clock 15
   minutes past the last activity it wrote (paused, so the open wallet's idle lock does not lock it first) instead of
-  waiting; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
+  waiting, after a reload within the limit that keeps the wallet under the same clock; the two cases with the clock
+  install it with the real navigation timing kept (`installClock`, `e2e-stack/specs/fixtures/page-clock.ts`), so their
+  reloads stay reloads while `walletPasskeyOnOpen` is on, and record that switch; wallet-api alone, for a PRF wallet and for a password wallet kept unlocked, starts from the session's
   `last_used_at` set 16 minutes back in its database instead of waiting; and activity within the limit sets it 14
   minutes back, sends the signal of a key and moves it 2 more minutes back. A green run therefore does not prove the
   15 minutes of a real clock, the stored time's lag of up to 30 seconds or the start timer of a second tab (the unit
@@ -1554,19 +1558,24 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   key.
   `e2e-stack/specs/passkey-custom-fee.spec.ts` (switch `walletCustomFee`) runs the same way on the build and wallet-api
   pair of the switch set of the run (`featurePair()`: DEV for the set test, STG for the set prd), and reads that
-  wallet-api's `customFeeRate` and `nextBlockFee` at runtime; while `customFeeRate` is on it fails when the review names
-  no bounds, while it is off it proves a custom rate taken without bounds of wallet-api.
-  `e2e-stack/specs/passkey-custom-fee-entry.spec.ts` holds what the field takes for both positions of `customFeeRate`,
-  against wallet-api's bounds or the app's own (0.1 to 1000 sat/vB): 1.5 is prepared as 1.5, never 15; a run proves
-  the position its pair holds, and while `walletCustomFee` is off only that the field cannot be reached. Regtest has no
-  fee estimates, so wallet-api's rates and with them its bounds are its fallback rates, and the case picks a rate
-  inside the bounds that no preset has. While `walletCustomFee` and `customFeeRate` are on, a green run proves the
-  bounds, the app's refusal at the field of a rate above
-  them, and a payment prepared, sent and confirmed at the custom rate (the outbox fee equals the prepared fee and
-  the mempool entry pays that rate on its virtual size); while `walletCustomFee` is off it proves only that the review
-  offers no Custom option. It does not prove the bounds from real fee estimates of
-  mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 0.1 sat/vB, or the loc app, and it proves
-  wallet-api with the switches of the pair's environment.
+  wallet-api's `customFeeRate` and `nextBlockFee` at runtime. Regtest has no fee estimates, so wallet-api's rates and
+  with them its bounds are its fallback rates, and the case picks a rate inside the bounds that no preset has. While
+  `walletCustomFee` and `customFeeRate` are on, a green run proves the bounds (it fails when the review names none), the
+  app's refusal at the field of a rate above them, and a payment prepared, sent and confirmed at the custom rate (the
+  outbox fee equals the prepared fee and the mempool entry pays that rate on its virtual size); while `walletCustomFee`
+  is on and `customFeeRate` off, it proves that the review names no bounds and applies a custom rate without bounds of
+  wallet-api; while `walletCustomFee` is off, it proves only that the review offers no Custom option and no field, in
+  either position of `customFeeRate`. It does not prove the bounds from real fee estimates of mainnet or testnet4,
+  wallet-api's refusal of a rate below its minimum of 0.1 sat/vB, or the loc app, and it proves wallet-api with the
+  switches of the pair's environment.
+  `e2e-stack/specs/passkey-custom-fee-entry.spec.ts` (switch `walletCustomFee`) runs on the same pair and holds what the
+  field takes for both positions of `customFeeRate`, against wallet-api's bounds while it is on or the app's own (0.1 to
+  1000 sat/vB) while it is off; a run proves the position its pair holds. While `walletCustomFee` is on, a green run
+  proves that the texts that are no rate (a comma in English, an exponent, a sign, letters, digits of another script,
+  inner spaces) and 0 stay in the field as typed, are refused on the device with the bounds it checks and send no
+  prepare to wallet-api, that 1.5 is prepared at 1.5 sat/vB and never at 15, and that 7 with spaces around it is
+  prepared at 7 sat/vB. While `walletCustomFee` is off it proves only that the field cannot be reached. It sends no
+  payment, and it does not prove wallet-api's own refusal of a rate outside its bounds.
   `e2e-stack/specs/passkey-fiat-values.spec.ts` (switch `walletFiatValues`) runs the same way on the pair of the switch
   set of the run and reads that wallet-api's `fiatValues` at runtime; the screen shows values only while both are on,
   and with the app on and wallet-api off the case proves that no step shows a value. While `fiatValues` is on it fails
@@ -1700,10 +1709,14 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   it does not show the MetaMask row (EVM stays off in the harness), and it does not open the guide on docs.dfx.swiss.
 - **`e2e-stack/specs/passkey-reload-pages.spec.ts` jumps the clock of a new tab past the idle limit.** The cases of a
   new tab more than 15 minutes after the last one closed (PW-RL-010, a PRF wallet and a password wallet kept unlocked)
-  install the clock of the new tab 20 minutes ahead instead of waiting; the app alone then finds the last activity it
-  wrote older than its idle limit (SEC-260) and removes the entry before it asks wallet-api, and the login shows. A
-  green run does not prove 15 minutes of a real clock, or that wallet-api's own idle limit would refuse the session at
-  that time (wallet-api's side runs in `passkey-reload.spec.ts`, with the session's last use set back in its database).
+  set the clock of the new tab 20 minutes ahead instead of waiting, installed with the real navigation timing kept
+  (`installClock`, `e2e-stack/specs/fixtures/page-clock.ts`), and record `walletPasskeyOnOpen`. While that switch is
+  off, the app alone finds the last activity it wrote older than its idle limit (SEC-260) and removes the entry before
+  it asks wallet-api, and the login shows, where the same new tab within the limit opens the kept wallet. While it is
+  on, every new tab is an opening, which removes the entry within the limit as well: the case then proves the login and
+  the entry gone, but not the idle limit's removal. A green run does not prove 15 minutes of a real clock, or that
+  wallet-api's own idle limit would refuse the session at that time (wallet-api's side runs in `passkey-reload.spec.ts`,
+  with the session's last use set back in its database).
 - **`e2e-stack/specs/passkey-reload-pages.spec.ts` follows `walletPasskeyOnOpen` for every load that is no reload.**
   A load of a wallet page in the open tab (`page.goto`) and a new tab after the last one closed are openings while the
   switch of the set of the run is on: the cases then check the passkey sign-in and the kept entry gone; after a load in
@@ -3047,8 +3060,9 @@ without bank account`) passes a synthetic unsigned JWT as `session` and fulfils 
   back online, or within `REPLACED_SESSION_DELAY_MS` after an opening: the session stays live on wallet-api until it
   ends (CONTRIBUTING.md, "Passkey on every opening"), which no full-stack case waits for.
 - **`e2e-stack/specs/passkey-open.spec.ts` runs the delay of Invariant B forward with Playwright's clock, and keeps the
-  real navigation timing.** The clock belongs to the browser context and is installed once per context (`installClock`),
-  so running it forward in one page runs every page of that context forward. Playwright 1.56.0 replaces `performance`
+  real navigation timing.** The clock belongs to the browser context and is installed once per context (`installClock`,
+  `e2e-stack/specs/fixtures/page-clock.ts`, which `passkey-reload.spec.ts` and `passkey-reload-pages.spec.ts` use as
+  well), so running it forward in one page runs every page of that context forward. Playwright 1.56.0 replaces `performance`
   when the clock is installed, and its `getEntriesByType('navigation')` answers an empty list, which would make every
   load an opening for `passkey-opening.ts`; a context script before the clock keeps each document's real navigation
   entries and one after it answers them again. Where an opening ends the session of the closed tab's entry, the case

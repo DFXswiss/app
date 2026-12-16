@@ -2,9 +2,10 @@
  * The custom fee rate of the passkey wallet against the real wallet-api (switch `walletCustomFee` of the app in the
  * switch set of the run; wallet-api's feature `customFeeRate`, DFXswiss/wallet-api#136, whose position is read at
  * runtime): while both are on, wallet-api's bounds of a custom rate, its refusal of a rate above them in its words, and a
- * payment prepared, sent and confirmed at a rate inside them; while wallet-api's feature is off, the review names no
- * bounds and takes a custom rate as before the feature. The device is a Chromium virtual authenticator with the PRF
- * extension; the chain is the regtest chain of the harness.
+ * payment prepared, sent and confirmed at a rate inside them; while `walletCustomFee` is on and wallet-api's feature
+ * off, the review names no bounds and takes a custom rate as before the feature; while `walletCustomFee` is off, the
+ * review offers no Custom option and no field, in either position of wallet-api's feature. The device is a Chromium
+ * virtual authenticator with the PRF extension; the chain is the regtest chain of the harness.
  *
  * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
  * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app. The unit of the amount follows the switch
@@ -17,7 +18,8 @@
  * (`btc_outgoing_transaction`) and the chain.
  *
  * Not covered here (docs/test-architecture.md): the bounds from real fee estimates (regtest has none, so wallet-api's
- * rates and bounds come from its fallback rates), the refusal of a rate below 1 sat/vB, and the loc app.
+ * rates and bounds come from its fallback rates), wallet-api's refusal of a rate below its minimum of 0.1 sat/vB, and
+ * the loc app.
  */
 
 import { expect, test } from './fixtures';

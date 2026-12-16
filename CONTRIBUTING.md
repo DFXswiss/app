@@ -168,7 +168,8 @@ set above, or `prd`, the file of Production `src/config/features/prd.json` of th
 (`frontend-stg`, `frontend-dev`, with the API and public URL of `scripts/build.sh stg` and `dev`) with that set. A
 full-stack case that depends on a switch reads it from the set the build used and follows it
 (`e2e-stack/specs/fixtures/feature-switches.ts`): while the switch is on the case runs its function, while it is off it
-proves the feature unreachable; it copies no value of a switch. `scripts/build.sh` and `scripts/build-widget.sh` never
+proves the off position that switch defines (see [Full-stack E2E tests](#full-stack-e2e-tests)); it copies no value of
+a switch. `scripts/build.sh` and `scripts/build-widget.sh` never
 select `test.json`, so no deploy builds it. The assertions and visual baselines of the end-to-end and visual suites
 describe the test switch set, and every full-stack case holds the proof for both positions of its switch, so switching a
 feature in `dev.json`, `stg.json`, `prd.json` or `loc.json` changes none of them; a run proves only the position the
@@ -638,11 +639,14 @@ gate, the handbook and the full-stack harness show the entry points as a build w
   switches. The login tile signs in to no DFX account itself (the wallet signs in when it needs one). With an
   integrator's return (`redirect-uri`) none of the four entries shows, in either position, since the wallet never
   returns there (`src/__tests__/home-screen.test.tsx`, `src/__tests__/navigation.test.tsx`). `src/__tests__/feature-flag.test.ts`, `src/__tests__/navigation.test.tsx` and
-  `src/__tests__/wallet-ungated.test.tsx` test both positions, and `e2e-stack/specs/wallet-entry-points.spec.ts` runs
-  in both positions (off with `window.__dfxWalletEntryPointsOff`): it opens `/wallet` by a direct link and uses each
-  entry point, without the flag while the switch is on and with `?feature=Passkey` while it is off, creates a wallet
-  from each, and checks that with the switch off a visitor without the flag sees no entry. The switch gates these four
-  entries and nothing else.
+  `src/__tests__/wallet-ungated.test.tsx` test both positions. `e2e-stack/specs/wallet-entry-points.spec.ts` runs in
+  the position the switch set of the run holds, and with the set `test`, where the switch is on, also off through
+  `window.__dfxWalletEntryPointsOff`, which no build of an environment's file reads (with the set `prd` only the
+  position of `prd.json` runs): it opens `/wallet` by a direct link and uses each entry point, the passkey login tile
+  of `/login` as a link to `/wallet`, without the flag while the switch is on and with `?feature=Passkey` while it is
+  off, creates a wallet from each, checks that a visit with a `redirect-uri` offers none of them, and, where the
+  position off runs, that a visitor without the flag sees no entry. The switch gates these four entries and nothing
+  else.
 - `walletLiveUpdates` (live updates of the open passkey wallet): when it is off, the wallet sends no request to
   `GET /v1/wallet/events` and loads nothing by itself on an event, on focus or when the tab shows again; it shows what it
   loaded until the visitor reloads, as before. When it is on, the open wallet loads its data again in the background
@@ -3492,9 +3496,13 @@ the passkey wallet):
   ` switch set prd`, so a run of one set never counts as a run of the other.
 
 Every case that depends on a switch follows the set the build used: while the switch is on it runs its function,
-while it is off it proves the feature unreachable (no entry on the screen, its route shows what the app shows for a
-path it does not know, no request to its backend, and wallet-api's routes of the feature answer 403
-`WalletFeatureDisabled` where wallet-api has it off; `e2e-stack/specs/fixtures/switch-off.ts`). The last job lists per
+while it is off it proves the off position its switch defines (`e2e-stack/specs/fixtures/switch-off.ts`), and only
+that: for a feature with an entry and a route, no entry on the screen, its route shows what the app shows for a path it
+does not know, and no request to its backend; for a wallet-api feature that wallet-api has off, its routes answer 403
+`WalletFeatureDisabled` (for some features, such as the history ones, that answer is the whole proof); for a switch
+without a route of its own (for example `walletCustomFee` or `walletUltraFee`), the option it adds is absent; and for a
+switch whose off position is the earlier behaviour (for example `walletPasskeyOnOpen`, `walletReload` or
+`walletBtcAmount`), that behaviour. The last job lists per
 switch which cases ran in which position and fails when a switch of the set was followed by no case, when a case
 failed, and when a case was skipped: only a pending case (`test.fixme`) stays, and it is listed
 (`e2e-stack/scripts/switch-report.mjs`). A case whose backend does not offer its feature at all (for example swap in

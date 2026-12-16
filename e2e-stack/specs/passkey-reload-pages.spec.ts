@@ -27,7 +27,8 @@
  * PW-RL-004 (password kept: no password), PW-RL-005 (password not kept: the password step, then the same page),
  * PW-RL-010 (a new tab after the last one closed: the passkey sign-in with the kept entry gone while walletPasskeyOnOpen
  * is on, the kept wallet while it is off; more than 15 minutes later it opens nothing without the passkey and the entry
- * goes, for a PRF and a kept password wallet; wallet-api's refusal of an idle session, PW-RL-002, runs in
+ * goes, for a PRF and a kept password wallet, which proves the idle limit's own removal only while walletPasskeyOnOpen
+ * is off, since while it is on every new tab is an opening; wallet-api's refusal of an idle session, PW-RL-002, runs in
  * passkey-reload.spec.ts), PW-RL-011 on the loc pair as its positions allow (a DFX logout on another page of the app,
  * reached inside the running app, removes the entry and ends its session), the second tab (other-tab view), PW-RL-003
  * and PW-RL-006 for a password account (a session wallet-api ended: the login, the entry gone), PW-RL-009 (the idle lock
@@ -74,6 +75,7 @@ import {
   HOSTED_RESOLVER_ARGS,
   openWalletAt,
 } from './fixtures/hosted-wallet';
+import { installClock } from './fixtures/page-clock';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -525,24 +527,30 @@ test.describe('Passkey wallet reload on every page, PRF and password', () => {
     });
   }
 
-  // PW-RL-010 past the 15 minutes: the tab closed, and a new tab more than 15 minutes later. The idle limit of a reload
-  // (SEC-260, CONTRIBUTING.md "Reload of the passkey wallet") holds for both factors: the app finds the last activity it
-  // wrote older than 15 minutes and removes the kept entry before it asks wallet-api, so the login shows and nothing
-  // opens without the passkey. The clock of the new tab is 20 minutes ahead instead of a real wait. wallet-api's own
-  // refusal of an idle session (PW-RL-002 for a PRF wallet: no reload secret for the live session; for a password wallet
-  // kept unlocked: no seed) runs in passkey-reload.spec.ts.
+  // PW-RL-010 past the 15 minutes: the tab closed, and a new tab more than 15 minutes later. It follows
+  // walletPasskeyOnOpen. While it is off, the idle limit of a reload (SEC-260, CONTRIBUTING.md "Reload of the passkey
+  // wallet") holds for both factors: the app finds the last activity it wrote older than 15 minutes and removes the kept
+  // entry before it asks wallet-api, so the login shows and nothing opens without the passkey, where the same new tab
+  // within the limit opens the kept wallet (the case above). While it is on, every new tab is an opening, which removes
+  // the entry within the limit as well: the case then proves the same outcome, and it is the opening's, not the idle
+  // limit's. The clock of the new tab is 20 minutes ahead instead of a real wait, installed with the real navigation
+  // timing kept (fixtures/page-clock.ts). wallet-api's own refusal of an idle session (PW-RL-002 for a PRF wallet: no
+  // reload secret for the live session; for a password wallet kept unlocked: no seed) runs in passkey-reload.spec.ts.
   for (const kind of ['prf', 'password kept'] as const) {
     test(`${kind}: a new tab more than 15 minutes after the last one closed opens nothing without the passkey; the kept entry goes`, async ({
       page,
       context,
     }) => {
       test.setTimeout(300_000);
+      // Recorded first; the outcome below is the idle limit's only while it is off.
+      switchOn('walletPasskeyOnOpen');
       const opened = await openWalletOf(page, kind, `E2E reload idle tab ${kind}`);
       if (!opened) return;
       const { origin } = opened;
       expect(await keptEntry(page)).toBeDefined();
       await page.close();
-      await context.clock.install({ time: new Date(Date.now() + 20 * 60 * 1000) });
+      await installClock(context);
+      await context.clock.setSystemTime(new Date(Date.now() + 20 * 60 * 1000));
       const next = await context.newPage();
       await allowHostedNames(next);
       const signIns = countPasskeySignIns(next);

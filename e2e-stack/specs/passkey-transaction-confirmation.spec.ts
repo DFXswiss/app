@@ -23,8 +23,9 @@
  * valid confirmation are the page's own submit requests, changed on their way (the confirmation left out, replaced by
  * another payment's, another account's, or made stale in wallet-api's database). A submit whose answer is lost is sent
  * from the test process to the pair's front-api in the sandbox network (the address tls-edge passes the pair's hosted
- * API name to; `hostedApiUrl` of fixtures/hosted-wallet.ts), and the page's request is aborted. A cancellation starts from the
- * payment's row of the History, as a person opens it (there is no list of outgoing payments; DFXswiss/app#2143).
+ * API name to; `hostedApiUrl` of fixtures/hosted-wallet.ts), and the page's request is aborted. A cancellation starts
+ * from the payment's row of the History, as a person opens it (there is no list of outgoing payments;
+ * DFXswiss/app#2143).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
