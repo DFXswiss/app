@@ -3,6 +3,7 @@ import type { BitcoinSend, BitcoinSpeedUpTarget, PreparedBitcoinSpeedUp } from '
 import { useEffect, useId, useRef, useState } from 'react';
 import { FeatureFlags } from '../../../config/feature-flags';
 import { decimalSeparator, formatBtc, MAX_ADDRESSES } from './passkey-bitcoin';
+import { PASSKEY_CONFIRM_CANCELLED } from './passkey-confirm-request';
 import {
   PASSKEY_ERROR_FEE_RATE,
   PASSKEY_ERROR_SPEED_UP_RATE_TOO_LOW as SPEED_UP_RATE_TOO_LOW,
@@ -319,10 +320,11 @@ interface Context {
 // confirmation point of sending and cancelling, with the fee shown as maxFee: the confirmation prepares again (wallet-api
 // supersedes the shown preview with it), and only the same speed-up is confirmed, so the device never signs more than
 // shown.
-// Between that confirmation and the signature the BitcoinSend of the page (wallet-client.ts, gatedSend) runs the passkey
-// gate of every transaction (passkey-transaction-gate.ts, wallet-api's transactionPasskeyConfirmation), exactly as for a
-// payment and a cancellation: no prompt of its own, none for a prepare (the review's prepares and the waits never ask
-// the passkey), and a declined or failed ceremony releases the speed-up and signs nothing (its text ends the review). The
+// Between that confirmation and the signature the BitcoinSend of the page (wallet-client.ts, gatedSend) runs the gate of
+// every transaction (passkey-transaction-gate.ts, wallet-api's transactionPasskeyConfirmation), exactly as for a payment
+// and a cancellation: the session's passkey, or an e-mail session's wallet password (emailTransactionGate); no prompt of
+// its own, none for a prepare (the review's prepares and the waits never ask), and a declined or failed confirmation
+// releases the speed-up and signs nothing (its text ends the review). The
 // wallet lock is held from the click to the end of the submit. Keep, leaving the page and a closed review release every
 // prepare. A submit without an outcome keeps the signed speed-up and submits that same one again. Nothing is stored.
 export default function PasskeySpeedUp({
@@ -554,6 +556,15 @@ export default function PasskeySpeedUp({
         // customer confirms them (with `maxFee` the newly shown fee); a real mismatch is refused again and named.
         // Without waiting (the tries are used up), so a click and its confirmation stay within wallet-api's budget.
         await prepare(rate, false, { text: SPEED_UP_CHANGED }, true, SPEED_UP_WAIT_RETRIES);
+        return;
+      }
+      if (code === 'send-cancelled') {
+        // The figures were the shown ones, so the decline came from the confirmation: an e-mail session's password
+        // prompt closed without a password (passkey-confirm-request.ts, the e-mail gate of wallet-client.ts). Nothing was
+        // signed and the speed-up is released; the review ends with the prompt's own sentence, as a declined passkey
+        // ends it with the passkey's. The general text of `send-cancelled` says the payment was cancelled, which is
+        // false here.
+        onEndedRef.current(PASSKEY_CONFIRM_CANCELLED);
         return;
       }
       failed(error, rate);
