@@ -23,7 +23,10 @@ import {
   walletApiBitcoinNetwork,
   WalletManagement,
   type KeyValueStore,
+  type BitcoinSendKeyOptions,
+  type ConfirmableBitcoinPayment,
   type OpenedImportedWallet,
+  type TransactionConfirmer,
 } from '@dfx.swiss/wallet';
 import { Api } from '../../../config/api';
 import { FeatureFlags } from '../../../config/feature-flags';
@@ -40,14 +43,20 @@ import { PASSKEY_SEED_MISMATCH, walletEnvForHost } from './passkey-host';
 import { forgetWalletCurrency } from './passkey-price';
 import { getOpenPasskey, sameSession, updateOpenPasskey, type OpenPasskey } from './passkey-session';
 import {
-  EMAIL_LOGIN_FEATURE,
-  isLoadedWalletFeatureEnabled,
-  isWalletConfigLoaded,
-  loadWalletFeatures,
-  TRANSACTION_CONFIRMATION_FEATURE,
-} from './passkey-wallet-features';
+  confirmTransactionWithPasskey,
+  forgetTransactionConfirmationState,
+  transactionConfirmationOn,
+  transactionGateFeatureOff,
+  type TransactionGateAuth,
+} from './passkey-transaction-gate';
+import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled } from './passkey-wallet-features';
 import { requestConfirmationPassword } from './passkey-confirm-request';
-import { passkeyErrorCode, passkeyPasswordWrong } from './passkey-error-text';
+import {
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
+  passkeyErrorCode,
+  passkeyPasswordWrong,
+} from './passkey-error-text';
 import { forgetWalletLabels } from './passkey-wallet-labels';
 import type { WalletSelector, WalletSlotKey } from './passkey-wallet-management';
 
@@ -65,9 +74,12 @@ type WalletApiLogin = Pick<WalletApiAuthResult, 'token' | 'accountId' | 'keys' |
 export type WalletSeedState = Awaited<ReturnType<PasswordWallet['state']>>;
 
 // wallet-api answers register/finish and authenticate/finish with only the session token and the account
-// id; it does not name the passkey that opened the session. A result that does carry a non-empty
-// credentialId keeps it, any other result opens the session without one. Revoke and the recovery-word
-// export then pass no id and the SDK pins the only allowed (revoke) or only active (export) credential.
+// id; it does not name the passkey that opened the session. @dfx.swiss/wallet names it in `credentialId` of
+// its result (the passkey it used in the ceremony), and the session keeps it: the passkey confirmation of a
+// transaction is pinned to it. A result without a non-empty credentialId opens the session without one;
+// revoke and the recovery-word export then pass no id and the SDK pins the only allowed (revoke) or only
+// active (export) credential, and while wallet-api has its transaction confirmation on, the transaction gate refuses
+// every payment (transactionGate).
 function credentialIdOf(result: WalletApiAuthResult): string | undefined {
   const id: unknown = 'credentialId' in result ? result.credentialId : undefined;
   return typeof id === 'string' && id ? id : undefined;
@@ -105,6 +117,9 @@ export type BitcoinConfirmer = ReturnType<typeof emailPasswordConfirmer>;
 // app holds every send as one type, on @dfx.swiss/core's union of both (WalletSubmitConfirmation).
 export type WalletBitcoinSend = BitcoinSend<WalletSubmitConfirmation>;
 
+// The gate every send carries: the passkey ceremony of a passkey session, the password of an e-mail session.
+type SendGate = { confirmTransaction: TransactionConfirmer<WalletSubmitConfirmation> };
+
 // The e-mail sign-in was asked for while wallet-api does not offer it: a mistake of the caller, never shown on a screen.
 export const EMAIL_LOGIN_SWITCHED_OFF = 'The e-mail sign-in is switched off';
 
@@ -115,13 +130,20 @@ function otherAccountRefusal(): Error {
   return Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' });
 }
 
-// The payment confirmation could not tell whether wallet-api asks for it: its config was not read. The code is the
-// package's for a confirmation that cannot run (`confirmation-unavailable`).
-function confirmationUnavailable(): Error {
-  return Object.assign(new Error('The payment confirmation is not available right now.'), {
-    code: 'confirmation-unavailable',
-  });
+// The refusals of the e-mail gate, as texts that name no passkey (an e-mail account has none). Without a code, so the
+// screen shows the text itself (PASSKEY_APP_ERROR_TEXTS). Unavailable: the state of wallet-api's feature could not be
+// read, so the gate fails closed. Failed: the package refused the confirmation with a code whose text speaks of the
+// passkey (PASSWORD_GATE_FAILURES).
+function passwordConfirmationUnavailable(): Error {
+  return new Error(PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE);
 }
+
+const PASSWORD_GATE_FAILURES = new Set([
+  'confirmation-mismatch',
+  'confirmation-required',
+  'confirmation-unavailable',
+  'credential-required',
+]);
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
@@ -135,6 +157,11 @@ export interface BitcoinSubmitFailure {
   signed: Parameters<BitcoinSend['submit']>[1];
   /** wallet-api's refusal, when it sent one: show `userMessage`; submit again only when `retryable`. */
   refusal?: { userMessage: string; retryable: boolean };
+  /**
+   * The confirmation the payment was signed after (wallet-api transactionPasskeyConfirmation): the passkey assertion of a
+   * passkey session or the password signature of an e-mail session; a retry sends it again.
+   */
+  confirmation?: WalletSubmitConfirmation;
 }
 
 // wallet-api sits behind front-api at <api>/v1/wallet/*. The client carries no DFX customer token:
@@ -276,6 +303,52 @@ export function createWalletClient() {
       { api, blockchain: bitcoinBlockchain(bitcoinNetwork), bitcoinNetwork, env },
       { token, walletAccountId, slotKey },
     );
+  }
+
+  // The passkey gate of every transaction (passkey-transaction-gate.ts): BitcoinSend runs it after the final review and
+  // before it signs. Its only switch is wallet-api's feature transactionPasskeyConfirmation, which the gate reads when
+  // the payment reaches it (the state of the last wallet config this tab saw, else GET /v1/wallet/config; a config that
+  // cannot be read signs nothing). Off, it answers no confirmation and the payment goes as before, with no further
+  // request. On, the ceremony is the session's passkey, for a PRF wallet and a password wallet alike; no PRF output is
+  // asked and no password. The ceremony is pinned to the passkey that opened the session. A session that does not know
+  // it (kept over a reload by an earlier version) refuses every payment while the feature is on, with a text that says
+  // how to open the wallet again. An e-mail session has no passkey (owner decision of 2026-12-15): it never reaches the
+  // ceremony and confirms with its wallet password instead (emailTransactionGate), on the same feature state.
+  function transactionGate(session: OpenPasskey): SendGate {
+    if (session.email) return { confirmTransaction: emailTransactionGate(session, session.email) };
+    const credentialId = credentialBytesOf(session);
+    const gateAuth: TransactionGateAuth = {
+      featureOn: () => transactionConfirmationOn(session.token, () => api.config()),
+      forgetFeature: () => forgetTransactionConfirmationState(session.token),
+      ...(credentialId
+        ? {
+            confirmTransaction: (payment: ConfirmableBitcoinPayment) =>
+              auth.transactionConfirmation(session.token, payment, credentialId),
+          }
+        : {}),
+    };
+    return { confirmTransaction: (payment) => confirmTransactionWithPasskey(gateAuth, payment) };
+  }
+
+  // Every BitcoinSend of a session carries the gate. A submit wallet-api refuses with TransactionConfirmationRequired
+  // was signed while this tab took the feature for off: the state is forgotten, so the next payment reads the config
+  // again and confirms. Nothing was queued (the package released the payment); the refusal stands for this one.
+  function gatedSend(
+    session: OpenPasskey,
+    options: Omit<BitcoinSendKeyOptions, 'confirmTransaction'>,
+  ): WalletBitcoinSend {
+    const send = new BitcoinSend<WalletSubmitConfirmation>({ ...options, ...transactionGate(session) });
+    const submit = send.submit.bind(send);
+    send.submit = (async (...args: Parameters<WalletBitcoinSend['submit']>) => {
+      try {
+        return await submit(...args);
+      } catch (error) {
+        const refusal = (error as { refusal?: { code?: unknown } } | null)?.refusal;
+        if (refusal?.code === 'TransactionConfirmationRequired') forgetTransactionConfirmationState(session.token);
+        throw error;
+      }
+    }) as WalletBitcoinSend['submit'];
+    return send;
   }
 
   // A password session opened with the key this device kept holds no password key: neither its imported seeds nor the
@@ -550,23 +623,33 @@ export function createWalletClient() {
     };
   }
 
-  // The gate option of a BitcoinSend for an e-mail session, with the password wallet of the session. It reads wallet-api's
-  // switch `transactionPasskeyConfirmation` (wallet-api#176) for each payment, not when the send is built: it waits for
-  // the config (loadWalletFeatures, which asks again when the load at page start failed) and answers no confirmation
-  // while the switch is off, so the payment goes out as before (wallet-api then has no `confirm/begin`, or answers 403,
-  // and checks no confirmation at submit). While the config still cannot be read it rejects, as the package asks of a
-  // gate that cannot tell the switch's state, and the payment is released. While the switch is on it runs the password
-  // gate. A passkey session confirms with its passkey as before.
-  function confirmationOf(session: OpenPasskey): { confirmTransaction?: BitcoinConfirmer } {
-    if (!session.email || !session.password) return {};
-    const gate = emailConfirmation(session, session.email, session.password);
-    return {
-      confirmTransaction: async (payment) => {
-        await loadWalletFeatures();
-        if (!isWalletConfigLoaded()) throw confirmationUnavailable();
-        if (!isLoadedWalletFeatureEnabled(TRANSACTION_CONFIRMATION_FEATURE)) return undefined;
-        return gate(payment);
-      },
+  // The gate of every payment an e-mail session signs (a send from the desk or an imported wallet, a sale, the
+  // replacement that cancels a payment), in place of the passkey ceremony of passkey-transaction-gate.ts, which an
+  // e-mail session never reaches. It reads wallet-api's switch `transactionPasskeyConfirmation` (wallet-api#176) for each
+  // payment, from the same state as the passkey gate (transactionConfirmationOn: the last config this tab saw for the
+  // session, else GET /v1/wallet/config). Off, it answers no confirmation and the payment goes out as before. A state
+  // that cannot be read refuses the payment (`confirmation-unavailable`, fail closed) and BitcoinSend releases it. On, it
+  // runs the password gate (emailConfirmation). A session without its password wallet cannot confirm and refuses too.
+  // A refusal that says the switch is off now forgets the kept state, as the passkey gate does.
+  function emailTransactionGate(session: OpenPasskey, email: { address?: string }): SendGate['confirmTransaction'] {
+    return async (payment) => {
+      let on: boolean;
+      try {
+        on = await transactionConfirmationOn(session.token, () => api.config());
+      } catch {
+        throw passwordConfirmationUnavailable();
+      }
+      if (!on) return undefined;
+      if (!session.password) throw passwordConfirmationUnavailable();
+      try {
+        return await emailConfirmation(session, email, session.password)(payment);
+      } catch (error) {
+        if (transactionGateFeatureOff(error)) forgetTransactionConfirmationState(session.token);
+        if (PASSWORD_GATE_FAILURES.has(passkeyErrorCode(error) ?? '')) {
+          throw new Error(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+        }
+        throw error;
+      }
     };
   }
 
@@ -704,20 +787,15 @@ export function createWalletClient() {
     reloadSecret: (session: OpenPasskey) => api.sessionReloadSecret(session.token),
     exportMnemonic: (session: OpenPasskey) => auth.exportMnemonic(credentialBytesOf(session)),
     diagnostics: (session: OpenPasskey, payload: DiagnosticPayload) => api.diagnostics(payload, session.token),
-    // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring.
-    // An e-mail session confirms each payment with its password (emailConfirmation); a passkey session as before.
+    // Prepare, verify, confirm, sign and submit run inside the SDK; the seed never leaves this ring. Every payment it
+    // signs passes the gate first (transactionGate), which follows wallet-api's transactionPasskeyConfirmation: the
+    // session's passkey, or the wallet password of an e-mail session.
     bitcoinSend: (session: OpenPasskey, keys: KeyRing): WalletBitcoinSend =>
-      new BitcoinSend<WalletSubmitConfirmation>({ api, keys, token: session.token, ...confirmationOf(session) }),
+      gatedSend(session, { api, keys, token: session.token }),
     // The same send for an opened import: its own ring, its own BIP-84 addresses (the caller passes them), and the
-    // wider key search an existing wallet may need.
+    // wider key search an existing wallet may need. The gate is the session's, as for the wallet's own seed.
     importSend: (session: OpenPasskey, opened: OpenedImportedWallet): WalletBitcoinSend =>
-      new BitcoinSend<WalletSubmitConfirmation>({
-        api,
-        keys: opened.keys,
-        token: session.token,
-        scan: IMPORT_SEND_SCAN,
-        ...confirmationOf(session),
-      }),
+      gatedSend(session, { api, keys: opened.keys, token: session.token, scan: IMPORT_SEND_SCAN }),
     // Signs out: wallet-api ends this session, so its token is refused from then on.
     logout: (session: OpenPasskey) => api.logout(session.token),
     // Switch walletDataCentral: the account's display currency and the names of watch-only wallets on wallet-api.

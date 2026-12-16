@@ -1,14 +1,17 @@
-// The payment confirmation of an e-mail session (wallet-api#176, packages#358, packages#356): the wallet client hands
-// BitcoinSend the package's `emailPasswordConfirmer` with the session's password wallet, answers its password requests
-// through the prompt's request (again after a wrong password, with the refusal), and on 409 ConfirmationKeyMissing signs
-// the account in again (which sends the key) and confirms once more with the password just entered. The package is
-// mocked: each run of the gate is `mockRun`.
+// The payment confirmation of an e-mail session (wallet-api#176, packages#358, packages#356), inside the transaction
+// gate of DFXswiss/app#2035: every send carries the gate; a passkey session confirms with its passkey ceremony, an
+// e-mail session never reaches that ceremony and confirms with the package's `emailPasswordConfirmer` and its password
+// wallet, on the same state of wallet-api's switch transactionPasskeyConfirmation. The client answers the password
+// requests through the prompt's request (again after a wrong password, with the refusal), and on 409
+// ConfirmationKeyMissing signs the account in again (which sends the key) and confirms once more with the password just
+// entered. The package is mocked: each run of the e-mail gate is `mockRun`, the passkey ceremony `mockPasskeyConfirm`.
 const mockSendCreated = jest.fn((_options: unknown) => undefined);
 const mockApiLogout = jest.fn();
 const mockConfig = jest.fn();
 const mockLogin = jest.fn();
 const mockConfirmer = jest.fn();
 const mockRun = jest.fn();
+const mockPasskeyConfirm = jest.fn();
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -21,11 +24,11 @@ jest.mock('@dfx.swiss/wallet', () => ({
     return {};
   },
   WalletApiAuth: function WalletApiAuth() {
-    return {};
+    return { transactionConfirmation: (...args: unknown[]) => mockPasskeyConfirm(...args) };
   },
   BitcoinSend: function BitcoinSend(options: unknown) {
     mockSendCreated(options);
-    return { options };
+    return { options, submit: jest.fn() };
   },
   PasswordWallet: function PasswordWallet() {
     return {};
@@ -68,7 +71,15 @@ import {
   cancelConfirmationPassword,
   currentConfirmationRequest,
 } from '../components/home/wallet/passkey-confirm-request';
+import {
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
+} from '../components/home/wallet/passkey-error-text';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
+import {
+  forgetTransactionConfirmationState,
+  rememberWalletConfig,
+} from '../components/home/wallet/passkey-transaction-gate';
 import { loadWalletFeatures, resetWalletFeatures } from '../components/home/wallet/passkey-wallet-features';
 import { createWalletClient, type BitcoinConfirmer } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
@@ -87,6 +98,7 @@ const WRONG = Object.assign(new Error('slot-auth-failed'), {
 });
 const LOGIN_FAILED = Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' });
 const CONFIRMATION = { challengeId: 'c-1', signature: 'sig' };
+const ON = { features: { emailPasswordLogin: true, transactionPasskeyConfirmation: true } };
 const keys = { wipe: jest.fn() } as unknown as NonNullable<OpenPasskey['keys']>;
 const wallet = { id: 'password-wallet' } as unknown as NonNullable<OpenPasskey['password']>;
 const flags = { ...FeatureFlags };
@@ -137,26 +149,46 @@ describe('the payment confirmation of an e-mail session', () => {
     jest.clearAllMocks();
     mockRun.mockReset();
     mockLogin.mockReset();
+    mockPasskeyConfirm.mockReset();
     Object.assign(FeatureFlags, flags, { passwordWallet: true });
     cancelConfirmationPassword();
     resetWalletFeatures();
-    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true, transactionPasskeyConfirmation: true } });
+    forgetTransactionConfirmationState('email-token');
+    forgetTransactionConfirmationState('passkey-token');
+    mockConfig.mockResolvedValue(ON);
     await loadWalletFeatures();
     mockApiLogout.mockResolvedValue(undefined);
   });
 
   afterAll(() => {
     Object.assign(FeatureFlags, flags);
+    forgetTransactionConfirmationState('email-token');
+    forgetTransactionConfirmationState('passkey-token');
   });
 
-  it('gives the gate only to an e-mail session with its password wallet', () => {
+  it('confirms a passkey session with its passkey and an e-mail session with its password, never the other way', async () => {
     const client = createWalletClient();
-    const passkey: OpenPasskey = { token: 't', bitcoinNetwork: 'regtest' };
-    expect(gateOf(client.bitcoinSend(passkey, keys))).toBeUndefined();
-    expect(gateOf(client.importSend(passkey, { keys } as never))).toBeUndefined();
-    expect(gateOf(client.bitcoinSend({ ...emailSession(), password: undefined }, keys))).toBeUndefined();
-    expect(gateOf(client.bitcoinSend(emailSession(), keys))).toBeDefined();
-    expect(gateOf(client.importSend(emailSession(), { keys } as never))).toBeDefined();
+    const passkey: OpenPasskey = { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' };
+    mockPasskeyConfirm.mockResolvedValue({ challengeId: 'p-1', response: {} });
+    await expect(confirmerOf(client.bitcoinSend(passkey, keys))(PAYMENT)).resolves.toEqual({
+      challengeId: 'p-1',
+      response: {},
+    });
+    expect(mockPasskeyConfirm).toHaveBeenCalledWith('passkey-token', PAYMENT, expect.any(Uint8Array));
+    expect(mockConfirmer).not.toHaveBeenCalled();
+    mockPasskeyConfirm.mockClear();
+    mockRun.mockImplementation(runAsking(() => CONFIRMATION));
+    for (const send of [
+      client.bitcoinSend(emailSession(), keys),
+      client.importSend(emailSession(), { keys } as never),
+    ]) {
+      const result = confirmerOf(send)(PAYMENT);
+      await settle();
+      answerConfirmationPassword({ password: 'correct horse battery' });
+      await expect(result).resolves.toBe(CONFIRMATION);
+    }
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+    expect(mockConfirmer).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -165,9 +197,7 @@ describe('the payment confirmation of an e-mail session', () => {
   ])(
     "answers no confirmation while wallet-api's payment confirmation is %s: the payment goes out as before",
     async (_state, features) => {
-      resetWalletFeatures();
       mockConfig.mockResolvedValue({ features });
-      await loadWalletFeatures();
       const client = createWalletClient();
       for (const send of [
         client.bitcoinSend(emailSession(), keys),
@@ -177,19 +207,26 @@ describe('the payment confirmation of an e-mail session', () => {
       }
       expect(mockConfirmer).not.toHaveBeenCalled();
       expect(mockRun).not.toHaveBeenCalled();
+      expect(mockPasskeyConfirm).not.toHaveBeenCalled();
       expect(currentConfirmationRequest()).toBeUndefined();
     },
   );
 
+  it('reads the state the desk handed over, without a request of its own', async () => {
+    rememberWalletConfig('email-token', { features: { transactionPasskeyConfirmation: false } } as never);
+    mockConfig.mockClear();
+    await expect(confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT)).resolves.toBeUndefined();
+    expect(mockConfig).not.toHaveBeenCalled();
+  });
+
   it('reads the switch for each payment, not when the send was built', async () => {
-    resetWalletFeatures();
     mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
-    await loadWalletFeatures();
     const send = createWalletClient().bitcoinSend(emailSession(), keys);
     await expect(confirmerOf(send)(PAYMENT)).resolves.toBeUndefined();
-    // wallet-api switches it on; the next page load of the config (here: a reset) brings it.
-    resetWalletFeatures();
-    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true, transactionPasskeyConfirmation: true } });
+    // wallet-api switched it on; the kept state is forgotten (as after its refusal of a submit), the next payment reads
+    // the config again.
+    forgetTransactionConfirmationState('email-token');
+    mockConfig.mockResolvedValue(ON);
     mockRun.mockImplementation(runAsking(() => CONFIRMATION));
     const result = confirmerOf(send)(PAYMENT);
     await settle();
@@ -197,26 +234,46 @@ describe('the payment confirmation of an e-mail session', () => {
     await expect(result).resolves.toBe(CONFIRMATION);
   });
 
-  it('loads the config that failed at page load before the payment, then asks for the password', async () => {
-    resetWalletFeatures();
+  it('refuses the payment while the config cannot be read, asks nothing, and reads it again for the next', async () => {
     mockConfig.mockRejectedValueOnce(new Error('network'));
-    await loadWalletFeatures();
-    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true, transactionPasskeyConfirmation: true } });
+    const send = createWalletClient().bitcoinSend(emailSession(), keys);
+    await expect(confirmerOf(send)(PAYMENT)).rejects.toThrow(PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE);
+    expect(mockRun).not.toHaveBeenCalled();
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+    expect(currentConfirmationRequest()).toBeUndefined();
+    mockConfig.mockResolvedValue(ON);
     mockRun.mockImplementation(runAsking(() => CONFIRMATION));
-    const result = confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT);
+    const result = confirmerOf(send)(PAYMENT);
     await settle();
     expect(currentConfirmationRequest()).toEqual(expect.objectContaining({ askAddress: false }));
     answerConfirmationPassword({ password: 'correct horse battery' });
     await expect(result).resolves.toBe(CONFIRMATION);
   });
 
-  it('refuses the payment while the config still cannot be read, and asks nothing', async () => {
-    resetWalletFeatures();
-    mockConfig.mockRejectedValue(new Error('network'));
-    const result = confirmerOf(createWalletClient().bitcoinSend(emailSession(), keys))(PAYMENT);
-    await expect(result).rejects.toMatchObject({ code: 'confirmation-unavailable' });
+  it('refuses the payment of an e-mail session without its password wallet while the switch is on', async () => {
+    const send = createWalletClient().bitcoinSend({ ...emailSession(), password: undefined }, keys);
+    await expect(confirmerOf(send)(PAYMENT)).rejects.toThrow(PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE);
     expect(mockRun).not.toHaveBeenCalled();
-    expect(currentConfirmationRequest()).toBeUndefined();
+    expect(mockPasskeyConfirm).not.toHaveBeenCalled();
+  });
+
+  it.each(['confirmation-mismatch', 'confirmation-required', 'confirmation-unavailable', 'credential-required'])(
+    'shows the refusal %s of the package in words without a passkey',
+    async (code) => {
+      mockRun.mockRejectedValue(Object.assign(new Error(code), { code }));
+      const send = createWalletClient().bitcoinSend(emailSession(), keys);
+      await expect(confirmerOf(send)(PAYMENT)).rejects.toThrow(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    },
+  );
+
+  it('forgets the kept state when wallet-api says its switch is off now', async () => {
+    mockRun.mockRejectedValueOnce(Object.assign(new Error('off'), { code: 'confirmation-unavailable' }));
+    const send = createWalletClient().bitcoinSend(emailSession(), keys);
+    await expect(confirmerOf(send)(PAYMENT)).rejects.toThrow(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    const asked = mockConfig.mock.calls.length;
+    mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
+    await expect(confirmerOf(send)(PAYMENT)).resolves.toBeUndefined();
+    expect(mockConfig.mock.calls.length).toBe(asked + 1);
   });
 
   it('confirms with the password the prompt answers, for a send and an import', async () => {

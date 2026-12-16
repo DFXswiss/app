@@ -9,12 +9,10 @@ import { act, renderHook } from '@testing-library/react';
 import {
   EMAIL_LOGIN_FEATURE,
   isLoadedWalletFeatureEnabled,
-  isWalletConfigLoaded,
   isWalletFeatureEnabled,
   loadWalletFeatures,
   resetWalletFeatures,
   subscribeWalletFeatures,
-  TRANSACTION_CONFIRMATION_FEATURE,
   useWalletFeature,
 } from '../components/home/wallet/passkey-wallet-features';
 
@@ -57,9 +55,8 @@ describe('the loaded wallet features', () => {
     resetWalletFeatures();
   });
 
-  it('names the features of the e-mail account and of the payment confirmation', () => {
+  it('names the feature of the e-mail account', () => {
     expect(EMAIL_LOGIN_FEATURE).toBe('emailPasswordLogin');
-    expect(TRANSACTION_CONFIRMATION_FEATURE).toBe('transactionPasskeyConfirmation');
   });
 
   it('is off before the config is in, then follows `features`', async () => {
@@ -92,13 +89,9 @@ describe('the loaded wallet features', () => {
     mockWalletConfig.mockRejectedValueOnce(new Error('network'));
     await loadWalletFeatures();
     expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(false);
-    expect(isWalletConfigLoaded()).toBe(false);
     mockWalletConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
     await loadWalletFeatures();
     expect(isLoadedWalletFeatureEnabled('emailPasswordLogin')).toBe(true);
-    expect(isWalletConfigLoaded()).toBe(true);
-    resetWalletFeatures();
-    expect(isWalletConfigLoaded()).toBe(false);
     expect(mockWalletConfig).toHaveBeenCalledTimes(2);
   });
 

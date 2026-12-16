@@ -28,6 +28,7 @@ import type { DataRouter as Router } from 'react-router-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 import { usePersonalIbanSelection } from '../hooks/personal-iban.hook';
+import { setInviteSwitches } from '../util/invite-switches';
 
 function fakeRouter(pathname: string): Router {
   return {
@@ -93,7 +94,11 @@ describe('usePersonalIbanSelection (real hook, real AppHandlingContextProvider, 
     cleanup();
     localStorage.clear();
     mockUseAuthContext.mockReturnValue({ session: undefined });
+    // the switches of the DFX API are known, so init does not wait for the request this mock never answers
+    setInviteSwitches({ invitation: false, pendingInvite: false });
   });
+
+  afterAll(() => setInviteSwitches(undefined));
 
   it('derives requestedPersonalIban from the URL query in standalone mode', async () => {
     await renderStandalone('/buy?personal-iban=frick');
