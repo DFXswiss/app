@@ -1552,12 +1552,15 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   pair of the switch set of the run (`featurePair()`: DEV for the set test, STG for the set prd), and reads that
   wallet-api's `customFeeRate` and `nextBlockFee` at runtime; while `customFeeRate` is on it fails when the review names
   no bounds, while it is off it proves a custom rate taken without bounds of wallet-api.
-  `e2e-stack/specs/passkey-custom-fee-entry.spec.ts` runs what the field takes in both positions of `customFeeRate`,
-  against wallet-api's bounds or the app's own (0.1 to 1000 sat/vB): 1.5 is prepared as 1.5, never 15. Regtest has no
+  `e2e-stack/specs/passkey-custom-fee-entry.spec.ts` holds what the field takes for both positions of `customFeeRate`,
+  against wallet-api's bounds or the app's own (0.1 to 1000 sat/vB): 1.5 is prepared as 1.5, never 15; a run proves
+  the position its pair holds, and while `walletCustomFee` is off only that the field cannot be reached. Regtest has no
   fee estimates, so wallet-api's rates and with them its bounds are its fallback rates, and the case picks a rate
-  inside the bounds that no preset has. A green run proves the bounds, the app's refusal at the field of a rate above
+  inside the bounds that no preset has. While `walletCustomFee` and `customFeeRate` are on, a green run proves the
+  bounds, the app's refusal at the field of a rate above
   them, and a payment prepared, sent and confirmed at the custom rate (the outbox fee equals the prepared fee and
-  the mempool entry pays that rate on its virtual size). It does not prove the bounds from real fee estimates of
+  the mempool entry pays that rate on its virtual size); while `walletCustomFee` is off it proves only that the review
+  offers no Custom option. It does not prove the bounds from real fee estimates of
   mainnet or testnet4, the refusal of a rate below wallet-api's minimum of 0.1 sat/vB, or the loc app, and it proves
   wallet-api with the switches of the pair's environment.
   `e2e-stack/specs/passkey-fiat-values.spec.ts` (switch `walletFiatValues`) runs the same way on the pair of the switch
@@ -1565,13 +1568,16 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   and with the app on and wallet-api off the case proves that no step shows a value. While `fiatValues` is on it fails
   when the value route answers anything but 200 after the sync service's job `price-quotes` succeeded once. The price
   is the price mock's quote (72 514.31 CHF/BTC), stored by that job; nothing is planted. The case types 15000 sats in
-  the unit of `walletBtcAmount` of the set. A green run proves the value route's CHF value of those 15000 regtest sats with
+  the unit of `walletBtcAmount` of the set. While `walletFiatValues` and `fiatValues` are on, a green run proves the
+  value route's CHF value of those 15000 regtest sats with
   `testValue`, the amount step showing it, `fiat` of prepare for the amount and the fee on «Check the payment», the
   value on «Payment sent», and the payment of 15000 sats in the outbox and the mempool. It does not prove EUR or USD
   (the display currency stays CHF), a stale price (`stale`), the values on mainnet (no `testValue`) or with a real
   price source, the values with a custom fee rate, or the loc app, and it proves wallet-api with the switches of the
   pair's environment.
-  `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the pair of the run, once with a PRF passkey and once with a password account. A green run proves that the values of the amount
+  `e2e-stack/specs/passkey-fiat-values-bound.spec.ts` (SEC-277) runs the same way on the pair of the run, once with a PRF passkey and once with a password account. While
+  `walletFiatValues` and `fiatValues` are on (and, for the password account, the app's and wallet-api's
+  `passwordWallet`), a green run proves that the values of the amount
   and the fee on «Check the payment», as the real wallet-api sends them, pass the device's bound to the verified sats
   and show. It does not prove the refusal of values that disagree with the sats or are not in wallet-api's form (the
   real wallet-api never sends them; the unit tests of `src/__tests__/passkey-fiat-value.test.tsx` cover it).

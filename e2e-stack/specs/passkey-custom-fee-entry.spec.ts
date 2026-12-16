@@ -7,7 +7,8 @@
  * none of them is turned into the number its digits make, and none reaches wallet-api. Spaces around a number are no
  * part of it. Before the fix of this case the field dropped every character but digits, so 1.5 became the rate 15 and
  * was prepared. The bounds are wallet-api's while its feature customFeeRate is on, else the app's own (0.1 to 1000);
- * the case runs in both positions.
+ * the case holds the proof for both positions, and a run proves the position its pair holds. While the app's
+ * walletCustomFee is off it proves that the field cannot be reached.
  *
  * The case runs on the build and wallet-api pair featurePair() picks from the switch set of the run (fixtures/hosted-
  * wallet.ts; compose.yml, "The hosted relying parties"), not on the loc app, and reads the position of wallet-api's
