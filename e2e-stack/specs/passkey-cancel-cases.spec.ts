@@ -163,13 +163,16 @@ function cancellationsOf(accountId: string, txid: string) {
  * with 410 PrepareExpired (bitcoin-send.service.ts, confirmationTarget: it is not live), the gate answers its own text,
  * and nothing is signed or submitted. Off: the gate begins nothing, the device signs, wallet-api refuses the submit
  * with 410 PrepareExpired, and the review says that the cancellation has expired. Either way the review offers no Try
- * again, the ended cancellation stays unsubmitted, and the node never saw it.
+ * again and the ended cancellation stays unsubmitted. wallet-api builds a cancellation of the same payment at the same
+ * fee as the same transaction, so when another device sent one (`sentTxid`) the ended one may have its txid: then the
+ * proof is that the outbox holds that one replacement only; otherwise the node never saw the ended cancellation.
  */
 async function confirmEndedCancellation(
   page: Page,
   review: Locator,
   accountId: string,
   ended: Prepared,
+  sentTxid?: string,
 ): Promise<void> {
   const gateOn = await walletApiFeatureOn('transactionPasskeyConfirmation');
   let begins = 0;
@@ -209,7 +212,12 @@ async function confirmEndedCancellation(
   await expect(review.getByRole('button', { name: 'Try again' })).toHaveCount(0);
   const row = (await preparedPayments(accountId)).find((found) => found.id === ended.id);
   expect(row, 'the ended cancellation').toMatchObject({ live: false, submitted: false });
-  expect(await mempoolTxids()).not.toContain(ended.txid);
+  if (sentTxid !== undefined && ended.txid === sentTxid) {
+    const replacements = (await outbox(accountId)).filter((found) => found.txid === sentTxid);
+    expect(replacements, 'the replacements with that txid in the outbox').toHaveLength(1);
+  } else {
+    expect(await mempoolTxids()).not.toContain(ended.txid);
+  }
 }
 
 /** The page's requests to wallet-api's outgoing payments since the case started (cancelOn reads the cancel route). */
@@ -483,7 +491,7 @@ test.describe('Passkey wallet: further cases of Cancel payment with wallet-api',
 
       // The first device confirms its own, ended one: nothing is sent. With transactionPasskeyConfirmation on, the
       // passkey gate stops it before signing (410 PrepareExpired at the begin); off, wallet-api refuses the submit.
-      await confirmEndedCancellation(page, review, accountId, prepared[0]);
+      await confirmEndedCancellation(page, review, accountId, prepared[0], prepared[1].txid);
       await review.getByRole('button', { name: 'Close' }).click();
       await expect(review).toHaveCount(0);
 
