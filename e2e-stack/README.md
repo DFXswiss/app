@@ -219,6 +219,7 @@ STG and DEV accepts that second relying party through `PASSKEY_LOCAL_ORIGIN`. Th
 `specs/passkey-custom-fee-entry.spec.ts`, `specs/passkey-fiat-values.spec.ts`, `specs/passkey-fiat-values-bound.spec.ts`,
 `specs/passkey-cancel.spec.ts`, `specs/passkey-tx-links.spec.ts`, `specs/passkey-password-wallet.spec.ts`,
 `specs/passkey-password-functions.spec.ts`, `specs/passkey-reload-pages.spec.ts`,
+`specs/passkey-load-reload-pages.spec.ts`,
 `specs/passkey-business-history.spec.ts`, `specs/passkey-business-history-cases.spec.ts`,
 the link case of `specs/passkey-fiat-balances.spec.ts`, `specs/offline-start.spec.ts`, `specs/passkey-email.spec.ts`,
 `specs/passkey-transaction-confirmation.spec.ts`, which also runs the STG build and reads its wallet-api through
@@ -326,7 +327,7 @@ The harness also builds a separate `frontend-widget` image: an isolated build of
 
 `frontend-widget` is declared only in `compose.tests.yml`, as a dependency of the `tests` service — it is not part of `compose.yml`. That means `npm run e2e:stack:up` (which brings up only `compose.yml`) does **not** start it; only a full `npm run e2e:stack` / `docker compose ... run --rm tests` invocation does. If you are following "Manual exploration" above and expect to find `frontend-widget` running, you will not — bring up the `tests` service (or extend your manual `compose up` with `-f compose.tests.yml frontend-widget`) if you need it standalone.
 
-Because the widget uses a closed shadow root (`shadow: 'closed'`), inspection from tests is limited to the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. Shadow DOM internals are not reachable from outside the component by design.
+The widget uses a closed shadow root (`shadow: 'closed'`), so as shipped, tests only see the outside view — custom element registration, element presence/size, and absence of uncaught exceptions. To reach the inside, a test calls `forceOpenShadowRoots(page)` (from `specs/fixtures/shadow-root.ts`) before navigating to the widget host; it attaches every shadow root open in the test browser only and leaves the product code unchanged. `specs/widget.spec.ts` uses it for the embedded mail login by code. That test stops at the code step, because the API neither stores nor logs the code it mails.
 
 ## frontend-pages: the app as production serves it, with a deploy
 

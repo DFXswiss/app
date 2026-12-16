@@ -785,8 +785,11 @@ function passwordConfirmationMarked(error: unknown): boolean {
  */
 export function markPasswordConfirmation(error: unknown): void {
   let current = record(error);
+  // wallet-api's refusal (`refusal`, one of WRAPPED_ERROR_KEYS) is its answer, not an error the app wraps: it gets only the
+  // neutral sentence, never the mark.
+  let isRefusal = false;
   for (let depth = 0; current !== undefined && depth <= MAX_WRAP_DEPTH; depth += 1) {
-    current[PASSWORD_CONFIRMATION_MARK] = true;
+    if (!isRefusal) current[PASSWORD_CONFIRMATION_MARK] = true;
     const refusal = record(current.refusal);
     const worded = PASSKEY_WORDED_CONFIRMATION_CODES.has(String(refusal?.code));
     if (refusal && worded && typeof refusal.userMessage === 'string') {
@@ -794,6 +797,7 @@ export function markPasswordConfirmation(error: unknown): void {
     }
     const from: Record<string, unknown> = current;
     const key = WRAPPED_ERROR_KEYS.find((candidate) => record(from[candidate]) !== undefined);
+    isRefusal = key === 'refusal';
     current = key === undefined ? undefined : record(from[key]);
   }
 }

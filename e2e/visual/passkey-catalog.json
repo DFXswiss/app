@@ -3041,6 +3041,12 @@
       "description": "The password prompt of an e-mail account's payment confirmation"
     },
     {
+      "id": "email-confirm-host",
+      "source": "src/components/home/wallet/passkey-confirm-host.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
+      "description": "The app-level host that shows the password prompt of an e-mail account's payment confirmation for every wallet-paid send; it renders nothing of its own, so its state is the prompt it mounts"
+    },
+    {
       "id": "email-confirm-password-refused",
       "source": "src/components/home/wallet/passkey-confirm-password.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-confirm-password-refused",
