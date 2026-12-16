@@ -152,6 +152,8 @@ test.describe('Passkey entry states', () => {
     // 127.0.0.1 is not the passkey host of the local wallet (localhost).
     await page.goto('http://127.0.0.1:3001/wallet?lang=en');
     await expect(page.getByText('The wallet is not available on this host.', { exact: true })).toBeVisible();
+    // Nothing of the wallet follows here: its way back at the top left leads to the start of DFX.
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await shot(page, 'passkey-entry-wrong-host.png');
   });
 

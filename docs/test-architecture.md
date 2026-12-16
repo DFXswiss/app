@@ -1407,9 +1407,13 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   payment or by the confirmation of another account, which `captureConfirmation` takes from that account's submit and
   stops before it reaches wallet-api); one SQL write into wallet-api's database, `UPDATE passkey_challenge SET
 expires_at = now() - interval '1 second'` of the challenge the submit carries, before the submit arrives; answers lost
-  after wallet-api received them (`route.fetch()` and then `route.abort('failed')` of every submit while the case says
-  so); and wallet-link cut at the moment of the signed submit (`whileSubmitUnreachable`). The sale plants what
-  `passkey-wallet.spec.ts` plants for it (a BitcoinRegtest deposit, KYC level 50, personal data, a limit and an IBAN).
+  after wallet-api received them (every submit while the case says so is sent by the test process with `route.fetch`
+  to front-api-dev in the sandbox network, the address tls-edge passes `dev.api.dfx.swiss` to, because only the
+  browser resolves the hosted names: `hostedApiUrl` and `hostedApiHeaders` of `e2e-stack/specs/fixtures/hosted-wallet.ts`;
+  then `route.abort('failed')`); and wallet-link cut at the moment of the signed submit (`whileSubmitUnreachable`). A
+  cancellation opens from the payment's row of the History, as in `passkey-cancel.spec.ts`. The sale plants what
+  `passkey-wallet.spec.ts` plants for it (a BitcoinRegtest deposit, KYC level 50, personal data, the mail a sell quote
+  needs, a limit and an IBAN).
   A green run proves the screens and wallet-api's outbox, prepared payments and challenges for these cases; it does
   not prove a real person's passkey prompt or an authenticator that clears the flag by itself, a confirmation stolen
   by a script running in the page rather than a rewritten request, a challenge that expired by time, a network that

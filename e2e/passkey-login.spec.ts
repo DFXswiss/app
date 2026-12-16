@@ -54,10 +54,14 @@ test.describe('Passkey login', () => {
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('This browser has no passkey support')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Passkey' })).toHaveCount(0);
-    // the way back is the arrow of the header at the top left, no Close at the bottom
+    // The tile opened /wallet, which has no header: the view's own way back at the top left leads to DFX, no Close at
+    // the bottom.
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-blocked.png', { fullPage: true });
+    await page.getByRole('button', { name: 'Back to DFX', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
   });
 
   test('shows the preparing card while the platform check is open', async ({ page }) => {
@@ -66,14 +70,15 @@ test.describe('Passkey login', () => {
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    // On /wallet no Close at the bottom; nothing runs yet, so the way back at the top left leads to DFX.
     await expect(page.getByRole('button', { name: 'Close' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Back' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
     await expect(page.getByLabel('Email address')).toHaveCount(0);
     const originalViewport = page.viewportSize();
     if (originalViewport === null) throw new Error('passkey visual test requires a viewport');
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.getByRole('heading', { name: 'Log in to DFX', exact: true })).toBeInViewport();
+    await expect(page.getByRole('heading', { name: 'Connect your wallet', exact: true })).toBeInViewport();
     await expect(page.locator('.dfx-wallet-auth-content')).toBeInViewport();
     await page.setViewportSize(originalViewport);
     await page
@@ -220,6 +225,7 @@ test.describe('Passkey login', () => {
     await page.getByRole('button', { name: 'Sign out' }).click();
     await expect(page.getByText('You signed out of your wallet.', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-signed-out.png', { fullPage: true });
   });
 
@@ -232,8 +238,13 @@ test.describe('Passkey login', () => {
     await openDesk(second, 'unlocked');
     await expect(second.getByText('Your wallet is open in another tab.', { exact: true })).toBeVisible();
     await expect(second.getByRole('button', { name: 'Log in' })).toHaveCount(0);
-    // no Close of its own: leaving the wallet to the other tab is the way back of the page
+    // no Close of its own: Back at the top left returns to the login card and leaves the wallet to the other tab
+    // (decision of 2026-12-15 under the owner's mandate, reversible by the owner: the navigation rule of the sign-in
+    // wins on this view)
     await expect(second.getByRole('button', { name: 'Close' })).toHaveCount(0);
+    const back = second.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back', exact: true });
+    await expect(back).toBeVisible();
+    await expect(second.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
     await expect(second).toHaveScreenshot('passkey-login-elsewhere.png', { fullPage: true });
     await second.getByRole('button', { name: 'Use here' }).click();
     await expect(second.getByRole('button', { name: 'Settings' })).toBeVisible();
@@ -278,6 +289,17 @@ test.describe('Passkey login', () => {
     await expect(page.getByText('Do you already have a DFX wallet?')).toBeVisible();
     await expect(page.getByTestId('passkey-choice-card')).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-choice.png', { fullPage: true });
+    // Back at the top left returns to the login card in place (the navigation rule of the sign-in, decision of
+    // 2026-12-15 under the owner's mandate, reversible by the owner), and the login card's "Back to DFX" is the second
+    // step out of the wallet.
+    const back = page.getByTestId('passkey-flow-back');
+    await expect(back.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
+    await back.getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(page.getByTestId('passkey-choice-card')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/wallet');
+    await page.getByTestId('passkey-flow-back').getByRole('button', { name: 'Back to DFX', exact: true }).click();
+    await expect.poll(() => new URL(page.url()).pathname).toBe('/');
   });
 
   test('shows the welcome step with the editable wallet name before the passkey prompt', async ({ page }) => {
@@ -427,6 +449,8 @@ test.describe('Passkey login', () => {
     await openLogin(page);
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('Open this page in your browser')).toBeVisible();
+    // Inside Telegram or Instagram the customer may not open a browser: "Back to DFX" at the top left leads back.
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await repaintVisibleStage(page.getByTestId('passkey-flow'));
     await expect(page).toHaveScreenshot('passkey-login-inapp.png', { fullPage: true });
   });
@@ -485,6 +509,7 @@ test.describe('Passkey login', () => {
     await page.locator('img[src$="login-passkey.jpg"]').click();
     await expect(page.getByText('This operating system (16.0) cannot sign in with a passkey.')).toBeVisible();
     await expect(page.getByText('Open this page in your browser')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toBeVisible();
     await expect(page).toHaveScreenshot('passkey-login-os.png', { fullPage: true });
   });
 
