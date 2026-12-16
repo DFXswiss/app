@@ -993,7 +993,7 @@ describe('an organization', () => {
     expect(screen.getByTestId('controllingPersons.0.lastName')).toHaveValue('Kept');
   });
 
-  it('removes a controlling person and offers at most 20', async () => {
+  it('removes a controlling person', async () => {
     await openForm(ORGANIZATION);
     await pick('entityType:PassiveEntity');
     await type('controllingPersons.0.lastName', 'First');
@@ -1009,10 +1009,26 @@ describe('an organization', () => {
     await click('Add another controlling person');
     await click('Remove', 1);
     expect(screen.queryByText('Controlling person 2')).not.toBeInTheDocument();
+  });
 
-    for (let p = 1; p < 20; p++) await click('Add another controlling person');
+  it('offers at most 20 controlling persons', async () => {
+    await openForm(ORGANIZATION);
+    await pick('entityType:PassiveEntity');
+
+    // found by its text: a role query walks every button of the growing form, which made this case slow
+    const addPerson = () => screen.queryByText('Add another controlling person');
+    const add = () =>
+      act(async () => {
+        fireEvent.click(addPerson() as HTMLElement);
+      });
+
+    for (let p = 1; p < 19; p++) await add();
+    expect(screen.getByText('Controlling person 19')).toBeInTheDocument();
+    expect(addPerson()).toBeInTheDocument();
+
+    await add();
     expect(screen.getByText('Controlling person 20')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add another controlling person' })).not.toBeInTheDocument();
+    expect(addPerson()).not.toBeInTheDocument();
   });
 });
 
