@@ -73,7 +73,7 @@ import { apiGet, apiPut } from './fixtures/api-client';
 import { loginAs } from './fixtures/auth';
 import { testSwitch } from './fixtures/feature-switches';
 import { queryRows } from './fixtures/db';
-import { cleanupCreatedData, createBankAccount, ensurePersonalDataComplete } from './fixtures/factories';
+import { cleanupCreatedData, createBankAccount, createUser, ensurePersonalDataComplete } from './fixtures/factories';
 import { TEST_COUNTERPARTY_IBAN, TEST_IBAN } from './fixtures/test-data';
 import {
   backToDesk,
@@ -1984,23 +1984,19 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     expect(walletJwt).toBeTruthy();
     await createBankAccount(walletJwt as string, { iban: TEST_IBAN, label: 'Wallet own BA' });
 
-    // Another DFX account, with an IBAN of its own, signs in by mail in this browser before the wallet opens again.
-    const email = testEmail('passkey-sell-other-session');
-    await requestMailLogin(email);
-    const mailSession = await completeMailLogin(email);
-    const mailAccount = await waitForRow<{ id: number }>(`SELECT id FROM user_data WHERE mail = $1`, [email], 20000);
-    trackRow('user_data', mailAccount.id);
-    await queryRows(`UPDATE user_data SET "kycLevel" = 50, "depositLimit" = 1000000 WHERE id = $1`, [mailAccount.id]);
-    await ensurePersonalDataComplete(mailAccount.id, {});
-    await createBankAccount(mailSession, { iban: TEST_COUNTERPARTY_IBAN, label: 'Other account BA' });
+    // Another DFX account, with an IBAN of its own, has its session open in this browser before the wallet opens again.
+    // It signs in with a wallet address: an account of a mail sign-in alone is KYC only, and the API gives such an
+    // account no IBAN (POST /v1/bankAccount answers 400).
+    const otherAccount = await createUser({ tag: 'passkey-sell-other-session', kycLevel: 50 });
+    await createBankAccount(otherAccount.jwt, { iban: TEST_COUNTERPARTY_IBAN, label: 'Other account BA' });
 
-    // The page starts with the mail account's session, which loads that account's IBANs; then the wallet opens.
+    // The page starts with the other account's session, which loads that account's IBANs; then the wallet opens.
     const accountLists: string[] = [];
     page.on('response', async (response) => {
       if (new URL(response.url()).pathname !== '/v1/bankAccount' || response.request().method() !== 'GET') return;
       accountLists.push(await response.text().catch(() => ''));
     });
-    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, mailSession);
+    await gotoWithSession(page, `${PASSKEY_PAGE_ORIGIN}/wallet?lang=en`, otherAccount.jwt);
     await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
     await expect
       .poll(() => accountLists.some((list) => list.includes('Other account BA')), { timeout: 30_000 })
