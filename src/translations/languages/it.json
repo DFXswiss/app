@@ -203,6 +203,7 @@
     "Phone number change": "Cambio numero di telefono",
     "Address change": "Cambio di indirizzo",
     "Name change": "Cambio di nome",
+    "Tax residence": "Residenza fiscale",
     "Organization Information": "Informazioni sull'organizzazione",
     "Organization name": "Nome dell'organizzazione",
     "Example inc.": "Esempio SA",
@@ -1444,7 +1445,13 @@
     "Until the sale is confirmed you can cancel it. Your wallet then takes the BTC back with a new transaction, and DFX pays nothing out.": "Finché la vendita non è confermata, puoi annullarla. Il tuo wallet riprende allora i BTC con una nuova transazione e DFX non versa nulla.",
     "Cancel this sale?": "Annullare questa vendita?",
     "The wallet sends a new transaction with a higher network fee that pays the BTC back to your own wallet. Once it is confirmed, DFX does not receive the BTC and pays nothing out. If the sale is confirmed first, it is not cancelled.": "Il wallet invia una nuova transazione con una commissione di rete più alta che restituisce i BTC al tuo wallet. Una volta confermata, DFX non riceve i BTC e non versa nulla. Se la vendita viene confermata prima, non viene annullata.",
-    "Keep sale": "Mantieni la vendita"
+    "Keep sale": "Mantieni la vendita",
+    "A cancellation of this sale is being sent. It waits for confirmation.": "Un annullamento di questa vendita è in corso di invio. Attende la conferma.",
+    "This sale was cancelled. {{amount}} came back to your wallet.": "Questa vendita è stata annullata. {{amount}} è tornato nel tuo wallet.",
+    "This sale was confirmed before its cancellation. It was not cancelled.": "Questa vendita è stata confermata prima del suo annullamento. Non è stata annullata.",
+    "The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.": "La rete Bitcoin ha rifiutato l’annullamento. La vendita attende ancora la conferma.",
+    "This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.": "Questo annullamento è scaduto. Non è stato inviato nulla. Annulla vendita ne prepara uno nuovo.",
+    "The cancellation was not sent. The sale is still waiting for confirmation.": "L’annullamento non è stato inviato. La vendita attende ancora la conferma."
   },
   "screens/buy": {
     "Buying into this wallet is not available yet.": "L'acquisto in questo wallet non è ancora disponibile.",

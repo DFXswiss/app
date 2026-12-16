@@ -44,9 +44,12 @@ import {
   maskedPayoutAccount,
   SALE_CANCEL,
   SALE_CANCEL_HINT,
+  SALE_CANCEL_EXPIRED,
   SALE_CANCEL_KEEP,
+  SALE_CANCEL_NOT_SENT,
   SALE_CANCEL_REVIEW_BODY,
   SALE_CANCEL_REVIEW_TITLE,
+  SALE_CANCELLATION_TEXTS,
   SALE_CANCELLING,
   SALE_CONFIRMED,
   SALE_OUTGOING_TITLES,
@@ -256,6 +259,48 @@ describe('the transaction page of a sale', () => {
     expect(fact('Status')).toHaveTextContent(SALE_CANCELLING);
     expect(heading()).toHaveTextContent(SALE_TITLE);
     expect(screen.queryByText('Recipient')).not.toBeInTheDocument();
+    // The note and the card of the original transaction speak of the sale, not of a payment.
+    expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(SALE_CANCELLATION_TEXTS.pending);
+    expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(SALE_CANCELLING);
+  });
+
+  it('says that the cancellation of a sale was not sent when wallet-api refused its submit', async () => {
+    const prepared = {
+      blockchain: 'Bitcoin',
+      prepare: { prepareId: 'cancel-prep', refund: 25_749, fee: 294, originalFee: 43 },
+      summary: {},
+    };
+    mockPrepare.mockResolvedValue(prepared);
+    mockSend.mockRejectedValue(
+      Object.assign(new Error('submit-refused'), {
+        code: 'submit-refused',
+        prepared,
+        signed: { txid: 'c'.repeat(64), hex: '00' },
+        refusal: { retryable: false },
+      }),
+    );
+    await renderPage();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: SALE_CANCEL }));
+    await settle();
+    expect(screen.getByRole('alert')).toHaveTextContent(SALE_CANCEL_NOT_SENT);
+  });
+
+  it('names a refused cancellation of a sale as one of a sale on the card of the original transaction', async () => {
+    mockReceiveAccount.mockResolvedValue({
+      history: [chainRow()],
+      historyComplete: true,
+      outgoing: [
+        payment({
+          cancellable: true,
+          cancellation: { txid: 'b'.repeat(64), state: 'failed', fee: 251, refund: 25_749, reason: 'too late' },
+        }),
+      ],
+    });
+    await renderPage();
+    expect(screen.getByTestId('passkey-cancellation')).toHaveTextContent(SALE_CANCELLATION_TEXTS.failed);
+    expect(screen.getByTestId('passkey-tx-original-status')).toHaveTextContent(SALE_OUTGOING_TITLES.broadcast);
   });
 
   it.each([
@@ -493,6 +538,9 @@ describe('the texts of a sale', () => {
     SALE_CANCEL_REVIEW_TITLE,
     SALE_CANCEL_REVIEW_BODY,
     SALE_CANCEL_KEEP,
+    ...Object.values(SALE_CANCELLATION_TEXTS),
+    SALE_CANCEL_EXPIRED,
+    SALE_CANCEL_NOT_SENT,
   ];
 
   it.each([

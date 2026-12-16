@@ -2,7 +2,14 @@ import type { BitcoinSend, PreparedBitcoinCancel } from '@dfx.swiss/wallet';
 import { useEffect, useRef, useState } from 'react';
 import { formatBtc } from './passkey-bitcoin';
 import { passkeyErrorCode, passkeyErrorMessage } from './passkey-error-text';
-import { SALE_CANCEL, SALE_CANCEL_KEEP, SALE_CANCEL_REVIEW_BODY, SALE_CANCEL_REVIEW_TITLE } from './passkey-sale';
+import {
+  SALE_CANCEL,
+  SALE_CANCEL_EXPIRED,
+  SALE_CANCEL_KEEP,
+  SALE_CANCEL_NOT_SENT,
+  SALE_CANCEL_REVIEW_BODY,
+  SALE_CANCEL_REVIEW_TITLE,
+} from './passkey-sale';
 
 export const CANCEL_REVIEW_TITLE = 'Cancel this payment?';
 export const CANCEL_REVIEW_BODY =
@@ -45,10 +52,12 @@ const CANCEL_CODES = [
   'PaymentCancelled',
 ];
 
-function refusedText(error: unknown): string {
+// `sale`: the payment pays a DFX sale, so the texts speak of the sale (passkey-sale.ts).
+function refusedText(error: unknown, sale = false): string {
   const code = passkeyErrorCode(error);
   if (code !== undefined && CANCEL_CODES.includes(code)) return passkeyErrorMessage(error);
-  return code === 'PrepareExpired' || code === 'PrepareNotFound' ? CANCEL_EXPIRED : CANCEL_NOT_SENT;
+  if (code === 'PrepareExpired' || code === 'PrepareNotFound') return sale ? SALE_CANCEL_EXPIRED : CANCEL_EXPIRED;
+  return sale ? SALE_CANCEL_NOT_SENT : CANCEL_NOT_SENT;
 }
 
 function submitFailure(error: unknown): SubmitFailure | undefined {
@@ -113,7 +122,7 @@ export default function PasskeyCancelPayment({
       setStep({
         status: 'submit-failed',
         failure,
-        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error),
+        message: failure.code === 'submit-unknown' ? CANCEL_MAY_BE_SENT : refusedText(error, sale),
         retry: failure.code === 'submit-unknown' || failure.refusal?.retryable === true,
       });
       return;

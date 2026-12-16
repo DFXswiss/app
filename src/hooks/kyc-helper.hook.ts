@@ -82,6 +82,9 @@ export function useKycHelper(): KycHelperInterface {
     [KycStepName.PHONE_CHANGE]: 'Phone number change',
     [KycStepName.ADDRESS_CHANGE]: 'Address change',
     [KycStepName.NAME_CHANGE]: 'Name change',
+    // Added by @dfx.swiss/core 1.1.0-beta.2: the tax self-certification. Only its name in the step list; the app has
+    // no form of its own for it yet.
+    [KycStepName.TAX_RESIDENCE]: 'Tax residence',
   };
 
   const typeMap: Record<KycStepType, string> = {

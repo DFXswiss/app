@@ -20,6 +20,7 @@ import { CANCEL_PAYMENT, offersCancel, outgoingTitle } from './passkey-outgoing'
 import {
   SALE_CANCEL,
   SALE_CANCEL_HINT,
+  SALE_CANCELLATION_TEXTS,
   SALE_CONFIRMED,
   SALE_PAYOUT_ACCOUNT,
   SALE_PROCEEDS,
@@ -431,7 +432,9 @@ export default function PasskeyTxDetail({
       )}
       {cancellation && (
         <p role="status" className="mt-4 rounded-[16px] bg-dfxGray-300 px-4 py-3" data-testid="passkey-cancellation">
-          {t(CANCELLATION_TEXTS[cancellation.state], { amount: formatBtc(cancellation.refund) })}
+          {t((sale ? SALE_CANCELLATION_TEXTS : CANCELLATION_TEXTS)[cancellation.state], {
+            amount: formatBtc(cancellation.refund),
+          })}
         </p>
       )}
       {pair && (

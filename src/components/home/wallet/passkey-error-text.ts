@@ -294,10 +294,46 @@ export const WALLET_API_ERROR_TEXTS: Readonly<Record<string, string | null>> = {
   // Listed by @dfx.swiss/core of DFXswiss/packages#325: wallet-api's refusals of a descriptor wallet.
   DescriptorChecksumInvalid: PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   DescriptorKindNotSupported: PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // wallet-api README "Sales": a `sale` of a prepare the app built wrongly (the Sell page never sends one); nothing was
+  // stored, so the general sentence shows and the code goes to the diagnostic.
+  SaleInvalid: null,
+  // Listed by @dfx.swiss/core up to 1.1.0-beta.2: the passkey confirmation of a payment, the e-mail and password login,
+  // wallet names and settings, and the speed-up of a transaction. The app does not offer these yet; their own texts come
+  // with those changes. Until then the general sentence shows and the code goes to the diagnostic.
+  TransactionConfirmationRequired: null,
+  TransactionConfirmationInvalid: null,
+  ConfirmationKeyMissing: null,
+  EmailInvalid: null,
+  EmailTaken: null,
+  EmailLoginFailed: null,
+  EmailLoginRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  EmailLoginNotConfigured: PASSKEY_ERROR_UNAVAILABLE,
+  LoginProofInvalid: null,
+  ConfirmPublicKeyInvalid: null,
+  EmailAccountRequired: null,
+  WalletNameInvalid: null,
+  WalletNameNotSupported: null,
+  WalletSettingsRateLimited: PASSKEY_ERROR_RATE_LIMITED,
+  SpeedUpNotPossible: null,
+  PaymentAlreadyConfirmed: null,
+  PaymentSpentOnward: null,
+  PaymentNotReplaceable: null,
+  FeeRateTooLow: null,
+  SpeedUpSendsEverything: null,
+  ParentNotFound: null,
+  ParentConfirmed: null,
+  ParentReplaced: null,
+  ParentIsOutgoingPayment: null,
+  OutputNotSpendable: null,
+  OutputAlreadySpent: null,
+  OutputBelowCost: null,
+  AncestryUnknown: null,
+  ParentFeeSufficient: null,
+  PaymentSpedUp: null,
 };
 
 // Every `WalletError.code` of @dfx.swiss/wallet (DFXswiss/packages, packages/wallet/src/util/errors.ts and its
-// subclasses): the installed 1.0.0-beta.29 (a test scans its build), the earlier 0.2.x and the branches develop and main
+// subclasses): the installed 1.1.0-beta.2 (a test scans its build), the earlier 0.2.x and the branches develop and main
 // of the packages repository. Then the names of the DOMExceptions a WebAuthn ceremony rejects with: every passkeyMessage() call
 // site that can reject with a DOMException runs a passkey ceremony (the address copy, whose refused clipboard is a
 // NotAllowedError too, shows its own text).
@@ -464,6 +500,17 @@ export const WALLET_PACKAGE_ERROR_TEXTS: Readonly<Record<string, string | null>>
   // recognition), before anything is sent.
   'descriptor-checksum': PASSKEY_ERROR_DESCRIPTOR_CHECKSUM,
   'descriptor-not-supported': PASSKEY_ERROR_DESCRIPTOR_KIND,
+  // Added up to @dfx.swiss/wallet 1.1.0-beta.2: the passkey confirmation of a payment, the e-mail and password login and
+  // the speed-up of a transaction. The app does not offer them yet; their own texts come with those changes. A declined
+  // confirmation reads like a declined passkey; the device's check of a prepared speed-up is a payment mismatch.
+  'confirmation-cancelled': PASSKEY_ERROR_NOT_CONFIRMED,
+  'confirmation-mismatch': null,
+  'confirmation-required': null,
+  'confirmation-unavailable': null,
+  'credential-required': null,
+  'invalid-addresses': null,
+  'invalid-email': null,
+  'speed-up-mismatch': PASSKEY_ERROR_PAYMENT_MISMATCH,
   AbortError: PASSKEY_ERROR_NOT_CONFIRMED,
   NotAllowedError: PASSKEY_ERROR_NOT_CONFIRMED,
   TimeoutError: PASSKEY_ERROR_NOT_CONFIRMED,

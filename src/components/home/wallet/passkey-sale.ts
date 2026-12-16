@@ -1,4 +1,4 @@
-import type { WalletBitcoinOutgoing, WalletBitcoinSale } from '@dfx.swiss/core';
+import type { WalletBitcoinCancellationState, WalletBitcoinOutgoing, WalletBitcoinSale } from '@dfx.swiss/core';
 
 // A sale of the passkey wallet (owner's decision of 15 December 2026): a sale the customer started on the Sell page is a
 // sale of BTC for fiat from the first second, in every state and on every screen (the history list, the transaction
@@ -54,6 +54,16 @@ export const SALE_CANCEL_REVIEW_TITLE = 'Cancel this sale?';
 export const SALE_CANCEL_REVIEW_BODY =
   'The wallet sends a new transaction with a higher network fee that pays the BTC back to your own wallet. Once it is confirmed, DFX does not receive the BTC and pays nothing out. If the sale is confirmed first, it is not cancelled.';
 export const SALE_CANCEL_KEEP = 'Keep sale';
+// The cancellation of a sale in the words of a sale (CANCELLATION_TEXTS of passkey-tx-detail.tsx and the refusals of
+// passkey-cancel-payment.tsx for every other payment).
+export const SALE_CANCELLATION_TEXTS: Record<WalletBitcoinCancellationState, string> = {
+  pending: 'A cancellation of this sale is being sent. It waits for confirmation.',
+  cancelled: 'This sale was cancelled. {{amount}} came back to your wallet.',
+  confirmedFirst: 'This sale was confirmed before its cancellation. It was not cancelled.',
+  failed: 'The Bitcoin network refused the cancellation. The sale is still waiting for confirmation.',
+};
+export const SALE_CANCEL_EXPIRED = 'This cancellation has expired. Nothing was sent. Cancel sale prepares a new one.';
+export const SALE_CANCEL_NOT_SENT = 'The cancellation was not sent. The sale is still waiting for confirmation.';
 
 const CURRENCY = /^[A-Z]{3}$/;
 const AMOUNT = /^(0|[1-9][0-9]{0,11})(\.[0-9]{1,2})?$/;
