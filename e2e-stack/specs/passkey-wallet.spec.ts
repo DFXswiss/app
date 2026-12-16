@@ -2072,8 +2072,8 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
     await expectDesk(page);
 
-    // Sell: paid within the balance; the quote names a deposit address the page never shows, and the wallet itself
-    // pays it.
+    // Fund the wallet, then sell: the tile opens the wallet's own page; the quote names a deposit address the page
+    // never shows.
     await payTo(address, 300_000);
     await mineBlocks(1);
     await waitForChainTip(await blockCount());
