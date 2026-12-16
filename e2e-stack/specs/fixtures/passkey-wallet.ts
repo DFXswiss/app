@@ -339,7 +339,8 @@ export async function fillSendAmount(amount: Locator, sats: number): Promise<str
     return `${btc} BTC`;
   }
   await expect(amount.getByLabel('Amount (BTC)')).toHaveCount(0);
-  await expect(unitButton).toHaveCount(0);
+  // No unit button of any kind: the chip renders only with walletBtcAmount (walletFiatAmount needs it as well).
+  await expect(amount.getByRole('button', { name: /, switch to / })).toHaveCount(0);
   await amount.getByLabel('Amount (sats)').fill(String(sats));
   return `${sats} sats`;
 }
