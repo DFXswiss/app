@@ -3224,6 +3224,12 @@ languages or drop a placeholder of an English key. Run it locally before you
 push a catalog change. Whether each text is really translated, and not copied
 from another language, is still checked in review.
 
+Each catalog is a chunk of its own that loads on demand (`languageCatalogs` in
+`src/translations/index.ts`, #1181): never import a catalog statically from app
+code, or all of them land in the entry chunk again. English needs no catalog,
+its keys are the texts. `LanguageGate` in `App.tsx` shows the loader until the
+visitor's catalog is there, and a new language is added to `languageCatalogs`.
+
 ## Overlays
 
 An overlay is anything that lies over the page: a dialog, a full-screen list, a
