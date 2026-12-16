@@ -51,7 +51,8 @@ export function speedUpEnabled(): boolean {
   return speedUpOn;
 }
 
-function subscribeSpeedUp(listener: () => void): () => void {
+/** Calls `listener` whenever a read config switches the speed-up on or off, until the returned function ends it. */
+export function subscribeSpeedUp(listener: () => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

@@ -197,6 +197,7 @@ import PasskeyTxDetail, {
   TX_REFRESH_MS,
 } from '../components/home/wallet/passkey-tx-detail';
 import { CUSTOM_APPLY_HINT, HIGH_FEE_CONFIRM } from '../components/home/wallet/passkey-transfer';
+import { createWalletClient } from '../components/home/wallet/wallet-client';
 import { FeatureFlags } from '../config/feature-flags';
 
 const P = 'a'.repeat(64);
@@ -1457,15 +1458,145 @@ describe("Speed up on the transaction page (wallet-api's bitcoinSpeedUp)", () =>
   });
 
   it('offers no speed-up while a cancellation is on its way or done', async () => {
-    const cancelling = payment({
-      cancellable: false,
-      cancellation: { txid: 'e'.repeat(64), state: 'pending', fee: 392, refund: 99_608, reason: null },
-      speedUp: { possible: true },
-    });
-    mockReceiveAccount.mockResolvedValue(account([outRow()], [cancelling, faster({ status: 'replaced' })]));
+    // wallet-api's row says possible on purpose: the page itself never offers a speed-up next to a cancellation.
+    for (const state of ['pending', 'cancelled'] as const) {
+      const cancelling = payment({
+        cancellable: false,
+        cancellation: { txid: 'e'.repeat(64), state, fee: 392, refund: 99_608, reason: null },
+        speedUp: { possible: true },
+      });
+      mockReceiveAccount.mockResolvedValue(account([outRow()], [cancelling, faster({ status: 'replaced' })]));
+      const view = await renderPage();
+      expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
+      expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+      expect(screen.getByTestId('passkey-cancellation')).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('never offers an incoming speed-up (a child) for an outgoing row, whatever wallet-api says of it', async () => {
+    // An outgoing chain row without its outbox row (sent elsewhere): a child would pay for the wallet's own payment.
+    mockReceiveAccount.mockResolvedValue(account([{ ...outRow(), speedUp: { possible: true } }], []));
     await renderPage();
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: SPEED_UP })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('passkey-speed-up-state')).not.toBeInTheDocument();
+    expect(mockPrepareSpeedUp).not.toHaveBeenCalled();
+    // The same row answered as incoming is offered: the guard is the direction.
+    mockReceiveAccount.mockResolvedValue(
+      account([{ ...outRow(), direction: 'incoming', netAmount: 40_000, speedUp: { possible: true } }], []),
+    );
+    const incoming = await renderPage();
+    expect(screen.getByRole('button', { name: SPEED_UP })).toBeInTheDocument();
+    incoming.unmount();
+  });
+});
+
+// The review's contract with its page, read from the callbacks themselves: the page re-reads wallet-api's answer on
+// `onRefused`, ends the review with a sentence on `onEnded` and notes the sent speed-up on `onSent`. A page test cannot
+// tell these apart after the page is gone (nothing renders any more) or where `onEnded` re-reads anyway, so the review
+// is rendered here on its own, with the send the page hands it.
+describe("the review's callbacks to its page", () => {
+  const OUTGOING_TARGET: BitcoinSpeedUpTarget = { direction: 'outgoing', txid: P };
+  const translate = (text: string, values?: Record<string, string | number>) =>
+    text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key])));
+
+  async function renderReview() {
+    const callbacks = { onClose: jest.fn(), onSent: jest.fn(), onRefused: jest.fn(), onEnded: jest.fn() };
+    const send = (createWalletClient as unknown as () => { bitcoinSend: () => unknown })().bitcoinSend() as never;
+    const view = render(
+      <PasskeySpeedUp target={OUTGOING_TARGET} send={send} t={translate} locale="en-US" online {...callbacks} />,
+    );
+    await settle();
+    return { view, ...callbacks };
+  }
+
+  const noCallback = (callbacks: { onSent: jest.Mock; onRefused: jest.Mock; onEnded: jest.Mock }) => {
+    expect(callbacks.onSent).not.toHaveBeenCalled();
+    expect(callbacks.onRefused).not.toHaveBeenCalled();
+    expect(callbacks.onEnded).not.toHaveBeenCalled();
+  };
+
+  it('asks the page to read wallet-api again for a refusal that says its data is old, and only for such a refusal', async () => {
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentAlreadyConfirmed'));
+    const stale = await renderReview();
+    expect(stale.onRefused).toHaveBeenCalledTimes(1);
+    expect(stale.onEnded).toHaveBeenCalledWith(PASSKEY_ERROR_SPEED_UP_CONFIRMED);
+    stale.view.unmount();
+
+    mockPrepareSpeedUp.mockRejectedValueOnce(refusal(409, 'PaymentUnresolved'));
+    const other = await renderReview();
+    expect(other.onRefused).not.toHaveBeenCalled();
+    expect(other.onEnded).toHaveBeenCalledTimes(1);
+    other.view.unmount();
+  });
+
+  it('tells the page nothing when its data fail or a prepare is refused after the page was left', async () => {
+    let fail: (reason: unknown) => void = () => undefined;
+    mockFees.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+    const early = await renderReview();
+    early.view.unmount();
+    await act(async () => fail(new Error('late')));
+    await settle();
+    noCallback(early);
+
+    let refuse: (reason: unknown) => void = () => undefined;
+    mockPrepareSpeedUp.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    const late = await renderReview();
+    late.view.unmount();
+    await act(async () => refuse(refusal(409, 'PaymentAlreadyConfirmed')));
+    await settle();
+    noCallback(late);
+  });
+
+  it('tells the page nothing when the confirmed speed-up is sent or refused after the page was left', async () => {
+    for (const outcome of ['sent', 'refused'] as const) {
+      let settleSign: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+        resolve: () => undefined,
+        reject: () => undefined,
+      };
+      mockSign.mockImplementationOnce(() => new Promise((resolve, reject) => (settleSign = { resolve, reject })));
+      const review = await renderReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      expect(mockSign).toHaveBeenCalledTimes(1);
+      review.view.unmount();
+      await act(async () =>
+        outcome === 'sent'
+          ? settleSign.resolve({ txid: S, prepareId: 'su-2', alreadySubmitted: false })
+          : settleSign.reject(refusal(409, 'PaymentAlreadyConfirmed')),
+      );
+      await settle();
+      noCallback(review);
+      mockSign.mockReset();
+    }
+  });
+
+  it('tells the page nothing when Try again ends after the page was left', async () => {
+    for (const outcome of ['sent', 'refused'] as const) {
+      const review = await renderReview();
+      mockPrepareSpeedUp.mockResolvedValueOnce(prepared({}, 'su-2'));
+      mockSign.mockRejectedValueOnce(submitError('submit-unknown', prepared({}, 'su-2')));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_CONFIRM }));
+      await settle();
+      let settleSubmit: { resolve: (value: unknown) => void; reject: (reason: unknown) => void } = {
+        resolve: () => undefined,
+        reject: () => undefined,
+      };
+      mockSubmit.mockImplementationOnce(() => new Promise((resolve, reject) => (settleSubmit = { resolve, reject })));
+      fireEvent.click(screen.getByRole('button', { name: SPEED_UP_RETRY }));
+      await settle();
+      expect(mockSubmit).toHaveBeenCalledTimes(1);
+      review.view.unmount();
+      await act(async () =>
+        outcome === 'sent'
+          ? settleSubmit.resolve({ txid: S })
+          : settleSubmit.reject(submitError('submit-refused', prepared({}, 'su-2'), { code: 'PrepareExpired' })),
+      );
+      await settle();
+      noCallback(review);
+      mockSubmit.mockReset();
+    }
   });
 });
 

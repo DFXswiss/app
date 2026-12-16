@@ -30,6 +30,7 @@ import {
   speedUpEnabled,
   speedUpOf,
   speedUpReasonText,
+  subscribeSpeedUp,
   useSpeedUpEnabled,
 } from '../components/home/wallet/passkey-speed-up-state';
 
@@ -102,9 +103,27 @@ describe("wallet-api's switch bitcoinSpeedUp", () => {
     act(() => followWalletConfig(undefined));
     expect(result.current).toBe(false);
     unmount();
-    // After the unmount nothing listens any more.
-    setSpeedUp(true);
+    // After the unmount the component renders no more.
+    act(() => setSpeedUp(true));
     expect(speedUpEnabled()).toBe(true);
+    expect(renders).toBe(seen + 1);
+  });
+
+  // The subscription of useSpeedUpEnabled: a listener ends with its unsubscribe, so an unmounted screen keeps no
+  // listener (its hook unsubscribes on unmount, which a render count cannot show).
+  it('calls a listener on each switch until it unsubscribes, and never after', () => {
+    const listener = jest.fn();
+    const other = jest.fn();
+    const unsubscribe = subscribeSpeedUp(listener);
+    const stays = subscribeSpeedUp(other);
+    setSpeedUp(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    setSpeedUp(false);
+    setSpeedUp(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(3);
+    stays();
   });
 });
 
