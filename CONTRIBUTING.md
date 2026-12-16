@@ -3055,8 +3055,10 @@ gh workflow run full-stack-e2e.yml --repo DFXswiss/app -f branch=develop -f app=
   traces, screenshots and videos of failed tests, is the artifact
   `full-stack-e2e-report`; each shard artifact (`e2e-shard-<n>`) holds its raw
   results and the logs of all services except the private API and its
-  database (`api`, `db`). Those two logs and the build output of the API
-  image are never published, neither in an artifact nor in a job log.
+  database: the four processes of the API image (`api`, `api-webauthn`,
+  `api-switch-off`, `api-dev-login`) and `db`. Their logs and the build output
+  of the API image are never published, neither in an artifact nor in a job
+  log.
 
 Both run on GitHub-hosted `ubuntu-24.04-arm` runners, which a public repository
 uses free of charge. No time limit of the pull request checks applies to them.

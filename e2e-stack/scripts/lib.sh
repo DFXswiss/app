@@ -24,7 +24,8 @@ compose() {
 
 # `compose logs` for the failure output of these scripts. With E2E_PUBLIC_LOGS=1 (set by the full-stack-e2e.yml
 # workflow, whose job logs are public) the services of the private API and its database (`api`, `api-webauthn`,
-# `api-switch-off`, `api-dev-login`, `db`) are left out; when no service is left, nothing is printed. In that mode the arguments are an allowlist:
+# `api-switch-off`, `api-dev-login`, `db`) are left out; the same list must stand in the step "Collect the shard
+# results" of .github/workflows/full-stack-e2e.yml. When no service is left, nothing is printed. In that mode the arguments are an allowlist:
 # options only in the `--name=value` form, and service names of compose.yml other than those; anything else (for
 # example the value of `--tail 200`) prints nothing, because `logs` without a service name prints every service.
 service_logs() {

@@ -39,8 +39,9 @@
  * hours), as passkey-reload.spec.ts does; a payment from the funding wallet and the blocks the tests mine. The cases past
  * the idle limit move the clock of a new tab 20 minutes ahead instead of waiting.
  *
- * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), the one pair whose DFX sign-in
- * works in the harness; every other case runs on the password pair.
+ * The case of PW-RL-011 runs on the loc app and its wallet-api (http://localhost:3001), whose DFX sign-in works in the
+ * harness with every API image; the DEV build of the password pair signs in to DFX only through api-dev-login once the
+ * harness's API image has DFXswiss/backend#6964 (compose.yml). Every other case runs on the password pair.
  *
  * Not covered here:
  * - a reload while wallet-api answers slower than RESTORE_CHECK_MS (PW-RL-007): wallet-link of the harness can only cut
