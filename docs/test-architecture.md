@@ -1499,10 +1499,13 @@ expires_at = now() - interval '1 second'` of the challenge the submit carries, b
   cases read the inputs of a payment before it is replaced (`spentOutpoints`). Limits: the race of a payment mined while its
   speed-up is still queued in wallet-api's outbox needs a stopped sync service, which the harness cannot do per test
   (its screen «Confirmed, without the speed-up» is in the visual gate, and the case of a node that refuses the
-  replacement reaches the same state); the off position of wallet-api's switch (and an absent switch, a config not
-  read yet or a failed read) is Jest only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`,
-  `passkey-outgoing.test.tsx`, `passkey-desk.test.tsx`), because no wallet-api of the harness runs with it off
-  (`passkey-speed-up-switch.spec.ts` reads wallet-api's config and checks the position it finds); the visual states
+  replacement reaches the same state); the off position of wallet-api's switch runs on the harness's STG pair
+  (`passkey-speed-up-switch.spec.ts`: the STG build against `wallet-api-stg`, ENVIRONMENT stg, where wallet-api
+  `develop` has it off, with Bitcoin and its own sync service: a real unconfirmed outgoing and incoming transaction show
+  no Speed up, no reason and nothing of a speed-up, links and stored values open nothing, and no request goes to the
+  speed-up routes; this case has not run yet), while an absent switch, a config not read yet and a failed read are Jest
+  only (`passkey-speed-up.test.tsx`, `passkey-speed-up-state.test.ts`, `passkey-outgoing.test.tsx`,
+  `passkey-desk.test.tsx`); the visual states
   answer `GET /v1/wallet/config` with it on (`DESK_CONFIG` of `e2e/helpers/passkey-wallet.ts`). The receipt and both
   CoinTracking exports of a sped-up payment (one entry, one `Withdrawal` under the txid of the version in the block whose
   `sellAmount` is the amount plus the fee really paid, as wallet-api's `outflow()` books a `send`, and whose `fee` is that

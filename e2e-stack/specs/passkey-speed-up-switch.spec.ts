@@ -1,17 +1,20 @@
 /**
  * wallet-api's switch `bitcoinSpeedUp` and the guard of the review against everything but the click, against the real
  * wallet-api (DFXswiss/wallet-api#172). The app has no switch of its own: it follows `features.bitcoinSpeedUp` of
- * wallet-api's `GET /v1/wallet/config` (CONTRIBUTING.md, "A feature switch exists only once"), and so does this case:
- * it reads that answer of the harness's wallet-api in DEV and checks the position it finds.
+ * wallet-api's `GET /v1/wallet/config` (CONTRIBUTING.md, "A feature switch exists only once"), and so do these cases:
+ * each reads that answer of the wallet-api it runs against and checks the position it finds.
  *
- * - Off: the transaction page of a waiting payment shows no Speed up and sends no request to wallet-api's speed-up
- *   routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`).
- * - On: no link, query parameter, history state or stored value opens the review or prepares a speed-up; only the
- *   click on Speed up does, and nothing of it is stored on the device.
+ * - On (the DEV pair: the DEV build and `wallet-api-dev`, whose `bitcoinSpeedUp` is on): no link, query parameter,
+ *   history state or stored value opens the review or prepares a speed-up; only the click on Speed up does, and nothing
+ *   of it is stored on the device. If that wallet-api answers off, the case checks the off position instead.
+ * - Off (the STG pair: the STG build and `wallet-api-stg`, ENVIRONMENT stg, whose `bitcoinSpeedUp` is off in wallet-api
+ *   `develop`, with Bitcoin and its own sync service, as passkey-transaction-confirmation.spec.ts uses it): a real
+ *   unconfirmed outgoing payment and a real unconfirmed incoming one show no Speed up, no reason and nothing of a
+ *   speed-up; their rows and pages read as on `develop`; links and stored values open nothing; and the page sends no
+ *   request to wallet-api's speed-up routes (`.../outgoing/:txid/speed-up`, `.../incoming/:txid/speed-up`). It skips,
+ *   saying so, when that wallet-api has the switch on.
  *
- * The harness runs wallet-api in DEV with `bitcoinSpeedUp` on, so a run of the harness as committed checks the on
- * position; the off position runs against a wallet-api built with the switch off, and the off position with an absent
- * switch, a config not read and a failed read is tested by Jest only (src/__tests__/passkey-speed-up.test.tsx,
+ * An absent switch, a config not read yet and a failed read are tested by Jest (src/__tests__/passkey-speed-up.test.tsx,
  * passkey-speed-up-state.test.ts, passkey-outgoing.test.tsx, passkey-desk.test.tsx; docs/test-architecture.md,
  * "Speed up"). Each case runs for a PRF wallet and for a password wallet. Setup: fixtures/speed-up.ts.
  *
@@ -20,17 +23,30 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { HOSTED_RESOLVER_ARGS } from './fixtures/hosted-wallet';
-import { ensureConfirmedCoins } from './fixtures/mempool';
-import { receiverAddress } from './fixtures/regtest';
+import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { ensureConfirmedCoins, inMempool, keepOutOfBlocks, payAtRate } from './fixtures/mempool';
+import {
+  expectDesk,
+  installPrfAuthenticator,
+  openSendAmount,
+  registerPasswordWallet,
+  registerWallet,
+  reloadUntilShown,
+} from './fixtures/passkey-wallet';
+import { mineBlocks, payTo, receiverAddress } from './fixtures/regtest';
 import {
   createWallet,
   ENV,
+  fact,
   fundConfirmed,
   kindName,
   livePrepares,
+  openIncoming,
   openOutgoing,
   openSpeedUpReview,
+  PASSWORD,
+  paymentRow,
+  receiveAddress,
   reopenOutgoing,
   sendAtRate,
   signInAfterOpening,
@@ -57,6 +73,42 @@ async function speedUpOffered(): Promise<boolean> {
   const { status, body } = await walletApiGet('/v1/wallet/config', ENV);
   expect(status).toBe(200);
   return (body as { features?: { bitcoinSpeedUp?: unknown } }).features?.bitcoinSpeedUp === true;
+}
+
+/**
+ * The features of the harness's wallet-api of the STG build (`wallet-api-stg`, E2E_WALLET_API_STG_URL of
+ * compose.tests.yml; GET /v1/wallet/config), read as passkey-transaction-confirmation.spec.ts reads them.
+ */
+async function stgFeatures(): Promise<Record<string, boolean>> {
+  const response = await fetch(
+    `${process.env.E2E_WALLET_API_STG_URL ?? 'http://wallet-api-stg:3000'}/v1/wallet/config`,
+  );
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { features?: Record<string, boolean> }).features ?? {};
+}
+
+const SPEED_UP_TEST_IDS = [
+  'passkey-speed-up',
+  'passkey-speed-up-reason',
+  'passkey-speed-up-state',
+  'passkey-speed-up-txs',
+  'passkey-speed-up-end',
+  'passkey-speed-up-hint',
+];
+
+/**
+ * The open transaction page has read wallet-api's answer (its transaction ID shows) and shows nothing of a speed-up, also
+ * a moment later: no Speed up, no reason, no state, no pair of transactions, no review; and no request has gone to the
+ * speed-up routes.
+ */
+async function expectNoSpeedUp(page: Page, requests: () => number): Promise<void> {
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
+  await expect(fact(page, 'Transaction ID')).toContainText(/[0-9a-f]{64}/, { timeout: 60_000 });
+  await page.waitForTimeout(3_000);
+  await expect(page.getByRole('button', { name: TEXT.speedUp, exact: true })).toHaveCount(0);
+  for (const id of SPEED_UP_TEST_IDS) await expect(page.getByTestId(id)).toHaveCount(0);
+  await expect(page.getByText(TEXT.speedingUp, { exact: true })).toHaveCount(0);
+  expect(requests()).toBe(0);
 }
 
 test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard of the review", () => {
@@ -127,6 +179,120 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
       expect(stored).toEqual([]);
       await review.getByRole('button', { name: TEXT.keep }).click();
       await expect(review).toHaveCount(0);
+    });
+
+    // The off position on the harness's STG pair, which runs wallet-api `develop` in ENVIRONMENT stg (`bitcoinSpeedUp`
+    // off there) with Bitcoin and its own sync service. The wallet is made, funded and pays as passkey-transaction-
+    // confirmation.spec.ts does on this pair (that wallet-api has no database helper here: the desk shows what its sync
+    // service has read). Other specs mine on the same node, so the waiting transactions are kept out of blocks while the
+    // case looks at them.
+    test(`${kindName(kind)} wallet: with wallet-api's switch off (the STG pair), waiting transactions offer nothing of a speed-up`, async ({
+      page,
+    }) => {
+      test.setTimeout(600_000);
+      const stg = await stgFeatures();
+      test.skip(
+        stg.bitcoinSpeedUp === true,
+        'the wallet-api of the STG build has bitcoinSpeedUp on: the position off has no wallet-api here',
+      );
+      test.skip(
+        kind === 'password' && stg.passwordWallet !== true,
+        'the wallet-api of the STG build has passwordWallet off',
+      );
+      await ensureConfirmedCoins(3, 1_000_000);
+      const speedUpRequests = countSpeedUpRequests(page);
+      await allowHostedNames(page);
+      await installPrfAuthenticator(page, { prf: kind === 'prf' });
+      await openWalletAt(page, await ensureLocalBuildPage('stg'));
+      if (kind === 'prf') await registerWallet(page, `E2E speed-up off ${kind}`);
+      // Kept unlocked on this device, so an opening asks the passkey alone (signInAfterOpening).
+      else await registerPasswordWallet(page, `E2E speed-up off ${kind}`, PASSWORD, true);
+      const address = await receiveAddress(page);
+      await payTo(address, 300_000);
+      await mineBlocks(1);
+      await reloadUntilShown(page, page.getByRole('button', { name: /^Total balance/ }), 180_000);
+
+      // A payment of 15 000 sats from the desk, as passkey-transaction-confirmation.spec.ts sends one on this build.
+      const amount = await openSendAmount(page, await receiverAddress());
+      await amount.getByRole('button', { name: 'BTC, switch to sats' }).click();
+      await amount.getByLabel('Amount (sats)').fill('15000');
+      await amount.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Check the payment' })).toBeVisible({ timeout: 30_000 });
+      const confirm = page.getByTestId('passkey-send-review').getByRole('button', { name: 'Confirm and send' });
+      const prepareError = page.getByTestId('passkey-send-review-error');
+      for (let attempt = 0; ; attempt += 1) {
+        await expect(confirm.or(prepareError)).toBeVisible({ timeout: 30_000 });
+        if (await confirm.isVisible()) break;
+        await expect(prepareError).toContainText('still being synchronised');
+        expect(attempt, 'prepare still refused after waiting for the sync').toBeLessThan(5);
+        await page.waitForTimeout(10_000);
+        await page.getByRole('button', { name: 'Try again' }).click();
+      }
+      await confirm.click();
+      const done = page.getByTestId('passkey-send-done');
+      await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
+      await done.getByRole('button', { name: 'Done' }).click();
+      await expectDesk(page);
+
+      await openOutgoing(page);
+      const txid = /[0-9a-f]{64}/.exec((await fact(page, 'Transaction ID').textContent()) ?? '')?.[0] ?? '';
+      expect(txid).toMatch(/^[0-9a-f]{64}$/);
+      const releasePayment = await keepOutOfBlocks(txid);
+      // A real unconfirmed incoming payment: the funding wallet pays the wallet at 1 sat/vB.
+      const parent = await payAtRate(address, 200_000, { feeRate: 1 });
+      const releaseParent = await keepOutOfBlocks(parent);
+      try {
+        expect(await inMempool(txid)).toBe(true);
+        // The payment's page and its row read as on develop: nothing of a speed-up, no request to its routes.
+        await expectNoSpeedUp(page, speedUpRequests);
+
+        // Links, a history state and stored values that name a speed-up open nothing and ask nothing.
+        const url = new URL(page.url());
+        await page.evaluate((txidOfPayment) => {
+          localStorage.setItem('speedUp', JSON.stringify({ txid: txidOfPayment, feeRate: 99 }));
+          sessionStorage.setItem('speedUp', txidOfPayment);
+          history.replaceState(
+            { speedUp: txidOfPayment, review: true },
+            '',
+            `${location.pathname}?speedUp=1&feeRate=99`,
+          );
+        }, txid);
+        const reenter = async () => {
+          await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 60_000 });
+          await page.getByRole('button', { name: 'Back', exact: true }).click();
+          await expectDesk(page);
+          await expect(paymentRow(page, TEXT.speedingUp)).toHaveCount(0);
+          await openOutgoing(page);
+          await expectNoSpeedUp(page, speedUpRequests);
+        };
+        await page.reload();
+        await signInAfterOpening(page);
+        await reenter();
+        await page.goto(`${url.origin}${url.pathname}?speedUp=1&review=1&feeRate=99#speed-up`);
+        await signInAfterOpening(page);
+        await reenter();
+        await page.evaluate(() => {
+          localStorage.removeItem('speedUp');
+          sessionStorage.removeItem('speedUp');
+        });
+
+        // The incoming payment's page: no Speed up, no reason, no hint; nothing asked.
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await expectDesk(page);
+        await openIncoming(page);
+        await expectNoSpeedUp(page, speedUpRequests);
+        await expect(page.getByText(TEXT.hint, { exact: true })).toHaveCount(0);
+
+        // Nothing of a speed-up is stored on the device.
+        const stored = await page.evaluate(() =>
+          [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter((key) => /speed/i.test(key)),
+        );
+        expect(stored).toEqual([]);
+        expect(speedUpRequests()).toBe(0);
+      } finally {
+        await releasePayment();
+        await releaseParent();
+      }
     });
   }
 });
