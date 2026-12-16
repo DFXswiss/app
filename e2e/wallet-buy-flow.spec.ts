@@ -105,6 +105,18 @@ async function settle(page: Page): Promise<void> {
   );
 }
 
+// Moves the pointer off the control it just clicked, to the top-left corner of the page. Otherwise the pointer rests on
+// that control (the primary action after a click), and the screenshot shows its hover state (as wallet-cancel.spec.ts).
+async function restPointer(page: Page): Promise<void> {
+  await page.mouse.move(0, 0);
+}
+
+// Every screenshot of this spec, taken with the pointer at rest.
+async function shot(page: Page, name: string): Promise<void> {
+  await restPointer(page);
+  await expect(page).toHaveScreenshot(name);
+}
+
 // Counter-check only: keeps every screen at its loosest density step, so a test run shows what the densification
 // carries. A MutationObserver puts the step back to 0 after every fit.
 async function holdLoosest(page: Page): Promise<void> {
@@ -179,16 +191,16 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openForm(page, 'ok');
     await quoted(page);
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 86 420.50 CHF');
-    await expect(page).toHaveScreenshot('wallet-buy-form-390.png');
+    await shot(page, 'wallet-buy-form-390.png');
     await fitsEverywhere(page, 'form');
 
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await expect(page.getByTestId('wallet-trade-fees')).toBeVisible();
-    await expect(page).toHaveScreenshot('wallet-buy-form-fees-390.png');
+    await shot(page, 'wallet-buy-form-fees-390.png');
     await fitsEverywhere(page, 'form with fees');
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
-    await expect(page).toHaveScreenshot('wallet-buy-form-fees-320.png');
+    await shot(page, 'wallet-buy-form-fees-320.png');
 
     await page.getByRole('button', { name: 'EUR', exact: true }).click();
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('1 BTC = 92 150.00 EUR', { timeout: 30_000 });
@@ -199,7 +211,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openForm(page, 'loading');
     await expect(page.getByTestId('wallet-trade-rate')).toHaveText('Loading offer');
     await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
-    await expect(page).toHaveScreenshot('wallet-buy-loading-390.png');
+    await shot(page, 'wallet-buy-loading-390.png');
     await fitsEverywhere(page, 'loading');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await fitsEverywhere(page, 'loading with details');
@@ -209,7 +221,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openForm(page, 'min');
     await expect(page.getByTestId('wallet-buy-limit')).toHaveText('Minimum amount: 10.00 CHF', { timeout: 30_000 });
     await expect(page.getByTestId('wallet-buy-primary')).toBeDisabled();
-    await expect(page).toHaveScreenshot('wallet-buy-min-390.png');
+    await shot(page, 'wallet-buy-min-390.png');
     await fitsEverywhere(page, 'minimum');
     await page.getByRole('button', { name: /Exchange rate/ }).click();
     await fitsEverywhere(page, 'minimum with fees');
@@ -221,7 +233,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-kyc')).toContainText('Verify identity', { timeout: 30_000 });
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Verify identity');
     await expect(page.getByTestId('wallet-buy-received')).not.toHaveText('0');
-    await expect(page).toHaveScreenshot('wallet-buy-kyc-390.png');
+    await shot(page, 'wallet-buy-kyc-390.png');
     await fitsEverywhere(page, 'kyc');
   });
 
@@ -229,7 +241,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openForm(page, 'dfx');
     await expect(page.getByTestId('wallet-buy-error')).toContainText('DFX could not be reached', { timeout: 30_000 });
     await expect(page.getByTestId('wallet-buy-primary')).toHaveText('Try again');
-    await expect(page).toHaveScreenshot('wallet-buy-dfx-390.png');
+    await shot(page, 'wallet-buy-dfx-390.png');
     await fitsEverywhere(page, 'dfx');
   });
 
@@ -238,16 +250,16 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await openTransfer(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Transfer' })).toBeVisible();
     await expect(page.getByTestId('wallet-buy-summary')).toContainText('100.00 CHF');
-    await expect(page).toHaveScreenshot('wallet-buy-transfer-390.png');
+    await shot(page, 'wallet-buy-transfer-390.png');
     await fitsEverywhere(page, 'transfer');
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
-    await expect(page).toHaveScreenshot('wallet-buy-transfer-320.png');
+    await shot(page, 'wallet-buy-transfer-320.png');
     await page.setViewportSize({ width: 390, height: 844 });
 
     await page.getByRole('button', { name: 'QR Code' }).click();
     await expect(page.getByTestId('wallet-buy-qr')).toBeVisible();
-    await expect(page).toHaveScreenshot('wallet-buy-transfer-qr-390.png');
+    await shot(page, 'wallet-buy-transfer-qr-390.png');
     await fitsEverywhere(page, 'transfer as QR code');
 
     const confirmed = page.waitForRequest(
@@ -256,11 +268,11 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await page.getByTestId('wallet-buy-transferred').click();
     await confirmed;
     await expect(page.getByText('Purchase confirmed')).toBeVisible();
-    await expect(page).toHaveScreenshot('wallet-buy-done-390.png');
+    await shot(page, 'wallet-buy-done-390.png');
     await fitsEverywhere(page, 'done');
     await page.setViewportSize({ width: 320, height: 568 });
     await settle(page);
-    await expect(page).toHaveScreenshot('wallet-buy-done-320.png');
+    await shot(page, 'wallet-buy-done-320.png');
   });
 
   test('step 2 of a provisionally approved account and an unverified one', async ({ page }) => {
@@ -271,7 +283,7 @@ test.describe('wallet buy flow: every step fits the screen without scrolling', (
     await expect(page.getByTestId('wallet-buy-provisional')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-sanction')).toBeVisible();
     await expect(page.getByTestId('wallet-buy-transferred')).toHaveCount(0);
-    await expect(page).toHaveScreenshot('wallet-buy-transfer-provisional-390.png');
+    await shot(page, 'wallet-buy-transfer-provisional-390.png');
     await fitsEverywhere(page, 'transfer provisional and unverified');
   });
 });
