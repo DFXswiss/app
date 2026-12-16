@@ -27,10 +27,9 @@
  * before any screen, in either position of the feature.
  *
  * The switch `walletPasskeyOnOpen` (its value in `src/config/features/`) makes every load that is not the reload of the
- * tab that held the wallet an opening that asks for the passkey (CONTRIBUTING.md, "Passkey on every opening"). The rule
- * these cases test is the one of a build with the switch off, so every case runs with its runtime switch-off
- * (switchPasskeyOnOpenOff, fixtures/feature-switches.ts); the switch on, with the reload of the open tab, runs in
- * passkey-open.spec.ts and passkey-open-bfcache.spec.ts.
+ * tab that held the wallet an opening that asks for the passkey (CONTRIBUTING.md, "Passkey on every opening"). The
+ * cases run in the position the switch set of the build holds (no runtime switch-off), and a reload of the open tab is
+ * no opening in either position (below).
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -73,7 +72,6 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { switchPasskeyOnOpenOff } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
 import { installClock } from './fixtures/passkey-open';
 import {
@@ -338,10 +336,8 @@ async function expectReloadAsksForPasskey(page: Page): Promise<void> {
 }
 
 test.describe('Passkey wallet reload with wallet-api', () => {
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async () => {
     await setWalletApiReachable(true, ENV);
-    // The rule these cases test holds while walletPasskeyOnOpen is off (see the header).
-    await switchPasskeyOnOpenOff(context);
   });
 
   test('wallet-api in DEV names sessionReloadSecret and follows it on the reload-secret route', async () => {
@@ -572,9 +568,9 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   }) => {
     test.setTimeout(300_000);
     // The clock with the real navigation timing kept (installClock, DFXswiss/app#2148): the clock alone hides every
-    // reload from the app, which takes it for an opening while the switch walletPasskeyOnOpen is on. The case runs with
-    // that switch off at runtime (see the header), and with the timing kept a reload of this tab stays a reload either
-    // way.
+    // reload from the app, which takes it for an opening while the switch walletPasskeyOnOpen is on. With the timing
+    // kept, a reload of this tab stays a reload in either position of that switch, which is recorded on the case.
+    switchOn('walletPasskeyOnOpen');
     await installClock(page.context());
     const secrets = recordReloadSecrets(page);
     if (!(await reloadWallet(page, 'E2E idle reload wallet'))) return;
@@ -668,8 +664,9 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   test('activity within the limit keeps the wallet across a reload', async ({ page }) => {
     test.setTimeout(240_000);
     // The clock with the real navigation timing kept (installClock, DFXswiss/app#2148): the clock alone hides the reload
-    // from the app, which takes it for an opening while the switch walletPasskeyOnOpen is on. The case runs with that
-    // switch off at runtime (see the header), and with the timing kept the reload of this tab keeps the wallet.
+    // from the app, which takes it for an opening while the switch walletPasskeyOnOpen is on. With the timing kept, the
+    // reload of this tab keeps the wallet in either position of that switch, which is recorded on the case.
+    switchOn('walletPasskeyOnOpen');
     await installClock(page.context());
     const wallet = await reloadWallet(page, 'E2E active reload wallet');
     if (!wallet) return;

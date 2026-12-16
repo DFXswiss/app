@@ -2903,6 +2903,12 @@
       "description": "The password prompt of a payment with the address field: a reopened account signs in again after 409 ConfirmationKeyMissing"
     },
     {
+      "id": "email-confirm-host",
+      "source": "src/components/home/wallet/passkey-confirm-host.tsx",
+      "baseline": "passkey-email.spec.ts-passkey-email-confirm-password",
+      "description": "The host of the payment confirmation prompt (mounted once in App): while a request is open it shows the password prompt of passkey-confirm-password.tsx, otherwise nothing"
+    },
+    {
       "id": "email-start",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-email.spec.ts-passkey-email-start",
