@@ -1071,15 +1071,24 @@ export default function ConnectPasskey(
   }
 
   function preparing(ceremony = true): JSX.Element {
+    const preparingText = translate('screens/home', PASSKEY_PREPARING);
     return (
       <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)} back={ceremony ? undefined : backToDfx()}>
         <div className="grid w-full justify-items-center gap-4 text-center">
-          <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+          <picture className="block w-40" data-testid="passkey-dfx-spinner">
             <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
-            <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
+            <img className="block h-auto w-40" src="/images/passkey-loader.svg" alt="" />
           </picture>
           <p role="status" className={FLOW_COPY}>
-            {translate('screens/home', PASSKEY_PREPARING)}
+            {preparingText.replace(/…$/, '')}
+            <span className="dfx-passkey-dots">
+              <span className="sr-only">…</span>
+              <span className="dfx-passkey-dots-run" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </span>
           </p>
         </div>
       </PasskeyFlowFrame>

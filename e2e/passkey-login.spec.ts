@@ -88,6 +88,37 @@ test.describe('Passkey login', () => {
     await expect(page).toHaveScreenshot('passkey-login-preparing.png', { fullPage: true });
   });
 
+  test('shows the preparing card with Cancel while the login ceremony runs', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await stubPasskeyPlatform(page, true);
+    await page.addInitScript(() => {
+      const credentials = navigator.credentials;
+      if (credentials) credentials.get = (() => new Promise(() => undefined)) as CredentialsContainer['get'];
+    });
+    await installLoginRoutes(page);
+    await page.route('**/v1/wallet/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const method = route.request().method();
+      if (method === 'POST' && path.endsWith('/authenticate/begin')) return fulfillJson(route, DESK_CHALLENGE);
+      return fulfillJson(route, []);
+    });
+    await page.goto('/login?feature=Passkey&lang=en');
+    await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
+    await page.locator('img[src$="login-passkey.jpg"]').click();
+    await waitForPlatform(page);
+    await page.getByRole('button', { name: 'Log in' }).click();
+    // A ceremony runs: Cancel at the bottom ends it, and the top left has no way out of /wallet.
+    await expect(page.getByText('Preparing your login…', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Back to DFX', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Log in' })).toHaveCount(0);
+    await page
+      .getByTestId('passkey-dfx-spinner')
+      .locator('img')
+      .evaluate((node) => (node as HTMLImageElement).decode());
+    await expect(page).toHaveScreenshot('passkey-login-preparing-ceremony.png', { fullPage: true });
+  });
+
   test('shows the register error on the form', async ({ page }) => {
     await installDeskAuthenticator(page, true, true);
     await installLoginRoutes(page);
