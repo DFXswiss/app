@@ -784,7 +784,7 @@
     "A passkey is a digital key that replaces passwords.": "Una passkey è una chiave digitale che sostituisce le password.",
     "You log in to your wallet only with this passkey. DFX never sees your keys.": "Al wallet si accede solo con questa passkey. DFX non vede mai le chiavi.",
     "You alone hold your bitcoin. DFX can neither access it nor restore it.": "I bitcoin sono custoditi solo dall’utente. DFX non può né accedervi né ripristinarli.",
-    "You can find your 12 recovery words at any time under Settings → Security.": "Le 12 parole di recupero si trovano in qualsiasi momento in Impostazioni → Sicurezza.",
+    "You can find your 12 recovery words at any time under Settings → Export.": "Le 12 parole di recupero si trovano in qualsiasi momento in Impostazioni → Esportazione.",
     "How to open your wallet with your 12 words, without DFX": "Come aprire il wallet con le 12 parole, senza DFX",
     "Wallet name": "Nome del wallet",
     "1 to {{max}} characters.": "Da 1 a {{max}} caratteri.",

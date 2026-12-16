@@ -52,6 +52,12 @@
       "description": "/wallet with an open passkey wallet, without the header"
     },
     {
+      "id": "entry-sign-in-card-back",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "wallet-entry.spec.ts-wallet-entry-sign-in-card-back",
+      "description": "/wallet, a sign-in card after the login card (the error card of a failed sign-in) with its way back at the top left"
+    },
+    {
       "id": "entry-blocked-wallet",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "wallet-entry.spec.ts-wallet-entry-blocked",

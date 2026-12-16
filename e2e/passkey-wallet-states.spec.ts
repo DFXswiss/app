@@ -404,9 +404,9 @@ test.describe('Passkey wallet home states with the portfolio off', () => {
   });
 });
 
-// An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With walletPendingInvite
-// (on in test.json) the DFX API keeps the invite and the device only its key: the key is in place and the API reports
-// its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
+// An invitation link (?invite=<wallet name>) makes the open wallet sign in to DFX at once. With pending invites
+// on (installLoginRoutes answers GET /v1/auth/invite/config with both switches on) the DFX API keeps the invite and the
+// device only its key: the key is in place and the API reports its invite pending (installLoginRoutes). The home keeps its actions disabled while that sign-in runs and shows a toast when it fails.
 // Like the password shots of passkey-login.spec.ts, these shots switch the portfolio off with the handbook flag, so
 // they keep the balance-chart home of their baselines.
 test.describe('Passkey invitation states', () => {

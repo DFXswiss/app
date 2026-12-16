@@ -88,9 +88,9 @@ import { createRef } from 'react';
 import type { DataRouter as Router } from 'react-router-dom';
 import { ConnectBase } from '../components/home/connect-base';
 import { ConnectContentProps } from '../components/home/connect-shared';
-import { FeatureFlags } from '../config/feature-flags';
 import { AppHandlingContextProvider } from '../contexts/app-handling.context';
 import { WalletContextProvider, WalletType } from '../contexts/wallet.context';
+import { setInviteSwitches } from '../util/invite-switches';
 
 const QUERY_PARAMS_KEY = 'dfx.srv.queryParams';
 const INVITE_KEY_KEY = 'dfx.srv.inviteKey';
@@ -173,17 +173,16 @@ function refuseFirstSignIn(): void {
   mockAuthenticateWithChallenge.mockImplementation(signIn);
 }
 
+// The switches of the invitation flow, as the DFX API reports them (GET auth/invite/config); preset, so the provider
+// sends no request for them (invite-switches.ts).
 describe('the connect flow over a live session of another account (SEC-275)', () => {
-  const invitationSwitch = FeatureFlags.walletInvitation;
-  const pendingInviteSwitch = FeatureFlags.walletPendingInvite;
-
   beforeEach(() => {
     jest.clearAllMocks();
     content = undefined;
     localStorage.clear();
     sessionStorage.clear();
     window.history.pushState({}, '', '/');
-    FeatureFlags.walletInvitation = true;
+    setInviteSwitches({ invitation: true, pendingInvite: false });
     mockAuthStore.set({ session: A, isLoggedIn: true });
     mockLogout.mockImplementation(async () => mockAuthStore.set({ isLoggedIn: false }));
     const signIn = async () => {
@@ -198,14 +197,13 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
   });
 
   afterEach(() => {
-    FeatureFlags.walletInvitation = invitationSwitch;
-    FeatureFlags.walletPendingInvite = pendingInviteSwitch;
+    setInviteSwitches(undefined);
   });
 
   const NOTHING = { wallet: undefined, refcode: undefined, recommendationCode: undefined };
 
-  it('sends B no invite an earlier visit stored on the device (walletPendingInvite off)', async () => {
-    FeatureFlags.walletPendingInvite = false;
+  it('sends B no invite an earlier visit stored on the device (pendingInvite off)', async () => {
+    setInviteSwitches({ invitation: true, pendingInvite: false });
     localStorage.setItem(QUERY_PARAMS_KEY, JSON.stringify({ invite: 'Earlier' }));
 
     await openPageAndConnectB();
@@ -214,8 +212,8 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     expect(sentByB()).toEqual(NOTHING);
   });
 
-  it('sends B no key an earlier visit left on the device (walletPendingInvite on)', async () => {
-    FeatureFlags.walletPendingInvite = true;
+  it('sends B no key an earlier visit left on the device (pendingInvite on)', async () => {
+    setInviteSwitches({ invitation: true, pendingInvite: true });
     localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
 
     await openPageAndConnectB();
@@ -226,9 +224,9 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the API sees only `wallet`: a stored `wallet` of an earlier visit is the same invitation
   it.each([false, true])(
-    'sends B no wallet, ref code or recommendation code an earlier visit stored (walletPendingInvite %p)',
+    'sends B no wallet, ref code or recommendation code an earlier visit stored (pendingInvite %p)',
     async (pendingInvite) => {
-      FeatureFlags.walletPendingInvite = pendingInvite;
+      setInviteSwitches({ invitation: true, pendingInvite });
       localStorage.setItem(
         QUERY_PARAMS_KEY,
         JSON.stringify({ wallet: 'Earlier', refcode: 'REF-EARLIER', recommendationCode: 'REC-EARLIER' }),
@@ -240,25 +238,22 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
     },
   );
 
-  it.each([false, true])(
-    'sends B what this page load own link brought (walletPendingInvite %p)',
-    async (pendingInvite) => {
-      FeatureFlags.walletPendingInvite = pendingInvite;
-      localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
-      window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
+  it.each([false, true])('sends B what this page load own link brought (pendingInvite %p)', async (pendingInvite) => {
+    setInviteSwitches({ invitation: true, pendingInvite });
+    localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
+    window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
 
-      await openPageAndConnectB();
+    await openPageAndConnectB();
 
-      const link = { wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' };
-      expect(sentByB()).toEqual(pendingInvite ? { ...link, inviteKey: KEY } : link);
-    },
-  );
+    const link = { wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' };
+    expect(sentByB()).toEqual(pendingInvite ? { ...link, inviteKey: KEY } : link);
+  });
 
   // the first reviewer's probe: A opens the link, A's session expires, B connects
   it.each([false, true])(
-    'sends B nothing of the link A opened once A session expired (walletPendingInvite %p)',
+    'sends B nothing of the link A opened once A session expired (pendingInvite %p)',
     async (pendingInvite) => {
-      FeatureFlags.walletPendingInvite = pendingInvite;
+      setInviteSwitches({ invitation: true, pendingInvite });
       window.history.pushState({}, '', '/?invite=Partner');
       await openPage();
 
@@ -272,9 +267,9 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the second reviewer's probe: the retry finds no session any more, and still replaces A's
   it.each([false, true])(
-    'sends this page load own link again on the retry after a failed sign-in logged A out (walletPendingInvite %p)',
+    'sends this page load own link again on the retry after a failed sign-in logged A out (pendingInvite %p)',
     async (pendingInvite) => {
-      FeatureFlags.walletPendingInvite = pendingInvite;
+      setInviteSwitches({ invitation: true, pendingInvite });
       localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
       window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
       refuseFirstSignIn();
@@ -294,7 +289,7 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the replacement ends with the sign-in that succeeded: after a logout, a later sign-in of the same step carries nothing
   it('sends no link values with a later sign-in of the same step once the replacing one succeeded', async () => {
-    FeatureFlags.walletPendingInvite = false;
+    setInviteSwitches({ invitation: true, pendingInvite: false });
     window.history.pushState({}, '', '/?invite=Partner&wallet=Link&refcode=REF-LINK&recommendation-code=REC-LINK');
     await openPageAndConnectB();
     expect(sentByB(0)).toEqual({ wallet: 'Partner', refcode: 'REF-LINK', recommendationCode: 'REC-LINK' });
@@ -307,9 +302,9 @@ describe('the connect flow over a live session of another account (SEC-275)', ()
 
   // the opposite risk: the kept replacement sends this page load's own values only, never stored ones
   it.each([false, true])(
-    'sends nothing an earlier visit or A stored on the retry after a failed sign-in logged A out (walletPendingInvite %p)',
+    'sends nothing an earlier visit or A stored on the retry after a failed sign-in logged A out (pendingInvite %p)',
     async (pendingInvite) => {
-      FeatureFlags.walletPendingInvite = pendingInvite;
+      setInviteSwitches({ invitation: true, pendingInvite });
       localStorage.setItem(INVITE_KEY_KEY, EARLIER_KEY);
       localStorage.setItem(
         QUERY_PARAMS_KEY,
