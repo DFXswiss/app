@@ -3076,7 +3076,8 @@ copy, not the data key of "Keep the wallet unlocked on this device", nothing els
 an opening does not look at the kind of account: it removes whatever reload entry is kept and ends its session, so an
 e-mail session falls to the sign-in and its password like any other, and a kept data key opens nothing without a
 session. A reload of the still open tab keeps an e-mail session like any other, by the same reload proof (it comes back
-locked with `email` and asks for the password, "Enter the password of your e-mail wallet.").
+locked with `email`: with "Keep the wallet unlocked on this device" the kept data key opens it, otherwise it asks for
+the password, "Enter the password of your e-mail wallet.").
 
 The e-mail login (DFXswiss/app#2065) carries this case. No opening starts a passkey ceremony by itself: it removes the
 kept entry and shows the start screen, where an e-mail account chooses "Use e-mail and password" (a new tab keeps no
