@@ -12,6 +12,7 @@ const mockLogin = jest.fn();
 const mockConfirmer = jest.fn();
 const mockRun = jest.fn();
 const mockPasskeyConfirm = jest.fn();
+const mockSubmit = jest.fn();
 
 jest.mock('@dfx.swiss/wallet', () => ({
   KeyRing: { fromMnemonic: jest.fn() },
@@ -28,7 +29,7 @@ jest.mock('@dfx.swiss/wallet', () => ({
   },
   BitcoinSend: function BitcoinSend(options: unknown) {
     mockSendCreated(options);
-    return { options, submit: jest.fn() };
+    return { options, submit: (...args: unknown[]) => mockSubmit(...args) };
   },
   PasswordWallet: function PasswordWallet() {
     return {};
@@ -72,9 +73,13 @@ import {
   currentConfirmationRequest,
 } from '../components/home/wallet/passkey-confirm-request';
 import {
+  PASSKEY_ERROR_CONFIRMATION_FAILED,
+  PASSKEY_ERROR_CONFIRMATION_REQUIRED,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
+  passkeyErrorMessage,
 } from '../components/home/wallet/passkey-error-text';
+import { paymentFailure, refusalDetail } from '../components/home/wallet/passkey-submit';
 import type { OpenPasskey } from '../components/home/wallet/passkey-session';
 import {
   forgetTransactionConfirmationState,
@@ -258,22 +263,80 @@ describe('the payment confirmation of an e-mail session', () => {
   });
 
   it.each(['confirmation-mismatch', 'confirmation-required', 'confirmation-unavailable', 'credential-required'])(
-    'shows the refusal %s of the package in words without a passkey',
+    'shows the refusal %s of the package in words without a passkey, and keeps its code',
     async (code) => {
-      mockRun.mockRejectedValue(Object.assign(new Error(code), { code }));
+      const refusal = Object.assign(new Error(code), { code });
+      mockRun.mockRejectedValue(refusal);
       const send = createWalletClient().bitcoinSend(emailSession(), keys);
-      await expect(confirmerOf(send)(PAYMENT)).rejects.toThrow(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+      await expect(confirmerOf(send)(PAYMENT)).rejects.toBe(refusal);
+      expect(passkeyErrorMessage(refusal)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+      // The same code of a passkey session keeps develop's text.
+      expect(passkeyErrorMessage(Object.assign(new Error(code), { code }))).not.toBe(
+        PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+      );
     },
   );
 
   it('forgets the kept state when wallet-api says its switch is off now', async () => {
-    mockRun.mockRejectedValueOnce(Object.assign(new Error('off'), { code: 'confirmation-unavailable' }));
+    const off = Object.assign(new Error('off'), { code: 'confirmation-unavailable' });
+    mockRun.mockRejectedValueOnce(off);
     const send = createWalletClient().bitcoinSend(emailSession(), keys);
-    await expect(confirmerOf(send)(PAYMENT)).rejects.toThrow(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    await expect(confirmerOf(send)(PAYMENT)).rejects.toBe(off);
+    expect(passkeyErrorMessage(off)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
     const asked = mockConfig.mock.calls.length;
     mockConfig.mockResolvedValue({ features: { emailPasswordLogin: true } });
     await expect(confirmerOf(send)(PAYMENT)).resolves.toBeUndefined();
     expect(mockConfig.mock.calls.length).toBe(asked + 1);
+  });
+
+  // wallet-api's refusals of the confirmation at submit, as BitcoinSend reports them: a BitcoinSubmitError with
+  // wallet-api's refusal and its ApiException as the cause.
+  function refusedSubmit(code: string) {
+    return Object.assign(new Error('wallet-api refused the transaction'), {
+      code: 'submit-refused',
+      prepared: { prepare: { prepareId: 'prepare-1' } },
+      signed: { hex: '00' },
+      refusal: { code, userMessage: 'Please confirm this payment. Nothing was sent.', retryable: false },
+      cause: Object.assign(new Error(code), { statusCode: 403, code }),
+    });
+  }
+
+  it.each(['TransactionConfirmationRequired', 'TransactionConfirmationInvalid'])(
+    "shows wallet-api's refusal %s of an e-mail session's submit without a passkey, and keeps its code",
+    async (code) => {
+      const refused = refusedSubmit(code);
+      mockSubmit.mockRejectedValueOnce(refused);
+      const send = createWalletClient().bitcoinSend(emailSession(), keys);
+      await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(refused);
+      expect(paymentFailure(refused)).toEqual({ text: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED, retry: false });
+      expect(passkeyErrorMessage(refused)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+      expect(refusalDetail(refused)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+      // The code stays: the retry of a kept payment and the state of the switch decide by it.
+      expect(refused.refusal.code).toBe(code);
+    },
+  );
+
+  it.each([
+    ['TransactionConfirmationRequired', PASSKEY_ERROR_CONFIRMATION_REQUIRED],
+    ['TransactionConfirmationInvalid', PASSKEY_ERROR_CONFIRMATION_FAILED],
+  ])("keeps develop's text of wallet-api's refusal %s for a passkey session", async (code, text) => {
+    const refused = refusedSubmit(code);
+    mockSubmit.mockRejectedValueOnce(refused);
+    const passkey: OpenPasskey = { token: 'passkey-token', credentialId: 'AQID', bitcoinNetwork: 'regtest' };
+    const send = createWalletClient().bitcoinSend(passkey, keys);
+    await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(refused);
+    expect(paymentFailure(refused).text).toBe('Please confirm this payment. Nothing was sent.');
+    expect(passkeyErrorMessage(refused)).toBe(text);
+    expect(refusalDetail(refused)).toBe(text);
+  });
+
+  it('marks no other failure of a submit for its text, and leaves its sentence', async () => {
+    const other = refusedSubmit('PrepareExpired');
+    mockSubmit.mockRejectedValueOnce(other);
+    const send = createWalletClient().bitcoinSend(emailSession(), keys);
+    await expect(send.submit('prepared' as never, 'signed' as never)).rejects.toBe(other);
+    expect(other.refusal.userMessage).toBe('Please confirm this payment. Nothing was sent.');
+    expect(passkeyErrorMessage(other)).toBe('This payment has expired. Nothing was sent. Please start it again.');
   });
 
   it('confirms with the password the prompt answers, for a send and an import', async () => {

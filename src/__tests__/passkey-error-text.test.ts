@@ -5,7 +5,10 @@ import { readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import {
   lastUnshownErrorCode,
+  markPasswordConfirmation,
   PASSKEY_APP_ERROR_TEXTS,
+  PASSKEY_ERROR_CONFIRMATION_REQUIRED,
+  PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
   PASSKEY_ERROR_DESTINATION,
   PASSKEY_ERROR_DID_NOT_UNLOCK,
   PASSKEY_ERROR_EXPIRED,
@@ -224,6 +227,44 @@ describe('wallet package codes', () => {
     expect(codes.length).toBeGreaterThan(30);
     const missing = codes.filter((code) => !(code in WALLET_API_ERROR_TEXTS));
     expect(missing).toEqual([]);
+  });
+});
+
+// An e-mail account has no passkey (owner decision of 2026-12-15): the wallet client marks the failures of its
+// confirmation, and their passkey-worded codes read without the passkey; an unmarked error keeps its text.
+describe('the confirmation of an e-mail session', () => {
+  it('reads a marked passkey-worded refusal without the passkey, also when it is wrapped', () => {
+    const refusal = Object.assign(new Error('TransactionConfirmationRequired'), {
+      statusCode: 403,
+      code: 'TransactionConfirmationRequired',
+    });
+    expect(passkeyErrorText(refusal)).toBe(PASSKEY_ERROR_CONFIRMATION_REQUIRED);
+    markPasswordConfirmation(refusal);
+    expect(passkeyErrorText(refusal)).toBe(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
+    // A wrapper the mark was not put on still finds it on the error it wraps.
+    expect(passkeyErrorText({ code: 'submit-refused', cause: refusal })).toBe(
+      PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+    );
+  });
+
+  it("replaces wallet-api's sentence of a passkey-worded refusal only, and keeps every code", () => {
+    const worded = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationInvalid', userMessage: 'x' } };
+    const withoutSentence = { code: 'submit-refused', refusal: { code: 'TransactionConfirmationRequired' } };
+    const other = { code: 'submit-refused', refusal: { code: 'PrepareExpired', userMessage: 'y' } };
+    for (const error of [worded, withoutSentence, other]) markPasswordConfirmation(error);
+    expect(worded.refusal).toEqual({
+      code: 'TransactionConfirmationInvalid',
+      userMessage: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+    });
+    expect(withoutSentence.refusal).toEqual({ code: 'TransactionConfirmationRequired' });
+    expect(other.refusal).toEqual({ code: 'PrepareExpired', userMessage: 'y' });
+    // A marked error whose code speaks of no passkey keeps its text.
+    expect(passkeyErrorText(other)).toBe(PASSKEY_ERROR_EXPIRED);
+  });
+
+  it('marks nothing that is no object', () => {
+    expect(() => markPasswordConfirmation(undefined)).not.toThrow();
+    expect(() => markPasswordConfirmation('text')).not.toThrow();
   });
 });
 

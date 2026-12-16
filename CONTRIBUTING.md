@@ -1999,11 +1999,15 @@ on the app's password wallet (switch `passwordWallet`), because an e-mail accoun
   `GET /v1/wallet/config`) and answers no confirmation while it is off, so the payment goes out as before, without a
   prompt. While the state cannot be read it fails closed: "The payment cannot be confirmed right now. Nothing was sent.
   Please try again in a moment.", the payment is released, and the next payment reads the config again; a refusal that
-  says the feature is off now forgets the kept state, as for the passkey gate. Its texts name no passkey: a refusal of
-  the package whose text in `passkey-error-text.ts` speaks of the passkey (`confirmation-mismatch`,
-  `confirmation-required`, `confirmation-unavailable`, `credential-required`) shows "The payment could not be
-  confirmed. Nothing was sent. Please try again.". wallet-api's own refusals at submit (`TransactionConfirmationRequired`,
-  `TransactionConfirmationInvalid`) keep the sentences of the section above for both kinds of session. While the
+  says the feature is off now forgets the kept state, as for the passkey gate. An e-mail user never reads "confirm
+  with your passkey" (owner decision of 2026-12-15): every failure of the e-mail gate and every refused submit of an
+  e-mail session is marked (`markPasswordConfirmation` of `passkey-error-text.ts`, put on by `emailTransactionGate` and
+  `gatedSend`), and a marked error whose code's text speaks of the passkey (the package's `confirmation-mismatch`,
+  `confirmation-required`, `confirmation-unavailable`, `credential-required`, wallet-api's
+  `TransactionConfirmationRequired` and `TransactionConfirmationInvalid`) shows "The payment could not be confirmed.
+  Nothing was sent. Please try again.", which also replaces wallet-api's own sentence of such a refusal. The codes
+  stay, so the retry of a kept payment and the state of the switch work as for a passkey session, and a passkey
+  session keeps the sentences of the section above. While the
   feature is on it confirms through `emailPasswordConfirmer` of `@dfx.swiss/wallet`
   (packages#356, from `1.1.0-beta.2`) with the session's password wallet: the gate begins the confirmation (`confirm/begin`), asks
   the wallet password through the prompt (`src/components/home/wallet/passkey-confirm-password.tsx`, request in

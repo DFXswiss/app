@@ -110,7 +110,8 @@ export const PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY =
 // The same confirmation for an e-mail account, which has no passkey and confirms with its wallet password
 // (wallet-client.ts emailTransactionGate): the texts name no passkey. The person closed the password prompt of the
 // package (`confirmation-cancelled`); the state of the feature could not be read (the gate fails closed); the package
-// refused the confirmation for a reason the person cannot fix. Nothing was signed or sent, the payment was released.
+// or wallet-api refused the confirmation with a code whose text above speaks of the passkey (a marked error,
+// markPasswordConfirmation below). Nothing was signed or sent, the payment was released.
 export const PASSKEY_ERROR_PASSWORD_CONFIRMATION_CANCELLED = 'The payment was not confirmed. Nothing was sent.';
 export const PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE =
   'The payment cannot be confirmed right now. Nothing was sent. Please try again in a moment.';
@@ -134,9 +135,8 @@ export const PASSKEY_APP_ERROR_TEXTS: readonly string[] = [
   PASSKEY_ERROR_CONFIRMATION_CANCELLED,
   PASSKEY_ERROR_CONFIRMATION_FAILED,
   PASSKEY_ERROR_CONFIRMATION_NO_PASSKEY,
-  // The password gate of an e-mail account (wallet-client.ts emailTransactionGate).
+  // The password gate of an e-mail account while the switch cannot be read (wallet-client.ts emailTransactionGate).
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
-  PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
   // passkey-bitcoin.ts: the receive address before wallet-api named its index, and an index or address this device
   // does not accept.
   'The receive address is not known yet. Please try again in a few seconds.',
@@ -672,11 +672,62 @@ export function passkeyPasswordWrong(error: unknown): boolean {
   return record?.code === 'encrypted-secret-unreadable' && record.reason === 'slot-auth-failed';
 }
 
+// The codes of a confirmation whose texts above speak of the passkey: wallet-api's refusals at submit and the wallet
+// package's refusals of a confirmation. An e-mail account has no passkey (owner decision of 2026-12-15): for its
+// confirmation they read PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED instead; a passkey session keeps their texts.
+const PASSKEY_WORDED_CONFIRMATION_CODES = new Set([
+  'TransactionConfirmationRequired',
+  'TransactionConfirmationInvalid',
+  'confirmation-mismatch',
+  'confirmation-required',
+  'confirmation-unavailable',
+  'credential-required',
+]);
+
+// The mark the wallet client puts on every failure of an e-mail session's confirmation and its submit
+// (markPasswordConfirmation), on the error and on each error it wraps.
+const PASSWORD_CONFIRMATION_MARK = 'passwordConfirmation';
+
+// The error or an error it wraps carries the mark (a gate's failure may reach the screen wrapped by the package).
+function passwordConfirmationMarked(error: unknown): boolean {
+  let current = record(error);
+  for (let depth = 0; current !== undefined && depth <= MAX_WRAP_DEPTH; depth += 1) {
+    if (current[PASSWORD_CONFIRMATION_MARK] === true) return true;
+    const from: Record<string, unknown> = current;
+    const key = WRAPPED_ERROR_KEYS.find((candidate) => record(from[candidate]) !== undefined);
+    current = key === undefined ? undefined : record(from[key]);
+  }
+  return false;
+}
+
+/**
+ * Marks a failure of an e-mail session's confirmation or submit, and every error it wraps, so its texts name no
+ * passkey. wallet-api's own sentence of such a refusal (`refusal.userMessage`, which the pages show first) is replaced
+ * as well; its code stays, because the retry of a kept payment and the state of the switch decide by it.
+ */
+export function markPasswordConfirmation(error: unknown): void {
+  let current = record(error);
+  for (let depth = 0; current !== undefined && depth <= MAX_WRAP_DEPTH; depth += 1) {
+    current[PASSWORD_CONFIRMATION_MARK] = true;
+    const refusal = record(current.refusal);
+    const worded = PASSKEY_WORDED_CONFIRMATION_CODES.has(String(refusal?.code));
+    if (refusal && worded && typeof refusal.userMessage === 'string') {
+      current.refusal = { ...refusal, userMessage: PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED };
+    }
+    const from: Record<string, unknown> = current;
+    const key = WRAPPED_ERROR_KEYS.find((candidate) => record(from[candidate]) !== undefined);
+    current = key === undefined ? undefined : record(from[key]);
+  }
+}
+
 // The text for one error, or undefined when it has none of its own (the caller shows its fallback).
 export function passkeyErrorText(error: unknown): string | undefined {
   const links = chain(error);
   const codes = codesOf(error);
   const chosen = chosenCode(codes);
+  if (chosen !== undefined && PASSKEY_WORDED_CONFIRMATION_CODES.has(chosen) && passwordConfirmationMarked(error)) {
+    return PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED;
+  }
   if (chosen !== undefined) {
     const text = codeText(chosen);
     if (text !== null) return text;

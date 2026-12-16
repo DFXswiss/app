@@ -52,7 +52,7 @@ import {
 import { EMAIL_LOGIN_FEATURE, isLoadedWalletFeatureEnabled } from './passkey-wallet-features';
 import { requestConfirmationPassword } from './passkey-confirm-request';
 import {
-  PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED,
+  markPasswordConfirmation,
   PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE,
   passkeyErrorCode,
   passkeyPasswordWrong,
@@ -130,20 +130,13 @@ function otherAccountRefusal(): Error {
   return Object.assign(new Error('EmailLoginFailed'), { statusCode: 401, code: 'EmailLoginFailed' });
 }
 
-// The refusals of the e-mail gate, as texts that name no passkey (an e-mail account has none). Without a code, so the
-// screen shows the text itself (PASSKEY_APP_ERROR_TEXTS). Unavailable: the state of wallet-api's feature could not be
-// read, so the gate fails closed. Failed: the package refused the confirmation with a code whose text speaks of the
-// passkey (PASSWORD_GATE_FAILURES).
+// The refusal of the e-mail gate while the state of wallet-api's feature cannot be read (the gate fails closed): a text
+// that names no passkey (an e-mail account has none), without a code, so the screen shows it itself
+// (PASSKEY_APP_ERROR_TEXTS). Every other failure of an e-mail session's confirmation is marked
+// (markPasswordConfirmation), so a code whose text speaks of the passkey reads without it.
 function passwordConfirmationUnavailable(): Error {
   return new Error(PASSKEY_ERROR_PASSWORD_CONFIRMATION_UNAVAILABLE);
 }
-
-const PASSWORD_GATE_FAILURES = new Set([
-  'confirmation-mismatch',
-  'confirmation-required',
-  'confirmation-unavailable',
-  'credential-required',
-]);
 
 type DiagnosticPayload = Parameters<WalletApi['diagnostics']>[0];
 export type BitcoinSendParams = Parameters<BitcoinSend['send']>[0];
@@ -345,6 +338,9 @@ export function createWalletClient() {
       } catch (error) {
         const refusal = (error as { refusal?: { code?: unknown } } | null)?.refusal;
         if (refusal?.code === 'TransactionConfirmationRequired') forgetTransactionConfirmationState(session.token);
+        // An e-mail session has no passkey: wallet-api's refusals of the confirmation read without it (owner decision
+        // of 2026-12-15); a passkey session keeps their texts.
+        if (session.email) markPasswordConfirmation(error);
         throw error;
       }
     }) as WalletBitcoinSend['submit'];
@@ -645,9 +641,7 @@ export function createWalletClient() {
         return await emailConfirmation(session, email, session.password)(payment);
       } catch (error) {
         if (transactionGateFeatureOff(error)) forgetTransactionConfirmationState(session.token);
-        if (PASSWORD_GATE_FAILURES.has(passkeyErrorCode(error) ?? '')) {
-          throw new Error(PASSKEY_ERROR_PASSWORD_CONFIRMATION_FAILED);
-        }
+        markPasswordConfirmation(error);
         throw error;
       }
     };
