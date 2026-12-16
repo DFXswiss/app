@@ -493,7 +493,8 @@ export async function clickSpeedUp(page: Page, shown: Locator): Promise<void> {
   // The first prepare, up to 3 more after an AccountSyncPending, and once more at the lowest rate wallet-api names.
   await paceForPrepares(page, 5);
   await button.click();
-  await expect(shown.or(page.getByTestId('passkey-speed-up-end'))).toBeVisible({ timeout: 45_000 });
+  // `first()`: the rate field and a refusal above it may both be shown at once (a refusal at the suggested rate).
+  await expect(shown.or(page.getByTestId('passkey-speed-up-end')).first()).toBeVisible({ timeout: 45_000 });
   await expect(review.getByText(TEXT.syncing, { exact: true })).toHaveCount(0);
   const end = page.getByTestId('passkey-speed-up-end');
   if (await end.isVisible()) expect(await end.textContent()).not.toBe(TEXT.syncing);
