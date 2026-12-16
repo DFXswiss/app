@@ -185,7 +185,8 @@ export const DESK_CHALLENGE = {
 };
 
 // The launch configuration: Bitcoin on-chain only. The app renders what GET /v1/wallet/config enables.
-const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false } };
+// wallet-api's feature portfolioHistory on, as the portfolio routes answer (portfolioRoute).
+const BITCOIN_ONLY = { families: { bitcoin: true, evm: false, spark: false }, features: { portfolioHistory: true } };
 
 // wallet-api session answer of register/finish and authenticate/finish (wallet session, not a DFX token).
 const DESK_SESSION = { token: WALLET_TOKEN, credentialId: deskBase64Url(DESK_CREDENTIAL_BYTES) };
@@ -299,13 +300,17 @@ function deskAccountAnswer(raw: string | null): Record<string, unknown> {
 
 // Every wallet-api route the desk calls, matched by path suffix so the spec does not pin the
 // passkey route prefix of the SDK. The answers follow the wallet-api HTTP contract.
-async function installDeskRoutes(page: Page): Promise<void> {
+// `features`: the wallet features wallet-api names as on in its config (for example `emailPasswordLogin`); none by
+// default, as in wallet-api's answer without them.
+async function installDeskRoutes(page: Page, features?: Record<string, boolean>): Promise<void> {
   await page.route('**/v1/wallet/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
     const method = request.method();
-    if (method === 'GET' && path.endsWith('/wallet/config')) return fulfillJson(route, BITCOIN_ONLY);
+    if (method === 'GET' && path.endsWith('/wallet/config')) {
+      return fulfillJson(route, features ? { ...BITCOIN_ONLY, features } : BITCOIN_ONLY);
+    }
     const portfolio = portfolioRoute(url, method);
     if (portfolio) return fulfillJson(route, portfolio.body, portfolio.status);
     if (method === 'POST' && path.endsWith('/register/begin')) return fulfillJson(route, DESK_CHALLENGE);
@@ -336,6 +341,15 @@ async function installDeskRoutes(page: Page): Promise<void> {
     if (method === 'GET' && path.endsWith('/bitcoin/BitcoinRegtest/fees')) return fulfillJson(route, DESK_FEES);
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/balance-history')) {
       return fulfillJson(route, deskBalanceHistory(request.postData()));
+    }
+    // wallet-api with its fiatBalances switch off: the config does not report it, so the desk neither asks for the
+    // balances nor shows their section in these baselines; this answer only keeps such a request from going unanswered.
+    if (method === 'GET' && path.endsWith('/wallet/fiat')) {
+      return fulfillJson(
+        route,
+        { statusCode: 403, code: 'WalletFeatureDisabled', message: 'WalletFeatureDisabled' },
+        403,
+      );
     }
     // The merged history of wallet-api#96 is off here, as in wallet-api's loc environment: the desk keeps its Bitcoin
     // history (403 WalletFeatureDisabled, wallet-api's WalletFeatureGuard).
@@ -383,11 +397,11 @@ export async function openDesk(
   page: Page,
   mode: 'unlocked' | 'locked',
   dismissFirstGet = false,
-  options: { borderless?: boolean; languages?: DeskLanguage[] } = {},
+  options: { borderless?: boolean; languages?: DeskLanguage[]; features?: Record<string, boolean> } = {},
 ): Promise<void> {
   await installDeskAuthenticator(page, mode !== 'locked', dismissFirstGet);
   await installLoginRoutes(page, options.languages);
-  await installDeskRoutes(page);
+  await installDeskRoutes(page, options.features);
   await page.goto(`/login?feature=Passkey&lang=en${options.borderless ? '&borderless=1' : ''}`);
   await expect(page.getByText('Log in to DFX', { exact: true })).toBeVisible();
   await page.locator('img[src$="login-passkey.jpg"]').click();
@@ -601,7 +615,11 @@ type HandbookSendMode =
   | 'submit-unknown'
   | 'submit-refused'
   | 'submit-refused-reason'
-  | 'insufficient';
+  | 'insufficient'
+  // DFXswiss/app#2110: Fast refused for the amount (FeeExceedsAmount with an unconfirmed parent), Normal prepared.
+  | 'fee-fallback'
+  // DFXswiss/app#2110: a refusal only the amount resolves (PsbtTooLarge).
+  | 'too-many-coins';
 
 // Replaces only the desk send callback. wallet-api still answers fees; nothing is signed or broadcast.
 export async function installHandbookSend(page: Page, mode: HandbookSendMode): Promise<void> {
@@ -625,6 +643,24 @@ export async function installHandbookSend(page: Page, mode: HandbookSendMode): P
       }
       if (next === 'prepare-error') {
         throw new Error('The network fee rate of this payment is above the current fast rate.');
+      }
+      if (next === 'fee-fallback' && input.feeRate === 'fast') {
+        throw Object.assign(new Error('FeeExceedsAmount'), {
+          statusCode: 422,
+          code: 'FeeExceedsAmount',
+          userMessage:
+            'The network fee would be higher than the amount, because it also pays for an incoming payment that is not confirmed yet. Choose a lower fee, wait for the confirmation, or send a larger amount.',
+          retryable: false,
+          packageFee: 525,
+        });
+      }
+      if (next === 'too-many-coins') {
+        throw Object.assign(new Error('PsbtTooLarge'), {
+          statusCode: 422,
+          code: 'PsbtTooLarge',
+          userMessage: 'This amount needs too many coins for one payment. Please send a smaller amount.',
+          retryable: false,
+        });
       }
       // A custom rate (switch walletCustomFee): 141 sats × n, i.e. a fixed size of 141 vB, about twice the size the
       // preset fees imply (about 71 vB). The app refuses a rate above the bounds of DESK_FEES (max DESK_CUSTOM_MAX, 500;

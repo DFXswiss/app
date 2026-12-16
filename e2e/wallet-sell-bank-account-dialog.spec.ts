@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route } from './visual/fixtures';
 import { CHF, EUR, BTC, ETH, quoteFixture } from './helpers/handbook-api-fixtures';
 import { fulfillJson, openDesk, registerThroughGuidance } from './helpers/passkey-wallet';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 /**
  * The add-bank-account dialog of the passkey wallet's sell page (/wallet/sell), open over the sell form, on a desktop
@@ -60,6 +61,7 @@ async function installDfxRoutes(page: Page, bankAccounts: unknown[] = []): Promi
   const unexpected: string[] = [];
   let address = '';
   await page.route(/\/v[12]\//, async (route: Route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;
@@ -135,6 +137,7 @@ async function installAppSellRoutes(page: Page): Promise<string[]> {
   const bankAccount = { id: 501, iban: APP_PAYOUT_IBAN, preferredCurrency: CHF, label: 'Payout', default: true, active: true };
   const address = { address: APP_ADDRESS, wallet: 'DFX', blockchains: ['Ethereum'], isCustody: false };
   await page.route('**/*', async (route: Route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const url = new URL(request.url());
     const path = url.pathname;

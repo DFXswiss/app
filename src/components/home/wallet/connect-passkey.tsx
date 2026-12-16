@@ -17,6 +17,14 @@ import {
 } from './passkey-offline';
 import { PasskeyFlowButton, PasskeyFlowFrame, PasskeyFlowNotice, PasskeyMiniCard } from './passkey-login-frame';
 import PasskeyBusinessDetail from './passkey-business-detail';
+import PasskeyEmailStep, {
+  lastEmailAccountOfTab,
+  passkeyEmailErrorText,
+  usePasskeyEmailLogin,
+  PASSKEY_EMAIL_USE,
+  rememberEmailAccount,
+  type PasskeyEmailErrorText,
+} from './passkey-email';
 import PasskeyPassword, {
   PASSKEY_PASSWORD_RATE_LIMITED,
   PASSKEY_PASSWORD_ALREADY_SET,
@@ -43,6 +51,7 @@ import {
   passkeySeedMismatch,
   passkeyShowIosHint,
   passkeyUnknownCredential,
+  PASSKEY_BACK_TO_DFX,
   PASSKEY_CHOICE_HEADING,
   PASSKEY_COPY_LINK,
   PASSKEY_CREATE,
@@ -63,9 +72,13 @@ import {
   PASSKEY_WRONG_HOST,
   walletEnvForHost,
 } from './passkey-host';
+import { COPY_FAILED, writeClipboard } from './passkey-copy';
 import { PASSKEY_ERROR_FALLBACK, passkeyErrorCode, passkeyLoginErrorText } from './passkey-error-text';
+import { passkeyOnOpen } from './passkey-opening';
 import {
+  endReloadOfDocument,
   RESTORE_CHECK_MS,
+  forgetOpenPasskey,
   reloadRemovals,
   restoreOpenPasskey,
   restoreWalletDisplay,
@@ -90,12 +103,18 @@ import {
   subscribeWalletLockReason,
   type WalletLockReason,
 } from './passkey-lock';
-import { WALLET_ROOT } from './passkey-wallet-routes';
+import { isWalletArea, WALLET_ROOT } from './passkey-wallet-routes';
 import { walletTxPath } from './passkey-bitcoin';
 
-type SheetView = 'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock';
+type EmailEntry = 'email-login' | 'email-create';
+type SheetView =
+  'idle' | 'choice' | 'unknown' | 'welcome' | 'error' | 'elsewhere' | 'password-set' | 'password-unlock' | EmailEntry;
 type WelcomeOrigin = 'choice' | 'unknown' | 'error';
-type CeremonyEntry = 'login' | 'authenticate' | 'register';
+type CeremonyEntry = 'login' | 'authenticate' | 'register' | EmailEntry;
+
+function isEmailEntry(value: string): value is EmailEntry {
+  return value === 'email-login' || value === 'email-create';
+}
 
 // How often, and how far apart, the restore of a reload asks for the tab claim before it shows the other-tab view:
 // about 3 seconds for the page before the reload to give its Web Lock back.
@@ -151,6 +170,13 @@ interface PasswordStep {
 const keptSessions = new Set<string>();
 
 // Ends a session that does not open the wallet on wallet-api, unless a reload reopened it (keptSessions).
+// wallet-api refused a request of a restore: 4xx, except a rate limit (429) or a timeout (408), which only say "not now"
+// (as `refused` of passkey-reload.ts).
+function refusedRestore(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
 function endUnlessKept(session: OpenPasskey): void {
   if (!keptSessions.has(session.token)) endWalletSession(session);
 }
@@ -158,9 +184,12 @@ function endUnlessKept(session: OpenPasskey): void {
 // Leaves the password step without opening the wallet (Cancel, unmount, a seed mismatch, another tab): wallet-api
 // ends the locked session, as every login that does not open the wallet, and the step gives back its tab claim. An
 // answer that is still out ends the session when it is in (submitPassword), so no request runs on an ended session.
+// Switch walletPasskeyOnOpen: the password step of a session a reload reopened ends the reload of this document, so a
+// later restore in it is an opening (passkey-reload.ts, endReloadOfDocument); the entry stays for a reload of this tab.
 function leavePasswordStep(step: PasswordStep): void {
   const locked = step.locked.current;
   step.locked.current = undefined;
+  if (locked && keptSessions.has(locked.token) && passkeyOnOpen()) void endReloadOfDocument(false);
   if (locked && !step.pending.current) endUnlessKept(locked);
   if (step.claim.current) {
     step.claim.current = false;
@@ -193,30 +222,9 @@ function pageUrl(invite?: string): string {
   return url.toString();
 }
 
-async function copyPageUrl(invite?: string): Promise<boolean> {
-  const url = pageUrl(invite);
-  const clipboard = navigator.clipboard;
-  if (clipboard && typeof clipboard.writeText === 'function') {
-    try {
-      await clipboard.writeText(url);
-      return true;
-    } catch {
-      void 0;
-    }
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = url;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.top = '0';
-  textarea.style.left = '-9999px';
-  document.body.appendChild(textarea);
-  try {
-    textarea.select();
-    return document.execCommand('copy');
-  } finally {
-    textarea.remove();
-  }
+// The copy of the wallet's copy controls (passkey-copy.ts): the clipboard, else the copy by selection.
+function copyPageUrl(invite?: string): Promise<boolean> {
+  return writeClipboard(pageUrl(invite));
 }
 
 const FLOW_TITLE = 'text-center text-lg font-bold leading-[1.3] text-dfxBlue-800';
@@ -236,6 +244,7 @@ export default function ConnectPasskey(
   const { navigate } = useNavigation();
   const { txid } = useParams();
   const location = useLocation();
+  const onWalletPage = isWalletArea(location.pathname);
   const handOff = location.state as { payment?: unknown } | null;
   // A tap on a payment that wallet-api still sends or could not send (its row in the history) opens its Bitcoin
   // transaction page (sending status, Cancel payment), also when the merged history resolves its id (wallet-api
@@ -272,6 +281,8 @@ export default function ConnectPasskey(
   const [entry, setEntry] = useState<CeremonyEntry>('login');
   const [sheetError, setSheetError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  // Copy link was refused by the browser: said in the line above the buttons until the next copy.
+  const [copyFailed, setCopyFailed] = useState(false);
   const [walletName, setWalletName] = useState('');
   const [walletNameError, setWalletNameError] = useState<string>();
   const [passwordBusy, setPasswordBusy] = useState(false);
@@ -281,6 +292,15 @@ export default function ConnectPasskey(
   // "Keep the wallet unlocked on this device" of the password steps; kept here, so a switch from the set to the unlock
   // step keeps the customer's choice.
   const [rememberDevice, setRememberDevice] = useState(true);
+  // The e-mail steps (wallet-api feature emailPasswordLogin): the address carried from one step to the other, the wallet name the
+  // create step starts with, the last failure, and whether the visitor left the e-mail step a lock showed.
+  const [emailAddress, setEmailAddress] = useState('');
+  const [emailName, setEmailName] = useState('');
+  const [emailError, setEmailError] = useState<PasskeyEmailErrorText>();
+  const [emailLockLeft, setEmailLockLeft] = useState(false);
+  // wallet-api offers the e-mail account (`features.emailPasswordLogin` of its config, loaded on mount): until its answer
+  // is in, and when it fails or names no such feature, nothing of the e-mail sign-in shows.
+  const emailOffered = usePasskeyEmailLogin();
   // The signed-in but locked wallet-api session of a password account, until its password opens the wallet. It
   // holds no key; it is dropped on Cancel and never becomes the open passkey without keys.
   const lockedSessionRef = useRef<OpenPasskey | undefined>(undefined);
@@ -304,6 +324,12 @@ export default function ConnectPasskey(
   const passwordClaimRef = useRef(false);
   // A password answer is still out: the session it runs on ends when the answer is in, not before.
   const passwordPendingRef = useRef(false);
+  // The tab claim of the restore that runs (startRestore), until it ends (switch walletPasskeyOnOpen: see the pagehide
+  // effect below).
+  const restoreClaimRef = useRef<{ held: boolean } | undefined>(undefined);
+  // The running restore was given up because the page went into the back/forward cache (set only by that pagehide
+  // handler, which exists only while the switch walletPasskeyOnOpen is on): it shows no offline view.
+  const leftForCacheRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -319,12 +345,27 @@ export default function ConnectPasskey(
   // still running for it are over; "Use another passkey" later shows the start screen, not that step.
   useEffect(() => {
     if (!open) return;
+    // The lock of an e-mail account shows the e-mail step again (with the address this tab knows); a passkey session
+    // forgets it.
+    rememberEmailAccount(open.email);
     passwordStepRef.current += 1;
     if (lockedSessionRef.current === undefined) return;
     lockedSessionRef.current = undefined;
     setPasswordNotice(undefined);
     setPasswordError(undefined);
     setView('idle');
+  }, [open]);
+
+  // The password prompt of an e-mail account's payment confirmation is App's (passkey-confirm-host.tsx), not this
+  // screen's: a sale from /sell asks through it too, and its lock or sign-out cancels it there.
+
+  // A new lock shows its e-mail step again, also after the visitor left the one of an earlier lock: a new reason, or a
+  // session that ended (a lock without a reason).
+  useEffect(() => {
+    setEmailLockLeft(false);
+  }, [lockReason]);
+  useEffect(() => {
+    if (!open) setEmailLockLeft(false);
   }, [open]);
 
   // Clears the copied-link timer when this component leaves the page. It does not abandon a ceremony.
@@ -588,6 +629,13 @@ export default function ConnectPasskey(
   }
 
   function applyCeremonyError(nextEntry: CeremonyEntry, caught: unknown): void {
+    // A failed e-mail step stays on its step with the reason: wrong address or password, too many attempts (with the
+    // time wallet-api names), an address with an account, the feature off at wallet-api, the network.
+    if (isEmailEntry(nextEntry)) {
+      setEmailError(passkeyEmailErrorText(caught));
+      setView(nextEntry);
+      return;
+    }
     // The wallet package refuses an invalid name before the passkey prompt opens; the welcome step shows it
     // on the name field so the customer can change it.
     if (nextEntry === 'register' && passkeyWalletNameRejected(caught)) {
@@ -669,6 +717,7 @@ export default function ConnectPasskey(
     if (busyRef.current) return;
     // Close, Cancel and unmount mark only the ceremony that was running. busyRef already blocks overlap.
     abandonedRef.current = false;
+    leftForCacheRef.current = false;
     const initialSession = getOpenPasskey();
     const step = passwordStepRef.current;
     busyRef.current = true;
@@ -677,19 +726,21 @@ export default function ConnectPasskey(
     setNotice(undefined);
     setSheetError(undefined);
     tabLostRef.current = false;
-    let claimedHere = false;
+    // The claim of this ceremony; a restore's claim goes back at once when the page goes into the back/forward cache.
+    const claim = { held: false };
+    if (restore) restoreClaimRef.current = claim;
     try {
       // One open wallet per browser: while another tab holds it, no ceremony runs and no key is derived here.
       if ((await claimTab(restore)) === 'busy') {
         if (!abandonedRef.current) setView('elsewhere');
         return;
       }
-      claimedHere = true;
+      claim.held = true;
       const next = await action(initialSession, step);
       // The password step of a password account keeps the claim until its session opens the wallet or ends.
       if (lockedSessionRef.current) {
         passwordClaimRef.current = true;
-        claimedHere = false;
+        claim.held = false;
       }
       // State updates are skipped only after unmount. A screen that stays mounted leaves the waiting view, or goes
       // on to the password step of a password account.
@@ -709,23 +760,28 @@ export default function ConnectPasskey(
       applyCeremonyError(nextEntry, caught);
     } finally {
       // The ceremony ends its claim; with no wallet open and no other ceremony running, another tab may open it.
-      if (claimedHere) releaseWalletTab();
+      if (claim.held) releaseWalletTab();
+      if (restoreClaimRef.current === claim) restoreClaimRef.current = undefined;
       busyRef.current = false;
       if (!unmountedRef.current) setBusy(false);
     }
   }
 
-  // A reload, or a new tab of this browser, opens the wallet the last load kept (passkey-reload.ts) without a passkey
-  // prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
+  // A reload, or a new tab of this browser (only while the switch walletPasskeyOnOpen is off; with it on only the reload
+  // of the tab that held the wallet, passkey-opening.ts), opens the wallet the last load kept (passkey-reload.ts) without
+  // a passkey prompt, as long as its wallet-api session is valid; the screen shows the preparing view meanwhile. Without a usable
   // entry the screen shows Log in, as before. A password wallet comes back locked and goes on like after its passkey
   // sign-in: the data key this device kept, otherwise the password step. A lock while that part runs (a DFX logout)
   // wins as during the restore itself: nothing opens, no password step and no error shows. On a wallet page the
   // preparing view has no Close meanwhile: Close there starts the wallet over, which would only run this check again.
   function startRestore(): void {
     setRestoring(true);
+    // Whether the restore asked for the entry: not when another tab held the wallet or the screen closed before.
+    let ran = false;
     void run(
       'login',
       async (initialSession, step) => {
+        ran = true;
         const removals = reloadRemovals();
         const restored = await restoreOpenPasskey();
         // wallet-api could not be reached: the entry stayed, and its display copy shows read-only (offline view) until a
@@ -733,7 +789,7 @@ export default function ConnectPasskey(
         // meanwhile, nor once a wallet opened.
         const showKept = async (): Promise<boolean> => {
           const found = await restoreWalletDisplay();
-          if (!found || reloadRemovals() !== removals || getOpenPasskey()) return false;
+          if (!found || leftForCacheRef.current || reloadRemovals() !== removals || getOpenPasskey()) return false;
           showWalletDisplay(found);
           return true;
         };
@@ -777,6 +833,12 @@ export default function ConnectPasskey(
           return next;
         } catch (caught) {
           if (locked()) return undefined;
+          // wallet-api refused the password part (a 4xx other than 408 and 429): after its idle limit it no longer hands
+          // this session the password seed (401, SEC-260). The kept entry goes with its session, and Log in shows.
+          if (refusedRestore(caught)) {
+            await forgetOpenPasskey(restored.token);
+            return undefined;
+          }
           if (unreachableError(caught)) shown = await showKept();
           if (shown) return undefined;
           throw caught;
@@ -788,6 +850,10 @@ export default function ConnectPasskey(
       true,
     ).finally(() => {
       if (!unmountedRef.current) setRestoring(false);
+      // Switch walletPasskeyOnOpen: a restore that leaves the page holding nothing of the entry (no open wallet, no
+      // password step, no offline view) ends the reload of this document; a later restore in it is an opening.
+      const held = getOpenPasskey() || lockedSessionRef.current || getWalletDisplay()?.entry !== undefined;
+      if (!held && passkeyOnOpen()) void endReloadOfDocument(ran);
     });
   }
 
@@ -795,6 +861,35 @@ export default function ConnectPasskey(
   // screen shows Log in at once and loads nothing of the wallet for a restore.
   useEffect(() => {
     if (FeatureFlags.walletReload && !getOpenPasskey()) startRestore();
+  }, []);
+
+  // Switch walletPasskeyOnOpen: a return through the back/forward cache is an opening, so a page that goes into that
+  // cache leaves its password step (as Cancel does): back, the passkey is asked first, never the password alone. The
+  // open wallet and the offline view are locked by passkey-guard.ts. A restore that still runs (it waits for wallet-api)
+  // is given up: whatever it gets after the return opens neither the wallet nor the offline view (passkey-reload.ts
+  // counts a removal and removes the entry of this document's reload), and its tab claim goes back now, so the page in
+  // the cache holds no claim of the wallet.
+  // The password step of an e-mail account a reload reopened leaves to its e-mail login step instead: the tab keeps that
+  // it is an e-mail account (without an address, which the reload never kept), so the return asks for the address and
+  // the password and never for a passkey (owner decision of 2026-12-15).
+  useEffect(() => {
+    if (!passkeyOnOpen()) return;
+    const leave = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      const email = lockedSessionRef.current?.email;
+      if (email) rememberEmailAccount(email);
+      if (lockedSessionRef.current) cancelPassword();
+      const claim = restoreClaimRef.current;
+      if (!claim) return;
+      abandonedRef.current = true;
+      leftForCacheRef.current = true;
+      if (claim.held) {
+        claim.held = false;
+        releaseWalletTab();
+      }
+    };
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
   }, []);
 
   // The offline view of a kept wallet (no session open): back online, the restore runs again.
@@ -850,7 +945,56 @@ export default function ConnectPasskey(
     );
   }
 
+  // An e-mail sign-in, or a new e-mail account (wallet-api feature emailPasswordLogin): no passkey prompt. The package derives the
+  // login proof and the seed's password key on this device, which takes a few seconds (Argon2id), meanwhile the step
+  // shows its busy line. The session comes back unlocked and opens like every other one (tab claim, staleness, lock).
+  function startEmail(
+    nextEntry: EmailEntry,
+    signIn: (client: ReturnType<typeof createWalletClient>) => Promise<OpenPasskey>,
+  ): void {
+    setEmailError(undefined);
+    void run(nextEntry, async (initialSession, step) =>
+      remember(await signIn(createWalletClient()), initialSession, step),
+    );
+  }
+
+  function startEmailLogin(address: string, password: string): void {
+    setEmailAddress(address);
+    startEmail('email-login', (client) => client.emailLogin(address, password, rememberDevice));
+  }
+
+  function startEmailCreate(address: string, password: string, name: string): void {
+    setEmailAddress(address);
+    setEmailName(name);
+    startEmail('email-create', (client) => client.emailRegister(address, password, name, rememberDevice));
+  }
+
+  // Opens an e-mail step from the passkey login, the welcome step or the other e-mail step; the address typed so far
+  // goes along, a new create step starts with the default wallet name.
+  function openEmail(next: EmailEntry, address = emailAddress): void {
+    setEmailAddress(address);
+    // From the welcome step the name chosen there goes along.
+    if (next === 'email-create')
+      setEmailName(view === 'welcome' && walletName ? walletName : defaultPasskeyWalletName(new Date()));
+    setEmailError(undefined);
+    setView(next);
+  }
+
+  // "Use a passkey instead": back to the passkey login. A step that is still running is given up: its late session is
+  // wiped and ended (remember()), as after Close.
+  function leaveEmail(): void {
+    abandonedRef.current = true;
+    setEmailLockLeft(true);
+    setEmailError(undefined);
+    setView('idle');
+  }
+
   function retryError(): void {
+    // "Use here" of an e-mail step that another tab interrupted: the step shows again, the password is typed again.
+    if (isEmailEntry(entry)) {
+      setView(entry);
+      return;
+    }
     if (entry === 'register') {
       startRegister(registerNameRef.current);
       return;
@@ -863,11 +1007,16 @@ export default function ConnectPasskey(
   }
 
   async function onCopyLink(): Promise<void> {
-    try {
-      if (await copyPageUrl(invite)) markCopied();
-    } catch {
+    const ok = await copyPageUrl(invite);
+    setCopyFailed(!ok);
+    if (ok) {
+      markCopied();
       return;
     }
+    // A refused copy right after a successful one must not keep saying Copied.
+    if (copiedTimer.current !== undefined) clearTimeout(copiedTimer.current);
+    copiedTimer.current = undefined;
+    setCopied(false);
   }
 
   // Close and Cancel abandon the ceremony while this screen is still mounted. The parent may keep it
@@ -878,24 +1027,68 @@ export default function ConnectPasskey(
   }
 
   // A running ceremony is given up with Cancel, an action of its own: on a wallet page it starts the wallet over (it
-  // never leaves the wallet). A screen without one has no button for leaving it (CONTRIBUTING.md, "Navigation: the
-  // way back"): on /login the way back of the header leaves the form, and on a wallet page the sign-in is the start of
-  // the wallet, so the platform check or a browser or host the wallet cannot use would only show itself again.
+  // never leaves the wallet). A screen without one has no button for leaving it at the bottom (CONTRIBUTING.md,
+  // "Navigation: the way back"): the sign-in is the start of the wallet, so a Cancel there would only show it again.
   function closeButton(ceremony: boolean): JSX.Element | null {
     if (!ceremony) return null;
     return <PasskeyFlowButton tone="secondary" label={translate('general/actions', 'Cancel')} onClick={cancel} />;
   }
 
+  // The sign-in of the wallet shows no header of the main app (no page the customer cannot get out of: a decision of
+  // 2026-12-15 under the owner's mandate, reversible by the owner). The views that would otherwise have no way out of
+  // /wallet at all have "Back to DFX" at the top left, to the start of the main app: the platform check, a browser,
+  // in-app browser, operating system or host the wallet cannot use, and the login card with its notices (signed out,
+  // revoked, locked). It is the one declared exit of this file (wallet-no-main-app-links.test.ts); the open wallet
+  // itself has none. Only on a wallet page, as signInBack(): elsewhere (/login) the arrow of the app header is the way
+  // back, and one view shows one control at the top left.
+  function backToDfx(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('screens/home', PASSKEY_BACK_TO_DFX), onClick: () => navigate('/') };
+  }
+
+  // The way back at the top left of a sign-in screen after the login card (CONTRIBUTING.md, "Navigation: the way back"):
+  // a dismissed, failed or refused step returns to the wallet's login card, in place. It does not start the wallet over:
+  // a new start runs the restore of a kept session again, which would show the same card again (another tab still
+  // holding the wallet, or the same failure of the restore). Only on a wallet page: it shows no app header, while
+  // elsewhere (/login) the arrow of the header is the way back. Decision of 2026-12-15 under the owner's mandate,
+  // reversible by the owner: this rule of the sign-in wins on the choice, the unknown passkey, the error card and
+  // another tab that holds the wallet; the login card's "Back to DFX" then leads out, so every view has a way out in at
+  // most two steps.
+  function backToLoginCard(): void {
+    // as a fresh screen: a dismissed prompt after the next Log in shows the choice, not the unknown-passkey card again
+    unknownOfferedRef.current = false;
+    dropLockedSession();
+    setPasswordError(undefined);
+    setPasswordNotice(undefined);
+    setSheetError(undefined);
+    setEntry('login');
+    setView('idle');
+  }
+
+  function signInBack(): { label: string; onClick: () => void } | undefined {
+    if (!onWalletPage) return undefined;
+    return { label: translate('general/actions', 'Back'), onClick: backToLoginCard };
+  }
+
   function preparing(ceremony = true): JSX.Element {
+    const preparingText = translate('screens/home', PASSKEY_PREPARING);
     return (
-      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)}>
+      <PasskeyFlowFrame variant="preparing" actions={closeButton(ceremony)} back={ceremony ? undefined : backToDfx()}>
         <div className="grid w-full justify-items-center gap-4 text-center">
-          <picture className="block h-14 w-14" data-testid="passkey-dfx-spinner">
+          <picture className="block w-40" data-testid="passkey-dfx-spinner">
             <source media="(prefers-reduced-motion: reduce)" srcSet="/images/passkey-loader-still.svg" />
-            <img className="h-14 w-14" src="/images/passkey-loader.svg" alt="" />
+            <img className="block h-auto w-40" src="/images/passkey-loader.svg" alt="" />
           </picture>
           <p role="status" className={FLOW_COPY}>
-            {translate('screens/home', PASSKEY_PREPARING)}
+            {preparingText.replace(/…$/, '')}
+            <span className="dfx-passkey-dots">
+              <span className="sr-only">…</span>
+              <span className="dfx-passkey-dots-run" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+            </span>
           </p>
         </div>
       </PasskeyFlowFrame>
@@ -965,6 +1158,43 @@ export default function ConnectPasskey(
     );
   }
 
+  // The e-mail steps (wallet-api feature emailPasswordLogin, with the app's passwordWallet): opened from the login, the welcome step or
+  // the other e-mail step, and shown by itself after every lock of an e-mail account in this tab until the visitor
+  // chooses the passkey: idle, another tab and Sign out with their sentence, and a lock without one, such as the lock of
+  // switch walletPasskeyOnOpen before the back/forward cache (an e-mail account opens again with its address and
+  // password, never with a passkey; owner decision of 2026-12-15). While a step runs it stays with its busy line; a
+  // restore shows preparing() instead.
+  const lockedEmail = view === 'idle' && !emailLockLeft && emailOffered ? lastEmailAccountOfTab() : undefined;
+  const emailView: EmailEntry | undefined = isEmailEntry(view)
+    ? view
+    : lockedEmail !== undefined
+      ? 'email-login'
+      : undefined;
+  if (emailView !== undefined && emailOffered && !restoring && (!busy || entry === emailView)) {
+    return (
+      <PasskeyEmailStep
+        key={emailView}
+        mode={emailView === 'email-login' ? 'login' : 'create'}
+        busy={busy}
+        error={emailError}
+        notice={
+          lockedEmail !== undefined && lockReason !== undefined
+            ? { key: LOCK_NOTICE[lockReason], values: { minutes: String(WALLET_IDLE_MINUTES) } }
+            : undefined
+        }
+        initialAddress={lockedEmail?.address ?? emailAddress}
+        initialName={emailName}
+        rememberDays={PASSWORD_DEVICE_UNLOCK_DAYS}
+        remember={rememberDevice}
+        onRememberChange={setRememberDevice}
+        onLogin={startEmailLogin}
+        onCreate={startEmailCreate}
+        onSwitch={(address) => openEmail(emailView === 'email-login' ? 'email-create' : 'email-login', address)}
+        onBack={leaveEmail}
+      />
+    );
+  }
+
   // A new wallet shows the create screen. Login, authenticate and the platform check stay on preparing().
   if (busy && entry === 'register') {
     return <PasskeyCreating name={registerNameRef.current} onCancel={cancel} />;
@@ -987,6 +1217,7 @@ export default function ConnectPasskey(
         onSubmit={(password) => submitPassword(mode, password, rememberDevice)}
         onCancel={cancelPassword}
         accountId={lockedSessionRef.current?.accountId}
+        email={lockedSessionRef.current?.email !== undefined}
       />
     );
   }
@@ -1005,6 +1236,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={backToDfx()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1025,6 +1257,14 @@ export default function ConnectPasskey(
         {passkeyShowIosHint(navigator.userAgent) ? (
           <p className={FLOW_COPY}>{translate('screens/home', PASSKEY_IN_APP_IOS)}</p>
         ) : null}
+        {/* Copy link said for screen readers too, and a refused copy said at all (DFXswiss/app#2111). */}
+        <p aria-live="polite" data-testid="passkey-copy-link-status" className={FLOW_COPY}>
+          {copied
+            ? translate('screens/home', PASSKEY_LINK_COPIED)
+            : copyFailed
+              ? translate('screens/home', COPY_FAILED)
+              : ''}
+        </p>
       </PasskeyFlowFrame>
     );
   }
@@ -1032,7 +1272,7 @@ export default function ConnectPasskey(
   if (platform === 'os-old') {
     const osHint = passkeyOsTooOld(os);
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
         <p role="status" className={FLOW_COPY}>
           {translate(
             'screens/home',
@@ -1046,7 +1286,7 @@ export default function ConnectPasskey(
 
   if (platform === 'wrong-host' || platform === 'blocked') {
     return (
-      <PasskeyFlowFrame variant="start" actions={closeButton(false)}>
+      <PasskeyFlowFrame variant="start" actions={closeButton(false)} back={backToDfx()}>
         <p className={FLOW_COPY}>
           {translate('screens/home', platform === 'wrong-host' ? PASSKEY_WRONG_HOST : PASSKEY_PLATFORM_BLOCK)}
         </p>
@@ -1055,12 +1295,14 @@ export default function ConnectPasskey(
   }
 
   // Another tab holds the wallet. "Use here" takes it over (the other tab locks itself) and starts the
-  // ceremony that was asked for; the way back of the header (outside the wallet pages) leaves it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this
-  // view as well: Use here then signs in with the passkey, so each tab holds a session of its own.
+  // ceremony that was asked for; the way back (of the header, or on a wallet page at the top left of the screen) leaves
+  // it to the other tab. A second tab that would reopen the session a reload kept (walletReload) shows this view as
+  // well: Use here then signs in with the passkey, so each tab holds a session of its own.
   if (view === 'elsewhere') {
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1084,6 +1326,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1121,6 +1364,7 @@ export default function ConnectPasskey(
         }}
         onCreate={startRegister}
         onBack={backFromWelcome}
+        onEmail={emailOffered ? () => openEmail('email-create') : undefined}
       />
     );
   }
@@ -1129,6 +1373,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1159,6 +1404,7 @@ export default function ConnectPasskey(
     return (
       <PasskeyFlowFrame
         variant="start"
+        back={signInBack()}
         actions={
           <>
             <PasskeyFlowButton
@@ -1188,13 +1434,25 @@ export default function ConnectPasskey(
   return (
     <PasskeyFlowFrame
       variant="start"
+      back={backToDfx()}
       actions={
-        <PasskeyFlowButton
-          tone="primary"
-          icon
-          label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
-          onClick={() => startLogin()}
-        />
+        <>
+          <PasskeyFlowButton
+            tone="primary"
+            icon
+            label={translate('screens/home', lockReason === 'idle' || lockReason === 'other-tab' ? 'Unlock' : 'Log in')}
+            onClick={() => startLogin()}
+          />
+          {/* wallet-api feature emailPasswordLogin (with the app's passwordWallet), read from its config: the wallet of an e-mail address and a password, no passkey.
+              Off, nothing of it shows and no request goes to wallet-api's e-mail routes. */}
+          {emailOffered ? (
+            <PasskeyFlowButton
+              tone="secondary"
+              label={translate('screens/home', PASSKEY_EMAIL_USE)}
+              onClick={() => openEmail('email-login')}
+            />
+          ) : null}
+        </>
       }
     >
       <PasskeyMiniCard

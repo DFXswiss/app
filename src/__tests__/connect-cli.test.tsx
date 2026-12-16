@@ -12,6 +12,8 @@ const mockSetParams = jest.fn();
 const mockOnSwitch = jest.fn();
 let mockActiveWallet: string | undefined;
 let mockSession: { address?: string } | undefined;
+// a live DFX session (isLoggedIn): a sign-in outside connect then replaces it (SEC-275)
+let mockIsLoggedIn = false;
 let mockLanguage: { symbol: string } | undefined;
 const mockReportDisplayedError = jest.fn();
 let mockApplyRules = true;
@@ -43,7 +45,7 @@ jest.mock('@dfx.swiss/react', () => ({
     Custom: (validate: unknown) => ({ validate }),
   },
   useAuthContext: () => ({ session: mockSession }),
-  useSessionContext: () => ({ logout: mockLogout }),
+  useSessionContext: () => ({ logout: mockLogout, isLoggedIn: mockIsLoggedIn }),
 }));
 
 jest.mock('@dfx.swiss/react-components', () => {
@@ -267,6 +269,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockActiveWallet = undefined;
   mockSession = { address: 'session-address' };
+  mockIsLoggedIn = false;
   mockLanguage = undefined;
   mockApplyRules = true;
   mockLogin.mockResolvedValue(undefined);
@@ -428,7 +431,15 @@ describe('ConnectCli content', () => {
     await change('Signature', signature);
     await clickLogin();
     await waitFor(() =>
-      expect(mockLogin).toHaveBeenCalledWith(wallet, encoded, blockchain, expect.any(Function), undefined, STATIC_INFO),
+      expect(mockLogin).toHaveBeenCalledWith(
+        wallet,
+        encoded,
+        blockchain,
+        expect.any(Function),
+        undefined,
+        STATIC_INFO,
+        false,
+      ),
     );
     await expect(mockLogin.mock.calls[0][3](encoded, 'message')).resolves.toBe(signature);
   });
@@ -455,6 +466,7 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         info,
+        false,
       ),
     );
   });
@@ -475,6 +487,7 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         STATIC_INFO,
+        false,
       ),
     );
     await expect(mockLogin.mock.calls[0][3]('encoded:alice@example.com', 'message')).resolves.toBe(lnSignature);
@@ -498,9 +511,33 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         STATIC_INFO,
+        false,
       ),
     );
     await expect(mockLogin.mock.calls[0][3](address, 'message')).resolves.toBe(btcSignature);
+  });
+
+  // SEC-275: outside connect over a live session, the sign-in logs that session out and replaces it
+  it('marks the sign-in outside connect over a live session as replacing it', async () => {
+    mockActiveWallet = WalletType.CLI_ETH;
+    mockIsLoggedIn = true;
+    await ready();
+    await change('Address', btcAddress);
+    await screen.findByText('sign this');
+    await change('Signature', btcSignature);
+    await clickLogin();
+    await waitFor(() =>
+      expect(mockLogin).toHaveBeenCalledWith(
+        WalletType.CLI_BTC,
+        btcAddress,
+        Blockchain.BITCOIN,
+        expect.any(Function),
+        undefined,
+        STATIC_INFO,
+        true,
+      ),
+    );
+    expect(mockLogout).toHaveBeenCalled();
   });
 
   it('submits form values when the active wallet has no session address', async () => {
@@ -520,6 +557,7 @@ describe('ConnectCli content', () => {
         expect.any(Function),
         undefined,
         STATIC_INFO,
+        false,
       ),
     );
   });

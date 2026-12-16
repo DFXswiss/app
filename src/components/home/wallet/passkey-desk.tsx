@@ -47,10 +47,17 @@ import {
   type WalletChart,
   type WalletPeriod,
 } from './passkey-chart';
-import { usePasskeyDfxAccount } from './passkey-dfx-account';
+import { DfxReplaceNotConfirmed, usePasskeyDfxAccount } from './passkey-dfx-account';
 import { lastUnshownErrorCode, resetUnshownErrorCode } from './passkey-error-text';
 import { exitDetails, type ExitDetails } from './passkey-exit';
 import PasskeyExitSheet from './passkey-exit-sheet';
+import PasskeyFiatBalances, {
+  fiatOrderSearch,
+  loadFiatBalances,
+  type FiatPendingAction,
+  type ShownFiatBalances,
+} from './passkey-fiat-balances';
+import { isWalletFeatureEnabled } from './passkey-wallet-features';
 import { passkeyExitGuideUrl } from './passkey-help-links';
 import { PASSKEY_NOW_ONLY_ONE, passkeyLastCredential, passkeyMessage, walletEnvForHost } from './passkey-host';
 import { walletAnswerText } from './passkey-submit';
@@ -80,9 +87,11 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
 import { keepWalletDisplay } from './passkey-reload';
+import PasskeyReplaceSessionSheet from './passkey-replace-session-sheet';
 import PasskeyRevokeSheet from './passkey-revoke-sheet';
 import {
   clearDeskSendProgress,
@@ -126,6 +135,7 @@ import PasskeyWalletPage from './passkey-wallet-page';
 import {
   openedFromParent,
   walletPage,
+  WALLET_FIAT_BALANCE,
   WALLET_PARENT,
   WALLET_PATHS,
   WALLET_TITLES,
@@ -171,6 +181,10 @@ export type WalletTradeSlot = (page: TradePage, actions: WalletTradeActions) => 
 // Where a sign-in for a trade page started: the bank tile pushes the page after it; the page itself (a reload, a deep
 // link, browser history) stays where it is.
 type DfxOrigin = 'tile' | 'page';
+
+// What a DFX sign-in of the desk opens: a trade page, or the order page of a fiat balance action, which is a wallet
+// page (WALLET_FIAT_BALANCE) opened from the desk like a tile.
+type DfxTarget = TradePage | FiatPendingAction;
 
 // The app's own buy and sell screens: the tiles' target only while the switch walletTradePages is off.
 const LEGACY_TRADE_PATHS: Record<TradePage, '/buy' | '/sell'> = { buy: '/buy', sell: '/sell' };
@@ -265,8 +279,8 @@ interface RegistryState {
 
 declare global {
   interface Window {
-    // Handbook and visual gate only (never in a production build): shows the balance chart of a build with the
-    // switch walletPortfolio off. It can only switch the portfolio off, never on.
+    // Handbook and visual gate only (never in a production build): shows the balance chart of a wallet-api with its
+    // feature portfolioHistory off. It can only switch the portfolio off, never on.
     __dfxHandbookPortfolioOff?: boolean;
   }
 }
@@ -355,6 +369,49 @@ function failureRecord(errorCode: string): DiagnosticPayload {
   return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
+// The wallet session (its wallet-api token) whose DFX link answered active at a DFX login of the desk, until a desk of
+// that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
+// desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
+// started the sign-in, which is gone by then.
+let fiatAfterLink: string | undefined;
+let fiatAfterLinkVersion = 0;
+const fiatAfterLinkListeners = new Set<() => void>();
+
+function markFiatAfterLink(walletSession: string): void {
+  fiatAfterLink = walletSession;
+  fiatAfterLinkVersion += 1;
+  fiatAfterLinkListeners.forEach((listener) => listener());
+}
+
+function subscribeFiatAfterLink(listener: () => void): () => void {
+  fiatAfterLinkListeners.add(listener);
+  return () => fiatAfterLinkListeners.delete(listener);
+}
+
+function fiatAfterLinkSnapshot(): number {
+  return fiatAfterLinkVersion;
+}
+
+// The open session whose balances read wallet-api once more after the link, read when the effect runs: only while they
+// say the account is not linked. The mark ends with that read, with any other answer of the balances, with a config
+// answer that does not offer them (`off`), with another open session and with none (a wallet locked meanwhile, so no read
+// carries the token of a session that ended); while the balances still load (or the section waits for its config
+// answer) it stays for their answer.
+function takeFiatAfterLink(
+  session: OpenPasskey | undefined,
+  shown: ShownFiatBalances,
+  off: boolean,
+): OpenPasskey | undefined {
+  if (fiatAfterLink === undefined) return undefined;
+  if (session === undefined || session.token !== fiatAfterLink || off) {
+    fiatAfterLink = undefined;
+    return undefined;
+  }
+  if (shown === undefined) return undefined;
+  fiatAfterLink = undefined;
+  return typeof shown === 'object' && shown.state === 'notLinked' ? session : undefined;
+}
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -395,11 +452,13 @@ export default function PasskeyDesk({
   const [historyReload, setHistoryReload] = useState(0);
   // The source whose answers the chart cache holds; a newer source starts without them.
   const cachedSource = useRef<ChartSource | undefined>(undefined);
-  // The pre-computed portfolio replaces the balance chart and the account's asset row while its switch is on and
-  // wallet-api has not answered that the portfolio is switched off there (403 WalletFeatureDisabled).
+  // The pre-computed portfolio replaces the balance chart and the account's asset row while wallet-api has its feature
+  // portfolioHistory on: its config says so (the account load below reads it, so nothing is read before that answer),
+  // and it has not answered a portfolio read with 403 WalletFeatureDisabled. The app has no switch of its own for it.
+  const [portfolioFeature, setPortfolioFeature] = useState(false);
   const [portfolioDisabled, setPortfolioDisabled] = useState(false);
   const handbookOff = process.env.NODE_ENV !== 'production' && window.__dfxHandbookPortfolioOff === true;
-  const portfolioOn = FeatureFlags.walletPortfolio && !handbookOff && !portfolioDisabled;
+  const portfolioOn = portfolioFeature && !handbookOff && !portfolioDisabled;
   const [portfolio, setPortfolio] = useState<PortfolioState<WalletPortfolio>>();
   const [portfolioHistory, setPortfolioHistory] = useState<PortfolioState<WalletPortfolioHistory>>();
   const [registry, setRegistry] = useState<RegistryState>();
@@ -448,6 +507,15 @@ export default function PasskeyDesk({
   // the families; the account rows it applies to come only after it.
   const [opaqueIds, setOpaqueIds] = useState(false);
   const [account, setAccount] = useState<BitcoinAccount>();
+  // Whether wallet-api offers the EUR and CHF balances (its switch fiatBalances in GET /v1/wallet/config), from the same
+  // config answer as the families; the app has no switch of its own for them.
+  const [fiatOffered, setFiatOffered] = useState(false);
+  const [fiat, setFiat] = useState<ShownFiatBalances>();
+  // The cash-balance action of the last DFX sign-in; undefined once a bank tile started the last one.
+  const [fiatTarget, setFiatTarget] = useState<FiatPendingAction>();
+  // Only the newest fiat load may set the section; an older answer that arrives later is dropped.
+  const fiatGeneration = useRef(0);
+  const fiatLinkMark = useSyncExternalStore(subscribeFiatAfterLink, fiatAfterLinkSnapshot, fiatAfterLinkSnapshot);
   const busyRef = useRef(false);
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet | undefined>(undefined);
@@ -477,6 +545,11 @@ export default function PasskeyDesk({
   const [tradeRun, setTradeRun] = useState<WalletPage>();
   // the open passkey whose DFX sign-in carried a pending invitation (every DFX sign-in sends it)
   const invitationAttempt = useRef<string | undefined>(undefined);
+  // The question before the wallet's DFX sign-in replaces the live DFX session of another account (connectDfx): shown
+  // while it waits for its answer, which is asked again for every action (nothing remembers a yes).
+  const [replaceAsked, setReplaceAsked] = useState(false);
+  const replaceAnswer = useRef<((yes: boolean) => void) | undefined>(undefined);
+  const replaceFor = useRef<OpenPasskey | undefined>(undefined);
   const walletApiRef = useRef(walletApi);
   walletApiRef.current = walletApi;
   currentPage.current = page;
@@ -540,9 +613,48 @@ export default function PasskeyDesk({
     setNote(undefined);
   }
 
+  // Asks before the wallet's DFX sign-in replaces the live DFX session of another account; resolves with the answer.
+  function askReplace(session: OpenPasskey): Promise<boolean> {
+    return new Promise((resolve) => {
+      replaceAnswer.current = resolve;
+      replaceFor.current = session;
+      setReplaceAsked(true);
+    });
+  }
+
+  // The answer to that question. Leaving the page and another passkey answer no: the action they left signs nothing in
+  // and opens nothing. An unmounted desk takes its question with it: nothing can answer it any more, so its action
+  // never signs in.
+  function answerReplace(yes: boolean): void {
+    const resolve = replaceAnswer.current;
+    replaceAnswer.current = undefined;
+    replaceFor.current = undefined;
+    setReplaceAsked(false);
+    resolve?.(yes);
+  }
+
+  // The wallet's DFX sign-in, the only one of the desk. Over the live DFX session of another account it asks first and
+  // signs in only after Continue (SEC-275: that sign-in replaces the session and carries only this page load's own
+  // link). Cancel resolves false: no logout, no sign-in, no invitation or partner value consumed, and the other
+  // account stays signed in as before.
+  async function connectDfx(session: OpenPasskey & { keys: KeyRing }): Promise<boolean> {
+    const replaces = dfxAccount.replacesSession(session.keys);
+    if (replaces && !(await askReplace(session))) return false;
+    try {
+      await dfxAccount.connect(session.keys, replaces);
+    } catch (caught) {
+      // connect found another account's session it was not allowed to replace (one signed in after the check above):
+      // it signed nothing in, so nothing opens, as after Cancel, and nothing is shown.
+      if (caught instanceof DfxReplaceNotConfirmed) return false;
+      throw caught;
+    }
+    return true;
+  }
+
   useEffect(() => {
     mounted.current = true;
     const unsubscribe = subscribeOpenPasskey(() => {
+      if (replaceFor.current && !sameSession(getOpenPasskey(), replaceFor.current)) answerReplace(false);
       if (sheetRef.current && sheetSession.current && !sameSession(getOpenPasskey(), sheetSession.current)) {
         closeSheet();
         return;
@@ -574,7 +686,9 @@ export default function PasskeyDesk({
   useEffect(() => {
     if (shownPage.current === page) return;
     shownPage.current = page;
-    // Leaving a page ends what it was doing: an open sheet, its note and the result of a run it started.
+    // Leaving a page ends what it was doing: an open sheet, its note, the question it asked and the result of a run it
+    // started.
+    answerReplace(false);
     closeSheet();
     setTradeRun(undefined);
   }, [page]);
@@ -617,15 +731,26 @@ export default function PasskeyDesk({
   // Only the newest load may paint or schedule: the poll while wallet-api syncs and the reload after a failed payment
   // can overlap, and an older answer arriving last would show a state from before the newer one. A load that a newer
   // one replaced ends quietly, also when it fails.
-  async function loadWallet(session: OpenPasskey, attempt = 0): Promise<void> {
+  // `withFiat`: a foreground load (a new session, a reload) also loads the EUR and CHF balances once its config answer
+  // says whether wallet-api offers them; a live refresh and the retry while wallet-api syncs do not.
+  // A foreground load whose config answer never came shows the balances as failed: a reload keeps the section of a
+  // session whose wallet-api offered them, and it must not wait for a load that never starts.
+  async function loadWallet(session: OpenPasskey, attempt = 0, withFiat = false): Promise<void> {
     clearAccountTimer();
     const load = ++accountLoad.current;
     const newest = () => load === accountLoad.current;
+    const fiat = { pending: withFiat };
     try {
-      await loadAccount(session, attempt, newest);
+      await loadAccount(session, attempt, newest, fiat);
     } catch (caught) {
       if (!newest()) return;
-      if (isLive(session)) setUnreachable(unreachableError(caught));
+      if (isLive(session)) {
+        setUnreachable(unreachableError(caught));
+        if (fiat.pending) {
+          fiatGeneration.current += 1;
+          setFiat('failed');
+        }
+      }
       throw caught;
     }
     if (newest() && isLive(session)) {
@@ -635,13 +760,26 @@ export default function PasskeyDesk({
     }
   }
 
-  async function loadAccount(session: OpenPasskey, attempt: number, newest: () => boolean): Promise<void> {
+  async function loadAccount(
+    session: OpenPasskey,
+    attempt: number,
+    newest: () => boolean,
+    fiat: { pending: boolean },
+  ): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
+    // The passkey gate of the next payment follows wallet-api's transactionPasskeyConfirmation of this answer, without a
+    // request of its own (passkey-transaction-gate.ts).
+    rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);
     setOpaqueIds(opaqueTxLinks(config));
+    setPortfolioFeature(isWalletFeatureEnabled(config, 'portfolioHistory'));
+    if (fiat.pending) {
+      fiat.pending = false;
+      void loadFiat(session, isWalletFeatureEnabled(config, 'fiatBalances'));
+    }
     if (!enabled.includes('bitcoin') || !canUseKeys(session)) return;
     const blockchain = bitcoinBlockchain(session.bitcoinNetwork);
     const answer = await createWalletClient().bitcoinSend(session, session.keys).receiveAccount();
@@ -663,6 +801,29 @@ export default function PasskeyDesk({
         accountTimer.current = undefined;
         if (isLive(session)) loadWallet(session, attempt + 1).catch(() => undefined);
       }, ACCOUNT_RETRY_MS);
+    }
+  }
+
+  // A new session or a reload drops the balances shown before; an older fiat load that answers later is dropped too.
+  function resetFiat(): void {
+    fiatGeneration.current += 1;
+    setFiat(undefined);
+  }
+
+  // EUR and CHF balances from wallet-api, only while wallet-api offers them (`offered`, its switch fiatBalances in GET
+  // /v1/wallet/config; an absent switch counts as off). Off: no section and no request. A failure stays in this section
+  // and does not touch the Bitcoin balance or the chart.
+  async function loadFiat(session: OpenPasskey, offered: boolean): Promise<void> {
+    const generation = ++fiatGeneration.current;
+    const isNewest = () => generation === fiatGeneration.current && isLive(session);
+    setFiatOffered(offered);
+    if (!offered) return;
+    setFiat(undefined);
+    try {
+      const loaded = await loadFiatBalances(walletApiRef.current);
+      if (isNewest()) setFiat(loaded);
+    } catch {
+      if (isNewest()) setFiat('failed');
     }
   }
 
@@ -718,10 +879,11 @@ export default function PasskeyDesk({
     cachedSource.current = undefined;
     setChartSource(undefined);
     setChart(undefined);
+    resetFiat();
     setHistoryReload((count) => count + 1);
     await foregroundLoad(async () => {
       try {
-        await loadWallet(session);
+        await loadWallet(session, 0, true);
       } catch (caught) {
         markChartFailed(session);
         throw caught;
@@ -757,8 +919,8 @@ export default function PasskeyDesk({
   // sign-in that outlives its page or its passkey opens nothing. A wallet payment confirmed while sign-in is waiting,
   // including one queued before busy paints, still holds the passkey: no trade page opens. The session guard has
   // already kept this passkey, so only a page sign-in clears its attempt, and the page tries again once that payment
-  // settles.
-  async function openDfx(target: TradePage, origin: DfxOrigin): Promise<void> {
+  // settles. A fiat balance action signs in the same way and then opens its order page.
+  async function openDfx(target: DfxTarget, origin: DfxOrigin): Promise<void> {
     const parent = location.pathname;
     setDfxPending(true);
     try {
@@ -766,16 +928,36 @@ export default function PasskeyDesk({
         if (!canUseKeys(session)) return;
         // this sign-in carries a pending invitation too: a failed one is not followed by a second for the invitation
         invitationAttempt.current = session.token;
-        await dfxAccount.connect(session.keys);
+        if (!(await connectDfx(session))) {
+          // Cancel opens nothing. A trade page that signs in on its own (only a trade page has the origin page) leads
+          // back to its parent instead of waiting for a sign-in that does not come; a page left meanwhile is not left
+          // twice.
+          if (origin === 'page' && isCurrent()) leavePage(target as TradePage);
+          return;
+        }
         if (!isCurrent()) return;
         // The history grant at this same DFX login, once (only while wallet-api has no link of this wallet): no second
         // login and no screen of its own. It does not hold up buy or sell; a failure leaves the history without the DFX
         // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
         // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
         const grant = dfxAccount.sessionHistoryGrant();
-        if (grant) linkDfxAccountAtLogin(businessClient, grant, session.token).catch(() => undefined);
+        // Once the link answers active, the cash balances that said not linked read wallet-api again (fiatAfterLink).
+        if (grant) {
+          linkDfxAccountAtLogin(businessClient, grant, session.token)
+            .then((state) => {
+              if (state === 'active') markFiatAfterLink(session.token);
+            })
+            .catch(() => undefined);
+        }
         if (getDeskSend()?.operation) {
           if (origin === 'page') pageAttempt.current = undefined;
+          return;
+        }
+        // The fiat order page goes as path and search: the router hook keeps the current query (session and app
+        // parameters) and lets the order's parameters win, so an action and currency left in the URL by an earlier
+        // order never replace the ones chosen now.
+        if (typeof target === 'object') {
+          navigate({ pathname: WALLET_FIAT_BALANCE, search: fiatOrderSearch(target.action, target.currency) });
           return;
         }
         // Switch walletTradePages off (src/config/features/): the earlier hand-off to the app's /buy and /sell; a tile
@@ -795,12 +977,14 @@ export default function PasskeyDesk({
     }
   }
 
-  function startDfx(target: TradePage, origin: DfxOrigin): void {
+  function startDfx(target: DfxTarget, origin: DfxOrigin): void {
     const session = getOpenPasskey();
     if (!session || busyRef.current) return;
     // A confirmed wallet send still holds this passkey. Refusing here leaves the tile and the page free to try again.
     if (getDeskSend()?.operation) return;
-    if (origin === 'page') pageAttempt.current = `${target}:${session.token}`;
+    // A trade sign-in is no fiat action: the fiat section shows no pending action or failure for it.
+    if (typeof target === 'string') setFiatTarget(undefined);
+    if (origin === 'page' && typeof target === 'string') pageAttempt.current = `${target}:${session.token}`;
     void openDfx(target, origin);
   }
 
@@ -820,7 +1004,10 @@ export default function PasskeyDesk({
     clearPortfolioCache();
     setRegistry(undefined);
     setPortfolioDisabled(false);
-    foregroundLoad(() => loadWallet(session)).catch((caught) => {
+    // Another session never sees the balances of the one before; its config answer says again whether they are offered.
+    setFiatOffered(false);
+    resetFiat();
+    foregroundLoad(() => loadWallet(session, 0, true)).catch((caught) => {
       if (markChartFailed(session)) displayToast(translate('screens/home', walletAnswerText(caught)));
     });
     if (session.keys && !addressSyncStarted.has(session.keys)) {
@@ -832,6 +1019,14 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
+  // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
+  // The families come from the same config answer as fiatOffered: with them known, the balances are offered or not.
+  useEffect(() => {
+    const session = takeFiatAfterLink(getOpenPasskey(), fiat, families !== undefined && !fiatOffered);
+    if (session) void loadFiat(session, true);
+  }, [fiat, fiatOffered, families, fiatLinkMark, token]);
 
   // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
   // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
@@ -940,7 +1135,9 @@ export default function PasskeyDesk({
       invitationAttempt.current = session.token;
       if (!canUseKeys(session)) return;
       try {
-        await dfxAccount.connect(session.keys);
+        // Over another account's live DFX session this asks too; Cancel leaves the invitation due for the next
+        // sign-in of this wallet and does not ask again for this passkey.
+        await connectDfx(session);
       } catch (caught) {
         // A passkey closed or replaced meanwhile has nothing left to tell about its sign-in.
         if (isLive(session)) displayToast(translate('screens/home', passkeyMessage(caught)));
@@ -984,8 +1181,8 @@ export default function PasskeyDesk({
   }, [chartSource, currentSymbol, period, balanceChartRead]);
 
   // The portfolio of the session in the chosen currency, its history for the chosen period and the registry,
-  // each read from wallet-api as soon as the session is open: none waits for the discovery above, and the
-  // screen never waits for them. A cached answer of the same session paints at once and is replaced by the
+  // each read from wallet-api as soon as its config has the feature portfolioHistory on: none waits for the discovery
+  // above, and the screen never waits for them. A cached answer of the same session paints at once and is replaced by the
   // fresh one; an answer of a session that is no longer open is dropped.
   // 403 WalletFeatureDisabled: wallet-api has the portfolio off, so the screen shows the balance chart instead.
   function portfolioFailed(error: unknown): void {
@@ -1518,6 +1715,10 @@ export default function PasskeyDesk({
       {toast}
     </div>
   );
+  // On every view of the open wallet (home, a page, the offline view): the action that asked waits for the answer.
+  const replaceView = replaceAsked && (
+    <PasskeyReplaceSessionSheet onContinue={() => answerReplace(true)} onCancel={() => answerReplace(false)} />
+  );
 
   function pageAlert(): JSX.Element | null {
     if (!note || noteKind === 'dfx') return null;
@@ -1668,6 +1869,7 @@ export default function PasskeyDesk({
           onSignOut={signOut}
         />
         {toastView}
+        {replaceView}
       </>
     );
   }
@@ -1697,6 +1899,7 @@ export default function PasskeyDesk({
           {subpage(current)}
         </PasskeyWalletPage>
         {toastView}
+        {replaceView}
       </main>
     );
   }
@@ -1780,6 +1983,18 @@ export default function PasskeyDesk({
           failed={shownPortfolio?.failed || registry?.failed}
           currency={currentSymbol}
           addresses={assetAddresses}
+        />
+      )}
+      {fiatOffered && (
+        <PasskeyFiatBalances
+          balances={fiat}
+          busy={busy || submissionPending}
+          pending={dfxPending ? fiatTarget : undefined}
+          dfxUnreachable={noteKind === 'dfx' && note !== undefined && fiatTarget !== undefined}
+          onAction={(action, currency) => {
+            setFiatTarget({ action, currency });
+            startDfx({ action, currency }, 'tile');
+          }}
         />
       )}
       {expanded && !assetListShown && (
@@ -1883,9 +2098,11 @@ export default function PasskeyDesk({
         }
       />
       {toastView}
+      {replaceView}
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
+          emailAccount={open.email !== undefined}
           onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => chooseCurrency(symbol, open)}
@@ -2004,9 +2221,16 @@ export default function PasskeyDesk({
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
           accountId={open.accountId}
-          onChange={async (currentPassword, newPassword) => {
+          email={open.email}
+          onChange={async (currentPassword, newPassword, address) => {
             const client = createWalletClient();
-            await client.changePassword(open, currentPassword, newPassword);
+            // An e-mail account confirms the change with its current password (wallet-api's e-mail password route);
+            // a password wallet of a passkey with its passkey.
+            if (open.email && address !== undefined) {
+              await client.changeEmailPassword(open, address, currentPassword, newPassword);
+            } else {
+              await client.changePassword(open, currentPassword, newPassword);
+            }
             // The imported seeds are re-wrapped under the new password: the session opens them with the new key.
             attachImports(open, client.renewImports(open));
           }}

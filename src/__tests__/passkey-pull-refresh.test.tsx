@@ -221,13 +221,15 @@ describe('usePullToRefresh', () => {
   it('sets the overscroll on the scroll box it is given, and reloads nothing while that box is scrolled', () => {
     const { scroller, target, onReload, hook } = setup(true, false, true);
     expect(scroller.style.overscrollBehaviorY).toBe('contain');
-    expect(document.documentElement.style.overscrollBehaviorY).toBe('');
+    // jsdom has no overscroll-behavior: a value never set reads undefined, as a browser's reads ''.
+    expect(document.documentElement.style.overscrollBehaviorY || '').toBe('');
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, value: 50 });
     dispatch(target, 'touchstart', [0]);
     expect(dispatch(target, 'touchmove', [400]).defaultPrevented).toBe(false);
     dispatch(target, 'touchend');
     expect(onReload).not.toHaveBeenCalled();
     hook.unmount();
+    // The hook writes back '' for an element that had no value, also where the DOM reads it as undefined.
     expect(scroller.style.overscrollBehaviorY).toBe('');
   });
 

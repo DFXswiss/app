@@ -4,8 +4,10 @@ import {
   DESK_RECEIVED,
   DESK_SESSION,
   SEND_DESTINATION,
+  deskConfirmationChallenge,
   fulfillJson,
   openDesk,
+  openSettingsGroup,
   registerThroughGuidance,
 } from './helpers/passkey-wallet';
 
@@ -87,6 +89,9 @@ interface ImportRouteState {
   account: 'ok' | 'empty' | 'syncing';
   prepare: 'ok' | 'insufficient';
   submit: 'ok' | 'hold' | 'unknown' | 'unresolved' | 'refused';
+  // The begin of the passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation, on in the desk's
+  // config): the challenge bound to the import's prepared payment, or wallet-api's refusal of the begin.
+  confirm: 'ok' | 'fail';
   remove: 'ok' | 'payment-pending';
 }
 
@@ -195,6 +200,7 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
     account: 'ok',
     prepare: 'ok',
     submit: 'ok',
+    confirm: 'ok',
     remove: 'ok',
   };
   const seeds: Record<string, unknown>[] = [...(options.seeds ?? [])];
@@ -258,6 +264,16 @@ async function installImportRoutes(page: Page, options: ImportRouteOptions = {})
       preparedTxid = String(prepared.txid);
       return fulfillJson(route, prepared);
     }
+    // The passkey confirmation of the import's payment: the desk routes bind their challenge to the desk's own prepared
+    // payment, so the import answers it here, bound to the payment it prepared.
+    const confirmBegin = /\/bitcoin\/BitcoinRegtest\/prepare\/([^/]+)\/confirm\/begin$/.exec(path);
+    if (method === 'POST' && confirmBegin) {
+      if (state.confirm === 'fail') return fulfillJson(route, refusal(503, 'ChallengeLockBusy'), 503);
+      return fulfillJson(
+        route,
+        deskConfirmationChallenge(decodeURIComponent(confirmBegin[1]), preparedTxid, DESK_SESSION),
+      );
+    }
     if (method === 'POST' && path.endsWith('/bitcoin/BitcoinRegtest/submit')) {
       if (state.submit === 'hold') return;
       // An answer with another txid leaves the outcome unknown at once (a network error is retried first).
@@ -303,6 +319,7 @@ async function openWallet(page: Page, options: ImportRouteOptions = {}): Promise
 async function openImports(page: Page, options: ImportRouteOptions = {}): Promise<ImportRouteState> {
   const state = await openWallet(page, options);
   await page.getByRole('button', { name: 'Settings' }).click();
+  await openSettingsGroup(page, 'Security');
   await page.getByRole('button', { name: 'Imported wallets' }).click();
   await expect(page.getByRole('heading', { name: 'Imported wallets' })).toBeVisible();
   return state;
@@ -372,6 +389,7 @@ test.describe('imported wallets (M-03 part B)', () => {
       hooks.__dfxSetOpenPasskey?.({ ...open, imports: undefined, slotCredentialId: undefined });
     });
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Imported wallets' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Sign in with your passkey again' })).toHaveText(
       'Sign in with your passkey again to open your imported wallets.',
@@ -493,6 +511,19 @@ test.describe('imported wallets (M-03 part B)', () => {
     await shot(page, 'passkey-imports-sent.png');
   });
 
+  // The passkey confirmation of the payment could not start: nothing was signed or sent, and the sheet says so.
+  test('shows a payment the passkey could not confirm', async ({ page }) => {
+    const state = await openImports(page);
+    await openSavings(page);
+    await reviewPayment(page);
+    state.confirm = 'fail';
+    await page.getByRole('button', { name: 'Confirm and send' }).click();
+    await expect(
+      page.getByText('Your passkey could not confirm this. Nothing was sent. Please try again.'),
+    ).toBeVisible();
+    await shot(page, 'passkey-imports-confirmation-failed.png');
+  });
+
   test('keeps a payment whose outcome is unknown, or that was refused, for submitting it again', async ({ page }) => {
     const state = await openImports(page);
     await openSavings(page);
@@ -559,6 +590,7 @@ test.describe('imported wallets (M-03 part B)', () => {
     const state = await openWallet(page);
     state.list = 'fail';
     await page.getByRole('button', { name: 'Settings' }).click();
+    await openSettingsGroup(page, 'Security');
     await page.getByRole('button', { name: 'Imported wallets' }).click();
     await expect(page.getByRole('alert')).toHaveText('Something went wrong. Please try again.');
     await shot(page, 'passkey-imports-list-failed.png');

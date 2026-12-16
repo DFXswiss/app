@@ -31,9 +31,11 @@ import { Api } from '../config/api';
 // The one named exception (owner decision of 2026-12-01, drawn narrowly): passkey-dfx-account.ts signs the DFX login
 // for the app's existing buy and sell flows and reads the DFX session contexts for it. With that same login it may ask
 // the DFX API (`useApi`, POST historyGrant) for the read-only history credential, which it hands only to wallet-api
-// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). Wallet data (balances, history, prices,
-// fees, the blocklist) never comes through the DFX API. There is no exception for Spark: the Breez SDK is reported like
-// any SDK with its own connections.
+// (the owner's order of 2026-12-08, wallet-api's docs/architecture-rule.md). The owner's order for the fiat balances
+// extends it to the orders of the EUR and CHF balances, which the page /wallet/fiat-balance places outside the wallet
+// files. Wallet data (balances, history, prices, fees, the blocklist), the EUR and CHF balances included, never comes
+// through the DFX API. There is no exception for Spark: the Breez SDK is reported like any SDK with its own
+// connections.
 
 const WALLET_DIR = join(__dirname, '../components/home/wallet');
 
@@ -149,6 +151,8 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
     // The password rule of a new wallet password (minimum length), checked on the device; no request.
     'checkNewPassword',
     'PASSWORD_MIN_LENGTH',
+    // The address rule of an e-mail account (wallet-api feature emailPasswordLogin), checked on the device: a pure function, no request.
+    'normalizeEmail',
     // Add wallet: what a pasted, typed or scanned text is (addresses, extended public key, descriptor, private key,
     // recovery words) and its preview, recognised on this device by pure functions; no data, no connection, no storage.
     // A secret it recognises stays in memory; the preview never holds it.
@@ -166,8 +170,10 @@ const ALLOWED_IMPORTS: Record<string, Set<string>> = {
   'components/payment/qr-code': new Set(['QrBasic']),
   'components/home/connect-shared': new Set(['ConnectProps']),
   'config/api': new Set(['Api']),
-  // The build-time feature switches of src/config/features/; it reads no wallet data and calls no service.
-  'config/feature-flags': new Set(['FeatureFlags']),
+  // The build-time feature switches of src/config/features/ and the name of the file the build chose (for the runtime
+  // switch-off of passkey-opening.ts, read only in a development build or a build of test.json); it reads no wallet data
+  // and calls no service.
+  'config/feature-flags': new Set(['FeatureFlags', 'FEATURE_ENVIRONMENT']),
   // The one stream of wallet-api's event route GET <api>/v1/wallet/events (switch walletLiveUpdates): fetch with a
   // ReadableStream, because EventSource cannot send the session token in a header. It takes no URL, reaches only that
   // route and hands the wallet only event names and data; until WalletApi of @dfx.swiss/core offers the stream.
@@ -240,7 +246,8 @@ const ALLOWED_PACKAGES = new Set(['react', 'react-router-dom', 'bignumber.js', '
  */
 const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
   'wallet-client.ts': {
-    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi']),
+    // isConfirmationKeyMissing: a pure check of wallet-api's refusal 409 ConfirmationKeyMissing; no request.
+    '@dfx.swiss/core': new Set(['DfxHttpClient', 'WalletApi', 'isConfirmationKeyMissing']),
     // The wallet's own objects on that WalletApi: sign-in, passkey ceremonies, their cache and its RP ID, Bitcoin sending, and the
     // password wallet of a passkey without PRF (its seed as a ciphertext on wallet-api), and the device store (IndexedDB,
     // no request) where that wallet's non-extractable data key stays for at most seven days. KeyRing derives the keys of
@@ -259,6 +266,12 @@ const FILE_EXCEPTIONS: Record<string, Record<string, Set<string>>> = {
       'ImportedWallets',
       // Further wallets of the account (switch walletManagement) on the same WalletApi.
       'WalletManagement',
+      // The account of an e-mail address and a password (wallet-api feature emailPasswordLogin) on the same WalletApi: the login proof
+      // and the password wallet's seed on the device, only wallet-api's e-mail routes and the seed route.
+      'EmailPasswordWallet',
+      // The payment confirmation of such an account on the same WalletApi: confirm/begin of the session, the password
+      // checked against the seed's slot on the device, the challenge signed there; nothing else goes out.
+      'emailPasswordConfirmer',
     ]),
   },
   // The guards of the open wallet (M-07): the idle timer and the one-tab claim. Both run only in this browser (a timer,
