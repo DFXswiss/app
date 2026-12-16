@@ -10,7 +10,8 @@ jest.mock('../contexts/settings.context', () => ({
   useSettingsContext: () => ({
     locale: 'en-US',
     language: mockLanguage,
-    translate: (_namespace: string, text: string) => text,
+    translate: (_namespace: string, text: string, values?: Record<string, string | number>) =>
+      text.replace(/{{(\w+)}}/g, (match, key: string) => (values?.[key] === undefined ? match : String(values[key]))),
   }),
 }));
 jest.mock('../components/home/wallet/passkey-business', () => ({
@@ -36,6 +37,7 @@ import {
 } from '../components/home/wallet/passkey-business';
 import PasskeyBusinessDetail, { ENTRY_LOAD_ERROR } from '../components/home/wallet/passkey-business-detail';
 import { publishLiveVersion } from '../components/home/wallet/passkey-live';
+import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS } from '../components/home/wallet/passkey-sale';
 import { WALLET_CURRENCY_KEY } from '../components/home/wallet/passkey-price';
 import { setOpenPasskey } from '../components/home/wallet/passkey-session';
 
@@ -239,6 +241,43 @@ describe('PasskeyBusinessDetail', () => {
     await show('d-sale');
     expect(fact('Exchange rate')).toHaveTextContent('1 EUR = 0.0000125 BTC');
     expect(screen.queryByText('Final rate')).not.toBeInTheDocument();
+  });
+
+  it('shows an open sale with its proceeds «about» and the payout account, a fixed one with its proceeds', async () => {
+    // The production case of 15 December 2026: 0.00026 BTC sold for about 10.53 EUR to the IBAN CH93 … 2957.
+    const open: BusinessDetail = {
+      ...swap,
+      id: 'h-sale-open',
+      kind: 'sell',
+      state: 'pending',
+      legs: [{ assetId: 'bitcoin:BTC', amount: '0.00026', direction: 'out' }],
+      fiatLegs: [{ currency: 'EUR', amount: '10.53', direction: 'in', estimated: true }],
+      fees: [],
+      rates: [],
+      payoutAccount: 'CH…2957',
+      chainTransactions: [],
+    };
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(open) }));
+    const view = await show('h-sale-open');
+    expect(fact(SALE_PROCEEDS)).toHaveTextContent('about 10.53 EUR');
+    expect(fact(SALE_PAYOUT_ACCOUNT)).toHaveTextContent('CH…2957');
+    expect(screen.queryByText('Fiat amount', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Recipient', { selector: 'dt' })).not.toBeInTheDocument();
+    view.unmount();
+
+    // Once DFX fixed the rate, the proceeds are the amount itself; without an account no payout account is named.
+    const fixed: BusinessDetail = {
+      ...open,
+      id: 'h-sale-done',
+      state: 'completed',
+      fiatLegs: [{ currency: 'EUR', amount: '10.40', direction: 'in' }],
+      payoutAccount: null,
+    };
+    mockUseWalletApi.mockReturnValue(client({ getHistoryEntry: jest.fn().mockResolvedValue(fixed) }));
+    await show('h-sale-done');
+    expect(fact(SALE_PROCEEDS)).toHaveTextContent('+10.40 EUR');
+    expect(fact(SALE_PROCEEDS)).not.toHaveTextContent('about');
+    expect(screen.queryByText(SALE_PAYOUT_ACCOUNT, { selector: 'dt' })).not.toBeInTheDocument();
   });
 
   it('shows a returned bank payout of the fiat balance with what came back and its balance movements', async () => {

@@ -7,6 +7,7 @@ import {
   type PasskeyBitcoinBlockchain,
 } from './passkey-bitcoin';
 import { holdWalletLock } from './passkey-guard';
+import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
 import { retryKeptPayment, submitFailureCode } from './passkey-submit';
@@ -83,10 +84,14 @@ export type LoadBitcoinFees = (blockchain: PasskeyBitcoinBlockchain) => Promise<
 // actually paid slightly higher (see checkPaymentFee). The rate wallet-api reports in its prepare
 // response is not trusted for this. The same review also refuses a PSBT whose outputs pay another
 // destination, another amount or an extra output next to the own change (see sendReview).
+// `sale`: the DFX sale the payment pays (passkey-sale.ts, saleRequest). wallet-api keeps it with the payment, so the
+// wallet shows it as a sale from the first second on every screen and device, never as a payment to the deposit
+// address. Without one (a quote without currency or proceeds) the payment is made as before.
 export async function sendPasskeyPayment(
   depositAddress: string,
   amountBtc: number | string,
   loadFees: LoadBitcoinFees,
+  sale?: PasskeySale,
 ): Promise<string> {
   const session = getOpenPasskey();
   if (!session?.keys) throw new Error(PASSKEY_LOCKED);
@@ -95,7 +100,7 @@ export async function sendPasskeyPayment(
   const input: SendInput = { destination: depositAddress, amount: satsFromBtc(amountBtc), feeRate: 'normal' };
   let held = false;
   const slot: { operation?: Promise<{ txid: string; alreadySubmitted?: boolean }> } = {};
-  const operation = passkeySend(input, async (prepared, changeAddress) => {
+  const operation = passkeySend({ ...input, ...(sale && { sale }) }, async (prepared, changeAddress) => {
     checkPaymentFee(prepared, { ...input, changeAddress }, fees);
     // Let sendPasskeyPayment store the promise before the confirmation reserves it. No signing or
     // submission follows when another payment or a revoke took the slot in the meantime.
@@ -135,7 +140,7 @@ export function sendAmount(amount: string): bigint | 'max' {
 // decides its bounds. The Ultra rate (switch walletUltraFee) is wallet-api's own next-block rate and goes the same way.
 // A sell always sends `normal`.
 export async function passkeySend(
-  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'>,
+  input: Pick<SendInput, 'destination' | 'amount' | 'feeRate'> & { sale?: PasskeySale },
   confirm: PasskeySendConfirm,
 ): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const session = getOpenPasskey();
@@ -159,6 +164,8 @@ export async function passkeySend(
     ...(typeof input.feeRate !== 'object'
       ? { feeRate: input.feeRate }
       : { feeRateSatPerVb: 'custom' in input.feeRate ? input.feeRate.custom : input.feeRate.ultra }),
+    // A sale names itself to wallet-api (sendPasskeyPayment); a send of the desk names none.
+    ...(input.sale && { sale: input.sale }),
   };
   // From the confirmed review to the end of the payment no lock wipes the key ring (passkey-guard.ts).
   let release: (() => void) | undefined;

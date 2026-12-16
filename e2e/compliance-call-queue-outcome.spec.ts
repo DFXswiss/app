@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from './visual/fixtures';
+import { fulfillInviteSwitchesOff, isInviteConfigRequest } from './helpers/invite-config';
 
 const USER_DATA_ID = 2001;
 const STAFF_ACCOUNT = 9001;
@@ -103,6 +104,7 @@ async function installSyntheticApi(page: Page): Promise<{ unexpectedRequests: st
   const seenGets: string[] = [];
 
   await page.route('**/v1/**', async (route) => {
+    if (isInviteConfigRequest(route)) return fulfillInviteSwitchesOff(route);
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === 'GET') seenGets.push(path);

@@ -113,10 +113,34 @@ describe('useTxHelper with the passkey wallet', () => {
     // The same open wallet with its own DFX session pays no swap.
     expect(result.current.canSendTransaction('swap')).toBe(false);
     await expect(result.current.sendTransaction(sell)).resolves.toBe('txid-1');
-    expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.001, expect.any(Function));
+    // An order without a currency names no sale: the payment goes as before.
+    expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.001, expect.any(Function), undefined);
     const loadFees = mockSendPasskeyPayment.mock.calls[0][2] as (blockchain: string) => Promise<unknown>;
     await expect(loadFees('BitcoinRegtest')).resolves.toEqual({ rates: { fast: 3, normal: 2, slow: 1 } });
     expect(mockGetBitcoinFees).toHaveBeenCalledWith('BitcoinRegtest');
+  });
+
+  // The production case of 15 December 2026: the Sell page names the sale it pays, so wallet-api shows the payment as a
+  // sale from the first second: the payout currency, the quoted proceeds in cents, the IBAN masked on this device.
+  it('names the sale of the order when it pays it from the passkey wallet', async () => {
+    setOpenPasskey(wallet);
+    mockSendPasskeyPayment.mockResolvedValue('txid-2');
+    const { result } = renderHook(() => useTxHelper());
+    const order = {
+      ...(sell as object),
+      amount: 0.00026,
+      currency: { name: 'EUR' },
+      estimatedAmount: 10.5312,
+      beneficiary: { iban: 'CH93 0076 2011 6238 5295 7', name: 'Holder' },
+    } as never;
+    await expect(result.current.sendTransaction(order)).resolves.toBe('txid-2');
+    expect(mockSendPasskeyPayment).toHaveBeenCalledWith('bcrt1qdeposit', 0.00026, expect.any(Function), {
+      currency: 'EUR',
+      amount: '10.53',
+      payoutAccount: 'CH…2957',
+    });
+    // The full IBAN never leaves the device.
+    expect(JSON.stringify(mockSendPasskeyPayment.mock.calls)).not.toContain('0076');
   });
 
   it('rejects a swap before the passkey payment path is called', async () => {

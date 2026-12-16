@@ -4,12 +4,12 @@ import { FeatureFlags } from '../../../config/feature-flags';
 import { useSettingsContext } from '../../../contexts/settings.context';
 import {
   assetSymbol,
-  BUSINESS_STATES,
   BUSINESS_TITLES,
   businessFailed,
   businessExplorerTxUrl,
   businessPending,
   businessRefusal,
+  businessStateText,
   dfxStatusTexts,
   entryLegs,
   FEE_KINDS,
@@ -31,6 +31,7 @@ import {
 import { useBusinessClient } from './passkey-business-history';
 import { useLiveVersion } from './passkey-live';
 import { fiatKey, isWalletCurrency, readWalletCurrency, type WalletCurrency } from './passkey-price';
+import { SALE_PAYOUT_ACCOUNT, SALE_PROCEEDS, SALE_PROCEEDS_ABOUT } from './passkey-sale';
 import { getOpenPasskey } from './passkey-session';
 import { createWalletClient } from './wallet-client';
 
@@ -275,7 +276,7 @@ function EntryFacts({
   const pending = businessPending(entry.state);
   const tone = pending ? 'pending' : businessFailed(entry.state) ? 'failed' : undefined;
   const chains = entry.chainTransactions ?? [];
-  const facts: Fact[] = [{ label: t('Status'), value: t(BUSINESS_STATES[entry.state]), tone }];
+  const facts: Fact[] = [{ label: t('Status'), value: t(businessStateText(entry)), tone }];
   // The state DFX reports for its business transaction (for example KYC required), with its reason when DFX names one.
   const dfxStatus = dfxStatusTexts(entry);
   if (dfxStatus) {
@@ -291,7 +292,19 @@ function EntryFacts({
     const shown = formatTime(time, locale);
     if (shown) facts.push({ label: t(label), value: shown });
   }
-  if (crypto && fiat) facts.push({ label: t('Fiat amount'), value: fiat });
+  // A sale shows its proceeds, «about» while DFX has not fixed the rate (passkey-sale.ts), and the account they go to.
+  const estimated = split.fiatLegs.find((leg) => leg.estimated);
+  if (crypto && entry.kind === 'sell' && estimated) {
+    facts.push({
+      label: t(SALE_PROCEEDS),
+      value: t(SALE_PROCEEDS_ABOUT, { amount: estimated.amount, currency: estimated.currency }),
+    });
+  } else if (crypto && fiat) {
+    facts.push({ label: t(entry.kind === 'sell' ? SALE_PROCEEDS : 'Fiat amount'), value: fiat });
+  }
+  if (entry.kind === 'sell' && entry.payoutAccount) {
+    facts.push({ label: t(SALE_PAYOUT_ACCOUNT), value: entry.payoutAccount });
+  }
   if (returned) facts.push({ label: t('Returned to you'), value: returned });
   for (const fee of entry.fees ?? []) {
     const unit = fee.currency ?? (fee.assetId ? assetSymbol(fee.assetId) : '');
