@@ -2,6 +2,7 @@
  * Basic EIP-5792 E2E Test with MetaMask
  *
  * Simple test to verify the MetaMask driver (metamask-driver.ts) integration works.
+ * It loads MetaMask 11.9.1, which has no EIP-5792 support; under synpress it loaded 13.13.1.
  */
 
 import * as dotenv from 'dotenv';

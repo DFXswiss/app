@@ -11,8 +11,11 @@
  * 5. Frontend calls wallet_sendCalls with paymasterService
  * 6. MetaMask handles the transaction with gas sponsorship
  *
+ * Note: the fixtures (fixtures.ts) load MetaMask 11.9.1, which has no EIP-5792 support, so these
+ * tests no longer reach a real EIP-5792 wallet. Under synpress they loaded MetaMask 13.13.1.
+ *
  * Prerequisites:
- * - MetaMask must support EIP-5792 (v12.20+)
+ * - MetaMask must support EIP-5792 (v12.20+) for the gasless path itself
  * - MetaMask Smart Account must be enabled
  * - Run: npm run synpress:cache (to build wallet cache)
  * - Run: npm run test:e2e:synpress
