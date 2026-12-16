@@ -127,6 +127,70 @@ import {
 import { createInvitationWallet, expectWalletInvitation, storedInviteKey } from './fixtures/invitation';
 import { ensurePasskeyPage, PASSKEY_PAGE_ORIGIN } from './passkey-virtual-authenticator';
 
+/**
+ * Whether `request` is one of the background loads of the open desk, in its exact shape: method, path, query keys and
+ * body keys, each free value an address of the wallet, a number, a currency or period of the desk, or a cursor that is
+ * no word of `phrase`. The open wallet keeps loading behind a sheet (switch walletLiveUpdates, on in test.json): every
+ * `ready` or `changed` event of wallet-api's stream, a new stream after one ended, the window focus, a visible tab and
+ * the 60 s poll while the stream is down raise the live version (src/components/home/wallet/passkey-live.ts), on which
+ * the desk loads config, account, portfolio and registry again (liveRefresh in passkey-desk.tsx) and the merged history
+ * its first page (passkey-business-history.tsx); while wallet-api answers the account as incomplete, the desk asks again
+ * every 5 s (ACCOUNT_RETRY_MS). The routes are those of WalletApi in @dfx.swiss/core and the stream of
+ * src/util/wallet-event-stream.ts, below the versioned API URL. None of these shapes can carry a word of the phrase.
+ */
+function backgroundLoadOfTheDesk(request: Request, phrase: ReadonlySet<string>): boolean {
+  const currency = (value: unknown) => typeof value === 'string' && ['chf', 'eur', 'usd'].includes(value);
+  const period = (value: unknown) => typeof value === 'string' && ['1d', '1w', '1m', '1y', 'all'].includes(value);
+  const count = (value: unknown) => typeof value === 'string' && /^\d+$/.test(value);
+  const cursor = (value: unknown) =>
+    typeof value === 'string' && /^[A-Za-z0-9_-]+$/.test(value) && !phrase.has(value.toLowerCase());
+  const addresses = (value: unknown) =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((address) => typeof address === 'string' && /^bcrt1[02-9ac-hj-np-z]{8,87}$/.test(address));
+  type Check = (value: unknown) => boolean;
+  const shapes: { method: string; path: RegExp; query?: Record<string, Check>; body?: Record<string, Check> }[] = [
+    { method: 'GET', path: /\/v1\/wallet\/config$/ },
+    { method: 'GET', path: /\/v1\/wallet\/assets$/ },
+    { method: 'GET', path: /\/v1\/wallet\/events$/ },
+    { method: 'GET', path: /\/v1\/wallet\/portfolio$/, query: { currency } },
+    { method: 'GET', path: /\/v1\/wallet\/portfolio\/history$/, query: { currency, period } },
+    { method: 'GET', path: /\/v1\/wallet\/prices\/btc\/history$/, query: { currency, period } },
+    { method: 'GET', path: /\/v1\/wallet\/history$/, query: { limit: count, cursor } },
+    {
+      method: 'POST',
+      path: /\/v1\/wallet\/bitcoin\/[A-Za-z]+\/account$/,
+      body: { receiveAddresses: addresses, historyLimit: (value) => Number.isInteger(value) },
+    },
+    {
+      method: 'POST',
+      path: /\/v1\/wallet\/bitcoin\/[A-Za-z]+\/balance-history$/,
+      body: { addresses, currency, period },
+    },
+  ];
+  const url = new URL(request.url());
+  const method = request.method();
+  const shape = shapes.find((candidate) => candidate.method === method && candidate.path.test(url.pathname));
+  if (!shape || url.hash !== '') return false;
+  const query = shape.query ?? {};
+  let queryKnown = true;
+  url.searchParams.forEach((value, key) => {
+    if (!Object.keys(query).includes(key) || !query[key](value)) queryKnown = false;
+  });
+  if (!queryKnown) return false;
+  const postData = request.postData();
+  if (!shape.body) return postData === null || postData === '';
+  let body: unknown;
+  try {
+    body = JSON.parse(postData ?? '');
+  } catch {
+    return false;
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) return false;
+  const keys = shape.body;
+  return Object.entries(body).every(([key, value]) => Object.keys(keys).includes(key) && keys[key](value));
+}
+
 test.describe('Passkey wallet with wallet-api', () => {
   // A test that timed out inside whileWalletApiUnreachable, whilePriceSource or whilePriceSeries may not have reached
   // its finally; every test starts with wallet-api reachable and the price source answering.
@@ -1241,11 +1305,13 @@ test.describe('Passkey wallet with wallet-api', () => {
     await expect(items).toHaveCount(12, { timeout: 30_000 });
     const words = (await items.allInnerTexts()).map((text) => text.replace(/^\s*\d+\s*/, '').trim());
 
-    // The check runs on the device only: once nothing has been in flight for a second, the page makes no request at
-    // all until the check is over.
+    // The check runs on the device only: once nothing has been in flight for a second, every request until the check is
+    // over is a background load of the open desk in its exact shape (backgroundLoadOfTheDesk), never one of the check.
+    // The desk keeps following wallet-api behind the sheet; its event stream opened before these listeners, so it is
+    // not counted as in flight here.
     await expect.poll(() => inFlight.size === 0 && Date.now() - lastActivity >= 1_000, { timeout: 30_000 }).toBe(true);
-    const requests: string[] = [];
-    page.on('request', (request) => requests.push(request.url()));
+    const requests: Request[] = [];
+    page.on('request', (request) => requests.push(request));
 
     await page.getByRole('button', { name: 'Check my words' }).click();
     await expect(page.getByRole('heading', { name: 'Check your words' })).toBeVisible();
@@ -1304,7 +1370,11 @@ test.describe('Passkey wallet with wallet-api', () => {
     }
     expect(askedAgain).toHaveLength(3);
     await expect(page.getByTestId('passkey-recovery-check-passed')).toHaveText('All words you checked are correct.');
-    expect(requests).toEqual([]);
+    const phrase = new Set(words.map((word) => word.toLowerCase()));
+    const unexpected = requests
+      .filter((request) => !backgroundLoadOfTheDesk(request, phrase))
+      .map((request) => `${request.method()} ${request.url()}`);
+    expect(unexpected, 'requests during the check that are no background load of the desk').toEqual([]);
 
     // Done closes the sheet without any further step.
     await page.getByRole('button', { name: 'Done' }).click();
