@@ -1057,14 +1057,14 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
 
     const report = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
       { timeout: 20000 },
     );
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Please confirm or close the pending request in your wallet.')).toBeVisible();
@@ -1163,7 +1163,7 @@ test.describe('Auth area e2e', () => {
           },
         };
       },
-      'phantom',
+      'phantom-sol',
     );
 
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
@@ -1194,14 +1194,14 @@ test.describe('Auth area e2e', () => {
 
     await page.goto('/login?blockchain=Ethereum');
     await page.waitForLoadState('networkidle');
-    await page.locator('img[src*="cryptowallet"]').click();
+    await page.locator('[data-dfx-tile="login-with-crypto-wallet"]').click();
 
     const report = page.waitForResponse(
       (response) =>
         response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/v1/log/clientError'),
       { timeout: 20000 },
     );
-    await page.locator('img[src*="metamask"]').click();
+    await page.locator('[data-dfx-tile="metamask"]').click();
 
     await expect(page.getByText('Connection failed!')).toBeVisible({ timeout: 20000 });
     await expect(page.getByText('Please confirm or close the pending request in your wallet.')).toBeVisible();
@@ -1822,9 +1822,7 @@ test.describe('Auth area e2e', () => {
       page.getByText('We have sent an email with further instructions to the address provided.', { exact: true }),
     ).toBeVisible({ timeout: 20000 });
     await expect(
-      page
-        .getByRole('region', { name: 'Log in to DFX' })
-        .getByRole('button', { name: 'Back', exact: true }),
+      page.getByRole('region', { name: 'Log in to DFX' }).getByRole('button', { name: 'Back', exact: true }),
     ).toBeVisible();
 
     const row = await waitForRow<{ data: string }>(
