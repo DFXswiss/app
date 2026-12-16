@@ -33,6 +33,7 @@ import {
   type PasskeySale,
 } from './passkey-sale';
 import { getOpenPasskey, subscribeOpenPasskey } from './passkey-session';
+import { rememberWalletConfig } from './passkey-transaction-gate';
 import {
   CANCELLATION_TX,
   cancelPair,
@@ -258,6 +259,8 @@ export default function PasskeyTxDetail({
     (async () => {
       const api = walletApiRef.current;
       const config = await api.getConfig();
+      // The gate of a cancellation from this page follows this answer (passkey-transaction-gate.ts).
+      rememberWalletConfig(session.token, config);
       if (cancelled) return;
       const opaque = opaqueTxLinks(config);
       if (opaque && !isHistoryId(id)) {

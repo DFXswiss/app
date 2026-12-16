@@ -87,6 +87,7 @@ import {
   type WalletCurrency,
 } from './passkey-price';
 import { sendReview } from './passkey-send-review';
+import { rememberWalletConfig } from './passkey-transaction-gate';
 import { withPrepareFiat } from './passkey-fiat-value';
 import { lockWallet } from './passkey-guard';
 import { keepWalletDisplay } from './passkey-reload';
@@ -723,6 +724,9 @@ export default function PasskeyDesk({
   ): Promise<void> {
     const api = walletApiRef.current;
     const config = await api.getConfig();
+    // The passkey gate of the next payment follows wallet-api's transactionPasskeyConfirmation of this answer, without a
+    // request of its own (passkey-transaction-gate.ts).
+    rememberWalletConfig(session.token, config);
     if (!newest() || !isLive(session)) return;
     const enabled = enabledFamilies(config);
     setFamilies(enabled);

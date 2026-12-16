@@ -10,7 +10,7 @@ import { holdWalletLock } from './passkey-guard';
 import type { PasskeySale } from './passkey-sale';
 import { checkPaymentFee } from './passkey-send-review';
 import { getDeskSend, getOpenPasskey, reserveSellPayment, settleSellPayment } from './passkey-session';
-import { submitFailureCode } from './passkey-submit';
+import { retryKeptPayment, submitFailureCode } from './passkey-submit';
 import type { SendFees, SendInput } from './passkey-transfer';
 import {
   createWalletClient,
@@ -26,7 +26,9 @@ export const PASSKEY_PAYMENT_IN_FLIGHT =
   'Another payment from your account is still being sent. Please wait until it is sent or has failed.';
 // Submits the kept signed transaction of a failed payment again under its prepareId, as BitcoinSend documents
 // for both codes; it never prepares a new payment. A new BitcoinSend does not know that an earlier attempt had an
-// unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes.
+// unknown outcome, so that is passed on (`outcomeUnknown`), as the contract asks when another instance resumes. The
+// passkey confirmation of the payment (wallet-api transactionPasskeyConfirmation) goes with it as it was: the same
+// signed payment needs no second ceremony, and wallet-api answers a payment it queued already without one.
 export async function passkeyResubmit(failure: unknown): Promise<{ txid: string; alreadySubmitted?: boolean }> {
   const code = submitFailureCode(failure);
   const kept = failure as Partial<BitcoinSubmitFailure>;
@@ -36,9 +38,12 @@ export async function passkeyResubmit(failure: unknown): Promise<{ txid: string;
   // Like a send, a resubmit runs to its end before a lock ends the session (passkey-guard.ts).
   const release = holdWalletLock();
   try {
-    return await createWalletClient()
-      .bitcoinSend(session, session.keys)
-      .submit(kept.prepared, kept.signed, { outcomeUnknown: code === 'submit-unknown' });
+    // After a refused confirmation that followed a lost answer, wallet-api is asked for the outcome first
+    // (retryKeptPayment): the lost attempt may have been queued.
+    return await retryKeptPayment(
+      createWalletClient().bitcoinSend(session, session.keys),
+      failure as BitcoinSubmitFailure,
+    );
   } finally {
     release();
   }
