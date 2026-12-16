@@ -201,6 +201,7 @@ describe('exactFeatureFlags', () => {
       complianceCustomerBankData: true,
       walletEntryPoints: false,
       walletLiveUpdates: false,
+      buyPriceEstimate: true,
       walletPullToRefresh: true,
       walletAssetIcons: false,
       walletOnchainIcon: false,
