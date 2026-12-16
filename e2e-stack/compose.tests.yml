@@ -21,7 +21,8 @@ services:
       api-switch-off:
         condition: service_healthy
       # The API process of the DEV pair with the dev login text (compose.yml), behind front-api-dev: the DFX sign-in of
-      # the DEV build (specs/passkey-business-history*.spec.ts, the trade pages of specs/passkey-reload-pages.spec.ts).
+      # the DEV build (specs/passkey-business-history*.spec.ts, the sales of specs/passkey-transaction-confirmation.spec.ts,
+      # the trade pages of specs/passkey-reload-pages.spec.ts).
       api-dev-login:
         condition: service_healthy
       # Wait until nginx is actually accepting requests (healthcheck on `frontend` in compose.yml).

@@ -170,8 +170,8 @@ login text of the build's environment, `[dev]_...`, and refuses the `[loc]_...` 
 variable in `loc` only, accepts only `dev` and `stg`, and ignores it in `dev`, `stg` and `prd`; DFXswiss/backend#6964).
 `front-api-dev` forwards to it, so the DEV build and `wallet-sync-dev` reach this process; the STG build keeps the
 `loc` text of `api` through `front-api-stg`. An API image without that setting hands out the `loc` text here too.
-It keeps no container log (`logging: driver: none`), so `docker compose logs api-dev-login` has nothing to show, until
-the list of published services of #2138 is in this repository; that pull request removes the setting.
+Its container log is readable locally (`docker compose logs api-dev-login`) and never published: like the other
+processes of the API image it is not in `public-log-services.txt`.
 
 ## wallet-api
 

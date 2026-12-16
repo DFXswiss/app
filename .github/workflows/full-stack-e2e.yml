@@ -17,8 +17,9 @@
 # Secret: E2E_API_CHECKOUT_KEY, the read-only deploy key of the private API repository; without it the run fails in
 # "Resolve heads" and says so. The private API source and its image never leave a job unencrypted: the API image is
 # passed to the shards as an artifact encrypted with that key (artifacts of a public repository are public), no
-# layer of it is written to the GitHub Actions cache, its build output is not printed, and the container logs of the
-# API and its database (services api, db) stay out of the shard artifact and the job logs.
+# layer of it is written to the GitHub Actions cache, its build output is not printed, and only the services listed in
+# e2e-stack/public-log-services.txt have their container logs published; the processes of the private API image and
+# its database never do, neither in the shard artifact nor in the job logs.
 #
 # What ran, in a checkable form (the release gates of the four repositories read it; keep both formats stable):
 # - the run name (the API's display_title) names the inputs, `-` for an empty override:
@@ -74,8 +75,15 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The number of shards the suite is split into, each on its own runner with its own stack.
-  SHARDS: 5
+  # The number of shards the suite is split into, each on its own runner with its own stack. An estimate from the
+  # measured runs, not proven: Playwright's --shard deals whole spec files by test count, not by time, and the 23 dense
+  # passkey files (test.use launchOptions, about 24 to 28 s per test in the measured runs) come as one block of about
+  # 133 of the about 837 tests at the end. The simulated cut puts at most 39 dense ones into a shard: about 16 to 18
+  # minutes of tests plus 7 to 10 minutes of setup with a normal stack start. passkey-transaction-confirmation.spec.ts
+  # (about 20 of them, time limits of 6 to 10 minutes, real chain work) may run slower than that average. In that cut
+  # three shards get no test; they only bring the stack up and pass. The last job needs every shard, so the release
+  # gate waits for all of them.
+  SHARDS: 24
 
 jobs:
   heads:
@@ -354,8 +362,8 @@ jobs:
       E2E_ELECTRS_IMAGE: dfx-wallet-api-electrs:e2e
       E2E_FRONT_API_IMAGE: dfx-front-api:e2e
       E2E_TESTS_IMAGE: dfx-e2e-stack-tests:e2e
-      # Job logs of a public repository are public: up.sh and lib.sh leave the logs of the private API and its
-      # database out of their failure output (scripts/lib.sh, service_logs).
+      # Job logs of a public repository are public: the failure output of up.sh and lib.sh prints only the logs of the
+      # services listed in e2e-stack/public-log-services.txt (scripts/lib.sh, service_logs).
       E2E_PUBLIC_LOGS: '1'
     steps:
       - name: Check out the app (harness)
@@ -440,9 +448,12 @@ jobs:
           mkdir -p shard-out
           docker cp dfx-e2e-stack-tests:/work/blob-report shard-out/blob-report
           docker cp dfx-e2e-stack-tests:/work/test-results shard-out/test-results
-          # Artifacts of a public repository are public: the logs of the private API and its database stay out.
+          # Artifacts of a public repository are public: only the services listed in e2e-stack/public-log-services.txt
+          # (the list service_logs of e2e-stack/scripts/lib.sh reads too) are published; the processes of the private
+          # API image and its database are never listed. A new service is not published until it is added there, and a
+          # listed name compose does not know is skipped.
           compose=(docker compose -p dfx-e2e-stack --env-file e2e-stack/.env.generated -f e2e-stack/compose.yml)
-          mapfile -t services < <("${compose[@]}" config --services | grep -vxE 'api|db')
+          mapfile -t services < <("${compose[@]}" config --services | grep -Fx -f <(grep -vE '^[[:space:]]*(#|$)' e2e-stack/public-log-services.txt))
           # Without a service list there is no log: `logs` without names would include the API.
           if [ "${#services[@]}" -gt 0 ]; then
             "${compose[@]}" logs --no-color --timestamps "${services[@]}" > shard-out/services.log 2>&1
@@ -571,7 +582,7 @@ jobs:
             row front-api front_api https://github.com/DFXswiss/front-api.git "$FRONT_API"
             echo
             echo "API image: ${API_IMAGE}, image builds: ${IMAGES}, shards: ${SHARDS_RESULT}."
-            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds its service logs, except those of the private API and its database.'
+            echo 'The HTML report with traces of failed tests is the artifact `full-stack-e2e-report`; each shard artifact holds the logs of the services listed in `e2e-stack/public-log-services.txt` of the tested app (none when that file is missing).'
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Every part passed
