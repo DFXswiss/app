@@ -14,7 +14,8 @@
  * wallet-api's portfolio, which its `loc` environment switches on with `assetList` and `portfolioHistory`, valued at
  * the price source's price in CHF and EUR, kept while the price source fails), Send (the amount typed in BTC with the switch
  * walletBtcAmount, converted to sats and back with the unit button, and paid as exactly those sats in wallet-api's
- * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast,
+ * outbox and the node's mempool; prepare, review and result in BTC, signature, broadcast, the copies of the receive
+ * address and of the sent transaction ID with their visible and announced feedback,
  * confirmation, the payment's history row with wallet-api's status and the transaction page unconfirmed and confirmed; a
  * custom fee rate and the values in CHF, which need the DEV build, are passkey-custom-fee.spec.ts and
  * passkey-fiat-values.spec.ts), more
@@ -493,7 +494,37 @@ test.describe('Passkey wallet with wallet-api', () => {
     const device = await installPrfAuthenticator(page);
     await openWallet(page);
     await registerWallet(page, 'E2E send wallet');
+    // The copies of the wallet say what was copied, visibly and to screen readers (DFXswiss/app#2111). The clipboard of
+    // the page records what it was given, as the in-app browser test of Copy link does; also after the reloads below.
+    const recordClipboard = () => {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            (window as unknown as { __copied?: string }).__copied = text;
+          },
+        },
+      });
+    };
+    await page.addInitScript(recordClipboard);
+    await page.evaluate(recordClipboard);
+    const copiedText = () => page.evaluate(() => (window as unknown as { __copied?: string }).__copied);
     const address = await openReceiveAddress(page);
+    const receive = walletPage(page, 'Receive');
+    await receive.getByRole('button', { name: 'Copy', exact: true }).click();
+    await expect(receive.getByTestId('passkey-receive-copy-status')).toHaveText('Address copied');
+    await expect(receive.getByTestId('passkey-receive-copy-status')).toHaveAttribute('aria-live', 'polite');
+    expect(await copiedText()).toBe(address);
+    // A browser that refuses the copy: Receive says so and never claims Copied; the recording clipboard comes back.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await receive.getByRole('button', { name: /^(Copy|Copied)$/ }).click();
+    await expect(receive.getByTestId('passkey-receive-copy-status')).toHaveText('Clipboard is not available.');
+    // The tile says it visibly; the sentence above is for screen readers (the receive page has no room for a line).
+    await expect(receive.getByRole('button', { name: 'Not copied', exact: true })).toBeVisible();
+    await page.evaluate(recordClipboard);
     await backToDesk(page, 'Receive');
     await payTo(address, 200_000);
     await mineBlocks(1);
@@ -530,6 +561,16 @@ test.describe('Passkey wallet with wallet-api', () => {
     const done = page.getByTestId('passkey-send-done');
     await expect(done.getByRole('status')).toHaveText('Payment sent', { timeout: 60_000 });
     await expect(done.getByText('0.00015 BTC', { exact: true })).toBeVisible();
+    await done.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Transaction ID copied');
+    const copiedTxid = await copiedText();
+    // A browser that refuses the copy: Payment sent says so.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      document.execCommand = () => false;
+    });
+    await done.getByRole('button', { name: 'Copy transaction ID' }).click();
+    await expect(done.getByTestId('passkey-send-copy-status')).toHaveText('Clipboard is not available.');
 
     // wallet-api's outbox holds the transaction with exactly the sats of the typed BTC, the sync service broadcast it,
     // and the node has it, paying exactly those sats to the destination.
@@ -539,6 +580,8 @@ test.describe('Passkey wallet with wallet-api', () => {
       (rows) => rows[0]?.status === 'broadcast',
     );
     expect(sent).toMatchObject({ amount: '15000', destination });
+    // The copied transaction ID is the one wallet-api broadcast.
+    expect(copiedTxid).toBe(sent.txid);
     expect(await mempoolTxids()).toContain(sent.txid);
     const mempoolTx = await bitcoinRpc<{ vout: { value: number; scriptPubKey: { address?: string } }[] }>(
       'getrawtransaction',
@@ -1669,7 +1712,19 @@ test.describe('Passkey wallet through an invitation link', () => {
         .toMatch(INVITE_KEY_FORMAT);
       await inAppPage.getByRole('button', { name: 'Copy link' }).click();
       await expect(inAppPage.getByRole('button', { name: 'Copied' })).toBeVisible();
+      // Announced as well: the live line above the buttons (DFXswiss/app#2111).
+      const copyLinkStatus = inAppPage.getByTestId('passkey-copy-link-status');
+      await expect(copyLinkStatus).toHaveText('Copied');
+      await expect(copyLinkStatus).toHaveAttribute('aria-live', 'polite');
       const copied = await inAppPage.evaluate(() => (window as unknown as { __copiedLink?: string }).__copiedLink);
+      // A browser that refuses the copy: the card says so instead of Copied.
+      await inAppPage.evaluate(() => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        document.execCommand = () => false;
+      });
+      await inAppPage.getByRole('button', { name: /^(Copy link|Copied)$/ }).click();
+      await expect(copyLinkStatus).toHaveText('Clipboard is not available.');
+      await expect(inAppPage.getByRole('button', { name: 'Copy link' })).toBeVisible();
       expect(new URL(copied ?? '').searchParams.get('invite')).toBe(walletName);
 
       // the visitor pastes the link into the system browser: another storage, with the passkey

@@ -100,6 +100,12 @@
       "description": "In-app browser card after the link was copied"
     },
     {
+      "id": "login-inapp-no-clipboard",
+      "source": "src/components/home/wallet/connect-passkey.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-entry-inapp-no-clipboard",
+      "description": "In-app browser card when the link could not be copied"
+    },
+    {
       "id": "login-os",
       "source": "src/components/home/wallet/connect-passkey.tsx",
       "baseline": "passkey-login.spec.ts-passkey-login-os",
@@ -712,6 +718,18 @@
       "description": "Reused-address hint on the receive page"
     },
     {
+      "id": "receive-copied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-copied",
+      "description": "Receive address copied"
+    },
+    {
+      "id": "receive-no-clipboard",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-receive-no-clipboard",
+      "description": "Receive address could not be copied"
+    },
+    {
       "id": "receive-error",
       "source": "src/components/home/wallet/passkey-desk.tsx",
       "unreachable": "The receive page derives the address from the unlocked key ring; it fails only for a locked ring, and a locked ring never opens the wallet pages.",
@@ -746,6 +764,18 @@
       "source": "src/components/home/wallet/passkey-transfer.tsx",
       "baseline": "passkey-wallet-states.spec.ts-passkey-send-done",
       "description": "Payment submitted"
+    },
+    {
+      "id": "send-done-copied",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-copied",
+      "description": "Payment submitted, transaction ID copied"
+    },
+    {
+      "id": "send-done-no-clipboard",
+      "source": "src/components/home/wallet/passkey-transfer.tsx",
+      "baseline": "passkey-wallet-states.spec.ts-passkey-send-done-no-clipboard",
+      "description": "Payment submitted, transaction ID could not be copied"
     },
     {
       "id": "send-amount-fiat",
