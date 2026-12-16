@@ -1,7 +1,8 @@
 /**
  * Invitation links on the passkey wallet (the DFX API's switches `invitation` and `pendingInvite`, their values in the
  * DFX API's configuration; the app has no switch of its own for them, CONTRIBUTING.md, "The DFX feature configuration
- * model", and src/util/invite-switches.ts; scenario IDs PW-IN-005 to PW-IN-008 of the passkey wallet catalogue, #1964).
+ * model", and src/util/invite-switches.ts; scenario IDs PW-IN-005 to PW-IN-008 and PW-XI-006 of the passkey wallet
+ * catalogue, #1964).
  * passkey-wallet.spec.ts covers the first sign-in of a new wallet through a link, a redeemed invitation, an open DFX
  * session of another account and the in-app browser (PW-IN-001 to PW-IN-004); this file covers how the invitation
  * reaches the wallet's own sign-in, a stale key, the invitation of a password wallet and a launch after the link.
@@ -35,7 +36,8 @@
  *   sign-in carries no invitation. That sign-in ends the invitation on the device (SEC-275: an invitation is used once
  *   and ends with every change of the DFX session): no key and no stored invite are left, and the passkey wallet
  *   created after the launch signs in to DFX on its own no more;
- * - PW-IN-007: a password wallet (a passkey without PRF) created through an invitation link, on the loc build against
+ * - PW-IN-007 and PW-XI-006 (the same scenario): a password wallet (a passkey without PRF) created through an
+ *   invitation link, on the loc build against
  *   the wallet-api of the loc build, signs in to DFX on its own with the invitation once, as a PRF wallet does (the
  *   invite as `wallet`, or the key of the pending invite, which the DFX API then reports redeemed), and the account is
  *   the referrer's confirmed wallet invitation; with `invitation` off nothing is taken and no sign-in follows. It first
@@ -468,8 +470,8 @@ test.describe('Passkey wallet: the invitation of a link and the wallet sign-in',
     }
   });
 
-  // PW-IN-007: a password wallet (a passkey without PRF) created through an invitation link, on the loc build against
-  // the wallet-api of the loc build, whose DFX login the one DFX API of the harness accepts.
+  // PW-IN-007 and PW-XI-006: a password wallet (a passkey without PRF) created through an invitation link, on the loc
+  // build against the wallet-api of the loc build, whose DFX login the one DFX API of the harness accepts.
   test('a password wallet created through an invitation link signs in to DFX on its own as the invitation, once', async ({
     page,
   }) => {

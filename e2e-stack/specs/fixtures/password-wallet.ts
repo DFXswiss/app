@@ -18,8 +18,11 @@ import { waitFor, walletAccountOfCredential, walletDb, type WalletApiEnv } from 
  * password account, and the personal password opens its seed on the device. The helpers drive the screens the way a
  * visitor does; they plant no session, no seed and no answer.
  *
- * The harness runs the password wallet on the DEV build of the app (http://localhost:3003) against wallet-api in DEV
- * behind front-api-dev.
+ * The harness runs the password wallet on two builds: mostly on the DEV build of the app (http://localhost:3003)
+ * against wallet-api in DEV behind front-api-dev (the password pair, PASSWORD_ENV), and in some cases on the loc build
+ * against the wallet-api of the loc build (LOC_WALLET_API_URL; passwordWalletOn with target `loc`), among them every
+ * case that needs the DFX sign-in of the wallet: the DFX API of the harness hands out the login text of the loc build,
+ * which the signer of the DEV build refuses.
  *
  * The cases follow every switch they depend on: the app switches as the harness builds hold them
  * (fixtures/feature-switches.ts, testSwitch), the wallet-api features as that wallet-api's GET /v1/wallet/config names

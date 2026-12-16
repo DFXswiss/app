@@ -35,7 +35,10 @@
  * of the page is tried again, the IBAN is chosen in the sell page's dialog, the sell page shows its form with the
  * wallet account's IBAN when a DFX session of another account was open before, a sell is paid by the wallet itself to the
  * quoted deposit address, and a sell whose submission got no answer is kept across leaving the page and submitted
- * again once with Try again), and an address of another network. The texts are those of
+ * again once with Try again; for a password account, a passkey without PRF, PW-TR-006: the tiles, the sign-in with the
+ * wallet address, the buy's quote and order and the sell's form and quote without an address, after following the
+ * password wallet on both sides of the loc build and the switch walletTradePages), and an address of another network.
+ * The texts are those of
  * M-14: the entry wording of the choice, and for wallet-api's answers without a sentence of its own the
  * sentence of their code (unreachable, blocked passkey, unknown passkey, another network, a failure without a
  * sentence of its own), never the raw message, and the code of such a failure in the next diagnostic.
@@ -87,11 +90,14 @@ import {
   openSettingsGroup,
   openWallet,
   recoveryWords,
+  registerPasswordWallet,
   registerWallet,
   reloadUntilShown,
   signOutWallet,
   walletPage,
 } from './fixtures/passkey-wallet';
+import { expectBuyOpen } from './fixtures/business-history';
+import { passwordWalletOn, switchOn } from './fixtures/password-wallet';
 import { extendedKeyBody, regtestAccountTprv, regtestReceiveAddress } from './fixtures/bip84';
 import {
   bitcoinRpc,
@@ -1786,6 +1792,9 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await cleanupCreatedData();
   });
 
+  /** The personal password of the password wallet of the PW-TR-006 twin (at least 10 characters). */
+  const PASSWORD_TRADE = 'correct horse battery trade';
+
   /** Every bech32 regtest, testnet or mainnet address the page shows as text. */
   async function shownAddresses(page: Page): Promise<string[]> {
     const text = await page.locator('main').innerText();
@@ -1811,14 +1820,15 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
   }
 
   /**
-   * Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks. With
-   * `sell` the account also gets the mail a sell quote needs (addSellMail).
+   * Opens the wallet's DFX account for trading: KYC, personal data, a limit and an IBAN, then reloads and unlocks (with
+   * the passkey, or `reopen` for another kind of wallet). With `sell` the account also gets the mail a sell quote needs
+   * (addSellMail).
    */
   async function makeTradeReady(
     page: Page,
     address: string,
     extraIbans: { iban: string; label: string }[] = [],
-    { sell = false }: { sell?: boolean } = {},
+    { sell = false, reopen }: { sell?: boolean; reopen?: (page: Page) => Promise<void> } = {},
   ): Promise<{ userId: number; userDataId: number }> {
     const user = await waitForRow<{ id: number; userDataId: number }>(
       `SELECT id, "userDataId" AS "userDataId" FROM "user" WHERE address = $1`,
@@ -1835,8 +1845,12 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     for (const extra of extraIbans) await createBankAccount(jwt as string, extra);
     // The SDK loads the IBANs when a DFX session starts: a reload starts it again with the new IBAN.
     await page.reload();
-    await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
-    await page.getByRole('button', { name: 'Log in' }).click();
+    if (reopen) {
+      await reopen(page);
+    } else {
+      await expect(page.getByText('Log in with your passkey')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Log in' }).click();
+    }
     return { userId: user.id, userDataId: user.userDataId };
   }
 
@@ -1982,6 +1996,104 @@ test.describe('Passkey wallet: own buy and sell pages', () => {
     await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/);
     await expect(walletPage(page, 'Sell').getByTestId('wallet-sell-info')).toBeVisible({ timeout: 60_000 });
     expect(await shownAddresses(page)).toEqual([]);
+  });
+
+  // PW-TR-006, the password twin of the case above: a password account (a passkey without PRF) on the loc build against
+  // the wallet-api of the loc build, whose DFX login the one DFX API of the harness accepts. It follows the password
+  // wallet on both sides of that build (passwordWalletOn with the loc wallet-api) and the app switch walletTradePages:
+  // while that one is off, the tile hands off to the app's earlier /buy (expectBuyOpen) and the case ends there.
+  test('for a password wallet the tiles open /wallet/buy and /wallet/sell, signed in with the wallet address, without an address', async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await setWalletApiReachable(true);
+    if (!(await passwordWalletOn(page, 'E2E password trade switched off', 'loc'))) return;
+    const ownPages = switchOn('walletTradePages');
+    const device = await installPrfAuthenticator(page, { prf: false });
+    const signIns: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/v1/auth')
+        signIns.push((request.postDataJSON() as { address: string }).address);
+    });
+    await openWallet(page);
+    await registerPasswordWallet(page, 'E2E password trade wallet', PASSWORD_TRADE);
+    // A new wallet receives on index 0, the same address the wallet signs in to DFX with.
+    const address = await openReceiveAddress(page);
+
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click();
+    await expectBuyOpen(page, ownPages);
+    await expect.poll(() => signIns.length, { timeout: 60_000 }).toBe(1);
+    expect(signIns[0]).toBe(address);
+    if (!ownPages) return;
+    const buy = walletPage(page, 'Buy');
+    await expect(buy.getByRole('heading', { name: 'You spend' })).toBeVisible({ timeout: 30_000 });
+    expect(await shownAddresses(page)).toEqual([]);
+    await buy.getByRole('button', { name: 'Back' }).click();
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/);
+
+    // With a tradable account the buy gets a real quote and an order on the wallet's own account. After the reload of
+    // makeTradeReady the password account asks for its password (after the passkey where the reload restores nothing).
+    const { userDataId } = await makeTradeReady(page, address, [], {
+      reopen: async (reloaded) => {
+        const login = reloaded.getByText('Log in with your passkey');
+        const unlock = reloaded.getByRole('heading', { name: 'Unlock your wallet' });
+        await expect(login.or(unlock)).toBeVisible({ timeout: 30_000 });
+        if (await login.isVisible()) await reloaded.getByRole('button', { name: 'Log in' }).click();
+        await expect(unlock).toBeVisible({ timeout: 30_000 });
+        await reloaded.getByLabel('Password', { exact: true }).fill(PASSWORD_TRADE);
+        await reloaded.getByRole('button', { name: 'Unlock' }).click();
+      },
+    });
+    await expect(page).toHaveURL(/\/wallet\/receive(\?|$)/, { timeout: 30_000 });
+    const buyQuotes = recordQuotes(page, '/v1/buy/paymentInfos');
+    await walletPage(page, 'Receive').getByRole('button', { name: 'Bank purchase' }).click({ timeout: 30_000 });
+    const quoted = walletPage(page, 'Buy');
+    await expect(quoted.getByRole('heading', { name: 'Payment Information' })).toBeVisible({ timeout: 60_000 });
+    expect(buyQuotes.length).toBeGreaterThan(0);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(quoted.getByTestId('receiving-address')).toHaveCount(0);
+    const confirmed = page.waitForResponse(
+      (response) =>
+        /\/v1\/buy\/paymentInfos\/\d+\/confirm$/.test(new URL(response.url()).pathname) &&
+        response.request().method() === 'PUT',
+      { timeout: 30_000 },
+    );
+    await quoted.getByRole('button', { name: 'Click here once you have issued the transfer' }).click();
+    expect((await confirmed).ok()).toBe(true);
+    const order = await waitForRow<{ asset: string }>(
+      `SELECT a."uniqueName" AS asset FROM buy b JOIN asset a ON a.id = b."assetId"
+       JOIN "user" u ON u.id = b."userId" WHERE u.address = $1 ORDER BY b.id DESC LIMIT 1`,
+      [address],
+      20000,
+    );
+    expect(order.asset).toBe('BitcoinRegtest/BTC');
+    await quoted.getByRole('button', { name: 'Finish' }).click();
+    await expect(page).toHaveURL(/\/wallet(\?|$)/, { timeout: 30_000 });
+    await expectDesk(page);
+
+    // Sell: paid within the balance; the quote names a deposit address the page never shows, and the wallet itself
+    // pays it.
+    await payTo(address, 300_000);
+    await mineBlocks(1);
+    await waitForChainTip(await blockCount());
+    const account = await walletAccountOfCredential(await device.onlyCredentialId());
+    await waitForAccountSynced(account!.wallet_account_id);
+    await addSellMail(userDataId);
+    const deposit = await seedRegtestDeposit();
+    const sellQuotes = recordQuotes(page, '/v1/sell/paymentInfos');
+    await page.getByRole('button', { name: 'Send', exact: true }).click();
+    await walletPage(page, 'Send').getByRole('button', { name: 'To bank', exact: true }).click({ timeout: 30_000 });
+    await expect(page).toHaveURL(/\/wallet\/sell(\?|$)/, { timeout: 60_000 });
+    const sell = walletPage(page, 'Sell');
+    await expect(sell.getByTestId('wallet-sell-info')).toContainText('Your wallet sends', { timeout: 60_000 });
+    await expect
+      .poll(() => sellQuotes.some((quote) => quote.depositAddress === deposit), { timeout: 30_000 })
+      .toBe(true);
+    expect(await shownAddresses(page)).toEqual([]);
+    await expect(sell.getByRole('button', { name: 'Click here once you have issued the transaction' })).toHaveCount(0);
+    await expect(sell.getByRole('button', { name: 'Complete transaction in your wallet' })).toBeVisible();
+    // The DFX sign-ins of this visit were all the wallet's own login address.
+    expect(new Set(signIns)).toEqual(new Set([address]));
   });
 
   test('the buy and sell pages say they are not available while the DFX API trades nothing on the wallet chain', async ({
