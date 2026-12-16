@@ -20,10 +20,13 @@
  * with its sync service, as passkey-business-history.spec.ts; wallet-api's switch fiatBalances is on in DEV): a PRF and
  * a password wallet see "not linked", the DFX login of a buy links the DFX account (the helpers of
  * fixtures/business-history.ts), and back on the desk, without a reload, the section no longer says "not linked". It
- * shows what wallet-api answers to the one read the desk makes after the link: notSynced ("Your balances are being
- * loaded.") while the sync service of DEV has not read the new link yet, or the balances once it has (its link job runs
- * every 10 seconds and takes a new link at its next run, so both can happen; a read right after the link is usually
- * answered notSynced). The case accepts either and checks that exactly one GET /v1/wallet/fiat followed the stored link.
+ * shows what wallet-api answers to the read after the link: notSynced ("Your balances are being loaded.") until the
+ * balances of the new link were synced, or the balances once they were. GET /v1/wallet/fiat says notSynced while
+ * `fiat_sync_state.synced_at` of the account is null, and only the sync service's job dfx.fiat-balances sets it (every
+ * 60 seconds by default, SYNC_DFX_FIAT_INTERVAL_SECONDS, which the harness does not set; the 10-second link job writes
+ * `dfx_link.last_sync_at`, which the route does not read). A run of that job can fall between the link and the read, so
+ * both can happen; a read right after the link is usually answered notSynced. The case accepts either, proves that one
+ * read was answered from after the link and that no poll follows (see the comment in the case).
  * It follows the switches it passes through (walletBusinessHistory and dfxHistory, walletTradePages, passwordWallet) as
  * the business history cases do, and skips, like the cases above, while wallet-api in DEV does not offer the balances.
  * The DEV build calls dev.api.dfx.swiss, which only this browser resolves (HOSTED_RESOLVER_ARGS, set for the file; the
@@ -176,16 +179,31 @@ test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wal
       const section = page.getByRole('region', { name: 'Cash balances' });
       await expect(section.getByTestId('passkey-fiat-state')).toHaveText(NOT_LINKED, { timeout: 30_000 });
 
-      // The reads of the balances that leave the page after wallet-api stored the link (its answer to the PUT arrived).
-      let linkStored = false;
-      const readsAfterLink: string[] = [];
+      // What the case proves about the reads of the balances, for every order the app may produce:
+      // - At least one read was answered from after the link: an answer of GET /v1/wallet/fiat whose state is not
+      //   notLinked. wallet-api answers anything else only while the link is active, so such an answer was read after the
+      //   link was stored, whichever read of the desk it was (the read the mark starts, or the first read of the desk the
+      //   sign-in mounted anew, which may leave the page after wallet-api stored the link but before the page saw the
+      //   answer to the PUT; then that read already answers from after the link and the mark starts none).
+      // - No poll: at most one read leaves the page after it saw the answer to the PUT. The read the mark starts is the
+      //   only one the app sends then (a first read of a new desk sent that late answers from after the link and ends the
+      //   mark without a further read), and nothing more follows while the desk stays open.
+      let linkSeen = false;
+      const readsAfterLinkSeen: string[] = [];
+      const fiatAnswers: string[] = [];
       page.on('response', (response) => {
         const path = new URL(response.url()).pathname;
-        if (response.request().method() === 'PUT' && DFX_LINK.test(path) && response.ok()) linkStored = true;
+        const method = response.request().method();
+        if (method === 'PUT' && DFX_LINK.test(path) && response.ok()) linkSeen = true;
+        if (method !== 'GET' || path !== '/v1/wallet/fiat') return;
+        void response
+          .json()
+          .catch(() => undefined)
+          .then((body) => fiatAnswers.push(String((body as { state?: unknown } | undefined)?.state)));
       });
       page.on('request', (request) => {
         const path = new URL(request.url()).pathname;
-        if (linkStored && request.method() === 'GET' && path === '/v1/wallet/fiat') readsAfterLink.push(path);
+        if (linkSeen && request.method() === 'GET' && path === '/v1/wallet/fiat') readsAfterLinkSeen.push(path);
       });
       const calls = recordLinkCalls(page);
       const requests = recordLinkRequests(page);
@@ -204,9 +222,15 @@ test.describe('Passkey wallet: EUR and CHF balances after the DFX link, with wal
       await expect(answered.first()).toBeVisible({ timeout: 60_000 });
       await expect(section.getByText(NOT_LINKED)).toHaveCount(0);
       await expect(section.getByRole('alert')).toHaveCount(0);
-      // One read after the link, and no poll: none follows while the desk stays open.
+      await expect
+        .poll(() => fiatAnswers.filter((state) => state !== 'notLinked'), {
+          message: `answers of GET /v1/wallet/fiat from after the link: ${JSON.stringify(fiatAnswers)}`,
+          timeout: 30_000,
+        })
+        .not.toHaveLength(0);
+      // No poll: at most one read after the page saw the stored link, and none follows while the desk stays open.
       await page.waitForTimeout(15_000);
-      expect(readsAfterLink, 'GET /v1/wallet/fiat after the stored link').toHaveLength(1);
+      expect(readsAfterLinkSeen.length, 'GET /v1/wallet/fiat sent after the answer to the PUT').toBeLessThanOrEqual(1);
       await expect(section.getByText(NOT_LINKED)).toHaveCount(0);
     });
   }

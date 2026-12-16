@@ -1269,9 +1269,12 @@ the risk status`) adds a `CHECK` constraint on `user_data` by SQL that refuses o
   request for the new, unverified account (`KYC_REQUIRED` on the order page; the deposit details of a verified customer
   are covered in `fiat-balance.spec.ts`). The link case (#2149) runs on the DEV pair for a PRF and a password wallet
   with the helpers of `fixtures/business-history.ts`: the DFX login of a buy links the DFX account, and back on the desk,
-  without a reload, the section no longer says not linked. wallet-api in DEV answers the one read after the link with
-  `notSynced` until its sync service read the new link (its link job runs every 10 seconds), so the case accepts
-  `notSynced` or the balances, whichever arrives, and counts exactly one `GET /v1/wallet/fiat` after the stored link.
+  without a reload, the section no longer says not linked. wallet-api in DEV answers the read after the link with
+  `notSynced` while `fiat_sync_state.synced_at` of the account is null; only its sync service's job `dfx.fiat-balances`
+  sets it (every 60 seconds by default, `SYNC_DFX_FIAT_INTERVAL_SECONDS`, not set by the harness; the 10-second link job
+  writes `dfx_link.last_sync_at`, which the route does not read). So the case accepts `notSynced` or the balances,
+  whichever arrives, and checks that at least one answer of `GET /v1/wallet/fiat` came from after the link (a state other
+  than `notLinked`) and that at most one read left the page after it saw the stored link (no poll).
   Each case skips itself, with that reason in the report, while `GET /v1/wallet/config` of its wallet-api does not
   report `features.fiatBalances` true. A green run does not prove which of the two answers the read got, the balances
   showing by themselves after `notSynced` (the app asks once, no poll; left open in #2149), `stale`, a hand-off that ends
