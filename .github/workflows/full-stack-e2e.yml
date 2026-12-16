@@ -76,8 +76,9 @@ concurrency:
 env:
   # The number of shards the suite is split into, each on its own runner with its own stack. Playwright's --shard deals
   # whole spec files by test count, not by time, and the passkey wallet specs take about three times the mean time per
-  # test; with five shards the heaviest one ran past the job's 45 minutes (about 9 of them bring the stack up). Twelve
-  # keep every shard near or below 35 minutes. The last job needs every shard, so the release gate waits for all of them.
+  # test; with five shards the heaviest one ran past the job's 45 minutes. Twelve is an estimate from the measured runs,
+  # not proven: about 60 tests per shard at the worst measured density of about 24 s per test, plus the setup before the
+  # tests that usually takes 7 to 10 minutes. The last job needs every shard, so the release gate waits for all of them.
   SHARDS: 12
 
 jobs:
