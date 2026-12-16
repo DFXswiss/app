@@ -17,6 +17,12 @@
  * `POST /v1/wallet/session/reload-secret` (DFXswiss/wallet-api#130; until it is merged, the `wallet_api` input of the
  * Full-stack E2E workflow names it). The first case checks that before any screen.
  *
+ * The switch `walletPasskeyOnOpen` (on in test.json, off in stg and prd) makes every load that is not the reload of the
+ * tab that held the wallet an opening that asks for the passkey (CONTRIBUTING.md, "Passkey on every opening"), and
+ * Playwright's clock hides a reload from the app. The rule these cases test is the one of a build with the switch off,
+ * so every case runs with its runtime switch-off (switchPasskeyOnOpenOff, fixtures/feature-switches.ts); the switch on,
+ * with the reload of the open tab, runs in passkey-open.spec.ts and passkey-open-bfcache.spec.ts.
+ *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
  * The idle limit of a reload (SEC-260, 15 minutes without activity of the user): the app alone removes a kept entry
@@ -26,6 +32,17 @@
  * activity signal of a key within the limit keeps the wallet over a reload. Each case follows the switches it needs
  * (the app's `walletReload` and `passwordWallet` from test.json, wallet-api's `sessionReloadSecret` and
  * `passwordWallet` from its `GET /v1/wallet/config`) and is skipped, with the switch named, while one is off.
+ *
+ * The cases run with the switch `walletPasskeyOnOpen` as the test switch set has it (on in test.json): a reload of the
+ * tab that holds the wallet is no opening (CONTRIBUTING.md, "Passkey on every opening"), and the second tab while the
+ * first holds the wallet shows the other-tab view. Playwright's clock alone empties the navigation timing, which makes
+ * every load an opening (DFXswiss/app#2148), so the cases that need the clock install it with installClock of
+ * fixtures/passkey-open.ts, which keeps the real navigation timing and performance timeline.
+ *
+ * Known defect these cases show until it is fixed: a reload right after a sign-in, before the kept entry is stored,
+ * shows the sign-in again (DFXswiss/app#2154). "a reload keeps the open wallet ..." and "a PRF wallet whose session
+ * wallet-api found idle ..." reload that early (after the reload secret, and after a new sign-in) and stay red until it is
+ * fixed; they do not wait for the kept entry, which would hide the defect.
  *
  * What the tests plant: in wallet-api in DEV the end of one wallet session (`wallet_session.expires_at`, as after its
  * 12 hours) and the time of its last use (`wallet_session.last_used_at`, as after 14 or 16 minutes without use).
@@ -43,8 +60,9 @@
 
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
-import { testSwitch } from './fixtures/feature-switches';
+import { switchPasskeyOnOpenOff, testSwitch } from './fixtures/feature-switches';
 import { allowHostedNames, ensureLocalBuildPage, HOSTED_RESOLVER_ARGS, openWalletAt } from './fixtures/hosted-wallet';
+import { installClock } from './fixtures/passkey-open';
 import {
   backToDesk,
   countPasskeySignIns,
@@ -267,8 +285,10 @@ async function expectReloadAsksForPasskey(page: Page): Promise<void> {
 }
 
 test.describe('Passkey wallet reload with wallet-api', () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     await setWalletApiReachable(true, ENV);
+    // The rule these cases test holds while walletPasskeyOnOpen is off (see the header).
+    await switchPasskeyOnOpenOff(context);
   });
 
   test('wallet-api in DEV has the reload secret on', async () => {
@@ -473,7 +493,8 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   }) => {
     test.setTimeout(240_000);
     await requireSwitches(['walletReload'], ['sessionReloadSecret']);
-    await page.clock.install();
+    // The clock with the real navigation timing kept: the reload stays the reload of this tab (DFXswiss/app#2148).
+    await installClock(page.context());
     const secrets = recordReloadSecrets(page);
     await newWallet(page, 'E2E idle reload wallet');
     await waitForKeptEntry(page);
@@ -552,7 +573,8 @@ test.describe('Passkey wallet reload with wallet-api', () => {
   test('activity within the limit keeps the wallet across a reload', async ({ page }) => {
     test.setTimeout(240_000);
     await requireSwitches(['walletReload'], ['sessionReloadSecret']);
-    await page.clock.install();
+    // The clock with the real navigation timing kept: the reload stays the reload of this tab (DFXswiss/app#2148).
+    await installClock(page.context());
     const { accountId, address } = await newWallet(page, 'E2E active reload wallet');
     await waitForSignal(accountId);
 

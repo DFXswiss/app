@@ -370,6 +370,49 @@ function failureRecord(errorCode: string): DiagnosticPayload {
   return passkeyDiagnostic({ stage: 'Error', outcome: 'failed', errorName: errorCode }) as DiagnosticPayload;
 }
 
+// The wallet session (its wallet-api token) whose DFX link answered active at a DFX login of the desk, until a desk of
+// that session has seen its cash balances once more (#2149). It lives outside the desk: the DFX sign-in remounts the
+// desk, whose new first load reads the balances before the link is stored, and the link answers to the desk that
+// started the sign-in, which is gone by then.
+let fiatAfterLink: string | undefined;
+let fiatAfterLinkVersion = 0;
+const fiatAfterLinkListeners = new Set<() => void>();
+
+function markFiatAfterLink(walletSession: string): void {
+  fiatAfterLink = walletSession;
+  fiatAfterLinkVersion += 1;
+  fiatAfterLinkListeners.forEach((listener) => listener());
+}
+
+function subscribeFiatAfterLink(listener: () => void): () => void {
+  fiatAfterLinkListeners.add(listener);
+  return () => fiatAfterLinkListeners.delete(listener);
+}
+
+function fiatAfterLinkSnapshot(): number {
+  return fiatAfterLinkVersion;
+}
+
+// The open session whose balances read wallet-api once more after the link, read when the effect runs: only while they
+// say the account is not linked. The mark ends with that read, with any other answer of the balances, with a config
+// answer that does not offer them (`off`), with another open session and with none (a wallet locked meanwhile, so no read
+// carries the token of a session that ended); while the balances still load (or the section waits for its config
+// answer) it stays for their answer.
+function takeFiatAfterLink(
+  session: OpenPasskey | undefined,
+  shown: ShownFiatBalances,
+  off: boolean,
+): OpenPasskey | undefined {
+  if (fiatAfterLink === undefined) return undefined;
+  if (session === undefined || session.token !== fiatAfterLink || off) {
+    fiatAfterLink = undefined;
+    return undefined;
+  }
+  if (shown === undefined) return undefined;
+  fiatAfterLink = undefined;
+  return typeof shown === 'object' && shown.state === 'notLinked' ? session : undefined;
+}
+
 // Keys stay in tab memory. Account data, fees and the prepared payment come from wallet-api.
 export default function PasskeyDesk({
   onCancel,
@@ -473,6 +516,7 @@ export default function PasskeyDesk({
   const [fiatTarget, setFiatTarget] = useState<FiatPendingAction>();
   // Only the newest fiat load may set the section; an older answer that arrives later is dropped.
   const fiatGeneration = useRef(0);
+  const fiatLinkMark = useSyncExternalStore(subscribeFiatAfterLink, fiatAfterLinkSnapshot, fiatAfterLinkSnapshot);
   const busyRef = useRef(false);
   const mounted = useRef(false);
   const sheetRef = useRef<typeof sheet | undefined>(undefined);
@@ -905,7 +949,14 @@ export default function PasskeyDesk({
         // account, and the next DFX login tries again. The grant is bound to the DFX session this login opened and the link
         // to this wallet session, so a later login of another wallet or account neither joins nor redirects it.
         const grant = dfxAccount.sessionHistoryGrant();
-        if (grant) linkDfxAccountAtLogin(businessClient, grant, session.token).catch(() => undefined);
+        // Once the link answers active, the cash balances that said not linked read wallet-api again (fiatAfterLink).
+        if (grant) {
+          linkDfxAccountAtLogin(businessClient, grant, session.token)
+            .then((state) => {
+              if (state === 'active') markFiatAfterLink(session.token);
+            })
+            .catch(() => undefined);
+        }
         if (getDeskSend()?.operation) {
           if (origin === 'page') pageAttempt.current = undefined;
           return;
@@ -976,6 +1027,14 @@ export default function PasskeyDesk({
         });
     }
   }, [token, keys]);
+
+  // #2149: after the DFX link of this session, its balances read wallet-api once more while they say the account is not
+  // linked (fiatAfterLink), also in a desk the sign-in mounted anew. No poll: one read, whatever it answers.
+  // The families come from the same config answer as fiatOffered: with them known, the balances are offered or not.
+  useEffect(() => {
+    const session = takeFiatAfterLink(getOpenPasskey(), fiat, families !== undefined && !fiatOffered);
+    if (session) void loadFiat(session, true);
+  }, [fiat, fiatOffered, families, fiatLinkMark, token]);
 
   // A live event of wallet-api (switch walletLiveUpdates, passkey-live.ts) loads the wallet again in the background:
   // account with its outgoing payments and Bitcoin history, portfolio and registry (the merged history follows the
@@ -2062,6 +2121,7 @@ export default function PasskeyDesk({
       {sheet === 'settings' && (
         <PasskeySettingsSheet
           busy={busy || submissionPending || importSending}
+          emailAccount={open.email !== undefined}
           onSignOut={signOut}
           currency={currentSymbol}
           onCurrencyChange={(symbol) => chooseCurrency(symbol, open)}
@@ -2180,9 +2240,16 @@ export default function PasskeyDesk({
         <PasskeyPasswordSheet
           returnFocus={sheetOrigin.current}
           accountId={open.accountId}
-          onChange={async (currentPassword, newPassword) => {
+          email={open.email}
+          onChange={async (currentPassword, newPassword, address) => {
             const client = createWalletClient();
-            await client.changePassword(open, currentPassword, newPassword);
+            // An e-mail account confirms the change with its current password (wallet-api's e-mail password route);
+            // a password wallet of a passkey with its passkey.
+            if (open.email && address !== undefined) {
+              await client.changeEmailPassword(open, address, currentPassword, newPassword);
+            } else {
+              await client.changePassword(open, currentPassword, newPassword);
+            }
             // The imported seeds are re-wrapped under the new password: the session opens them with the new key.
             attachImports(open, client.renewImports(open));
           }}

@@ -673,6 +673,8 @@ describe('passkey-reload', () => {
     });
 
     it('opens a kept password wallet locked, without keys', async () => {
+      // A password wallet of a passkey: wallet-api lists that passkey.
+      mockCredentials.mockResolvedValue([{ credentialId: 'cred' }]);
       const session: OpenPasskey = {
         ...prfSession(),
         password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
@@ -686,6 +688,39 @@ describe('passkey-reload', () => {
         bitcoinNetwork: 'regtest',
       });
       expect(mockKeysFromWords).not.toHaveBeenCalled();
+    });
+
+    // wallet-api feature emailPasswordLogin: an e-mail account is a password account without a passkey. The entry keeps no
+    // mark of it; wallet-api listing no passkey for the session names it, so its screens name no passkey.
+    describe('an e-mail account', () => {
+      const passwordSession = (): OpenPasskey => ({
+        ...prfSession(),
+        credentialId: undefined,
+        email: { address: 'person@example.com' },
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+      });
+
+      it('comes back as an e-mail account without its address', async () => {
+        await keepOpenPasskey(passwordSession());
+        expect(JSON.stringify(stored())).not.toContain('person@example.com');
+        const restored = await restoreOpenPasskey();
+        expect(restored?.email).toEqual({});
+        expect(restored?.keys).toBeUndefined();
+      });
+
+      // wallet-api lists revoked passkeys too (with `revokedAt`): an account whose passkeys were all blocked is no e-mail
+      // account.
+      it('takes an account whose passkeys were all revoked for a passkey account', async () => {
+        mockCredentials.mockResolvedValue([{ id: 'cred', revokedAt: '2026-12-15T09:00:00.000Z', lastActive: false }]);
+        await keepOpenPasskey(passwordSession());
+        expect((await restoreOpenPasskey())?.email).toBeUndefined();
+      });
+
+      it('takes an answer that is no list for a passkey account', async () => {
+        mockCredentials.mockResolvedValue(undefined);
+        await keepOpenPasskey(passwordSession());
+        expect((await restoreOpenPasskey())?.email).toBeUndefined();
+      });
     });
 
     // What a page that ended right after a sign-out leaves behind: the entry, without its marker.
@@ -1346,6 +1381,8 @@ describe('passkey-reload', () => {
     });
 
     it('a password wallet opens nothing at an opening either, and its reload opens it locked as before', async () => {
+      // A password wallet of a passkey: wallet-api lists that passkey (an empty list names an e-mail account, below).
+      mockCredentials.mockResolvedValue([{ credentialId: 'cred' }]);
       const password = { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>;
       const session: OpenPasskey = { ...prfSession(), password };
       await keepOpenPasskey(session);
@@ -1362,6 +1399,39 @@ describe('passkey-reload', () => {
       expect(await restoreOpenPasskey()).toBeUndefined();
       expect(stored()).toBeUndefined();
       expect(mockLogout).toHaveBeenCalledWith(session.token);
+    });
+
+    // An e-mail account (DFXswiss/app#2065; owner decision of 2026-12-15) has no passkey: an opening removes its entry
+    // like any other, so it falls to the sign-in and its password; the reload of its tab reopens it locked, with `email`.
+    function emailSession(): OpenPasskey {
+      return {
+        ...prfSession(),
+        credentialId: undefined,
+        password: { lock: jest.fn() } as unknown as NonNullable<OpenPasskey['password']>,
+        email: { address: 'person@example.com' },
+      };
+    }
+
+    it('an opening removes the entry of an e-mail session and ends its session, and its restore opens nothing', async () => {
+      const session = emailSession();
+      await keepOpenPasskey(session);
+      expect(await restoreOpenPasskey()).toBeUndefined();
+      expect(stored()).toBeUndefined();
+      expect(window.localStorage.getItem(RELOAD_MARKER)).toBeNull();
+      expect(mockLogout).toHaveBeenCalledWith(session.token);
+      // No token check ran: an opening reads nothing of the entry, also not what kind of account it is.
+      expect(mockCredentials).not.toHaveBeenCalled();
+    });
+
+    it('the reload of the tab that held an e-mail session reopens it locked, with `email` and no address', async () => {
+      const session = emailSession();
+      await keepOpenPasskey(session);
+      onOpen.reloadedEntry.mockReturnValue(Number(window.localStorage.getItem(RELOAD_MARKER)));
+      const restored = await restoreOpenPasskey();
+      expect(restored).toMatchObject({ token: session.token, accountId: 'account-1', email: {} });
+      expect(restored?.keys).toBeUndefined();
+      expect(restored?.email).toEqual({});
+      expect(mockLogout).not.toHaveBeenCalled();
     });
 
     // Invariant A in keepOpenPasskey: a sign-out during the write removes only this session's own entry, read again.

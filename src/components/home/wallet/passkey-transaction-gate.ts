@@ -17,7 +17,9 @@ import { isWalletFeatureEnabled } from './passkey-wallet-features';
 // submit check stops the payment (403 TransactionConfirmationRequired, nothing queued, the payment released): the
 // app's reading decides whether a ceremony is asked, wallet-api's check is the only enforcement. A password wallet
 // confirms with its passkey alone, like a PRF wallet: no password is asked while the wallet is open (CONTRIBUTING.md,
-// "Password wallets are equal to PRF wallets", item 5).
+// "Password wallets are equal to PRF wallets", item 5). An e-mail account has no passkey (owner decision of
+// 2026-12-15): it never reaches this ceremony; its sends carry the password gate of wallet-client.ts
+// (`emailTransactionGate`, the package's emailPasswordConfirmer), which reads the same feature state.
 
 export const TRANSACTION_CONFIRMATION_FEATURE = 'transactionPasskeyConfirmation';
 
@@ -81,6 +83,11 @@ const CANCELLED = new Set([
 // refusal from a package that passes it on).
 const FEATURE_OFF = new Set(['confirmation-unavailable', 'WalletFeatureDisabled']);
 
+/** Whether a failed confirmation says wallet-api's feature is off now; the kept state is then forgotten. */
+export function transactionGateFeatureOff(error: unknown): boolean {
+  return FEATURE_OFF.has(passkeyErrorCode(error) ?? '');
+}
+
 // The gate itself, for the payment BitcoinSend hands it: its blockchain, prepareId and the txid this device computed
 // from the PSBT it checked. With wallet-api's feature off it answers no confirmation (nothing changes); with it on it
 // answers the confirmation wallet-api checks at submit. A state that cannot be read, a session without its passkey, a
@@ -105,7 +112,7 @@ export async function confirmTransactionWithPasskey(
       txid: payment.txid,
     });
   } catch (error) {
-    if (FEATURE_OFF.has(passkeyErrorCode(error) ?? '')) auth.forgetFeature();
+    if (transactionGateFeatureOff(error)) auth.forgetFeature();
     throw gateError(error);
   }
 }
