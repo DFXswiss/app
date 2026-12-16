@@ -7,8 +7,9 @@
  * says that the payment was confirmed with the higher fee. Each case runs for a PRF wallet and for a password wallet.
  *
  * The cases run on the DEV build (test.json) on http://localhost:3003 against wallet-api in DEV (fixtures/speed-up.ts).
- * A run needs wallet-api at the head of DFXswiss/wallet-api#172 (or its develop once merged) and an app build with the
- * released packages of DFXswiss/packages#350; the first case checks that `bitcoinSpeedUp` is on before any screen.
+ * A run needs wallet-api with DFXswiss/wallet-api#172 (merged into its develop) and an app build with the released
+ * packages of DFXswiss/packages#350 (develop pins them); the first case checks that `bitcoinSpeedUp` is on before any
+ * screen.
  *
  * Owns no route: the /wallet routes are claimed by auth.spec.ts (registry/auth-account.ts).
  *
@@ -157,8 +158,8 @@ test.describe('Passkey wallet: speed up an outgoing payment with wallet-api', ()
 
       await applyReviewRate(review, FASTER);
       const shownFee = satsOfShown(await reviewValue(review, 'New total network fee').textContent());
-      // wallet-api's values in the display currency (its feature fiatValues and the app's walletFiatValues are on in
-      // DEV): the new total fee and the amount at the price mock's price, with the hint that a regtest value is a test
+      // wallet-api's values in the display currency (its feature fiatValues, on in DEV, and the app's walletFiatValues,
+      // on in test.json): the new total fee and the amount at the price mock's price, with the hint that a regtest value is a test
       // value; the additional fee and what stays have none.
       const chf = (sats: number) => {
         const cents = (sats * CHF_PER_BTC) / 1_000_000;

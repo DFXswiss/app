@@ -561,7 +561,8 @@ export async function reviewBounds(review: Locator): Promise<{ min: number; max:
  * outside the shown bounds). A refusal of wallet-api at that rate (a `role="status"` note above the field, without
  * figures) is not waited for: the wait then fails after 30 s. «New fee rate» is the rate wallet-api reports for the
  * prepared fee: the fee is rounded up to whole satoshis and the rate to 0.1 again (`feeRateOf(fee, vsize)`), and a child
- * reports the rate of the parent and the child together, so it is never below the requested rate but may be above it.
+ * reports the rate of the child, the parent and its unconfirmed ancestors together (wallet-api's `feeRate` of the
+ * incoming prepare), so it is never below the requested rate but may be above it.
  */
 export async function expectPreparedAt(review: Locator, rate: number): Promise<void> {
   await expect(async () => {
@@ -574,8 +575,9 @@ export async function expectPreparedAt(review: Locator, rate: number): Promise<v
 }
 
 /**
- * Types `rate` into the review, applies it and waits for the new prepare (expectPreparedAt) or a refusal; ticks the
- * high-fee box when the review asks for it.
+ * Types `rate` into the review, applies it and waits for the new prepare or the field's refusal of a rate outside the
+ * shown bounds (expectPreparedAt; a refusal of wallet-api at that rate fails the wait); ticks the high-fee box when the
+ * review asks for it.
  */
 export async function applyReviewRate(review: Locator, rate: number): Promise<void> {
   await paceForPrepares(review.page());

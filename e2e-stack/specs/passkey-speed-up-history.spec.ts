@@ -178,7 +178,10 @@ function sats(amount: string): number {
   return Number(match[1]) * 100_000_000 + Number((match[2] ?? '').padEnd(8, '0'));
 }
 
-/** The settled rows of the desk's history whose text matches `title` (and not «Sent to yourself» unless asked). */
+/**
+ * The rows of the desk's history whose text matches `title` and that show neither «Unconfirmed» nor «Pending». Which
+ * titles count is the caller's pattern: `SENT` leaves out «Sent to yourself», `SELF` matches only it.
+ */
 function settledRows(page: Page, title: RegExp): Locator {
   return page
     .getByRole('region', { name: 'History' })

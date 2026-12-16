@@ -11,7 +11,8 @@
  * The cases run on the DEV build of the app (the API and public URL of scripts/build.sh dev, test.json) on
  * http://localhost:3003 against wallet-api in DEV behind front-api-dev (compose.yml, "The hosted relying parties"), as
  * passkey-custom-fee.spec.ts does: the rate is chosen with Custom (app switch `walletCustomFee`, wallet-api's
- * `customFeeRate`, on only in its `dev` environment), and the password wallet needs wallet-api's `passwordWallet`.
+ * `customFeeRate`, on in its `dev` and `stg` environments and off in `loc`), and the password wallet needs wallet-api's
+ * `passwordWallet`, on in all three.
  * wallet-api runs at the head of the chosen branch or its override (CONTRIBUTING.md, "Tests on demand"); it needs
  * DFXswiss/wallet-api#169, which is on its develop.
  *
@@ -61,7 +62,7 @@ import {
 // The DEV build calls dev.api.dfx.swiss, which only this browser resolves, to tls-edge.
 test.use({ launchOptions: { args: [...HOSTED_RESOLVER_ARGS] } });
 
-/** The wallet-api of the DEV build: the one environment of the harness with `customFeeRate` and `passwordWallet`. */
+/** The wallet-api of the DEV build, as passkey-custom-fee.spec.ts uses it: `customFeeRate` and `passwordWallet` on. */
 const ENV = 'dev';
 const PASSWORD = 'forward horse battery 7';
 

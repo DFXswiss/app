@@ -200,8 +200,9 @@ test.describe("Passkey wallet: wallet-api's switch bitcoinSpeedUp and the guard 
     // The off position on the harness's STG pair, which runs wallet-api `develop` in ENVIRONMENT stg (`bitcoinSpeedUp`
     // off there) with Bitcoin and its own sync service. The wallet is made, funded and pays as passkey-transaction-
     // confirmation.spec.ts does on this pair (that wallet-api has no database helper here: the desk shows what its sync
-    // service has read). Other specs mine on the same node, so the waiting transactions are kept out of blocks while the
-    // case looks at them.
+    // service has read). No other case mines meanwhile (playwright.config.ts runs one worker, and each CI shard brings
+    // up its own stack with its own node), and this case mines no block after the payment; the waiting transactions are
+    // kept out of blocks all the same (keepOutOfBlocks), so the case does not rest on that.
     test(`${kindName(kind)} wallet: with wallet-api's switch off (the STG pair), waiting transactions offer nothing of a speed-up`, async ({
       page,
     }) => {

@@ -3,8 +3,9 @@
  * wallet-api (wallet-api's switch `bitcoinSpeedUp`, which the app follows, DFXswiss/wallet-api#172): the wallet sends
  * its unconfirmed output to itself with a fee that also pays for the incoming payment, so a miner takes both. The
  * review says that the amount need not wait (the owner's hint); the node then holds parent and child at the chosen
- * rate. Every reason wallet-api gives instead is shown with its sentence: confirmed meanwhile, already sent on, too
- * small, already at the rate, a chain too long, replaced by the sender. Each case runs for a PRF wallet and for a
+ * rate. Each reason wallet-api gives instead in these cases is shown with its sentence: confirmed meanwhile, already sent
+ * on, too small, already at the rate, a chain too long, unconfirmed ancestors the wallet does not know, replaced by the
+ * sender. Each case runs for a PRF wallet and for a
  * password wallet. Setup and texts: fixtures/speed-up.ts.
  *
  * An unconfirmed incoming amount sent on without a speed-up is passkey-unconfirmed-forward.spec.ts.
@@ -122,8 +123,9 @@ async function expectRefused(
   const end = page.getByTestId('passkey-speed-up-end');
   const refusal = review.getByText(text);
   const field = review.getByLabel('Fee rate (sat/vB)');
-  // A refusal that ends the review shows in `end` as well; clickSpeedUp clicks again only while it is the sync note. The
-  // review may also open with the rate field alone: with figures at the suggested rate, or without them when the parent
+  // A refusal that ends the review shows in `end` as well. clickSpeedUp clicks once: while wallet-api asks to wait for
+  // the sync of the account, the review prepares again by itself, and the sync sentence is never the answer. The review
+  // may also open with the rate field alone: with figures at the suggested rate, or without them when the parent
   // already pays that rate (ParentFeeSufficient; the suggested rate follows the node's estimate, 1 to 20 sat/vB in the
   // harness). Then the rate asked for is applied. (No `role="alert"` shows in the review right after the click: a rate
   // refusal is a status note, `refusal` here.)

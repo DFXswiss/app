@@ -384,7 +384,7 @@ export class ChainRefusedError extends Error {
  * one before it (the first spends a confirmed coin), each signalling BIP-125 and paying `feeRate` sat/vB on its largest
  * vsize. With `to` the last one also pays `to.sats` to `to.address`, so that output has `length - 1` unconfirmed
  * ancestors besides its own transaction: a wallet that receives it holds an output deep in an unconfirmed chain. With
- * `each` every other link pays `each.sats` to `each.address` as well (output 1): a wallet that watches that address
+ * `each` every link but the last pays `each.sats` to `each.address` as well (output 1): a wallet that watches that address
  * stores every link (wallet-api's chain sync stores only transactions of watched addresses), so it knows the whole
  * chain; without it, the links before the last are foreign to the wallet. The
  * node refuses a transaction beyond its cluster limits (`too-large-cluster`, see the header); the builder then throws
@@ -418,7 +418,7 @@ export async function buildUnconfirmedChain(options: {
     const paysEach = !last && each !== undefined;
     const changeSats =
       previous.sats - (last ? lastFee : stepFee) - (last && to ? to.sats : 0) - (paysEach ? each.sats : 0);
-    // Output 0 is the change the next link spends; output 1 pays `to` (the last link) or `each` (every other one).
+    // Output 0 is the change the next link spends; output 1 pays `to` (the last link) or `each` (every link before it).
     const outputs: Record<string, string>[] = [{ [change]: btcOfSats(changeSats) }];
     if (last && to) outputs.push({ [to.address]: btcOfSats(to.sats) });
     if (paysEach) outputs.push({ [each.address]: btcOfSats(each.sats) });
