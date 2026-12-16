@@ -455,9 +455,8 @@ describe('PasskeyDesk', () => {
   });
 
   beforeEach(() => {
-    // These cases cover the balance chart of a build with the switch walletPortfolio off;
-    // the portfolio cases below switch it on.
-    FeatureFlags.walletPortfolio = false;
+    // These cases cover the balance chart: their config answers no wallet-api feature portfolioHistory. The portfolio
+    // cases below answer it on.
     jest.useRealTimers();
     resetUnshownErrorCode();
     setOpenPasskey(undefined);
@@ -5796,9 +5795,10 @@ describe('PasskeyDesk', () => {
   });
 });
 
-// The switch walletPortfolio on: total, chart and asset list come from the pre-computed
-// portfolio of wallet-api, read as soon as the session is open.
+// wallet-api's feature portfolioHistory on (its config): total, chart and asset list come from the pre-computed
+// portfolio of wallet-api, read as soon as the config of the open session answers it on.
 describe('PasskeyDesk with the portfolio', () => {
+  const PORTFOLIO_ON = { portfolioHistory: true };
   const mockGetPortfolio = jest.fn();
   const mockGetPortfolioHistory = jest.fn();
   const mockGetAssets = jest.fn();
@@ -5871,7 +5871,6 @@ describe('PasskeyDesk with the portfolio', () => {
   }
 
   beforeEach(() => {
-    FeatureFlags.walletPortfolio = true;
     jest.useRealTimers();
     setOpenPasskey(undefined);
     localStorage.removeItem('dfx.wallet.currency');
@@ -5897,7 +5896,7 @@ describe('PasskeyDesk with the portfolio', () => {
     );
     mockGetAssets.mockReset();
     mockGetAssets.mockResolvedValue(REGISTRY);
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false } });
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: false, spark: false }, features: PORTFOLIO_ON });
     mockGetAccount.mockImplementation(
       (_blockchain: string, body: { addresses?: string[]; receiveAddresses?: string[] }) => account(2)(body),
     );
@@ -5916,15 +5915,39 @@ describe('PasskeyDesk with the portfolio', () => {
     });
   });
 
-  afterAll(() => {
-    FeatureFlags.walletPortfolio = false;
-  });
-
   it('asks nothing of the portfolio without an open session', async () => {
     await renderDesk();
     expect(screen.getByTestId('empty-desk')).toBeInTheDocument();
     expect(mockGetPortfolio).not.toHaveBeenCalled();
     expect(mockGetAssets).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['answers portfolioHistory off', { families: { bitcoin: true }, features: { portfolioHistory: false } }],
+    ['names no features (an older wallet-api)', { families: { bitcoin: true } }],
+  ])('asks nothing of the portfolio and shows the balance chart while the config %s', async (_case, config) => {
+    mockGetConfig.mockResolvedValue(config);
+    mockGetBalanceHistory.mockImplementation(balanceHistory);
+    mockGetPriceHistory.mockResolvedValue([{ time: 0, price: 80000 }]);
+    open();
+    await renderDesk();
+    await waitFor(() => expect(mockGetBalanceHistory).toHaveBeenCalled());
+    expect(mockGetPortfolio).not.toHaveBeenCalled();
+    expect(mockGetPortfolioHistory).not.toHaveBeenCalled();
+    expect(mockGetAssets).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('passkey-portfolio-chart')).not.toBeInTheDocument();
+  });
+
+  it('asks nothing of the portfolio before the config answers', async () => {
+    let answer: (config: unknown) => void = () => undefined;
+    mockGetConfig.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    open();
+    await renderDesk();
+    expect(mockGetPortfolio).not.toHaveBeenCalled();
+    expect(mockGetAssets).not.toHaveBeenCalled();
+    await act(async () => answer({ families: { bitcoin: true }, features: PORTFOLIO_ON }));
+    await waitFor(() => expect(mockGetPortfolio).toHaveBeenCalledWith('chf'));
+    expect(mockGetAssets).toHaveBeenCalled();
   });
 
   it('shows the total, the chart and the registry assets at once, without the balance chart', async () => {
@@ -6007,7 +6030,7 @@ describe('PasskeyDesk with the portfolio', () => {
   });
 
   it('shows the reuse hint under the Bitcoin address and the address of each family in the rows of that family', async () => {
-    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: false } });
+    mockGetConfig.mockResolvedValue({ families: { bitcoin: true, evm: true, spark: false }, features: PORTFOLIO_ON });
     mockGetAssets.mockResolvedValue({
       ...REGISTRY,
       networks: [
@@ -6373,7 +6396,6 @@ describe('PasskeyDesk with the display currency on wallet-api', () => {
 
   beforeEach(() => {
     FeatureFlags.walletDataCentral = true;
-    FeatureFlags.walletPortfolio = false;
     jest.useRealTimers();
     setOpenPasskey(undefined);
     localStorage.clear();
